@@ -6,7 +6,7 @@ describe("roles", () => {
   it("keeps today's roles and their permissions unchanged", () => {
     expect(adminRole).toEqual({
       id: "admin",
-      permissions: ["programs.read", "programs.write", "flows.write", "runtime.control", "compute.control", "identity.manage", "data.manage", "secrets.manage"]
+      permissions: ["programs.read", "programs.write", "flows.write", "runtime.control", "identity.manage", "data.manage", "secrets.manage"]
     });
     expect(viewerRole).toEqual({ id: "viewer", permissions: ["programs.read"] });
     expect(defaultRoles).toEqual([adminRole, viewerRole]);

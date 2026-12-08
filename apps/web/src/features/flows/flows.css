@@ -1,5 +1,4 @@
 .flows { display: grid; gap: 16px; min-width: 0; max-width: 960px; overflow-wrap: anywhere; }
-.flows h1 { margin: 0; }
 .flows h2 { margin: 0 0 8px; font-size: 1.1rem; }
 .flows-note { margin: 0; color: var(--muted); }
 .flows-error { color: var(--danger); }
@@ -30,18 +29,10 @@
 .flows-row-name { font-weight: 600; color: inherit; }
 .flows-row-side { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-width: 0; }
 .flows-run { color: inherit; }
-.flows-run[data-tone="ok"] { color: var(--success); }
-.flows-run[data-tone="bad"] { color: var(--danger); }
-.flows-run[data-tone="warn"] { color: var(--warning); }
 
-/* The editor's head */
-.flows-crumbs { font-size: 0.92rem; color: var(--muted); }
-.flows-crumbs a { color: inherit; }
-.flows-title { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; min-width: 0; }
-.flows-title h1 { flex: 1 1 240px; min-width: 0; }
+/* The editor head: the kit page header holds the title; its actions hold the run control and links. */
 .flows-run-control { display: grid; gap: 8px; justify-items: end; min-width: 0; max-width: 100%; }
 .flows-run-control .flows-note:empty { display: none; }
-.flows-what { margin: 0; }
 .flows-status { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .flows-status[data-tone="ok"] > span::before { content: "✓ "; color: var(--success); }
 .flows-status[data-tone="bad"] > span::before { content: "✗ "; color: var(--danger); }

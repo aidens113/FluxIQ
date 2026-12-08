@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
-import { KeyValue } from "../../programs/shared-ui";
+import { KeyValue } from "../../panel-kit";
 import type { InspectorRow } from "./types";
 
 const InspectorFilterContext = createContext("");

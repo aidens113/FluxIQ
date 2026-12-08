@@ -10,13 +10,14 @@ const ROUTE_VARIANT_PATTERN = /^[A-Za-z][A-Za-z0-9-]{0,63}$/u;
 
 /**
  * What an action was generated from: a program endpoint in the program
- * registry, or one of the panel's app routes. A route that answers several
+ * registry, one of the panel's app routes, or a declaration with no route yet. A route that answers several
  * actions on one method and path (a catch-all, or a body that names what it
  * does) names which one by its `variant`, as the panel's route IAM table does.
  */
 export const iamActionSourceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("endpoint"), programId: z.string().regex(PROGRAM_ID_PATTERN), endpoint: z.string().regex(PROGRAM_ID_PATTERN) }).strict(),
-  z.object({ kind: z.literal("route"), method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().max(512).regex(ROUTE_PATH_PATTERN), variant: z.string().regex(ROUTE_VARIANT_PATTERN).optional() }).strict()
+  z.object({ kind: z.literal("route"), method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().max(512).regex(ROUTE_PATH_PATTERN), variant: z.string().regex(ROUTE_VARIANT_PATTERN).optional() }).strict(),
+  z.object({ kind: z.literal("declared") }).strict()
 ]);
 
 /**
@@ -27,7 +28,9 @@ export const iamActionSourceSchema = z.discriminatedUnion("kind", [
  * - `action`: the action name; for each endpoint source it is exactly
  *   `iamActionName(<service>, <endpoint>)`;
  * - `sources`: every registration that declares the action (several programs
- *   may register the same endpoint name), in a stable order;
+ *   may register the same endpoint name), in a stable order; `{ kind: "declared" }`
+ *   marks an action named in the catalog before a route serves it, and a later
+ *   route of the same action is listed after it;
  * - `accessLevel`: derived from the registration's classification
  *   (`IAM_DEFAULT_ACCESS_LEVEL_BY_CLASSIFICATION`) unless overridden;
  * - `resourceTypes`: the FRN resource types the action's `resource` extractor

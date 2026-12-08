@@ -1,15 +1,13 @@
 import { Component, type ReactNode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ComputeControlLive } from "../compute-control";
 import { BackgroundTasksLive } from "../background-tasks";
 import { ProductionRunnerLive } from "../production-runner";
 const fixture = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn() }, notify: vi.fn() }));
-vi.mock("../../../programs/program-api", () => ({ useProgramApi: () => fixture.api }));
-vi.mock("../../../programs/components/feedback/notifyGlobalAlert", () => ({ notifyGlobalAlert: fixture.notify }));
+vi.mock("../../../engine-requests/api", () => ({ useProgramApi: () => fixture.api }));
+vi.mock("../../../panel-kit/feedback/notifyGlobalAlert", () => ({ notifyGlobalAlert: fixture.notify }));
 class RenderBoundary extends Component<{ children: ReactNode }, { failed: boolean }> { state = { failed: false }; static getDerivedStateFromError() { return { failed: true }; } render() { return this.state.failed ? <p>Unexpected render failure</p> : this.props.children; } }
 let view: ReactTestRenderer | undefined;
-const compute = () => ({ nodes: [{ id: "node", label: "Node", status: "online", domainIds: [], capabilities: [], lastHeartbeatMs: 1000 }], commands: [], leases: [] });
 const task = { id: "task", name: "Task", enabled: true, queue: "queue" };
 const background = () => ({ tasks: [task], scheduler: { running: true } });
 const run = { id: "run", taskId: "task", status: "succeeded", queuedAtMs: 0 };
@@ -32,14 +30,12 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-async function mount(panel: "compute" | "background" | "production", payload: unknown) {
+async function mount(panel: "background" | "production", payload: unknown) {
   fixture.api.get.mockResolvedValue({ ok: true, payload });
-  await act(async () => { view = create(<RenderBoundary>{panel === "compute" ? <ComputeControlLive /> : panel === "background" ? <BackgroundTasksLive /> : <ProductionRunnerLive />}</RenderBoundary>); });
+  await act(async () => { view = create(<RenderBoundary>{panel === "background" ? <BackgroundTasksLive /> : <ProductionRunnerLive />}</RenderBoundary>); });
 }
 
 it.each([
-  ["compute", { ...compute(), nodes: [null] }], ["compute", { ...compute(), nodes: [{ ...compute().nodes[0], capabilities: {} }] }],
-  ["compute", { ...compute(), commands: [{ id: "cmd", targetComputeId: "node", kind: 7, createdAtMs: 0 }] }], ["compute", { ...compute(), leases: [null] }],
   ["background", { ...background(), tasks: [null] }], ["background", { ...background(), scheduler: {} }],
   ["production", { ...production(), targets: [null] }], ["production", { ...production(), runs: [null] }],
   ["production", { ...production(), runs: [{ ...production().runs[0], executions: [null] }] }]
@@ -49,13 +45,13 @@ it.each([
   expect(text()).not.toContain("Unexpected render failure");
   expect(fixture.api.post).not.toHaveBeenCalled();
 });
-it.each(["compute", "background", "production"] as const)("malformed %s refresh retains confirmed content and direct Retry recovers", async panel => {
-  const valid = panel === "compute" ? compute() : panel === "background" ? background() : production();
+it.each(["background", "production"] as const)("malformed %s refresh retains confirmed content and direct Retry recovers", async panel => {
+  const valid = panel === "background" ? background() : production();
   await mount(panel, valid);
-  fixture.api.get.mockResolvedValue({ ok: true, payload: panel === "compute" ? { ...compute(), nodes: [null] } : panel === "background" ? { ...background(), tasks: [null] } : { ...production(), runs: [null] } });
+  fixture.api.get.mockResolvedValue({ ok: true, payload: panel === "background" ? { ...background(), tasks: [null] } : { ...production(), runs: [null] } });
   await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
   expect(text()).not.toContain("Unexpected render failure");
-  expect(text()).toContain(panel === "compute" ? "Node" : panel === "background" ? "Task" : "Target");
+  expect(text()).toContain(panel === "background" ? "Task" : "Target");
   expect(text()).toContain("Operational refresh failed");
   const beforeRetry = fixture.api.get.mock.calls.length;
   fixture.api.get.mockResolvedValue({ ok: true, payload: valid });

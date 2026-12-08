@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { IAM_USER_ACCESS } from "../../../platform/iam/predefined/index.ts";
 import { MemoryIamAuditSink } from "../../../platform/iam/index.ts";
+import { bindServerSettings, parseServerSettingsFile } from "../../../platform/server-settings/index.ts";
 import { createGlobalProgramRuntime } from "../runtime.ts";
 import { actor, ADMIN_PERMISSIONS, fixedPolicySource, VIEWER_PERMISSIONS } from "./iam-registry-fixtures.ts";
 
@@ -19,14 +20,19 @@ const OTHERS = { kind: "user", userId: "bob" } as const;
 const OWN_AUTHENTICATOR = { action: "iam:BeginTotp", permission: "programs.read" } as const;
 const EXPORT = { action: "studio:ExportProject", permission: "programs.read" } as const;
 
+/** The self-hoster's settings file naming `profile`, bound as this process's server layer. */
+function bindProfile(profile: "local" | "service"): void {
+  bindServerSettings(parseServerSettingsFile(JSON.stringify({ version: 1, settings: { server: { profile } } }), "fluxiq.settings.json").layer);
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  bindServerSettings({});
 });
 
 describe("createGlobalProgramRuntime decides by profile", () => {
-  it("decides as local with no FLUXIQ_PROFILE: permissions alone, no policy source needed", async () => {
-    vi.stubEnv("FLUXIQ_PROFILE", "");
+  it("decides as local with no server.profile: permissions alone, no policy source needed", async () => {
     const runtime = createGlobalProgramRuntime();
     try {
       await expect(runtime.api.authorize({ actor: alice, ...EXPORT, resources: OTHERS })).resolves.toMatchObject({ allowed: true });
@@ -62,7 +68,7 @@ describe("createGlobalProgramRuntime decides by profile", () => {
   });
 });
 
-describe("FLUXIQ_PROFILE selects the profile", () => {
+describe("the server.profile setting selects the profile", () => {
   async function endedSessionsAfterAnHour(): Promise<number> {
     let now = 1_000_000;
     vi.spyOn(Date, "now").mockImplementation(() => now);
@@ -80,12 +86,12 @@ describe("FLUXIQ_PROFILE selects the profile", () => {
   }
 
   it("keeps ended sessions without an age bound locally", async () => {
-    vi.stubEnv("FLUXIQ_PROFILE", "local");
+    bindProfile("local");
     expect(await endedSessionsAfterAnHour()).toBe(2);
   });
 
   it("drops an ended session older than an hour under service, and decides by policy", async () => {
-    vi.stubEnv("FLUXIQ_PROFILE", "service");
+    bindProfile("service");
     expect(await endedSessionsAfterAnHour()).toBe(1);
     const runtime = createGlobalProgramRuntime();
     try {

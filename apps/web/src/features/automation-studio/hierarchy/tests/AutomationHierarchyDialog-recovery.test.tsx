@@ -6,8 +6,8 @@ import { createAutomationHierarchyDialogStore, type AutomationHierarchyDialogSto
 import type { AutomationHierarchyDialogEvent, AutomationHierarchyDialogTransaction } from "../dialog-transaction";
 import type { AutomationHierarchyNode } from "../contracts";
 
-vi.mock("../../../programs/shared-ui", async (original) => {
-  const actual = await original<typeof import("../../../programs/shared-ui")>();
+vi.mock("../../../panel-kit", async (original) => {
+  const actual = await original<typeof import("../../../panel-kit")>();
   return { ...actual, Modal: (props: Parameters<typeof actual.Modal>[0]) => <section data-modal={props.title} data-busy={props.busy} data-escape={props.closeOnEscape} data-close={props.onClose}>{props.children}</section> };
 });
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

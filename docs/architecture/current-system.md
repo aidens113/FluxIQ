@@ -69,7 +69,6 @@ capabilities shared by all host projects:
 - Identity & Access;
 - Database Manager;
 - Background Tasks;
-- Compute Control;
 - Deployment Sync;
 - Docs;
 - Production Runner;
@@ -228,16 +227,6 @@ source/phase or collapsing it discards copy feedback. Source search, wrapping
 and download remain usable during a pending copy. Reveal expiry remains
 unchanged; an issued clipboard write cannot be
 cancelled and closing the reveal does not clear the system clipboard.
-
-Compute Control resolves selected detail and activity from the visible filtered
-nodes. Search, health or capability changes choose a visible fallback or clear
-the selection when nothing matches; hidden nodes do not retain their detail.
-Its operational snapshot refreshes ten seconds after each completed visible
-read, coalesces refresh requests and aborts/pauses while hidden. Failed reads
-retain confirmed data with freshness feedback and capped backoff; permission
-denial pauses automatic retries until manual recovery. Owner changes invalidate
-old reads and callbacks. Heartbeat health remains a sampled estimate using the
-existing thresholds, rather than a claim about current server health.
 
 Automation Studio's Problems view distinguishes remote loading, access denial,
 failed queries and successful empty results. Previous-query rows are labelled

@@ -2,7 +2,7 @@
 
 import { FolderOpen, GripVertical, MoreHorizontal, Plus, RefreshCw, Search } from "lucide-react";
 import { useMemo, useState, type DragEvent } from "react";
-import { Button, EmptyState, LoadingState, Menu } from "../../programs/shared-ui";
+import { Button, EmptyState, ErrorState, LoadingState, Menu, PageHeader } from "../../panel-kit";
 import type { AutomationStudioProject, AutomationStudioProjectCategory } from "./model";
 import { projectGridSections } from "./ProjectModal";
 
@@ -52,14 +52,8 @@ export function AutomationProjectBrowser(props: AutomationProjectBrowserProps) {
   const resultCount = sections.reduce((total, section) => total + section.projects.length, 0);
 
   return (
-    <section aria-labelledby="automation-project-browser-title" className="automation-project-browser">
-      <header className="automation-project-browser-heading">
-        <span className="automation-project-browser-icon"><FolderOpen size={20} aria-hidden /></span>
-        <div>
-          <h1 id="automation-project-browser-title">Projects</h1>
-          <p>Open a project to continue building and running Flows.</p>
-        </div>
-      </header>
+    <section className="automation-project-browser">
+      <PageHeader title="Projects" description="Open a project to continue building and running Flows." />
 
       <div aria-label="Project browser commands" className="automation-project-browser-toolbar" role="toolbar">
         {/* One field: the icon sits inside it and the input carries its own
@@ -84,9 +78,7 @@ export function AutomationProjectBrowser(props: AutomationProjectBrowserProps) {
       </div>
 
       {props.status ? (
-        <p className="automation-project-browser-error" role="alert">
-          The projects could not be loaded. <button type="button" onClick={props.onRefresh}>Try again</button>
-        </p>
+        <ErrorState title="The projects could not be loaded" message="Something went wrong while reading them." onRetry={props.onRefresh} />
       ) : null}
       <div className="automation-project-sections">
         {!props.loaded ? <LoadingState detail="Reading your projects…" label="Loading projects…" /> : null}

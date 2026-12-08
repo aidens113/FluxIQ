@@ -15,6 +15,7 @@ import type { AutomationStudioAnswerFirstCallerOptions } from "../../flow-bootst
 import { complete, toolCall } from "../../answer-first/tests/fake-library.ts";
 import { LOANS_OUTPUT } from "../../answer-first/tests/fake-library-engine.ts";
 import { FIND_LOANS, findLoans, findLoansSpec, fluxNodeLane } from "./library-lane.ts";
+import { bindServerSettings, boundServerSettings } from "../../../../../platform/server-settings/index.ts";
 
 vi.setConfig({ testTimeout: 180_000 });
 
@@ -49,11 +50,10 @@ async function filesHolding(root: string, text: string): Promise<string[]> {
 
 async function stepLog(): Promise<string> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "fluxiq-secret-invariant-"));
-  const before = process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-  process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+  const before = boundServerSettings();
+  bindServerSettings({ values: { ...before.values, "server.llmStepLogDir": directory }, from: "secret-invariant.test" });
   cleanups.push(async () => {
-    if (before === undefined) delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-    else process.env.FLUXIQ_LLM_STEP_LOG_DIR = before;
+    bindServerSettings(before);
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
   });
   return directory;
@@ -101,5 +101,7 @@ describe("a FluxNode's secret input is never in the caller options' inputs, nor 
     }
     // The scan reads something: the plain input the attempt carried is in the store, so a leak would be found the same way.
     expect((await filesHolding(lane.dataDir, OPEN)).length).toBeGreaterThan(0);
+    // And the step log was on and wrote the run's calls, so its scan is not of an empty folder.
+    expect((await readdir(steps)).filter((name) => /^\d{4}-tool-/u.test(name)).length).toBeGreaterThan(0);
   });
 });

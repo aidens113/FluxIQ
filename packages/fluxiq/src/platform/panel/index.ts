@@ -9,3 +9,4 @@ export * from "./onboarding/index.ts";
 export * from "./host-modules/index.ts";
 export { panelProductSchema, panelProductAssetUrl, PANEL_PRODUCT_ASSET_PATH, defaultClientGatewayOriginAllowlist } from "@fluxiq/contracts/platform";
 export type { PanelProduct } from "@fluxiq/contracts/platform";
+export * from "./settings/index.ts";

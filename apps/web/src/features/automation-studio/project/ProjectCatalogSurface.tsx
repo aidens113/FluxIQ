@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, type DragEvent } from "react";
-import type { CurrentUser } from "../../programs/types";
+import type { CurrentUser } from "../../engine-requests";
 import { AutomationProjectBrowser } from "../hierarchy/ProjectBrowser";
 import { AutomationProjectModalView, moveCategoryId } from "../hierarchy/ProjectModal";
 import type { AutomationProjectModal, AutomationStudioProject, AutomationStudioProjectCategory } from "../hierarchy/model";

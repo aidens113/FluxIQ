@@ -9,7 +9,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { BackgroundTasksService } from "../background-tasks/index.ts";
-import { ComputeControlService } from "../compute-control/index.ts";
 import { DatabaseManagerService, SQLiteRepository } from "../database-manager/index.ts";
 import { DeploymentSyncService } from "../deployment-sync/index.ts";
 import { ProductionRunnerService } from "../production-runner/index.ts";
@@ -42,19 +41,6 @@ describe("a program keeps every row of its history", () => {
       expect(snapshot.runs.length).toBeLessThan(MANY + 1);
       const reloaded = await second.advanceRun(long.id, later);
       expect(reloaded.executions).toHaveLength(132);
-    });
-  }, 120_000);
-
-  it("t1131 finding 16: compute control keeps every command in the store and counts them", async () => {
-    await withRoot(async (root) => {
-      const first = new ComputeControlService({ dataDir: root });
-      await first.upsertNode({ id: "local", label: "Local", status: "online", domainIds: [], capabilities: [] });
-      for (let index = 0; index < MANY; index += 1) await first.enqueueCommand({ targetComputeId: "local", kind: "pause", nowMs: index });
-
-      const second = new ComputeControlService({ dataDir: root });
-      const snapshot = await second.snapshot(0);
-      expect(snapshot.commandsTotal).toBe(MANY);
-      expect(snapshot.commands.length).toBeLessThan(MANY);
     });
   }, 120_000);
 

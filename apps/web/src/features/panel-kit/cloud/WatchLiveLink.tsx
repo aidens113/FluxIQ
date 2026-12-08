@@ -1,0 +1,10 @@
+"use client";
+
+import type { ButtonSize, ButtonVariant } from "../controls";
+import { LinkButton } from "../controls";
+import { cloudBrowserHref } from "./browser-href";
+
+/** "Watch live": the cloud browser a run ran or is running on, in its live view. */
+export function WatchLiveLink(props: { environmentId: string; variant?: ButtonVariant; size?: ButtonSize }) {
+  return <LinkButton href={cloudBrowserHref(props.environmentId)} variant={props.variant ?? "secondary"} size={props.size ?? "default"}>Watch live</LinkButton>;
+}

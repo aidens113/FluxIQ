@@ -8,3 +8,5 @@ export { serverLlmStepLogDirSetting } from "./llm-step-log-dir.ts";
 export { SERVER_PROVISIONING_SETTINGS } from "./provisioning.ts";
 export { SERVER_STORAGE_SETTINGS } from "./storage.ts";
 export { SERVER_WORKSPACE_SETTINGS } from "./workspaces.ts";
+export { PANEL_SETTINGS_REGISTRY } from "./panel.ts";
+export { PANEL_PRESET_IDS } from "./panel-preset-ids.ts";

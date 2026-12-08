@@ -4,7 +4,7 @@
 // The run's own words are shown as they are; the buttons are the two answers a run understands.
 
 import React from "react";
-import { Modal } from "../../programs/shared-ui";
+import { Modal } from "../../panel-kit";
 import type { PersonAsk } from "./use-person-ask";
 
 export function PersonNeededModal(props: { ask: PersonAsk; busy?: boolean }) {

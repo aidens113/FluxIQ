@@ -1,7 +1,7 @@
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Info, ListChecks, Power } from "lucide-react";
 
-import { StatusBadge, StatusText } from "../../programs/shared-ui";
+import { StatusBadge, StatusText } from "../../panel-kit";
 import { JsonToggle } from "../runtime";
 import { INSTRUCTION_TEMPLATES, instructionImportance, instructionPriorityForImportance, instructionScopeLabel, type InstructionDiagnostic, type InstructionDraft } from "./instruction-model";
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { StatusBadge } from "../../programs/shared-ui";
+import { StatusBadge } from "../../panel-kit";
 import { X } from "lucide-react";
 import {
   RuntimeAttemptRow,

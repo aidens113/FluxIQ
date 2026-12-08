@@ -17,8 +17,8 @@ export function HomeNeedsYou(props: { threads: Resource<HomeThread[]>; runs: Res
       id="needs-you"
       title="Needs you"
       resource={combined}
-      errorText="Could not check what needs you."
-      emptyText="Nothing needs you right now."
+      errorTitle="Could not check what needs you"
+      empty={{ title: "Nothing needs you right now", description: "Questions from FluxIQ and Flows that keep failing show up here." }}
       isEmpty={(data) => needsYouItems(data.threads, data.runs.runs, data.runs.flowNames).length === 0}
       render={(data) => (
         <ul className="home-list" aria-label="Things that need you">

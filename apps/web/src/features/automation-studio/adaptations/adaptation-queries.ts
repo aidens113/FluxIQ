@@ -1,5 +1,5 @@
 import type { ProgramCommandTransport } from "../data/program-transport";
-import type { ApiResponse } from "../../programs/program-api";
+import type { ApiResponse } from "../../engine-requests";
 import type { ChangeDiffCurrentSubflow, ChangeDiffStep, ChangeDiffTopology } from "./change-diff";
 import { readEveryPage } from "../data/read-every-page";
 export function listFlowAdaptations(api: ProgramCommandTransport, payload: Record<string, any>) { return api.post<{ adaptations?: any[]; page?: { adaptations?: any[]; total?: number; limit?: number; offset?: number } }>("list-flow-adaptations", payload); }

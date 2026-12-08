@@ -1,6 +1,6 @@
 "use client";
 
-import { EmptyState, KeyValue, StatusBadge } from "../../../programs/components";
+import { EmptyState, KeyValue, StatusBadge } from "../../../panel-kit";
 import type { projectRuntimeSnapshot } from ".";
 
 type Row = NonNullable<ReturnType<typeof projectRuntimeSnapshot>>["clients"][number];

@@ -491,7 +491,7 @@ published at settled interaction boundaries.
 ## Overlay And Dialog Ownership
 
 All browser overlays register with the shared
-`features/programs/overlay-environment.ts` manager. It owns one document-level
+`features/panel-kit/overlay-environment/` manager. It owns one document-level
 listener set, reference-counted scroll locking, body-sibling isolation, nested
 focus return, Escape handling, outside-pointer handling, and viewport-change
 notifications. `modal` and `drawer` registrations are modal and isolate the
@@ -793,7 +793,7 @@ lifecycle changes, but do not measure commit duration, browser input latency,
 paint, long tasks, retained heap, DOM cost, SQL query plans, or soak behavior.
 
 The source of truth for browser budgets is
-`apps/web/src/features/programs/ui-performance-budgets.ts`. Current key limits
+`apps/web/src/features/engine-requests/performance/ui-performance-budgets.ts`. Current key limits
 include 100 ms view switching, 75 ms graph selection, 50 ms long tasks, 40
 renders per instrumented Automation Studio component in a scenario, 900 graph
 DOM entities, and 32 MiB retained heap for the switch scenario. Tests must use

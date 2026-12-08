@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClientGatewayActivity } from "@fluxiq/contracts/client-gateway";
 import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
 import { automationStudioActivityHub, runWithAutomationStudioActivity } from "../../../../activity/index.ts";
+import { bindServerSettings, boundServerSettings, type ServerSettingsLayer } from "../../../../../platform/server-settings/index.ts";
 import { runAutomationStudioLlmEvidenceLoop, type AutomationStudioLlmEvidenceLoopInput } from "../../../index.ts";
 import { automationStudioLlmLoopAttemptRecord, automationStudioLlmLoopDetector, automationStudioLlmLoopsCaught, type AutomationStudioLlmLoopCall, type AutomationStudioLlmLoopSignal } from "../index.ts";
 
@@ -562,15 +563,18 @@ describe("what the person and the Lab see", () => {
   let seen: ClientGatewayActivity[] = [];
   let unsubscribe: () => void = () => undefined;
   const directory = { path: "" };
+  let settingsBefore: ServerSettingsLayer = {};
   beforeEach(() => {
     seen = [];
     unsubscribe = automationStudioActivityHub.subscribe((event) => seen.push(event));
     directory.path = mkdtempSync(join(tmpdir(), "loop-steps-"));
-    process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory.path;
+    // The step log's folder is a server setting (settings E8); the old environment variable is not read.
+    settingsBefore = boundServerSettings();
+    bindServerSettings({ values: { ...settingsBefore.values, "server.llmStepLogDir": directory.path }, from: "ladder.test" });
   });
   afterEach(() => {
     unsubscribe();
-    delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
+    bindServerSettings(settingsBefore);
     rmSync(directory.path, { recursive: true, force: true });
   });
 

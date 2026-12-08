@@ -3,7 +3,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { DocsLive } from "../DocsLive";
 const owner = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn() } }));
-vi.mock("../../../../programs/program-api", () => ({ useProgramApi: () => owner.api }));
+vi.mock("../../../../engine-requests/api", () => ({ useProgramApi: () => owner.api }));
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 let view: ReactTestRenderer;
 const metadata = (ids = ["a"]) => ({ sources: [{ id: "s", title: "Source", rootDir: "/synthetic", scope: "framework" }], pages: ids.map(id => ({ id, sourceId: "s", title: id, path: id + ".md" })), warnings: [], generatedAtMs: 1, generatedPages: ids.length });

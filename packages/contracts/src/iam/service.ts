@@ -3,7 +3,7 @@
  * segment of every action (`studio:CreateProject`) and the third of every
  * FluxIQ Resource Name (`frn:fluxiq:studio:...`).
  */
-export const IAM_SERVICES = Object.freeze(["studio", "secrets", "gateway", "iam", "ops", "platform"] as const);
+export const IAM_SERVICES = Object.freeze(["studio", "secrets", "gateway", "iam", "ops", "platform", "environments", "commerce", "data", "compute"] as const);
 
 export type IamService = (typeof IAM_SERVICES)[number];
 
@@ -17,7 +17,7 @@ export function isIamService(value: unknown): value is IamService {
 /**
  * The service prefix a program's endpoints are generated under, for the
  * programs the plan names. Operator programs (Database Manager, Deployment
- * Sync, Compute Control, root Docs, framework setup and migrate) map to `ops`;
+ * Sync, root Docs, framework setup and migrate) map to `ops`;
  * the catalog generator owns that list, since their program ids are its input.
  */
 export const IAM_PROGRAM_SERVICE_PREFIXES: Readonly<Record<string, IamService>> = Object.freeze({

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DatabaseManagerSnapshotResponse, RecordEnvelope } from "fluxiq/database-manager";
-import type { useProgramApi } from "../../../../programs/program-api";
+import type { useProgramApi } from "../../../../engine-requests";
 
 type Query = { kind: string; database: string; search: string; sort: "updated" | "created" | "id"; direction: "asc" | "desc" };
 type Page = { records: RecordEnvelope[]; total: number; limit: number; offset: number };

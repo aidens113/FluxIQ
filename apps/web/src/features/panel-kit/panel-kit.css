@@ -1,0 +1,57 @@
+/* The panel page kit (features/panel-kit). Layout values are the panel's own tokens; every colour,
+   font, shadow and the focus ring come from @fluxiq/ui-components' tokens.css. Pages add only the
+   layout of their own content; empty, error, loading, status and heading styles live here. */
+
+.kit-page { display: grid; gap: var(--space-xl); align-content: start; min-width: 0; max-width: 1120px; }
+.kit-page-body { display: grid; gap: var(--space-xl); min-width: 0; }
+
+.kit-page-header { display: grid; gap: var(--space-xs); min-width: 0; }
+.kit-page-back { justify-self: start; color: var(--muted); font-size: var(--font-size-body-small); }
+.kit-page-back:hover { color: var(--text); text-decoration: underline; }
+.kit-page-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); min-width: 0; }
+/* `.panel-page h1` sets a bottom margin; the header's gap does the spacing here. */
+.panel-page .kit-page-title, .kit-page-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: var(--font-size-page-title); line-height: var(--line-height-heading); font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+.kit-page-actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; }
+.kit-page-description { margin: 0; max-width: 72ch; color: var(--muted); }
+
+.kit-section { display: grid; gap: var(--space-md); min-width: 0; padding: var(--space-lg); border: var(--border-width) solid var(--divider); border-radius: var(--radius-panel); background: var(--surface); }
+.kit-section-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-md); min-width: 0; }
+.kit-section-heading { flex: 1 1 auto; display: grid; gap: var(--space-xxs); min-width: 0; }
+.kit-section-heading h2 { margin: 0; font-size: var(--font-size-title-small); font-weight: var(--font-weight-semibold); line-height: var(--line-height-heading); }
+.kit-section-heading p { margin: 0; color: var(--muted); font-size: var(--font-size-body-small); }
+.kit-section-actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; }
+.kit-section-body { min-width: 0; }
+
+.kit-state { display: grid; gap: var(--space-xs); justify-items: start; padding: var(--space-lg); border: var(--border-width) dashed var(--edge); border-radius: var(--radius-panel); background: var(--surface); color: var(--muted); }
+.kit-state p { margin: 0; }
+.kit-state strong { color: var(--text); }
+.kit-error { border-style: solid; border-color: var(--danger); background: var(--danger-soft); }
+.kit-error strong { color: var(--danger-text); }
+.kit-state-actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); margin-top: var(--space-xs); }
+.kit-stale { margin: 0; color: var(--warning-text); font-size: var(--font-size-body-small); }
+
+.kit-skeleton { display: grid; gap: var(--space-sm); }
+.kit-skeleton-row { display: grid; gap: var(--space-sm); padding: var(--space-md); border: var(--border-width) solid var(--divider); border-radius: var(--radius-panel); background: var(--surface); }
+.kit-skeleton-line { display: block; height: var(--space-md); border-radius: var(--radius-medium); background: var(--surface-raised); animation: kit-skeleton-pulse 1.2s ease-in-out infinite alternate; }
+.kit-skeleton-line[data-size="wide"] { width: 55%; }
+.kit-skeleton-line[data-size="narrow"] { width: 30%; }
+@keyframes kit-skeleton-pulse { from { opacity: 1; } to { opacity: 0.45; } }
+
+.kit-chip { display: inline-flex; align-items: center; gap: var(--space-compact); max-width: 100%; min-height: calc(var(--space-xl) - var(--space-xxs)); padding: 0 var(--space-sm); border: var(--border-width) solid var(--divider); border-radius: var(--radius-pill); background: var(--surface-raised); color: var(--text-soft); font-size: var(--font-size-compact); font-weight: var(--font-weight-medium); white-space: nowrap; }
+.kit-chip-dot { flex: none; width: var(--space-compact); height: var(--space-compact); border-radius: var(--radius-pill); background: var(--neutral-dot); }
+.kit-chip[data-tone="ok"] .kit-chip-dot { background: var(--success); }
+.kit-chip[data-tone="active"] .kit-chip-dot { background: var(--accent); animation: kit-chip-pulse 1.2s ease-in-out infinite alternate; }
+.kit-chip[data-tone="waiting"] .kit-chip-dot, .kit-chip[data-tone="warn"] .kit-chip-dot { background: var(--warning); }
+.kit-chip[data-tone="danger"] .kit-chip-dot { background: var(--danger); }
+.kit-chip[data-tone="waiting"], .kit-chip[data-tone="warn"] { color: var(--warning-text); }
+.kit-chip[data-tone="danger"] { color: var(--danger-text); }
+@keyframes kit-chip-pulse { from { opacity: 1; } to { opacity: 0.35; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .kit-skeleton-line, .kit-chip[data-tone="active"] .kit-chip-dot { animation: none; }
+}
+
+@media (max-width: 720px) {
+  .kit-page, .kit-page-body { gap: var(--space-lg); }
+  .kit-section { padding: var(--space-md); }
+}

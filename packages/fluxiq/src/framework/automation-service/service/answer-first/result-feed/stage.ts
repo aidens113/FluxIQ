@@ -197,14 +197,21 @@ export function automationStudioAnswerFirstDataStage(initial: AutomationStudioAn
       bound = undefined;
       return { ok: true, changed: true };
     },
+    // Back to the declaration the attempt opened with, never past it (t1182): what the model declared or amended since is
+    // dropped, so a fresh approach binds again from its own reads, but a process the task itself declared (its caller's,
+    // or the one it kept) is the person's conditions and stays held, as every amendment above holds them. Wave 3 (t1168)
+    // cleared to nothing, which dropped the task's own process too, and every later completion was refused as undeclared.
     clear(): void {
       if (declaration === undefined || declaration.task?.process === undefined || !Number.isSafeInteger(declaration.revision + 1)) return;
-      declaration = { ...declaration, revision: declaration.revision + 1, task: {} };
+      const opened: { process?: JsonValue } = initial?.task?.process !== undefined ? structuredClone(initial.task) : {};
+      declaration = { ...declaration, revision: declaration.revision + 1, task: opened };
       cached = undefined;
       bound = undefined;
       stored = undefined;
       named = undefined;
-      readiness = { state: "missing-evidence", code: "answer_first.processing_declaration_missing", reason: MISSING_DECLARATION_REASON, ...(requiresData ? {} : { undeclared: true as const }) };
+      readiness = opened.process === undefined
+        ? { state: "missing-evidence", code: "answer_first.processing_declaration_missing", reason: MISSING_DECLARATION_REASON, ...(requiresData ? {} : { undeclared: true as const }) }
+        : { state: "missing-evidence", code: "answer_first.processing_not_ready", reason: "The data declaration has not yet been applied to captured evidence." };
     }
   };
 }

@@ -138,7 +138,9 @@ describe("an engine that cannot run on the Flow's recordings", () => {
     expect(run.result).toMatchObject({ endingCode: "offline_engine_failed" });
     const owned = lane.fluxiq.programs.automationStudio as unknown as { projectPaths: Parameters<typeof automationStudioAnswerFirstAttemptStoreOf>[1]["paths"]; flowPaths: Parameters<typeof automationStudioAnswerFirstAttemptStoreOf>[1]["flows"]; projects: Parameters<typeof automationStudioAnswerFirstAttemptStoreOf>[1]["projects"] };
     const stored = await automationStudioAnswerFirstAttemptStoreOf(lane.fluxiq.programs.automationStudio, { paths: owned.projectPaths, flows: owned.flowPaths, projects: owned.projects }).latest(run.result.projectId!, run.result.flowId!);
-    expect(stored?.attempt.status).not.toBe("achieved");
+    // The run failed with the engine as its cause, and the attempt keeps the result it got: an attempt has no failed status
+    // (contracts), and `budget_out` would say money ran out while money was left (t1182 follow-up; user, 2026-11-03).
+    expect(stored?.attempt.status).toBe("achieved");
     const kept = await recordings.list(run.result.projectId!, run.result.flowId!);
     expect(kept.map((recording) => recording.way)).not.toContain("whole");
   });

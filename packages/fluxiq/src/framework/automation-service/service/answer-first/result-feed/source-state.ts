@@ -7,7 +7,7 @@ import { copyAutomationStudioRecordEvidenceJson as copyEvidence, automationStudi
 
 type Missing = NonNullable<AutomationStudioResultEvidenceBundle["missingEvidence"]>[number];
 type Collection = { listKey?: string; where?: string };
-type Held = { reason: string; original: AutomationStudioResultEvidenceBundle | undefined; replacements: Map<number, AutomationStudioResultEvidencePage>; remaining: Set<number>; missing: Missing[]; unidentified: boolean; datasets: ReadonlyMap<string, string>; associations: ReadonlyMap<string, readonly Collection[]> };
+type Held = { reason: string; original: AutomationStudioResultEvidenceBundle | undefined; replacements: Map<number, AutomationStudioResultEvidencePage>; remaining: Set<number>; missing: Missing[]; unidentified: boolean; fromHold: boolean; hasInvalidOriginal: boolean; datasets: ReadonlyMap<string, string>; associations: ReadonlyMap<string, readonly Collection[]> };
 
 /** Missing originals are resolved by their exact read association, never by any later read or a guessed page position. */
 export function automationStudioAnswerFirstResultSourceState(replaced?: (from: AutomationStudioResultEvidencePage, to: AutomationStudioResultEvidencePage) => void) {
@@ -26,7 +26,7 @@ export function automationStudioAnswerFirstResultSourceState(replaced?: (from: A
       // Keep their unresolved references so persistence records the partial evidence without claiming readiness.
       const recorded = parsed && !parsed.pages.length && observed.length ? { ...parsed, pages: observed } : parsed;
       const associations = new Map(missing.map((ref) => [stableJson(ref), [...(recorded?.pages ?? []), ...current.pages].filter((page) => associated(ref, page, datasets)).flatMap((page) => page.listKey === undefined && page.where === undefined ? [] : [{ ...(page.listKey === undefined ? {} : { listKey: page.listKey }), ...(page.where === undefined ? {} : { where: page.where }) }])]));
-      held = { reason, original: recorded, replacements: new Map(), remaining: new Set(recorded?.pages.map((_, index) => index)), missing, unidentified: !parsed?.pages.length, datasets: new Map(datasets), associations };
+      held = { reason, original: recorded, replacements: new Map(), remaining: new Set(recorded?.pages.map((_, index) => index)), missing, unidentified: !parsed?.pages.length, fromHold: true, hasInvalidOriginal: false, datasets: new Map(datasets), associations };
       recorded?.pages.forEach((page, index) => {
         const exact = preserveRestored ? current.pages.filter((entry) => entry.carried === true && entry.invalidCount === 0 && entry.source === page.source && entry.step === page.step && entry.version === page.version && entry.place === page.place && entry.where === page.where && sameRead(page, { conditions: entry.conditions, fields: entry.fields, ...(entry.listKey === undefined ? {} : { listKey: entry.listKey }) }) && stableJson(entry.rows) === stableJson(page.rows)) : [];
         if (exact.length === 1) {
@@ -37,12 +37,13 @@ export function automationStudioAnswerFirstResultSourceState(replaced?: (from: A
       });
     },
     validate(current: AutomationStudioResultEvidenceBundle, datasets: ReadonlyMap<string, string>) {
-      if (unavailable()) return;
+      if (unavailable() && (held!.fromHold || held!.hasInvalidOriginal)) return;
       held = undefined;
       const missing = current.pages.filter((page) => page.invalidCount !== 0 || sourceGap(page));
       if (!missing.length) return;
       const gaps = missing.map(page => `${page.source} (step ${page.step}, version ${page.version}: ${sourceGap(page) ? `source coverage ${page.sourceCapture!.sourceState}` : page.invalidCount === undefined ? "validation count unknown" : `${page.invalidCount} original rows rejected by schema`})`);
-      held = { reason: `Contributing source validation is incomplete: ${gaps.join("; ")}. Retain the safe originals and repair/re-read the exact affected source; an unrelated read cannot replace it.`, original: copyEvidence(current), replacements: new Map(), remaining: new Set(), missing: [], unidentified: false, datasets: new Map(datasets), associations: new Map() };
+      const hasInvalidOriginal = missing.some((page) => page.invalidCount !== 0);
+      held = { reason: `Contributing source validation is incomplete: ${gaps.join("; ")}. Retain the safe originals and repair/re-read the exact affected source; an unrelated read cannot replace it.`, original: copyEvidence(current), replacements: new Map(), remaining: new Set(), missing: [], unidentified: false, fromHold: false, hasInvalidOriginal, datasets: new Map(datasets), associations: new Map() };
       current.pages.forEach((page, index) => page.invalidCount === 0 && !sourceGap(page) ? held!.replacements.set(index, copyEvidence(page)) : held!.remaining.add(index));
     },
     replace(step: string, read: AutomationStudioAnswerFirstResultRead, datasetId: string | undefined): number | undefined {

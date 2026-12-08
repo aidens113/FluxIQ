@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AutomationStudioAnthropicModel } from "../../models/index.ts";
 import { createAutomationStudioAnthropicPanelCommandModel } from "../panel-command.ts";
 import { envelope, jsonReply } from "./fixtures.ts";
+import { bindServerSettings, boundServerSettings } from "../../../../platform/server-settings/index.ts";
 
 type Wire = { model: string; thinking?: unknown; messages: { role: string; content: string }[] };
 
@@ -47,8 +48,8 @@ describe("a chat retry retaining its starting model", () => {
 
   it("never reports a model switch that did not happen", async () => {
     const directory = mkdtempSync(join(tmpdir(), "t973-step-log-"));
-    const before = process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-    process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+    const before = boundServerSettings();
+    bindServerSettings({ values: { ...before.values, "server.llmStepLogDir": directory }, from: "panel-command-climb.test" });
     try {
       const { chat } = adapter("claude-haiku-5-5");
       await chat.decide(REQUEST, execution());
@@ -59,8 +60,7 @@ describe("a chat retry retaining its starting model", () => {
         ["claude-haiku-5-5", undefined]
       ]);
     } finally {
-      if (before === undefined) delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-      else process.env.FLUXIQ_LLM_STEP_LOG_DIR = before;
+      bindServerSettings(before);
       rmSync(directory, { recursive: true, force: true });
     }
   });

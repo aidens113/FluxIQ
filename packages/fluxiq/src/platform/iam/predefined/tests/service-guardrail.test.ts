@@ -4,7 +4,7 @@ import { iamPrincipalFrn, iamWorkspaceFrn } from "../../frn/index.ts";
 import type { IamPolicySet, IamPrincipal, IamRequestContext, IamResource } from "../../types.ts";
 import { IAM_ADMINISTRATOR_ACCESS, IAM_OWNER_FULL_ACCESS, IAM_SERVICE_GUARDRAIL, IAM_USER_ACCESS } from "../index.ts";
 
-// FluxIQServiceGuardrail v2: on the hosted service, Identity Access's local
+// FluxIQServiceGuardrail v3 (v2 added local identity administration, v3 the install's compute): on the hosted service, Identity Access's local
 // member administration is denied over any grant (its people could never sign
 // in), and a person's own sign-in security is left to their policies.
 
@@ -23,9 +23,9 @@ function outcome(identity: IamPolicySet["identity"], action: string, resource: I
   return `${decision.decision}:${decision.resources[0]?.reason ?? "none"}`;
 }
 
-describe("FluxIQServiceGuardrail v2", () => {
-  it("is version v2 with the local identity administration statement", () => {
-    expect(IAM_SERVICE_GUARDRAIL.version).toBe("v2");
+describe("FluxIQServiceGuardrail v3", () => {
+  it("is version v3 with the local identity administration statement", () => {
+    expect(IAM_SERVICE_GUARDRAIL.version).toBe("v3");
     const statement = IAM_SERVICE_GUARDRAIL.document.Statement.find((candidate) => candidate.Sid === "DenyLocalIdentityAdministration");
     expect(statement).toMatchObject({ Effect: "Deny", Resource: "*" });
     expect([...(statement?.Action as string[])].sort()).toEqual([...LOCAL_ADMINISTRATION].sort());

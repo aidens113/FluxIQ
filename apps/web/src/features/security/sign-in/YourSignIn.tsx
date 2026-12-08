@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useProgramApi } from "../../programs/program-api";
-import type { CurrentUser } from "../../programs/types";
+import { useProgramApi } from "../../engine-requests";
+import type { CurrentUser } from "../../engine-requests";
 import { ChangePasswordDialog } from "./change-password";
 import { identityCall, type IdentityPost } from "./identity-call";
 import { OwnSignInNameCase } from "./OwnSignInNameCase";

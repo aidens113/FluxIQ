@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ProductionRun, ProductionRunnerSnapshotResponse } from "fluxiq/production-runner";
-import { useProgramApi } from "../../../programs/program-api";
+import { useProgramApi } from "../../../engine-requests";
 import { validateProductionSnapshot } from "../operational/payloads";
-import { DataTable, EmptyState, Field, KeyValue, LoadingState, Panel, Segmented, StatusBadge, StatusText, SummaryStrip, VisualAlert } from "../../../programs/shared-ui";
-import { digits, formatTime } from "../../../programs/format";
+import { DataTable, EmptyState, Field, KeyValue, LoadingState, Panel, Segmented, StatusBadge, StatusText, SummaryStrip, VisualAlert } from "../../../panel-kit";
+import { digits, formatTime } from "../../../panel-kit";
 import { flattenRunLogs, type ProductionLogRow } from "./run-logs";
-import { useOperationLock } from "../../../programs/use-operation-lock";
+import { useOperationLock } from "../../../panel-kit";
 import { OperationalFreshness, useOperationalSnapshot } from "../operational/refresh";
 
 import { prepareProductionParameters, ProductionParameterFields } from "./parameters";

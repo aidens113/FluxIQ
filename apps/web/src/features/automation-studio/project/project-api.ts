@@ -1,4 +1,4 @@
-import type { ApiResponse, JsonObject, ProgramApiRequestOptions } from "../../programs/program-api";
+import type { ApiResponse, JsonObject, ProgramApiRequestOptions } from "../../engine-requests";
 
 export type AutomationProjectApi = {
   get<T>(endpoint: string, options?: ProgramApiRequestOptions): Promise<ApiResponse<T>>;

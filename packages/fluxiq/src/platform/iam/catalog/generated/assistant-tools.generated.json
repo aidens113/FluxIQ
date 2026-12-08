@@ -3357,22 +3357,6 @@
       }
     },
     {
-      "name": "compute-control__snapshot",
-      "programId": "compute-control",
-      "endpoint": "snapshot",
-      "summary": "Lists the connected hosts, the commands waiting for them and the leases they hold.",
-      "phrases": [
-        "show connected hosts",
-        "which hosts are connected"
-      ],
-      "consequence": "read",
-      "contextArgs": {},
-      "inputSchema": {
-        "type": "object",
-        "properties": {}
-      }
-    },
-    {
       "name": "database-manager__snapshot",
       "programId": "database-manager",
       "endpoint": "snapshot",
@@ -4497,48 +4481,6 @@
       "programId": "background-tasks",
       "endpoint": "set-enabled",
       "reason": "An operator switches a background task on or off; a person does not ask for that in words."
-    },
-    {
-      "name": "compute-control__acquire-lease",
-      "programId": "compute-control",
-      "endpoint": "acquire-lease",
-      "reason": "A client process takes a lease on a host; a person does not ask for that in words."
-    },
-    {
-      "name": "compute-control__command",
-      "programId": "compute-control",
-      "endpoint": "command",
-      "reason": "An operator queues a command for a host; a person does not ask for that in words."
-    },
-    {
-      "name": "compute-control__complete-command",
-      "programId": "compute-control",
-      "endpoint": "complete-command",
-      "reason": "A host reports a command's result; only a client process calls this."
-    },
-    {
-      "name": "compute-control__heartbeat",
-      "programId": "compute-control",
-      "endpoint": "heartbeat",
-      "reason": "A host reports that it is alive; only a client process calls this."
-    },
-    {
-      "name": "compute-control__poll-commands",
-      "programId": "compute-control",
-      "endpoint": "poll-commands",
-      "reason": "A host asks for its waiting commands; only a client process calls this."
-    },
-    {
-      "name": "compute-control__register-node",
-      "programId": "compute-control",
-      "endpoint": "register-node",
-      "reason": "A host announces itself to the engine; only a client process calls this."
-    },
-    {
-      "name": "compute-control__release-lease",
-      "programId": "compute-control",
-      "endpoint": "release-lease",
-      "reason": "A client process gives a host lease back; a person does not ask for that in words."
     },
     {
       "name": "database-manager__authorize-store",

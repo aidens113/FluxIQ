@@ -1,4 +1,5 @@
 import { IAM_ADMINISTRATOR_ACCESS } from "./administrator-access.ts";
+import { IAM_BILLING_ADMIN } from "./billing-admin.ts";
 import { IAM_CONNECTED_SESSION } from "./connected-session.ts";
 import { IAM_OWNER_FULL_ACCESS } from "./owner-full-access.ts";
 import type { IamPredefinedPolicyDefinition } from "./predefined-policy-definition.ts";
@@ -15,5 +16,6 @@ export const IAM_PREDEFINED_POLICY_DEFINITIONS: readonly IamPredefinedPolicyDefi
   IAM_USER_ACCESS,
   IAM_CONNECTED_SESSION,
   IAM_PROVISIONER,
-  IAM_SERVICE_GUARDRAIL
+  IAM_SERVICE_GUARDRAIL,
+  IAM_BILLING_ADMIN
 ]);

@@ -54,5 +54,12 @@ export const FRN_SERVICE_SHAPES: Readonly<Record<IamService, FrnServiceShape>> =
   gateway: { workspace: "required", types: ["browser"] },
   iam: { workspace: "optional", types: ["user", "group", "role", "policy", "service-identity"], platformTypes: ["policy", "service-identity"] },
   ops: { workspace: "optional", types: ["program"] },
-  platform: { workspace: "none", types: ["account", "workspace"] }
+  platform: { workspace: "none", types: ["account", "workspace"] },
+  environments: { workspace: "required", types: ["environment"] },
+  commerce: { workspace: "required", types: ["plan"] },
+  data: { workspace: "required", types: ["connection", "dataset", "run", "export"] },
+  // Compute hosts and pools exist at install level (empty workspace segment: the operator's server file or an
+  // install administrator) and in a workspace (bring your own compute). `install/<id>` is the install itself,
+  // which an action on no specific host or pool evaluates against.
+  compute: { workspace: "optional", types: ["install", "pool", "host", "cloud-account"] }
 });

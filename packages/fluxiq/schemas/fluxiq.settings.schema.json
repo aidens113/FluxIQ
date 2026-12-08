@@ -765,6 +765,44 @@
               }
             }
           }
+        },
+        "panel": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "preset": {
+              "description": "Which screens and Settings tools the panel shows: full, data-collection or task-automation. It hides only; what a person may do is still decided by their access.",
+              "default": "full",
+              "enum": [
+                "full",
+                "data-collection",
+                "task-automation"
+              ]
+            },
+            "brand": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "description": "The product name the panel shows. Default: the registered product's name, else FluxIQ.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "logo": {
+                  "description": "The logo the panel shows: an https address, or a path on the panel's own origin. Default: the registered product's logo, else FluxIQ's mark.",
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^(https:\\/\\/[^\\s\\\\]+|\\/(?![/\\\\])[^\\s\\\\]*)$"
+                },
+                "accent": {
+                  "description": "The accent colour of buttons and links, as a six-digit hex colour that reads clearly on the panel's white surfaces. Default: the registered product's accent, else FluxIQ's blue.",
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^#[0-9a-fA-F]{6}$"
+                }
+              }
+            }
+          }
         }
       }
     }

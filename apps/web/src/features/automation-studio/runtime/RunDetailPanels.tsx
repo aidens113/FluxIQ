@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { DataTable, StatusBadge } from "../../programs/shared-ui";
+import { DataTable, StatusBadge } from "../../panel-kit";
 import { ChevronRight, X } from "lucide-react";
 import {
   runtimeAttemptsForRunDetail,

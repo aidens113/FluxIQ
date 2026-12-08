@@ -7,8 +7,8 @@ import { SignOutButton } from "../SignOutButton";
 // The signed-in person's own sign-in, in plain words: name, Change password,
 // two-step sign-in and Sign out, with no PIN and no vault row.
 const fixture = vi.hoisted(() => ({ post: vi.fn() }));
-vi.mock("../../../programs/program-api", () => ({ useProgramApi: () => ({ get: vi.fn(), post: (...args: unknown[]) => fixture.post(...args) }) }));
-vi.mock("../../../programs/shared-ui", async (original) => ({
+vi.mock("../../../engine-requests/api", () => ({ useProgramApi: () => ({ get: vi.fn(), post: (...args: unknown[]) => fixture.post(...args) }) }));
+vi.mock("../../../panel-kit", async (original) => ({
   ...await original<object>(),
   Modal: (props: any) => <section data-modal={props.title} data-description={props.description}>{props.children}</section>
 }));

@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  AUTOMATION_STUDIO_BROWSER_BLOCKED_LEGACY_ENDPOINTS,
   AUTOMATION_STUDIO_FULL_DOCUMENT_ENDPOINTS,
-  assertAutomationStudioBrowserEndpointAllowed,
   automationStudioLazyPreloadPlan,
   automationStudioRequestIsOrdinary,
   automationStudioUiRequest
 } from "../data-request-policy";
+import { AUTOMATION_STUDIO_BROWSER_BLOCKED_LEGACY_ENDPOINTS, assertAutomationStudioBrowserEndpointAllowed } from "../../engine-requests";
 import { automationStudioProjectOpenRequests, automationStudioRuntimeSummaryRequests } from "../model/live-helpers";
 
 describe("Automation Studio ordinary request policy", () => {

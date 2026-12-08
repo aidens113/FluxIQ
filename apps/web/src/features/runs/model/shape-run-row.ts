@@ -1,4 +1,4 @@
-import { asRecord, numberOf, shapeRun } from "../../home/model";
+import { asRecord, numberOf, shapeRun, textOf } from "../../home/model";
 import { readRunExtras } from "./read-run-extras";
 import type { RunRow } from "./types";
 
@@ -8,5 +8,6 @@ export function shapeRunRow(raw: unknown, flowNames: ReadonlyMap<string, string>
   if (!base) return undefined;
   const row = asRecord(raw);
   const steps = numberOf(row?.actionAttemptCount);
-  return { ...base, ...(steps !== undefined ? { steps } : {}), ...readRunExtras(row?.metadata) };
+  const environmentId = textOf(row?.environmentId);
+  return { ...base, ...(steps !== undefined ? { steps } : {}), ...(environmentId ? { environmentId } : {}), ...readRunExtras(row?.metadata) };
 }

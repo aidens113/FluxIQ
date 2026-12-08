@@ -420,10 +420,37 @@ The image also sets `HOSTNAME=0.0.0.0`, `PORT=3000` and
 ## Customise The Panel
 
 One deployment can show the panel customised for one use case: a brand and a
-preset of screens. Both are read on the server, so there is no flash.
+preset of screens. Both are read on the server, so there is no flash. Both are
+settings, resolved in the usual order, lowest first: Core's default, the
+settings file (`fluxiq.settings.json`, global values), the panel's workspace
+(Settings, Branding, for an administrator). A client, a FluxNode or a run never
+sets them.
 
-**Branding** comes from the product manifest a host module registers
-(`FLUXIQ_HOST_MODULE`, `registerFluxIQPlatform(platform).setProduct(...)`):
+```json
+{
+  "version": 1,
+  "settings": {
+    "panel": {
+      "preset": "task-automation",
+      "brand": { "name": "Acme Data", "logo": "https://cdn.example.org/acme.svg", "accent": "#0b5cad" }
+    }
+  }
+}
+```
+
+`panel.brand.name` is the product name; `panel.brand.logo`
+is an https address or a path on the panel's own origin that starts with a
+single `/` (any other kind of address is refused); `panel.brand.accent` is a
+six-digit hex colour that passes the contrast check on the panel's white
+surfaces (a colour that is too light is refused with the contrast it has). The
+file is checked when the server starts, and the panel checks the workspace's
+values as they are saved, with the same plain messages. Settings, Branding
+shows the value in use for each and whether the default, the file or the
+workspace set it. The old `FLUXIQ_PANEL_PRESET` variable is gone.
+
+**Branding** also comes from the product manifest a host module registers
+(`FLUXIQ_HOST_MODULE`, `registerFluxIQPlatform(platform).setProduct(...)`),
+which the settings above are laid over, value by value:
 `name`, `shortName`, `assets.logo` (the mark, served at
 `/product/assets/<name>` from the module's assets directory), `assets.favicon`
 and `brand.light` (`primary`, `primaryHover`, `focus`). The panel maps the
@@ -433,8 +460,8 @@ the contrast check refuses the manifest at startup. With no product the panel
 is stock FluxIQ: the name "FluxIQ" and the FluxIQ mark (`/fluxiq-mark.svg`).
 
 **Presets** choose the screens and Settings tools a deployment lists, set with
-`panel.preset` in the settings file (default `full`; an unknown name stops
-the panel with an error that lists the choices).
+`panel.preset` (default `full`; the file and the panel refuse an unknown name
+with a message that lists the choices).
 
 | Preset | Screens | Settings tools |
 | --- | --- | --- |
@@ -443,8 +470,11 @@ the panel with an error that lists the choices).
 | `task-automation` | Home, Flows, Runs, Security, Settings | Background Tasks, Production Runner, Docs, Runtime |
 
 Home, Security and Settings are in every preset, so an administrator can always
-reach sign-in, keys and settings. A hidden screen or tool is not only unlinked:
-its route answers not found. A preset only hides; it grants nothing, and
+reach sign-in, keys and settings. Branding and Compute, the Settings tools
+about the panel itself, are in every preset. A hidden screen or tool is not only
+unlinked: its route answers not found. The request filter that answers early
+reads the settings file's preset only (it cannot reach a workspace's storage);
+the shell, the Settings list and each page apply the workspace's value as well. A preset only hides; it grants nothing, and
 permissions (IAM) are checked on every request as before.
 
 ## Secrets

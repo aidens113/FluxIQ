@@ -14,7 +14,7 @@ import { workspaceIam } from "../iam-options";
 
 const WORKSPACE = "workspace-main";
 const WEAK_KDF = { testOnlyWeakParameters: { N: 2 ** 10, r: 8, p: 1, keyLength: 32 } as const };
-const ADMIN: ProgramApiActor = { sessionId: "session-admin", userId: "admin.one", roleId: "admin", permissions: ["programs.read", "programs.write", "flows.write", "runtime.control", "compute.control", "identity.manage", "data.manage", "secrets.manage"], channel: "panel" };
+const ADMIN: ProgramApiActor = { sessionId: "session-admin", userId: "admin.one", roleId: "admin", permissions: ["programs.read", "programs.write", "flows.write", "runtime.control", "identity.manage", "data.manage", "secrets.manage"], channel: "panel" };
 const VIEWER: ProgramApiActor = { sessionId: "session-viewer", userId: "viewer.one", roleId: "viewer", permissions: ["programs.read"], channel: "panel" };
 const NOBODY: ProgramApiActor = { sessionId: "session-nobody", userId: "nobody.one", roleId: "nobody", permissions: [], channel: "panel" };
 

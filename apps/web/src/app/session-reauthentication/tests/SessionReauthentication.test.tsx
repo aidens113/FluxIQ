@@ -4,20 +4,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GlobalTopbar } from "../../AuthShell";
 import { SessionReauthentication } from "..";
 import RootLayout from "../../layout";
-import { useProgramApi } from "../../../features/programs/program-api";
-import { hasPendingProgramAuthentication, requestProgramAuthentication, resolveProgramAuthentication } from "../../../features/programs/program-auth-recovery";
+import { useProgramApi } from "../../../features/engine-requests";
+import { hasPendingProgramAuthentication, requestProgramAuthentication, resolveProgramAuthentication } from "../../../features/engine-requests";
 import { SESSION_RESTORED_EVENT } from "../../../features/panel-changes";
 
 const auth = vi.hoisted(() => ({ current: vi.fn() }));
 vi.mock("../../../lib/auth", () => ({ currentFluxIQUser: auth.current }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
+vi.mock("../../../lib/workspaces", () => ({ workspaceFluxIQ: async () => null }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", async () => {
   const react = await import("react");
   return { default: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => react.createElement("a", props, children) };
 });
 vi.mock("../../GlobalClientGatewayPairing", () => ({ GlobalClientGatewayPairing: () => null }));
-vi.mock("../../../features/programs/shared-ui", async () => {
-  const real = await vi.importActual<typeof import("../../../features/programs/shared-ui")>("../../../features/programs/shared-ui");
+vi.mock("../../../features/panel-kit", async () => {
+  const real = await vi.importActual<typeof import("../../../features/panel-kit")>("../../../features/panel-kit");
   const react = await import("react");
   return { ...real, Modal: (props: { children: React.ReactNode; title: string }) => react.createElement("section", { role: "dialog", "aria-label": props.title }, props.children) };
 });

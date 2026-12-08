@@ -33,7 +33,15 @@ const CARRIED_ON = "This task was cut off earlier and has been carried on. Nothi
 /** The note for a round: what the keep-going table said of the last one (`base`), and what the attempt holds. Nothing where there is nothing to tell. */
 export function automationStudioAnswerFirstRoundNote(run: AutomationStudioAnswerFirstAttemptRun, base: JsonObject | undefined): JsonObject | undefined {
   const told = broughtWith(run);
-  if (base === undefined && Object.keys(told).length === 0 && run.record.acts().length === 0) return undefined;
+  const offlineFallback = run.offlineFailedDraft !== undefined && base?.offlineCheck === undefined
+    ? {
+      offlineCheck: {
+        said: run.offlineFailedDraft.said ?? `The offline check failed on ${run.offlineFailedDraft.failingSummary}. Edit the draft to fix the failing step and verify with core.run_offline before calling complete (calling complete on the unchanged draft is refused as answer_first.offline_failed_unchanged).`,
+        ...(run.offlineFailedDraft.failures?.length ? { failingSteps: [...run.offlineFailedDraft.failures] } : {})
+      }
+    }
+    : undefined;
+  if (base === undefined && Object.keys(told).length === 0 && run.record.acts().length === 0 && offlineFallback === undefined) return undefined;
   const rows = run.result.rows();
   const handles = typeof run.result.rowHandles === "function" ? run.result.rowHandles() : undefined;
   const activeDeclaration = typeof run.result.processingDeclaration === "function" ? run.result.processingDeclaration() : undefined;
@@ -49,6 +57,7 @@ export function automationStudioAnswerFirstRoundNote(run: AutomationStudioAnswer
   } : undefined;
   const refused = run.completion.state.refused;
   return {
+    ...offlineFallback,
     ...base,
     ...told,
     acts: run.record.forModel(),

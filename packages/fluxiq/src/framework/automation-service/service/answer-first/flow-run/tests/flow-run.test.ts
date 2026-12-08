@@ -173,9 +173,14 @@ describe("a saved Flow's run", () => {
   it("runs the saved steps on the engine with no model, and says what each step did", async () => {
     const fixture = await flowRunFixture({}, cleanups);
     const outcome = await ran(fixture);
+    // Each step carries its action and its saved target, and a step with no label of its own is named by them (t1172):
+    // the attempt's note names the step that failed, not only its position.
     expect(outcome).toEqual({
       kind: "ran", reachedEnd: true,
-      steps: [{ position: 1, label: "the list of loans", ran: "passed" }, { position: 2, ran: "passed" }]
+      steps: [
+        { position: 1, label: "the list of loans", actionId: READ_LOANS, target: "the list of loans", ran: "passed" },
+        { position: 2, label: `${RENEW_LOAN} (Renew)`, actionId: RENEW_LOAN, target: "Renew", ran: "passed" }
+      ]
     });
     expect(fixture.target.library.renewals).toEqual({ "Atlas of Rivers": 1, "Birds of the Coast": 1, Clockmaking: 1 });
     expect(fixture.counts).toEqual({ liveSteps: 4, arrived: true });
@@ -245,8 +250,11 @@ describe("a saved Flow's run", () => {
     const outcome = await ran(fixture);
     expect(outcome).toEqual({
       kind: "ran", reachedEnd: false,
-      steps: [{ position: 1, label: "the list of loans", ran: "failed", happened: "The step's control was not found on the page." }, { position: 2, ran: "not_reached" }],
-      failing: { position: 1, label: "the list of loans", happened: "The step's control was not found on the page.", code: "library.list_not_on_page" }
+      steps: [
+        { position: 1, label: "the list of loans", actionId: READ_LOANS, target: "the list of loans", ran: "failed", happened: "The step's control was not found on the page." },
+        { position: 2, label: `${RENEW_LOAN} (Renew)`, actionId: RENEW_LOAN, target: "Renew", ran: "not_reached" }
+      ],
+      failing: { position: 1, label: "the list of loans", actionId: READ_LOANS, target: "the list of loans", happened: "The step's control was not found on the page.", code: "library.list_not_on_page" }
     });
     expect(JSON.stringify(outcome)).not.toContain("Elm Street");
     expect(fixture.target.presses).toEqual([]);
@@ -332,8 +340,12 @@ describe("what a run does not end", () => {
     const outcome = await ran(fixture, [savedStep(1, READ_LOANS, { recordOutput: LOANS_OUTPUT }), savedStep(2, RENEW_CARD, {}, { consequences: ["modify_existing"] }), savedStep(3, READ_LOANS, { recordOutput: LOANS_OUTPUT })]);
     expect(outcome).toEqual({
       kind: "ran", reachedEnd: false,
-      steps: [{ position: 1, ran: "passed" }, { position: 2, ran: "failed", happened: "The run reached the time this Flow is allowed and stopped here." }, { position: 3, ran: "not_reached" }],
-      failing: { position: 2, happened: "The run reached the time this Flow is allowed and stopped here.", code: "candidate.execution_incomplete" }
+      steps: [
+        { position: 1, label: READ_LOANS, actionId: READ_LOANS, ran: "passed" },
+        { position: 2, label: RENEW_CARD, actionId: RENEW_CARD, ran: "failed", happened: "The run reached the time this Flow is allowed and stopped here." },
+        { position: 3, label: READ_LOANS, actionId: READ_LOANS, ran: "not_reached" }
+      ],
+      failing: { position: 2, label: RENEW_CARD, actionId: RENEW_CARD, happened: "The run reached the time this Flow is allowed and stopped here.", code: "candidate.execution_incomplete" }
     });
     expect(fixture.counts.arrived).toBe(true);
     // The press the deadline overtook is on the record as may have landed: it is looked at first, and never repeated blind.
@@ -361,8 +373,11 @@ describe("what a run does not end", () => {
     const outcome = await ran(fixture);
     expect(outcome).toEqual({
       kind: "ran", reachedEnd: false,
-      steps: [{ position: 1, label: "the list of loans", ran: "failed", happened: "The saved Flow could not be started, so nothing was done." }, { position: 2, ran: "not_reached" }],
-      failing: { position: 1, label: "the list of loans", happened: "The saved Flow could not be started, so nothing was done.", code: "answer_first.flow_run_threw" }
+      steps: [
+        { position: 1, label: "the list of loans", actionId: READ_LOANS, target: "the list of loans", ran: "failed", happened: "The saved Flow could not be started, so nothing was done." },
+        { position: 2, label: `${RENEW_LOAN} (Renew)`, actionId: RENEW_LOAN, target: "Renew", ran: "not_reached" }
+      ],
+      failing: { position: 1, label: "the list of loans", actionId: READ_LOANS, target: "the list of loans", happened: "The saved Flow could not be started, so nothing was done.", code: "answer_first.flow_run_threw" }
     });
     expect(fixture.counts.arrived).toBe(false);
   });

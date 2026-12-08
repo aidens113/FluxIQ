@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProductionRunnerLive } from "../ProductionRunnerLive";
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
-vi.mock("../../../../programs/program-api", () => ({ useProgramApi: () => api }));
+vi.mock("../../../../engine-requests/api", () => ({ useProgramApi: () => api }));
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 const target = (type: string, id: string, value = 2) => ({

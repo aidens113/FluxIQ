@@ -8,8 +8,8 @@ import { IdentityAccessLive } from "../IdentityAccessLive";
 // three, so the page offers none of them and says "Managed under Access" with a
 // link to the Access section. A person without an account keeps every control.
 const fixture = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn() } }));
-vi.mock("../../../programs/program-api", () => ({ useProgramApi: () => fixture.api }));
-vi.mock("../../../programs/shared-ui", async (original) => ({ ...await original<object>(),
+vi.mock("../../../engine-requests/api", () => ({ useProgramApi: () => fixture.api }));
+vi.mock("../../../panel-kit", async (original) => ({ ...await original<object>(),
   Modal: (props: any) => <section data-modal={props.title}>{props.children}</section>,
   Menu: (props: any) => <div data-menu={props.label}>{props.options.map((option: any) => <button disabled={option.disabled} key={option.id} onClick={option.onSelect}>{option.label}</button>)}</div>
 }));

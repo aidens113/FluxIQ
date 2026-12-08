@@ -2,7 +2,7 @@ import { createModelKeyCard, defaultModelKeyProviders, modelAccessWords } from "
 import { fake, withFakeDocument } from "@fluxiq/ui-components/testing";
 import { describe, expect, it, vi } from "vitest";
 import type { ProgramCommandTransport } from "../../../automation-studio/data/program-transport";
-import type { ApiResponse } from "../../../programs/program-api";
+import type { ApiResponse } from "../../../engine-requests";
 import { PanelChangeConnection, type PanelChangeEventStream, type PanelChangeEventType } from "../../../panel-changes";
 import { createPanelModelKeysPort } from "../create-panel-model-keys-port";
 

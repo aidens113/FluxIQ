@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { DataTable, StatusBadge } from "../../programs/shared-ui";
+import { DataTable, StatusBadge } from "../../panel-kit";
 import { adaptationReviewActions, adaptationReviewCopy, type AdaptationReviewAction } from "./adaptation-model";
 import type { AdaptationCommands } from "./adaptation-host";
 import { flowChangeDiffMode, flowChangeDiffRows, type ChangeDiffMeasures, type ChangeDiffRow, type ChangeDiffStep, type ChangeDiffTopology } from "./change-diff";

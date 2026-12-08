@@ -237,8 +237,18 @@ the model is never shown. A weighted flag or counter that changes therefore give
 id, so an environment that wants continuity across such changes declares `compare` for it or gives
 it no weight.
 
-**Retirement.** An id whose node is gone from the newest view is retired for the rest of the run.
-It is never given to another node, and a call that names it is refused as gone.
+**Retirement.** An id whose node is gone from the newest view is retired, and a call that names it
+is refused as gone (`environment.node.gone`). Retirement lasts only while the node is away. An id
+is minted from the node's key, so when a node comes back that the environment's own data cannot
+tell from the one that left (the same key, and nothing that tells the two apart as described under
+"When an id is kept"), it gets the same id back and the id is current again. A screen that is left
+and later revisited, as a single-page app does, therefore shows the model the ids it saw there
+before (wave 9, t1180: `identity/ids/ids.ts`, `evidence/run-views/ids.ts`). A retired id is never
+given to a node that is told apart from the one that held it, or that has another key: that node's
+id is minted longer instead. An id is cut to the shortest length that no node of the current view
+and no such blocked retired id already holds, so ids do not grow with every revisit. After the
+host restarts, the ids given out before the restart whose nodes were not in the last view stay
+blocked whole, because their nodes' attributes were not kept and cannot be compared.
 
 **An id names only the node it was shown on.** When a call names an id, its node must still read as
 it did when shown: every attribute the model was shown, as the model read it, must be unchanged, and

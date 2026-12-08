@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import type { NodeStateViewModel } from "./model/types";
-import { ClipboardButton } from "../../programs/components";
+import { ClipboardButton } from "../../panel-kit";
 
 export function StateRawPanel(props: { model: NodeStateViewModel }) {
   const [expanded, setExpanded] = useState(false);

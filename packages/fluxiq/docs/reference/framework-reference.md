@@ -18,7 +18,6 @@ Regenerate it with `pnpm docs:reference`; CI verifies freshness with `pnpm docs:
 
 | Name | Kind | Source | Summary |
 | --- | --- | --- | --- |
-| `AcquireComputeLeaseRequest` | Type | `packages/fluxiq/src/programs/compute-control/api/contracts.ts` | - |
 | `ACTIVITY_ACTION_CONTROL_NOUNS` | Object | `packages/fluxiq/src/ui/activity-action/control-nouns.ts` | Every noun `activityActionControlNoun` says, for a card to read a sentence that names a control by one ("Clicking a button") back (`./action-of.ts`). |
 | `ACTIVITY_ACTION_ICONS` | Object | `packages/fluxiq/src/ui/activity-action/icons.ts` | The icon each action kind's card shows: a lucide icon name (Core's icon set, `lucide-react`), in kebab case. A client maps the name to its own component. |
 | `ACTIVITY_ACTION_NAMES` | Object | `packages/fluxiq/src/ui/activity-action/names.ts` | The short label each action kind's card carries beside its icon. |
@@ -434,25 +433,10 @@ Regenerate it with `pnpm docs:reference`; CI verifies freshness with `pnpm docs:
 | `ClientGatewayUnknownPayload` | Type | `packages/contracts/src/client-gateway/message/unknown-payload.ts` | - |
 | `Clock` | Type | `packages/fluxiq/src/core/index.ts` | - |
 | `cloneClientGatewayTraceJson` | Value | `packages/fluxiq/src/client-gateway/trace/clone-json.ts` | - |
-| `CompleteComputeCommandRequest` | Type | `packages/fluxiq/src/programs/compute-control/api/contracts.ts` | - |
 | `ComponentDefinition` | Type | `packages/fluxiq/src/components/index.ts` | - |
 | `ComponentParamSpec` | Type | `packages/fluxiq/src/components/index.ts` | - |
 | `ComponentRegistry` | Class | `packages/fluxiq/src/components/index.ts` | - |
 | `ComponentSpec` | Type | `packages/fluxiq/src/components/index.ts` | - |
-| `COMPUTE_CONTROL_ENDPOINTS` | Object | `packages/fluxiq/src/programs/compute-control/api/contracts.ts` | - |
-| `COMPUTE_CONTROL_PROGRAM` | Object | `packages/fluxiq/src/programs/compute-control/metadata.ts` | - |
-| `ComputeCommand` | Type | `packages/fluxiq/src/programs/compute-control/types.ts` | - |
-| `ComputeControlCommandRequest` | Type | `packages/fluxiq/src/programs/compute-control/api/contracts.ts` | - |
-| `ComputeControlPanel` | Type | `packages/fluxiq/src/programs/compute-control/ui/contracts.ts` | - |
-| `ComputeControlService` | Class | `packages/fluxiq/src/programs/compute-control/runtime/service.ts` | - |
-| `ComputeControlSnapshot` | Type | `packages/fluxiq/src/programs/compute-control/types.ts` | - |
-| `ComputeControlSnapshotResponse` | Type | `packages/fluxiq/src/programs/compute-control/api/contracts.ts` | - |
-| `ComputeControlStore` | Type | `packages/fluxiq/src/programs/compute-control/storage/contracts.ts` | - |
-| `ComputeControlViewState` | Type | `packages/fluxiq/src/programs/compute-control/ui/contracts.ts` | - |
-| `ComputeHeartbeatRequest` | Type | `packages/fluxiq/src/programs/compute-control/api/contracts.ts` | - |
-| `ComputeLease` | Type | `packages/fluxiq/src/programs/compute-control/types.ts` | - |
-| `ComputeNode` | Type | `packages/fluxiq/src/programs/compute-control/types.ts` | - |
-| `ComputeStatus` | Type | `packages/fluxiq/src/programs/compute-control/types.ts` | - |
 | `ControlBackgroundTaskRequest` | Type | `packages/fluxiq/src/programs/background-tasks/api/contracts.ts` | - |
 | `CoreRuntimeBuildIdentity` | Type | `packages/fluxiq/src/runtime/build-identity/types.ts` | Build-time artifact hashes; the reader payload slot alone is normalized. |
 | `createClientGatewayTraceReplayGateway` | Value | `packages/fluxiq/src/client-gateway/trace-replay/walk/gateway.ts` | - |
@@ -725,7 +709,6 @@ Regenerate it with `pnpm docs:reference`; CI verifies freshness with `pnpm docs:
 | `pathSize` | Value | `packages/fluxiq/src/framework/storage-layout.ts` | - |
 | `Permission` | Type | `packages/fluxiq/src/programs/identity-access/types.ts` | - |
 | `personFacingTextFaults` | Value | `packages/fluxiq/src/ui/person-facing/text-faults.ts` | - |
-| `PollComputeCommandsRequest` | Type | `packages/fluxiq/src/programs/compute-control/api/contracts.ts` | - |
 | `PRODUCTION_RUNNER_ENDPOINTS` | Object | `packages/fluxiq/src/programs/production-runner/api/contracts.ts` | - |
 | `PRODUCTION_RUNNER_PROGRAM` | Object | `packages/fluxiq/src/programs/production-runner/metadata.ts` | - |
 | `ProductionRun` | Type | `packages/fluxiq/src/programs/production-runner/types.ts` | - |
@@ -783,8 +766,6 @@ Regenerate it with `pnpm docs:reference`; CI verifies freshness with `pnpm docs:
 | `registerAutomationStudioApi` | Value | `packages/fluxiq/src/programs/automation-studio/api/handlers/register.ts` | - |
 | `registerBackgroundTasksApi` | Value | `packages/fluxiq/src/programs/background-tasks/api/handlers.ts` | - |
 | `registerBasicComponents` | Value | `packages/fluxiq/src/components/index.ts` | - |
-| `registerComputeControlApi` | Value | `packages/fluxiq/src/programs/compute-control/api/handlers.ts` | - |
-| `RegisterComputeNodeRequest` | Type | `packages/fluxiq/src/programs/compute-control/api/contracts.ts` | - |
 | `registerDatabaseManagerApi` | Value | `packages/fluxiq/src/programs/database-manager/api/handlers.ts` | - |
 | `registerDeploymentSyncApi` | Value | `packages/fluxiq/src/programs/deployment-sync/api/handlers.ts` | - |
 | `registerDocsApi` | Value | `packages/fluxiq/src/programs/docs/api/handlers.ts` | - |
@@ -796,7 +777,6 @@ Regenerate it with `pnpm docs:reference`; CI verifies freshness with `pnpm docs:
 | `RegisterProductionTargetRequest` | Type | `packages/fluxiq/src/programs/production-runner/api/contracts.ts` | - |
 | `registerRuntimeApi` | Value | `packages/fluxiq/src/programs/runtime-control/api/handlers.ts` | - |
 | `registerSecretKeysApi` | Value | `packages/fluxiq/src/programs/secret-keys/api/handlers.ts` | - |
-| `ReleaseComputeLeaseRequest` | Type | `packages/fluxiq/src/programs/compute-control/api/contracts.ts` | - |
 | `removeFluxIQWorkspaceRoot` | Value | `packages/fluxiq/src/framework/layout-v3/remove-workspace-root.ts` | - |
 | `RemoveModelKeyRequest` | Type | `packages/fluxiq/src/programs/secret-keys/api/contracts.ts` | `remove-model-key`: removes the key the caller's chats use, which must be the caller's own. |
 | `ReplaceModelKeyRequest` | Type | `packages/fluxiq/src/programs/secret-keys/api/contracts.ts` | `replace-model-key`: a new value for the key the caller's chats use, which must be the caller's own. |

@@ -14,7 +14,7 @@ const UNAUTHENTICATED = ["auth", "discovery"];
 // The payment provider's webhook proves itself by the provider's signature over the raw body.
 // The operations monitor proves itself by a bearer token from FLUXIQ_MONITORING_TOKEN_FILE; without the file the route answers 404.
 const PUBLIC_PROOF_ROUTES = new Set(["GET /api/monitoring", "POST /api/keys/session", "POST /api/connect/token", "POST /api/connect/revoke", "POST /api/client-gateway/forget-pairing", "POST /api/platform/v1/commerce/webhook"]);
-const PERMISSIONS = new Set(["programs.read", "programs.write", "flows.write", "runtime.control", "compute.control", "identity.manage", "data.manage", "secrets.manage", "none"]);
+const PERMISSIONS = new Set(["programs.read", "programs.write", "flows.write", "runtime.control", "identity.manage", "data.manage", "secrets.manage", "none"]);
 
 function routeFiles(directory: string, found: string[] = []): string[] {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {

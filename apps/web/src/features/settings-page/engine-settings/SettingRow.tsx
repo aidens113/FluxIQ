@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "../../panel-kit";
 import { useEffect, useState } from "react";
 import { formatControlDraft, parseControlDraft, settingControlSpec } from "./control-spec";
 import { settingFileNote, settingLayerLabel, settingValueText } from "./format-setting";
@@ -100,13 +101,13 @@ export function SettingRow({ item, activeLayer, onSave, onProblem }: Props) {
                   onChange={(event) => setDraft(event.target.value)}
                 />
               )}
-              <button type="button" className="button" onClick={() => void submitDraft()}>Save</button>
+              <Button onClick={() => void submitDraft()}>Save</Button>
             </div>
           )}
           {hasOwnOverride ? (
-            <button type="button" className="button" onClick={() => void onSave(item.key, null)}>
+            <Button onClick={() => void onSave(item.key, null)}>
               {activeLayer === "project" ? "Clear project override" : "Clear override"}
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : null}

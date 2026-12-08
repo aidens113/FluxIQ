@@ -3,7 +3,7 @@
 import { Blocks, CheckCircle2, Eye, EyeOff, KeyRound, LogOut, Settings, ShieldCheck, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { Breadcrumb, Button, Field, IconButton, InlineNotice, Menu, type AlertTone, type BreadcrumbItem } from "../features/programs/shared-ui";
+import { Breadcrumb, Button, Field, IconButton, InlineNotice, Menu, type AlertTone, type BreadcrumbItem } from "../features/panel-kit";
 import { sanitizeAsciiDigits } from "../lib/input-sanitizers";
 import { CREDENTIAL_SETUP_PENDING_COOKIE, replacementPasswordError } from "./api/auth/credential-setup-rules";
 import { signedOutPath } from "../features/panel-shell/account";

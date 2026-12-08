@@ -1,5 +1,5 @@
 import type { Edge, EdgeChange, Node, NodeChange } from "@xyflow/react";
-import type { JsonObject } from "../../programs/program-api";
+import type { JsonObject } from "../../engine-requests";
 import type { AutomationEditorNodeSpec, AutomationFlowNodeData } from "./node-types";
 
 export const automationNodeEditorConnectionRadius = 72;

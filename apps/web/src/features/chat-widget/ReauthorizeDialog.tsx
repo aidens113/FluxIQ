@@ -8,7 +8,7 @@
 
 import { useState } from "react";
 import type { ChatReauthorizeRequest } from "@fluxiq/ui-components";
-import { AuthorizationDialog, type AuthorizationCredentials } from "../programs/components";
+import { AuthorizationDialog, type AuthorizationCredentials } from "../panel-kit";
 
 const EMPTY_CREDENTIALS: AuthorizationCredentials = { password: "", pin: "", totp: "" };
 

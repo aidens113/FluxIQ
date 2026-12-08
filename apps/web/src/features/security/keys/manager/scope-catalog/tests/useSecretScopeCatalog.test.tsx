@@ -2,7 +2,7 @@ import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { useSecretScopeCatalog } from "../useSecretScopeCatalog";
-import type { useProgramApi } from "../../../../../programs/program-api";
+import type { useProgramApi } from "../../../../../engine-requests";
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 let view: ReactTestRenderer, current!: ReturnType<typeof useSecretScopeCatalog>, owner = true;
 const isOwner = () => owner;

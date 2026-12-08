@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FluxIQRuntimeSnapshot } from "fluxiq/runtime";
-import { EmptyState, LoadingState, Panel, SummaryStrip, VisualAlert } from "../../../programs/components";
-import { useProgramApi } from "../../../programs/program-api";
-import { reconcileVisibleSelection } from "../../../programs/selection";
+import { EmptyState, LoadingState, Panel, SummaryStrip, VisualAlert } from "../../../panel-kit";
+import { useProgramApi } from "../../../engine-requests";
+import { reconcileVisibleSelection } from "../../../panel-kit";
 import { projectRuntimeSnapshot, RuntimeInventory, RuntimeRunDetail } from ".";
 import "./runtime.css";
 

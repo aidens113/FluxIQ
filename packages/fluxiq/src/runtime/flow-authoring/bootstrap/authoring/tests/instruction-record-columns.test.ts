@@ -18,6 +18,7 @@ import { automationStudioFlowBootstrapRecordOutputIssues } from "../../plan/inde
 import { webDomainNodeDefinitionsFixture } from "../../plan/tests/index.ts";
 import { acceptAutomationStudioFlowBootstrapResult, assembleAutomationStudioFlowDraftPlan } from "../index.ts";
 import { authoringInstructionRecordColumns, automationStudioFlowBootstrapDraftUnreadColumnsSentence, automationStudioFlowBootstrapUnreadColumnsSentence } from "../instruction-record-columns.ts";
+import { bindServerSettings, boundServerSettings, type ServerSettingsLayer } from "../../../../../platform/server-settings/index.ts";
 
 const definitions = webDomainNodeDefinitionsFixture();
 const registry = new AutomationStudioNodeRegistry(definitions);
@@ -126,17 +127,16 @@ describe("a named list whose closing item runs on", () => {
   /** A read of three fields, one of which no instruction below names. */
   const LISTINGS: JsonObject = { item: "li.listing", fields: { title: "a.title", price: ".price", stock: ".stock" } };
   let directory: string;
-  let before: string | undefined;
+  let before: ServerSettingsLayer;
 
   beforeEach(() => {
     directory = mkdtempSync(path.join(tmpdir(), "fluxiq-named-columns-"));
-    before = process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-    process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+    before = boundServerSettings();
+    bindServerSettings({ values: { ...before.values, "server.llmStepLogDir": directory }, from: "instruction-record-columns.test" });
   });
 
   afterEach(() => {
-    if (before === undefined) delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-    else process.env.FLUXIQ_LLM_STEP_LOG_DIR = before;
+    bindServerSettings(before);
     rmSync(directory, { recursive: true, force: true });
   });
 

@@ -104,7 +104,7 @@
   .panel-topbar-facts { flex: 1 1 100%; min-height: calc(var(--space-xl) + var(--space-sm)); margin-left: 0; gap: var(--space-md); }
   .panel-page { padding: var(--space-lg); }
 
-  /* Eight places do not fit 390px (or 320px) in one row at a readable size: the bar is a grid of four per row, so every place is always visible and a tap away. */
+  /* Ten places do not fit 390px (or 320px) in one row at a readable size: the bar is a grid of four per row, so every place is always visible and a tap away; a long label wraps to a second line instead of being cut. */
   .panel-rail { border-right: 0; border-top: 1px solid var(--divider); padding: 0; overflow: hidden; }
   .panel-rail ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
   .panel-rail-link {
@@ -116,7 +116,7 @@
     text-align: center;
     overflow: hidden;
   }
-  .panel-rail-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .panel-rail-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.15; overflow-wrap: anywhere; }
   .panel-rail-link[aria-current="page"] { box-shadow: inset 0 -2px 0 var(--accent-text); }
 
   .panel-dock {

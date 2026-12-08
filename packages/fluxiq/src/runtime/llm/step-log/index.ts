@@ -1,7 +1,7 @@
 // Barrel for the step log: every model exchange and every tool call of a run
-// written as its own folder, when `FLUXIQ_LLM_STEP_LOG_DIR` names an absolute
-// directory, so a person can see exactly what the model was sent, what it
-// answered and what Core made of it.
+// written as its own folder, when the server setting `server.llmStepLogDir`
+// names an absolute directory (`directory.ts`), so a person can see exactly
+// what the model was sent, what it answered and what Core made of it.
 //
 // The folder contract, which the Lab reads (`packages/test-runner` in the web
 // extension repository):

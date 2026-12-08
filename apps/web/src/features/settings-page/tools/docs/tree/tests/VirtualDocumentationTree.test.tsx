@@ -4,7 +4,7 @@ import { DocsLive } from "../../DocsLive";
 import { buildDocumentationTree } from "../../model";
 import { VirtualDocumentationTree } from "../VirtualDocumentationTree";
 const owner = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn() } }));
-vi.mock("../../../../../programs/program-api", () => ({ useProgramApi: () => owner.api }));
+vi.mock("../../../../../engine-requests/api", () => ({ useProgramApi: () => owner.api }));
 let view: ReactTestRenderer | undefined;
 const pages = Array.from({ length: 100 }, (_, index) => ({ id: `p${index}`, sourceId: "s", title: `Page ${index}`, path: `s/group/page-${String(index).padStart(3, "0")}.md` }));
 const metadata = () => ({ sources: [{ id: "s", title: "Source", rootDir: "/synthetic", scope: "framework" }], pages: [...pages], warnings: [], generatedAtMs: 1, generatedPages: pages.length });

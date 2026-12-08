@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { automationStudioLlmEvidenceDecisionDump, automationStudioLlmEvidenceLoopProgressTrace, automationStudioLlmEvidenceToolExecutionControl } from "../index.ts";
+import { bindServerSettings, boundServerSettings } from "../../../../platform/server-settings/index.ts";
 
 const PAGE_TEXT = "Voltbay USB-C hub, 7-in-1, Space Grey";
 
@@ -28,7 +29,16 @@ function records(dir: string): Array<Record<string, unknown>> {
   return readFileSync(path.join(dir, files[0]!), "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
+/** A step log for this test alone, turned on as a server turns it on (`server.llmStepLogDir`), off again after it. */
+const settingsBefore = boundServerSettings();
+function stepLog(): string {
+  const dir = directory();
+  bindServerSettings({ values: { ...settingsBefore.values, "server.llmStepLogDir": dir }, from: "decision-dump.test" });
+  return dir;
+}
+
 afterEach(() => {
+  bindServerSettings(settingsBefore);
   for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -79,11 +89,11 @@ describe("the build's decision dump", () => {
   });
 
   it("projects private failure fields before both raw dumping and step logging, retaining actual call facts", async () => {
-    const dir = directory(), steps = directory();
+    const dir = directory(), steps = stepLog();
     const failure = Object.freeze({ category: "action_failed", code: "service.capacity", retryable: true, effect: "unacted", transient: true, expected: "PRIVATE_FAILURE_EXPECTED", actual: "PRIVATE_FAILURE_ACTUAL", evidenceDigest: "a".repeat(64) });
     const evidence = { ok: false, rows: [{ label: "public execution evidence" }] };
     const original = Object.freeze({ kind: "llm_evidence_tool_execution", evidence, effectApplied: false, resultCode: "service.declined", resultReason: "capacity", personNeeded: true, failure, actionability: { actionable: false, cause: "covered" } });
-    const traced = automationStudioLlmEvidenceLoopProgressTrace({ ...loopInput(), executeTool: async (_input: { callId: string; toolId: string; value: { node: string } }) => original }, { FLUXIQ_BUILD_DECISION_DUMP: dir, FLUXIQ_LLM_STEP_LOG_DIR: steps });
+    const traced = automationStudioLlmEvidenceLoopProgressTrace({ ...loopInput(), executeTool: async (_input: { callId: string; toolId: string; value: { node: string } }) => original }, { FLUXIQ_BUILD_DECISION_DUMP: dir });
     const result = await traced.executeTool({ callId: "c2", toolId: "core.run_node", value: { node: "fixture.action" } });
     expect(result).not.toBe(original);
     expect(result.evidence).toBe(evidence);
@@ -101,7 +111,7 @@ describe("the build's decision dump", () => {
   });
 
   it("drops malformed or accessor failure metadata alone without invoking the failure getter", async () => {
-    const dir = directory(), steps = directory();
+    const dir = directory(), steps = stepLog();
     let reads = 0;
     const original = Object.defineProperty({ kind: "llm_evidence_tool_execution", evidence: { ok: false, retained: "execution evidence" }, effectApplied: true }, "failure", {
       enumerable: true,
@@ -110,12 +120,14 @@ describe("the build's decision dump", () => {
         throw new Error("PRIVATE_FAILURE_GETTER");
       }
     });
-    const traced = automationStudioLlmEvidenceLoopProgressTrace({ ...loopInput(), executeTool: async (_input: { callId: string; toolId: string; value: { node: string } }) => original }, { FLUXIQ_BUILD_DECISION_DUMP: dir, FLUXIQ_LLM_STEP_LOG_DIR: steps });
+    const traced = automationStudioLlmEvidenceLoopProgressTrace({ ...loopInput(), executeTool: async (_input: { callId: string; toolId: string; value: { node: string } }) => original }, { FLUXIQ_BUILD_DECISION_DUMP: dir });
     const result = await traced.executeTool({ callId: "c3", toolId: "core.run_node", value: { node: "fixture.action" } });
     expect(reads).toBe(0);
     expect(Object.hasOwn(result, "failure")).toBe(false);
     expect(Object.getOwnPropertyDescriptor(original, "failure")?.get).toBeTypeOf("function");
     expect(records(dir)[0]).toMatchObject({ result: { evidence: original.evidence, effectApplied: true } });
+    // The step log was on, and wrote the call without reading the getter either.
+    expect(readdirSync(steps).filter((name) => name.includes("-tool-"))).toHaveLength(1);
   });
 
   it("sanitizes the direct dump entry and keeps opaque non-tool results untouched", () => {
@@ -140,7 +152,7 @@ describe("the build's decision dump", () => {
   });
 
   it("sanitizes actionability without any failure before step logging and raw dumping", async () => {
-    const dir = directory(), steps = directory();
+    const dir = directory(), steps = stepLog();
     let reads = 0;
     const evidence = { ok: false, actual: "retained call evidence" };
     const base = { kind: "llm_evidence_tool_execution", evidence, effectApplied: true, personNeeded: true };
@@ -154,7 +166,7 @@ describe("the build's decision dump", () => {
     });
     const originals = [{ ...base, actionability: { actionable: true } }, { ...base, actionability: privateControl }, accessor];
     let next = 0;
-    const traced = automationStudioLlmEvidenceLoopProgressTrace({ ...loopInput(), executeTool: async (_input: { callId: string; toolId: string; value: { node: string } }) => originals[next++]! }, { FLUXIQ_BUILD_DECISION_DUMP: dir, FLUXIQ_LLM_STEP_LOG_DIR: steps });
+    const traced = automationStudioLlmEvidenceLoopProgressTrace({ ...loopInput(), executeTool: async (_input: { callId: string; toolId: string; value: { node: string } }) => originals[next++]! }, { FLUXIQ_BUILD_DECISION_DUMP: dir });
     for (let index = 0; index < originals.length; index += 1) {
       const result = await traced.executeTool({ callId: `c${index + 1}`, toolId: "core.run_node", value: { node: "fixture.action" } });
       expect(result).toMatchObject(base);
@@ -166,6 +178,7 @@ describe("the build's decision dump", () => {
     const serialized = JSON.stringify(records(dir));
     for (const marker of ["PRIVATE_GEOMETRY", "PRIVATE_TARGET_TEXT", "PRIVATE_SOURCE"]) expect(serialized).not.toContain(marker);
     expect(records(dir).map((record) => record.result)).toMatchObject([base, base, base]);
+    expect(readdirSync(steps).filter((name) => name.includes("-tool-"))).toHaveLength(originals.length);
     for (const folder of readdirSync(steps).filter((name) => name.includes("-tool-"))) {
       expect(JSON.parse(readFileSync(path.join(steps, folder, "result.json"), "utf8"))).toEqual(evidence);
     }

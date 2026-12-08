@@ -13,6 +13,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bindServerSettings, boundServerSettings } from "../../../../platform/server-settings/index.ts";
 import { automationStudioLlmModelLadder, automationStudioLlmRoleRoutedResolution, runAutomationStudioLlmHarness, runWithAutomationStudioLlmModelLadder } from "../../../llm/index.ts";
 import { createAutomationStudioAnthropicProvider } from "../../../llm/anthropic/index.ts";
 import { decisionCall, decisionRequest, streamReply, toolUseStreamReply, useFixtureModel } from "../../../llm/anthropic/tests/fixtures.ts";
@@ -46,7 +47,7 @@ type Wire = { model: string; tools?: Array<{ name: string }>; tool_choice?: unkn
  */
 async function judged(replies: ReadonlyArray<() => Response> | ((at: number) => Response), extra: Partial<AutomationStudioFlowLessJudgeInput> = {}, purse?: AutomationStudioLlmBuildPurse) {
   const directory = mkdtempSync(join(tmpdir(), "t1065-step-log-"));
-  process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+  bindServerSettings({ values: { ...serverSettings.values, "server.llmStepLogDir": directory }, from: "judge-tool-call-answered.test" });
   try {
     const sent: Wire[] = [];
     const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
@@ -99,7 +100,10 @@ function expectPrefixKept(sent: readonly Wire[]): void {
 
 beforeEach(() => useFixtureModel(MODEL));
 const environment = { ...process.env };
+// The step log's folder is a server setting (settings E8); the old environment variable is not read.
+const serverSettings = boundServerSettings();
 afterEach(() => {
+  bindServerSettings(serverSettings);
   useFixtureModel("claude-haiku-5-5");
   process.env = { ...environment };
   vi.restoreAllMocks();

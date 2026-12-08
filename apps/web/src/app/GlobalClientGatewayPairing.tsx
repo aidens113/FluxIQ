@@ -3,8 +3,8 @@
 import { QrCode } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useGatewayChanges, type GatewayChangeStatus } from "../features/client-gateway-changes";
-import { requestProgramAuthentication } from "../features/programs/program-auth-recovery";
-import { Button, InlineNotice, Modal } from "../features/programs/shared-ui";
+import { requestProgramAuthentication } from "../features/engine-requests";
+import { Button, InlineNotice, Modal } from "../features/panel-kit";
 import "./client-pairing-bars.css";
 import "./client-pairing-modal.css";
 

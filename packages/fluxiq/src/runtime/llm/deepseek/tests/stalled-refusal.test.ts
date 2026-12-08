@@ -16,6 +16,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTOMATION_STUDIO_DEEPSEEK_CHAT_COMPLETIONS_URL, createAutomationStudioDeepSeekPanelCommandModel } from "../index.ts";
+import { bindServerSettings, boundServerSettings } from "../../../../platform/server-settings/index.ts";
+
+/** The server settings bound before this file turned its step log on, restored after each test. */
+const settingsBefore = boundServerSettings();
 
 const DEADLINE_MS = 1_500;
 const FAKE_KEY = "sk-local-test-only-0000";
@@ -49,11 +53,12 @@ afterAll(async () => {
 
 beforeEach(() => {
   stepDirectory = mkdtempSync(path.join(tmpdir(), "fluxiq-stalled-refusal-steps-"));
-  vi.stubEnv("FLUXIQ_LLM_STEP_LOG_DIR", stepDirectory);
+  bindServerSettings({ values: { ...settingsBefore.values, "server.llmStepLogDir": stepDirectory }, from: "stalled-refusal.test" });
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  bindServerSettings(settingsBefore);
   rmSync(stepDirectory, { recursive: true, force: true });
 });
 

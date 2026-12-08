@@ -14,7 +14,7 @@ import { auditHarness, memoryAudit, OTHER_WORKSPACE, WORKSPACE } from "./audit-h
 // Dummy values only; scrypt at N=2^10.
 
 const WEAK_KDF = { testOnlyWeakParameters: { N: 2 ** 10, r: 8, p: 1, keyLength: 32 } as const };
-const ADMIN: ProgramApiActor = { sessionId: "session-admin-dummy", userId: "ana", roleId: "admin", permissions: ["programs.read", "programs.write", "flows.write", "runtime.control", "compute.control", "identity.manage", "data.manage", "secrets.manage"], channel: "panel" };
+const ADMIN: ProgramApiActor = { sessionId: "session-admin-dummy", userId: "ana", roleId: "admin", permissions: ["programs.read", "programs.write", "flows.write", "runtime.control", "identity.manage", "data.manage", "secrets.manage"], channel: "panel" };
 const VIEWER: ProgramApiActor = { sessionId: "session-viewer-dummy", userId: "cy", roleId: "viewer", permissions: ["programs.read"], channel: "panel" };
 const NOBODY: ProgramApiActor = { sessionId: "session-nobody-dummy", userId: "di", roleId: "nobody", permissions: [], channel: "panel" };
 

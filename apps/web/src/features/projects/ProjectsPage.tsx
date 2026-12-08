@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef } from "react";
-import type { CurrentUser } from "../programs/types";
+import type { CurrentUser } from "../engine-requests";
 import { PublishPanelPage, usePanelContext } from "../panel-shell";
 import { useProgramTransport } from "../automation-studio/data/use-program-transport";
 import { createAutomationProjectCatalogStore, useAutomationStoreSelector } from "../automation-studio/stores";

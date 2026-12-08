@@ -361,7 +361,10 @@ describe("immutable view history from its first appearance", () => {
     const projected = automationStudioLlmEvidenceContextWindow(log, ["page"]);
     expect(whole.length).toBeGreaterThan(30 * 2000);
     expect(utf8(projected).length).toBeLessThan(utf8(log[0]).length + 30 * 200);
-    expect(groups(projected)).toEqual([{ group: "top", callId: "call.29", value: { page: "x".repeat(2000) } }]);
+    // The view read the same at every call, so it keeps the id of the call that first showed it: the request's earlier part
+    // stays byte for byte what was cached (wave 4, t1170; user, 2026-12-04: "make sure that llm prompt caching is actuallly
+    // working properly").
+    expect(groups(projected)).toEqual([{ group: "top", callId: "call.0", value: { page: "x".repeat(2000) } }]);
   });
 
   it("orders current view before history, draft and budget, keeping earlier results stable", () => {

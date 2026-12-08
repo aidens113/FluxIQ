@@ -15,6 +15,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JsonObject, JsonValue } from "../../../../../../core/index.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../../../runtime/llm/index.ts";
+import { bindServerSettings, boundServerSettings } from "../../../../../../platform/server-settings/index.ts";
 import { AUTOMATION_STUDIO_IMPORTER_SDK_VERSION, type AutomationNodeExecutionResult, type AutomationStudioNodeDefinition } from "../../../../nodes/index.ts";
 import { libraryTargetNodes, type LibraryTarget } from "../../tests/fake-library-engine.ts";
 import { complete, RENEW_LOAN, runNode, toolCall, type FakeLibraryFault } from "../../tests/fake-library.ts";
@@ -107,11 +108,11 @@ const firstAttempt = () => ({
 
 async function stepLog(): Promise<string> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "fluxiq-row-url-"));
-  const before = process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-  process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+  // The step log's folder is a server setting (settings E8); the old environment variable is not read.
+  const before = boundServerSettings();
+  bindServerSettings({ values: { ...before.values, "server.llmStepLogDir": directory }, from: "row-url-repeat.test" });
   cleanups.push(async () => {
-    if (before === undefined) delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-    else process.env.FLUXIQ_LLM_STEP_LOG_DIR = before;
+    bindServerSettings(before);
     await rm(directory, { recursive: true, force: true });
   });
   return directory;

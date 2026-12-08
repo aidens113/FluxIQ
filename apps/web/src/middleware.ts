@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { resolveFluxIQDeploymentSettings } from "fluxiq/platform/profile";
+// Registers the settings file loader, so the preset below is the self-hoster's `panel.preset`, not Core's default.
+import "fluxiq/settings-file";
 import { FLUXIQ_CONNECT_PATHS, isClosedPlansPath, isClosedSignupPath, isCrossSiteRequest, isOperatorOnlyPath } from "./lib/request-guard";
 import { currentPanelPreset, isHiddenPanelPath } from "./app/product/preset";
 
@@ -51,4 +53,8 @@ export function middleware(request: NextRequest): NextResponse {
   return connectHeaders(pathname, crossSite ? refuse("cross_site_request", 403) : NextResponse.next());
 }
 
-export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"] };
+/**
+ * Node, not the edge: the panel preset lives in the self-hoster's settings file, and only Node can read a file. On the
+ * edge the preset silently fell back to Core's default and hid nothing.
+ */
+export const config = { runtime: "nodejs", matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"] };

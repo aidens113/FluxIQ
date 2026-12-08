@@ -24,7 +24,8 @@ export const IAM_PREDEFINED_POLICIES: readonly IamPredefinedPolicy[] = Object.fr
   Object.freeze({ name: "FluxIQUserAccess", kind: "identity", provisionable: true }),
   Object.freeze({ name: "FluxIQBrowserSession", kind: "session", provisionable: false }),
   Object.freeze({ name: "FluxIQProvisioner", kind: "identity", provisionable: false }),
-  Object.freeze({ name: "FluxIQServiceGuardrail", kind: "guardrail", provisionable: false })
+  Object.freeze({ name: "FluxIQServiceGuardrail", kind: "guardrail", provisionable: false }),
+  Object.freeze({ name: "BillingAdmin", kind: "identity", provisionable: true })
 ] satisfies IamPredefinedPolicy[]);
 
 /** The policy-name grammar: a letter, then letters and digits, at most 128 characters. */

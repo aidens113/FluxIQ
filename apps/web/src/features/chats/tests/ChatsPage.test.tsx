@@ -70,6 +70,7 @@ describe("the Chats page", () => {
     expect(shared.calls[0]).not.toHaveProperty("status");
     expect(text(renderer)).toContain("Chat c1");
     expect(text(renderer)).toContain("/chats/c1?project=p1");
+    expect(renderer.root.findAllByType("h1").map((heading) => heading.children.join(""))).toEqual(["Chats"]);
   });
   it("reads every project when none is chosen", async () => {
     shared.answers = [{ ok: true, payload: { conversations: [] } }];
