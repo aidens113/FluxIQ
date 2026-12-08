@@ -3,8 +3,8 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthStatus } from "../AuthShell";
 
-vi.mock("../../features/programs/shared-ui", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../features/programs/shared-ui")>();
+vi.mock("../../features/panel-kit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../features/panel-kit")>();
   return { ...actual, Menu: (props: { label: string; options: Array<{ id: string; label: string; disabled?: boolean; href?: string; onSelect?: () => void }> }) => <nav aria-label={props.label}>{props.options.map((option) => option.href ? <a key={option.id} href={option.href}>{option.label}</a> : <button key={option.id} data-action={option.id} disabled={option.disabled} onClick={option.onSelect}>{option.label}</button>)}</nav> };
 });
 

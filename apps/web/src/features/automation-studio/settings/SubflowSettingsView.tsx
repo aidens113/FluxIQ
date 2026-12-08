@@ -1,6 +1,6 @@
 "use client";
 
-import { Combobox, StatusBadge } from "../../programs/shared-ui";
+import { Combobox, StatusBadge } from "../../panel-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, AlertTriangle, ArrowDownToLine, ArrowUpFromLine, ChevronRight, GitBranch, Plus, Settings2, Trash2 } from "lucide-react";
 import { commitAutomationStudioMutation } from "../stores/mutation-transaction-store";

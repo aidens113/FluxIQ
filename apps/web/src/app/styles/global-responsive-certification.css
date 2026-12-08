@@ -107,8 +107,7 @@
 
 .docs-program-layout,
 .db-explorer-shell,
-.background-task-shell,
-.compute-control-shell {
+.background-task-shell {
   min-height: 0;
 }
 
@@ -116,8 +115,7 @@
 
   .docs-program-layout,
   .db-explorer-shell,
-  .background-task-shell,
-  .compute-control-shell {
+  .background-task-shell {
     height: calc(100dvh - 96px);
     max-height: calc(100dvh - 96px);
   }
@@ -176,15 +174,13 @@
   .identity-users-layout,
   .secret-keys-list-detail,
   .background-task-shell,
-  .compute-control-shell,
   .db-explorer-shell {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .docs-program-layout,
   .db-explorer-shell,
-  .background-task-shell,
-  .compute-control-shell {
+  .background-task-shell {
     height: auto;
     max-height: none;
     overflow: visible;

@@ -1,6 +1,6 @@
 "use client";
 
-import { Combobox, DataTable, Field, Menu, Modal, StatusBadge, StatusText, SummaryStrip } from "../../programs/shared-ui";
+import { Combobox, DataTable, Field, Menu, Modal, StatusBadge, StatusText, SummaryStrip } from "../../panel-kit";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, AlertTriangle, ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, CircleCheck, Copy, Info, ListChecks, MoreHorizontal, Search, Pencil, Plus, Power, Route, Trash2, Workflow, X } from "lucide-react";
 import { JsonToggle, compactConditionLabel, flowMapFallbackLabel, formatRuntimeTimestamp } from "../runtime";

@@ -1,6 +1,6 @@
 "use client";
 
-import { EmptyState, StatusText } from "../../programs/shared-ui";
+import { EmptyState, StatusText } from "../../panel-kit";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 

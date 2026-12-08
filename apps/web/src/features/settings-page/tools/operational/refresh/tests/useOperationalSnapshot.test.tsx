@@ -2,7 +2,7 @@ import React, { useLayoutEffect } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { useOperationalSnapshot } from "../useOperationalSnapshot";
-import type { ApiResponse } from "../../../../../programs/program-api";
+import type { ApiResponse } from "../../../../../engine-requests";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 type Payload = { revision: number };

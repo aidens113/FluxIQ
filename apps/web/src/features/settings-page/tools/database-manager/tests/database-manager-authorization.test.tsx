@@ -5,8 +5,8 @@ import { DatabaseManagerLive } from "../DatabaseManagerLive";
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 const scope = vi.hoisted(() => ({ current: undefined as { get: typeof api.get; post: typeof api.post } | undefined }));
-vi.mock("../../../../programs/program-api", () => ({ useProgramApi: () => scope.current ?? api }));
-vi.mock("../../../../programs/shared-ui", async (original) => ({
+vi.mock("../../../../engine-requests/api", () => ({ useProgramApi: () => scope.current ?? api }));
+vi.mock("../../../../panel-kit", async (original) => ({
   ...await original<object>(),
   Modal: (props: any) => <section data-modal={props.title} data-close={props.onClose}>{props.children}</section>,
   StatusText: (props: { value: string }) => <p>{props.value}</p>

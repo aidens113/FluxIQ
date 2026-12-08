@@ -17,7 +17,7 @@ export function isIamService(value: unknown): value is IamService {
 /**
  * The service prefix a program's endpoints are generated under, for the
  * programs the plan names. Operator programs (Database Manager, Deployment
- * Sync, Compute Control, root Docs, framework setup and migrate) map to `ops`;
+ * Sync, root Docs, framework setup and migrate) map to `ops`;
  * the catalog generator owns that list, since their program ids are its input.
  */
 export const IAM_PROGRAM_SERVICE_PREFIXES: Readonly<Record<string, IamService>> = Object.freeze({

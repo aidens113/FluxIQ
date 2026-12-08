@@ -1,6 +1,6 @@
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
 import type { AutomationNodePort } from "fluxiq/automation/nodes";
-import type { JsonObject } from "../../../programs/program-api";
+import type { JsonObject } from "../../../engine-requests";
 import { automationEditorPalette } from "../node-palette";
 import type { AutomationEditorNodeSpec, AutomationFlowNodeData } from "../node-types";
 import { chooseAutomationEdgeLane } from "../../graph/edge-routing";

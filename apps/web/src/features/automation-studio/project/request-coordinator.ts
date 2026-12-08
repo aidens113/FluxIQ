@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
-import { recordAutomationStudioRequestLifecycle } from "../../programs/ui-performance";
+import { recordAutomationStudioRequestLifecycle } from "../../engine-requests/performance";
 
 export type AutomationRequestPhase = "idle" | "loading" | "success" | "error";
 export type AutomationRequestState = {

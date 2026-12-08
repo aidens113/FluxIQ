@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Modal } from "../../../programs/shared-ui";
+import { Modal } from "../../../panel-kit";
 import { identityCall, type IdentityPost } from "../identity-call";
 
 /** Turns two-step sign-in off, after the person's password and a current code from their authenticator app. */

@@ -12,7 +12,7 @@ import type {
 import { createScopedExternalStore, type ScopedExternalStore } from "../stores/external-store";
 import type { AutomationLayoutPickerState, AutomationWindowAdderState, AutomationWorkspacePrefs } from "./layout/contracts";
 import type { AutomationWorkspaceRenderStore } from "./render-store";
-import { useUiRenderMetric } from "../../programs/ui-performance";
+import { useUiRenderMetric } from "../../engine-requests/performance";
 
 export type AutomationHierarchyFlowOrigin =
   | "blank"

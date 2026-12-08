@@ -2,8 +2,8 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import type { AutomationStudioCacheStats } from "../cache/data-cache";
-import type { ProgramApiMetric, ProgramApiRequestMetric } from "../../programs/program-api";
-import type { AutomationStudioPerformanceCountersSnapshot, UiLongTaskMetric, UiRenderMetric } from "../../programs/ui-performance";
+import type { ProgramApiMetric, ProgramApiRequestMetric } from "../../engine-requests";
+import type { AutomationStudioPerformanceCountersSnapshot, UiLongTaskMetric, UiRenderMetric } from "../../engine-requests/performance";
 
 declare global {
   interface Window {

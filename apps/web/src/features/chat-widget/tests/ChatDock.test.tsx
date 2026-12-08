@@ -12,7 +12,7 @@ import { FakeElement, fake, withFakeDocument } from "@fluxiq/ui-components/testi
 import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { describe, expect, it, vi } from "vitest";
-import type { ApiResponse } from "../../programs/program-api";
+import type { ApiResponse } from "../../engine-requests";
 import { fakeProgramApi, type FakeProgramApi } from "./fake-program-api";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -28,7 +28,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: (href: string) => 
 vi.mock("../../automation-studio/data/use-program-transport", () => ({
   useProgramTransport: (programId: string) => (programId === "secret-keys" ? shared.secrets : shared.studio)
 }));
-vi.mock("../../programs/components/overlays/Modal", () => ({
+vi.mock("../../panel-kit/overlays/Modal", () => ({
   Modal: (props: { children: React.ReactNode; description?: string; title: string }) => (
     <section aria-label={props.title}>
       <p>{props.description}</p>

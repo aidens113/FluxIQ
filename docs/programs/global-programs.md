@@ -145,25 +145,6 @@ Planned improvements:
 - richer run logs;
 - manual schedule editor.
 
-## Compute Control
-
-Compute Control tracks connected compute nodes, commands, and leases.
-
-Current behavior:
-
-- exposes a searchable node list with health and capability filters, selected-node heartbeat/domain/metadata detail, recent commands, and active leases;
-- derives healthy, degraded, and offline presentation from reported state and heartbeat age; snapshots include at most 100 recent command summaries without deleting stored history;
-- compute nodes can be upserted;
-- commands can be queued;
-- leases can be acquired with TTLs;
-- the UI displays node summary, heartbeat, capabilities, and domain assignment.
-
-Planned improvements:
-
-- live websocket transport;
-- compute health timeline;
-- command acknowledgement flow;
-- worker capability matching.
 
 ## Deployment Sync
 
@@ -240,7 +221,7 @@ Planned improvements:
 - real execution adapters;
 - run approval gates;
 - persistent run history in SQLite;
-- integration with Compute Control.
+- integration with the managed compute shown under Settings, Compute.
 
 ## Web Request And Route Recovery
 
@@ -251,15 +232,15 @@ All global-program requests use the shared web request coordinator.
 - ordinary mutations use a 30-second timeout; Docs rebuild, Deployment sync/rollback, and database migrations use 120 seconds;
 - mutations are never retried automatically, because their idempotency cannot be assumed;
 - when every consumer cancels a deduplicated read, the underlying fetch is aborted;
-- root, domain, and program routes provide authored loading and error boundaries with Retry, an optional error reference, and a safe return to Programs; unknown domains and routes use the authored not-found surface.
+- root, domain, and program routes provide authored loading and error boundaries with Retry, an optional error reference, and a safe return to the overview; unknown domains and routes use the authored not-found surface.
 
 Every shared `DataTable` requires an accessible label at its type boundary and renders that label as both the table name and a visually hidden caption.
 
 Shared program fields, segmented controls, icon buttons, menus, pagination,
 modals, drawers, tables, badges, and loading/empty/error states use one visual
 contract. Narrow programs use page scrolling; labelled table and explorer
-regions may own bounded inner scrolling. Docs, Database Manager, Background
-Tasks, and Compute Control do not impose fixed 520-720 pixel workspace
+regions may own bounded inner scrolling. Docs, Database Manager and Background
+Tasks do not impose fixed 520-720 pixel workspace
 minimums. At 320 pixels, actions stack, modal and drawer surfaces occupy the
 dynamic viewport, and tables retain local horizontal scrolling. The complete
 viewport matrix is exercised by `apps/web/e2e/surface-matrix.spec.ts`. The

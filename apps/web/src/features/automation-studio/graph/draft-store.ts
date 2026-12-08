@@ -1,4 +1,4 @@
-import { recordAutomationStudioDraftWrite } from "../../programs/ui-performance";
+import { recordAutomationStudioDraftWrite } from "../../engine-requests/performance";
 
 export const AUTOMATION_GRAPH_DRAFT_PREFIX = "fluxiq:automation-graph-draft:";
 export const AUTOMATION_GRAPH_OPERATION_DRAFT_STORE = "automationGraphOperationDrafts";

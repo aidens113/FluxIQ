@@ -17,7 +17,7 @@ import { cp, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { withProgramAuthSession } from "../../../../../lib/program-route";
-import type { ApiResponse, JsonObject } from "../../../../programs/program-api";
+import type { ApiResponse, JsonObject } from "../../../../engine-requests";
 import type { ProgramCommandTransport } from "../../../data/program-transport";
 import { GlobalProgramApiRegistry, type ProgramApiActor, type ProgramEndpointClassification } from "../../../../../../../../packages/fluxiq/src/programs/_shared/api.ts";
 import { registerAutomationStudioApi } from "../../../../../../../../packages/fluxiq/src/programs/automation-studio/api/handlers/index.ts";

@@ -1,3 +1,4 @@
+import { StatusChip } from "../../panel-kit";
 import type { KeyRow } from "../model";
 
 /** Whether FluxIQ can still open a saved login or key, in plain words. It never claims a provider accepted it. */
@@ -22,6 +23,6 @@ export function KeyAvailability({ row }: { row: KeyRow | undefined }) {
         break;
     }
   }
-  const tone = row?.enabled === false ? "none" : state?.state === "available" ? "ok" : state?.state === "unavailable" ? "warn" : "none";
-  return <span className="security-state" data-tone={tone}>{words}</span>;
+  const tone = row?.enabled === false ? "neutral" : state?.state === "available" ? "ok" : state?.state === "unavailable" ? "warn" : "neutral";
+  return <StatusChip tone={tone} label={words} />;
 }

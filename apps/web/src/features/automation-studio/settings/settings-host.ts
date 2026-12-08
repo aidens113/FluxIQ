@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import type { ApiResponse } from "../../programs/program-api";
+import type { ApiResponse } from "../../engine-requests";
 import { useProgramTransport } from "../data/use-program-transport";
 import { changeSubflowLifecycle, saveFlowSettings, updateSubflowSettings } from "./settings-commands";
 import { listFlowPublications, loadFlowSettingsDetail, loadSubflowSettingsResources } from "./settings-queries";

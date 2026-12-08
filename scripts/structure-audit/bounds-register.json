@@ -1154,7 +1154,7 @@
         "reason": "How many characters of a model-access error message the key card shows; the message is for a person and the cause is in the server log."
       }
     },
-    "apps/web/src/features/programs/components/data/JsonViewer.tsx": {
+    "apps/web/src/features/panel-kit/data/JsonViewer.tsx": {
       "PREVIEW_LIMITS.children": {
         "class": "ui",
         "reason": "How much of a JSON value the first look draws (children per object or list); a Show everything button opens the whole value (t1131 finding 16)."
@@ -1172,31 +1172,31 @@
         "reason": "How much of a JSON value the first look draws (characters of one string); a Show everything button opens the whole value (t1131 finding 16)."
       }
     },
-    "apps/web/src/features/programs/components/feedback/GlobalAlertViewport.tsx": {
+    "apps/web/src/features/panel-kit/feedback/GlobalAlertViewport.tsx": {
       "onAlert:slice:4": {
         "class": "ui",
         "reason": "At most four notifications show at once, newest first, each leaving by itself after its time; a fifth pushes the oldest off while it is still on screen."
       }
     },
-    "apps/web/src/features/programs/components/feedback/Progress.tsx": {
+    "apps/web/src/features/panel-kit/feedback/Progress.tsx": {
       "Progress:min:100": {
         "class": "numeric",
         "reason": "A percentage kept between 0 and 100 for a progress bar or slider; it is a clamp on a display value, not a limit on data."
       }
     },
-    "apps/web/src/features/programs/components/feedback/Skeleton.tsx": {
+    "apps/web/src/features/panel-kit/feedback/Skeleton.tsx": {
       "Skeleton:min:12": {
         "class": "numeric",
         "reason": "How many placeholder lines a loading skeleton draws (at most 12); it is a drawing and holds no data."
       }
     },
-    "apps/web/src/features/programs/format/shortJson.ts": {
+    "apps/web/src/features/panel-kit/format/shortJson.ts": {
       "LIMIT": {
         "class": "ui",
         "reason": "A one-line JSON summary is cut at 90 characters; the full value is shown in the viewer beside it."
       }
     },
-    "apps/web/src/features/programs/program-api.ts": {
+    "apps/web/src/features/engine-requests/api.ts": {
       "estimateProgramApiPayloadShapeBytes:slice:25": {
         "class": "numeric",
         "reason": "The payload size is estimated from a sample of the first 25 items or 50 keys, scaled to the whole; it only feeds the performance counters and drops no data."
@@ -1206,7 +1206,7 @@
         "reason": "The payload size is estimated from a sample of the first 25 items or 50 keys, scaled to the whole; it only feeds the performance counters and drops no data."
       }
     },
-    "apps/web/src/features/programs/program-request-coordinator.ts": {
+    "apps/web/src/features/engine-requests/request-coordinator.ts": {
       "retries": {
         "class": "rule",
         "reason": "How many times a docs or deployment-sync read is tried again after a failure (two repeats after the first try); the final failure is shown."
@@ -1220,7 +1220,7 @@
         "reason": "How long one docs or deployment-sync read may take (20 seconds) before it counts as a failed try and is retried; the read's final failure is shown to the person."
       }
     },
-    "apps/web/src/features/programs/ui-performance-budgets.ts": {
+    "apps/web/src/features/engine-requests/performance/ui-performance-budgets.ts": {
       "UI_PERFORMANCE_BUDGETS.createFlowMs": {
         "class": "threshold",
         "reason": "A performance budget (a duration or a count) that the performance tests and measurement panel compare real interactions against; the app never uses it to cut or stop anything."
@@ -1402,7 +1402,7 @@
         "reason": "A performance budget (a duration or a count) that the performance tests and measurement panel compare real interactions against; the app never uses it to cut or stop anything."
       }
     },
-    "apps/web/src/features/programs/ui-performance.ts": {
+    "apps/web/src/features/engine-requests/performance/ui-performance.ts": {
       "limit": {
         "class": "ui",
         "reason": "How many performance counter events the in-memory diagnostics keep (500); it is a diagnostic ring and nothing a run reads."
@@ -1418,12 +1418,6 @@
       "scheduleProgress:min:100": {
         "class": "numeric",
         "reason": "A percentage kept between 0 and 100 for a progress bar or slider; it is a clamp on a display value, not a limit on data."
-      }
-    },
-    "apps/web/src/features/settings-page/tools/compute-control/ComputeControlLive.tsx": {
-      "RECENT_COMMANDS": {
-        "class": "ui",
-        "reason": "How many of a node's newest commands the Activity list draws before the person presses Show older commands (t1131 finding 16)."
       }
     },
     "apps/web/src/features/settings-page/tools/database-manager/DatabaseManagerLive.tsx": {
@@ -4570,16 +4564,6 @@
       "limit": {
         "class": "wire",
         "reason": "default page size of a task detail read"
-      }
-    },
-    "packages/fluxiq/src/programs/compute-control/runtime/service.ts": {
-      "ComputeControlService.pollCommands:min:100": {
-        "class": "wire",
-        "reason": "commands handed to a compute node per poll (up to 100); the node polls again for the rest, none is dropped"
-      },
-      "limit": {
-        "class": "wire",
-        "reason": "default size of one poll of commands; the node polls again"
       }
     },
     "packages/fluxiq/src/programs/database-manager/runtime/service.ts": {

@@ -12,6 +12,7 @@ const VALUES: Record<string, unknown> = {
   "retryWaits.backoffMs": [100, 200], "retryWaits.perNodeMs": 10_000, "retryWaits.perRunMs": 100_000, "pace.minStepGapMs": 500, "assistant.allowanceUsd": 1,
   "permissions.askAtStart": "always", "server.signup": "open", "server.profile": "self-hosted", "server.modelProvidersEnabled": false, "server.gatewayTrace": true,
   "server.llmStepLogDir": "/tmp/fluxiq-steps",
+  "panel.preset": "task-automation", "panel.brand.name": "Acme Data", "panel.brand.logo": "https://example.org/logo.svg", "panel.brand.accent": "#0b5cad",
   "server.publicOrigin": "https://app.example.org", "server.trustProxy": true, "server.drainSeconds": 12, "server.setupCodeFile": "/run/fluxiq/setup-code", "server.logFormat": "json",
   "server.gateway.enabled": false, "server.gateway.host": "0.0.0.0", "server.gateway.port": 5000, "server.gateway.path": "/gw",
   "server.gateway.publicUrl": "wss://app.example.org/gw", "server.gateway.allowedOrigins": ["https://a.example", "https://b.example"],

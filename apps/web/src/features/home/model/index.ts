@@ -4,6 +4,7 @@ export { needsYouItems, type NeedsYouItem } from "./needs-you";
 export { numberOf } from "./number-of";
 export { readClients } from "./read-clients";
 export { readThreads } from "./read-threads";
+export { chipTone } from "./chip-tone";
 export { agoText } from "./relative-time";
 export { RECENT_RUN_ROWS, recentRuns } from "./recent-runs";
 export { runDuration } from "./run-duration";

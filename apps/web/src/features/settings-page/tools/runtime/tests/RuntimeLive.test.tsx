@@ -2,22 +2,22 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RuntimeLive } from "..";
 import { SettingsToolView } from "../../SettingsToolView";
-import type { CurrentUser } from "../../../../programs/types";
+import type { CurrentUser } from "../../../../engine-requests";
 
 const mocked = vi.hoisted(() => ({ current: { get: vi.fn(), post: vi.fn() } }));
 const observations = vi.hoisted(() => ({ rows: [] as string[] }));
-vi.mock("../../../../programs/components", async () => {
-  const actual = await vi.importActual<typeof import("../../../../programs/components")>("../../../../programs/components");
+vi.mock("../../../../panel-kit", async () => {
+  const actual = await vi.importActual<typeof import("../../../../panel-kit")>("../../../../panel-kit");
   return { ...actual, KeyValue: (props: { rows: Array<[string, string]> }) => {
     observations.rows.push(JSON.stringify(props.rows));
     return <actual.KeyValue {...props} />;
   } };
 });
-vi.mock("../../../../programs/program-api", () => ({ useProgramApi: (program: string) => {
+vi.mock("../../../../engine-requests/api", () => ({ useProgramApi: (program: string) => {
   if (program !== "runtime") throw new Error("Wrong program");
   return mocked.current;
 } }));
-vi.mock("../../../../programs/ui-performance", () => ({ useUiRenderMetric: () => undefined }));
+vi.mock("../../../../engine-requests/performance/ui-performance", () => ({ useUiRenderMetric: () => undefined }));
 vi.mock("next/dynamic", async () => {
   const React = await import("react");
   return { default: (load: () => Promise<React.ComponentType>) => function Dynamic() {

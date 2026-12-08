@@ -15,7 +15,6 @@ describe("global program services", () => {
     expect(endpoints).toContain("secret-keys/create-key");
     expect(endpoints).toContain("database-manager/snapshot");
     expect(endpoints).toContain("background-tasks/snapshot");
-    expect(endpoints).toContain("compute-control/snapshot");
     expect(endpoints).toContain("deployment-sync/snapshot");
     expect(endpoints).toContain("docs/snapshot");
     expect(endpoints).toContain("production-runner/snapshot");

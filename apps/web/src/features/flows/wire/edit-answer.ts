@@ -1,4 +1,4 @@
-import type { ApiResponse } from "../../programs/program-api";
+import type { ApiResponse } from "../../engine-requests";
 import { asRecord, numberOf, textOf } from "../../home/model";
 import { parseOutline } from "./parse-outline";
 import type { EditAnswer, FlowChange, FlowConflict, GraphOperation } from "./types";

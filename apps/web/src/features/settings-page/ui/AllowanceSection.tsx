@@ -1,6 +1,8 @@
 "use client";
 
+import { Button } from "../../panel-kit";
 import { useState } from "react";
+import { PageSection } from "../../panel-kit";
 import type { SettingsData } from "../data";
 import { allowanceWords, parseAllowance } from "../model";
 
@@ -28,20 +30,18 @@ export function AllowanceSection(props: { data: SettingsData }) {
     if (!failure) setText(null);
   }
   return (
-    <section aria-labelledby="settings-allowance">
-      <h2 id="settings-allowance">Spending per message</h2>
-      <p>Each message you send the assistant may use up to {allowanceWords(allowance.allowanceUsd)} of your AI provider&rsquo;s credit. When a message reaches that amount the assistant stops and tells you. {allowance.chosen ? "You chose this amount." : `This is the usual amount, ${allowanceWords(allowance.defaultUsd)}.`}</p>
+    <PageSection title="Spending per message" description={`Each message you send the assistant may use up to ${allowanceWords(allowance.allowanceUsd)} of your AI provider’s credit. When a message reaches that amount the assistant stops and tells you. ${allowance.chosen ? "You chose this amount." : `This is the usual amount, ${allowanceWords(allowance.defaultUsd)}.`}`}>
       <form className="settings-allowance-form" onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}>
         <label className="field"><span className="field-label">Allowance in dollars</span><input inputMode="decimal" value={shown} placeholder={allowanceWords(allowance.defaultUsd)} onChange={(event) => setText(event.target.value)} /></label>
         <div className="settings-actions">
-          <button type="submit" className="button primary">Save</button>
-          <button type="button" className="button" onClick={() => void resetToUsual()}>Use the usual amount</button>
+          <Button type="submit" variant="primary">Save</Button>
+          <Button onClick={() => void resetToUsual()}>Use the usual amount</Button>
         </div>
       </form>
       <p role="status" className="settings-saved">{status}</p>
-    </section>
+    </PageSection>
   );
 }

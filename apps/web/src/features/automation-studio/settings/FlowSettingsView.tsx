@@ -2,7 +2,7 @@
 
 import { automationStudioLlmProviderDefaultModel } from "fluxiq/automation/llm-models";
 
-import { Combobox, StatusBadge } from "../../programs/shared-ui";
+import { Combobox, StatusBadge } from "../../panel-kit";
 import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, AlertTriangle, ArrowLeftRight, Bot, Boxes, CircleCheck, CircleDollarSign, Gauge, Info, KeyRound, ListChecks, Plus, Settings2, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { commitAutomationStudioMutation } from "../stores/mutation-transaction-store";

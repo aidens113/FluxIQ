@@ -2,10 +2,10 @@
 
 import { ChevronLeft, ChevronRight, Database, KeyRound, LockKeyhole, RefreshCcw, Search, Table2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
-import { useProgramApi } from "../../../programs/program-api";
-import { EmptyState, Field, KeyValue, LoadingState, Modal, StatusText, VisualAlert } from "../../../programs/shared-ui";
-import type { CurrentUser } from "../../../programs/types";
-import { digits, formatTime } from "../../../programs/format";
+import { useProgramApi } from "../../../engine-requests";
+import { EmptyState, Field, KeyValue, LoadingState, Modal, StatusText, VisualAlert } from "../../../panel-kit";
+import type { CurrentUser } from "../../../engine-requests";
+import { digits, formatTime } from "../../../panel-kit";
 import { formatDbCell, isSensitiveDatabaseStore, sensitiveStoreKey } from "./cells";
 import { useDatabaseRecords } from "./records";
 import { storeLabel } from "./store-label";

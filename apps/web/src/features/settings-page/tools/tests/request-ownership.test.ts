@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 // Each engine tool owns its initial snapshot request and cancels it on unmount.
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-const operationalViews = ["../background-tasks/BackgroundTasksLive.tsx", "../compute-control/ComputeControlLive.tsx", "../production-runner/ProductionRunnerLive.tsx"];
+const operationalViews = ["../background-tasks/BackgroundTasksLive.tsx", "../production-runner/ProductionRunnerLive.tsx"];
 
 describe("engine tool request ownership", () => {
   it("cancels each operational snapshot request on unmount", () => {

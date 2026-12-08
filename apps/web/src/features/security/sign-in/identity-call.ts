@@ -1,4 +1,4 @@
-import type { ApiResponse, JsonObject } from "../../programs/program-api";
+import type { ApiResponse, JsonObject } from "../../engine-requests";
 
 /** The call a sign-in action goes through: the identity-access program's `post`. */
 export type IdentityPost = <T = unknown>(endpoint: string, payload: JsonObject) => Promise<ApiResponse<T>>;

@@ -3,6 +3,7 @@
 import "@fluxiq/ui-components/styles/chat.css";
 import { createHumannessControl } from "@fluxiq/ui-components";
 import { useEffect, useRef } from "react";
+import { InlineNotice, PageSection, SkeletonRows } from "../../panel-kit";
 import type { SettingsPort } from "../model";
 import { saveStartingHumanness } from "./my-preferences";
 import { useStartingHumanness } from "./use-starting-humanness";
@@ -14,13 +15,11 @@ import { useStartingHumanness } from "./use-starting-humanness";
 export function StartingHumannessSection(props: { port: SettingsPort }) {
   const starting = useStartingHumanness(props.port);
   return (
-    <section aria-labelledby="settings-starting-humanness">
-      <h2 id="settings-starting-humanness">Starting humanness</h2>
-      <p>The level a task or Flow uses when it has none of its own. 0 is fastest, with no added waits; higher looks more like a person.</p>
-      {starting.status === "loading" ? <p role="status">Loading your starting humanness…</p> : null}
-      {starting.status === "unavailable" ? <p role="status">Your starting humanness is not available right now.</p> : null}
+    <PageSection title="Starting humanness" description="The level a task or Flow uses when it has none of its own. 0 is fastest, with no added waits; higher looks more like a person.">
+      {starting.status === "loading" ? <SkeletonRows label="Loading your starting humanness" rows={1} /> : null}
+      {starting.status === "unavailable" ? <InlineNotice tone="info" message="Your starting humanness is not available right now." /> : null}
       {starting.status === "ready" ? <StartingControl port={props.port} value={starting.value} /> : null}
-    </section>
+    </PageSection>
   );
 }
 

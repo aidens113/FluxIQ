@@ -23,7 +23,7 @@
 // confirmation in the thread instead, and the panel runs them only when the
 // person confirms with their PIN (the chat's `answer` in `chat-widget/transport/answer-ask.ts`).
 
-import type { ApiResponse } from "../../programs/program-api";
+import type { ApiResponse } from "../../engine-requests";
 import type { ProgramCommandTransport } from "../data/program-transport";
 import {
   panelCapabilityVocabulary,

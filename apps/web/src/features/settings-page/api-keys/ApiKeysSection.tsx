@@ -1,5 +1,6 @@
 "use client";
 
+import { Button, InlineNotice, PageSection, SkeletonRows } from "../../panel-kit";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AddPublicKeyForm } from "./AddPublicKeyForm";
 import { ApiKeyList } from "./ApiKeyList";
@@ -115,30 +116,27 @@ export function ApiKeysSection(props: { api?: ApiKeysApi | undefined; makePair?:
   const usable = listing.status === "ready";
   const revokeTarget = usable ? listing.keys.find((key) => key.keyId === revoking && key.revokedAtMs === null) : undefined;
   return (
-    <section id="api-keys" aria-labelledby="settings-api-keys">
-      <h2 id="settings-api-keys">API keys</h2>
-      <p>An API key lets a program you write connect to this FluxIQ with the SDK. The key acts as you, with what your role allows in this workspace, until you revoke it. Only you see your keys.</p>
+    <div id="api-keys">
+     <PageSection title="API keys" description="An API key lets a program you write connect to this FluxIQ with the SDK. The key acts as you, with what your role allows in this workspace, until you revoke it. Only you see your keys.">
       <div className="settings-keybox">
         {fresh ? <NewApiKeySecret keyId={fresh.keyId} secret={fresh.secret} serverAddress={typeof window === "undefined" ? "" : window.location.origin} onDone={() => setFresh(null)} /> : null}
-        {listing.status === "loading" ? <p role="status">Loading your API keys…</p> : null}
+        {listing.status === "loading" ? <SkeletonRows label="Loading your API keys" /> : null}
         {listing.status === "unavailable" ? (
-          <p role="status">
-            {listing.error}{" "}
-            {listing.forbidden ? null : <button type="button" className="button" onClick={retry}>Try again</button>}
-          </p>
+          <InlineNotice tone="warning" message={listing.error} action={listing.forbidden ? undefined : <Button onClick={retry}>Try again</Button>} />
         ) : null}
         {usable ? <ApiKeyList keys={listing.keys} busy={busy} when={when} onRevoke={startRevoking} /> : null}
         {revokeTarget ? <RevokeApiKeyConfirm key={revokeTarget.keyId} keyId={revokeTarget.keyId} onRevoke={() => revoke(revokeTarget.keyId)} onCancel={() => setRevoking("")} /> : null}
         {usable && adding ? <AddPublicKeyForm onAdd={addPublicKey} onCancel={() => setAdding(false)} /> : null}
         {usable ? (
           <div className="settings-actions settings-api-keys-actions">
-            <button type="button" className="button primary" disabled={busy} onClick={() => void makeKey()}>{busy ? "Making a key…" : "Make a key"}</button>
-            {adding ? null : <button type="button" className="button" disabled={busy} onClick={startAdding}>Add a key you made</button>}
+            <Button variant="primary" disabled={busy} onClick={() => void makeKey()}>{busy ? "Making a key…" : "Make a key"}</Button>
+            {adding ? null : <Button disabled={busy} onClick={startAdding}>Add a key you made</Button>}
           </div>
         ) : null}
       </div>
-      {problem ? <p role="alert" className="settings-problem">{problem}</p> : null}
+      {problem ? <InlineNotice tone="error" message={problem} /> : null}
       <p role="status" className="settings-saved">{status}</p>
-    </section>
+     </PageSection>
+    </div>
   );
 }

@@ -6,7 +6,7 @@ import {
   type AutomationNodeParameter
 } from "fluxiq/automation/nodes";
 import type { JsonValue } from "fluxiq/core";
-import type { JsonObject } from "../../programs/program-api";
+import type { JsonObject } from "../../engine-requests";
 import { RecordOutputEditor, recordOutputParameterError } from "./record-output";
 
 export type AutomationReferenceType = "action" | "task" | "policy" | "routine" | "database-collection" | "variable" | "state";

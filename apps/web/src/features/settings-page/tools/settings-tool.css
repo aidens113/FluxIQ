@@ -12,7 +12,6 @@
    screen, so the viewport is the wrong measure) they stack into one column. */
 @container settings-tool (max-width: 1100px) {
   .settings-tool .background-task-shell,
-  .settings-tool .compute-control-shell,
   .settings-tool .db-explorer-shell { grid-template-columns: minmax(0, 1fr); }
   .settings-tool .background-task-detail,
   .settings-tool .background-task-list { min-height: 0; }

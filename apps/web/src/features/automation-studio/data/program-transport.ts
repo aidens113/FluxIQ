@@ -1,4 +1,4 @@
-import type { ApiResponse, JsonObject, ProgramApiRequestOptions } from "../../programs/program-api";
+import type { ApiResponse, JsonObject, ProgramApiRequestOptions } from "../../engine-requests";
 
 export interface ProgramCommandTransport {
   get<T = unknown>(endpoint: string, options?: ProgramApiRequestOptions): Promise<ApiResponse<T>>;

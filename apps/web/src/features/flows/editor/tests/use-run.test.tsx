@@ -6,8 +6,8 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/link", () => ({ default: (props: { href: string; children: React.ReactNode }) => <a href={props.href}>{props.children}</a> }));
-vi.mock("../../../programs/shared-ui", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../programs/shared-ui")>();
+vi.mock("../../../panel-kit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../panel-kit")>();
   return { ...actual, Modal: (props: { children: React.ReactNode; title: string }) => <section aria-label={props.title}>{props.children}</section> };
 });
 

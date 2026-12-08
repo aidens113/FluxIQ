@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { useProgramApi } from "../../programs/program-api";
+import { useProgramApi } from "../../engine-requests";
 import { generateRecordingDeterministicSubflow, repairRecordingStateIndex } from "./recording-commands";
 import { queryRecordingPage } from "./recording-queries";
 import type { RecordingApi, RecordingViewDataPort } from "./recording-api-types";

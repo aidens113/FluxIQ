@@ -3,12 +3,12 @@
 import { KeyRound, MoreHorizontal, Pencil, RefreshCcw, Search, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SecretKeysSnapshotResponse, SecretKeySummary } from "fluxiq/secret-keys";
-import { useProgramApi, type ApiResponse, type JsonObject } from "../../../programs/program-api";
-import { DataTable, EmptyState, Field, KeyValue, LoadingState, Menu, Modal, Panel, StatusBadge, StatusText, VisualAlert } from "../../../programs/shared-ui";
-import type { CurrentUser } from "../../../programs/types";
-import { OperationBusyBoundary, useOperationLock } from "../../../programs/use-operation-lock";
-import { reconcileVisibleSelection } from "../../../programs/selection";
-import { formatTime } from "../../../programs/format";
+import { useProgramApi, type ApiResponse, type JsonObject } from "../../../engine-requests";
+import { DataTable, EmptyState, Field, KeyValue, LoadingState, Menu, Modal, Panel, StatusBadge, StatusText, VisualAlert } from "../../../panel-kit";
+import type { CurrentUser } from "../../../engine-requests";
+import { OperationBusyBoundary, useOperationLock } from "../../../panel-kit";
+import { reconcileVisibleSelection } from "../../../panel-kit";
+import { formatTime } from "../../../panel-kit";
 import { KeyAvailability } from "../KeyAvailability";
 import { shapeKeyRow } from "../../model";
 import { useSecretScopeCatalog } from "./scope-catalog";

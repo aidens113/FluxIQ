@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { EmptyState } from "../../panel-kit";
 import { ACCOUNT_ROLES, roleOfIdentityRole } from "../../accounts";
 import { ConfirmButton } from "../confirm";
 import type { ChangeResult } from "../data";
@@ -34,7 +35,7 @@ export function PeopleList(props: { access: AccessRows; onRevoke: (digest: strin
   const { people, otherSessions } = props.access;
   return (
     <>
-      {people.length === 0 ? <p className="security-note">No people are listed.</p> : (
+      {people.length === 0 ? <EmptyState title="No people are listed" description="People you invite show up here." /> : (
         <ul className="security-list" aria-label="People">
           {people.map((person) => (
             <li key={person.id} className="security-row">

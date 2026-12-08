@@ -21,6 +21,8 @@ export type RunRow = {
   startedBy?: string;
   /** What confirmed the result: "type", "check" or "judge". */
   confirmedBy?: string;
+  /** The cloud browser the run ran on, when it ran on one (the run summary's top-level `environmentId`). */
+  environmentId?: string;
 };
 
 /** Results grouped the way a person filters them. */

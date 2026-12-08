@@ -57,8 +57,8 @@ describe("FluxIQ storage layout migration", () => {
     const fluxiq = FluxIQ.create({ rootDir: root, domainId: "example", loadEnv: false });
 
     await expect(fluxiq.migrateStorage()).rejects.toThrow("Divergent program-state collision");
-    await expect(stat(path.join(fluxiqRoot, "data", "programs", "compute-control", "state.json"))).resolves.toBeTruthy();
-    await expect(stat(path.join(fluxiqRoot, "example", "data", "programs", "compute-control", "state.json"))).resolves.toBeTruthy();
+    await expect(stat(path.join(fluxiqRoot, "data", "programs", "deployment-sync", "state.json"))).resolves.toBeTruthy();
+    await expect(stat(path.join(fluxiqRoot, "example", "data", "programs", "deployment-sync", "state.json"))).resolves.toBeTruthy();
   });
 
   it("recovers an interrupted archived migration after process restart", async () => {
@@ -84,7 +84,7 @@ describe("FluxIQ storage layout migration", () => {
     const restarted = FluxIQ.create({ rootDir: root, domainId: "example", loadEnv: false });
     expect(restarted.inspectStorage().layout).toBe("migration_incomplete");
     await expect(restarted.rollbackStorageMigration()).resolves.toMatchObject({ rolledBack: true, restoredRoots: [original] });
-    await expect(readFile(path.join(original, "programs", "compute-control", "state.json"), "utf8")).resolves.toContain("recover me");
+    await expect(readFile(path.join(original, "programs", "deployment-sync", "state.json"), "utf8")).resolves.toContain("recover me");
     await expect(stat(path.join(fluxiqRoot, "global.sqlite"))).rejects.toThrow();
     expect(FluxIQ.create({ rootDir: root, domainId: "example", loadEnv: false }).inspectStorage().layout).toBe("v1");
   });
@@ -97,7 +97,7 @@ async function temporaryRoot(): Promise<string> {
 }
 
 async function writeProgramState(dataRoot: string, data: Record<string, unknown>): Promise<void> {
-  const filePath = path.join(dataRoot, "programs", "compute-control", "state.json");
+  const filePath = path.join(dataRoot, "programs", "deployment-sync", "state.json");
   await mkdir(path.dirname(filePath), { recursive: true });
   await writeFile(filePath, JSON.stringify({ version: 1, data }), "utf8");
 }

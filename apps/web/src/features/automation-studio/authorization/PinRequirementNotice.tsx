@@ -1,6 +1,6 @@
 "use client";
 
-import { InlineNotice } from "../../programs/shared-ui";
+import { InlineNotice } from "../../panel-kit";
 
 export const AUTOMATION_IDENTITY_ACCESS_HREF = "/security/sign-in";
 

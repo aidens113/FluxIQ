@@ -1,13 +1,11 @@
 "use client";
 
-import { Combobox, Modal, StatusText } from "../../programs/shared-ui";
+import { Combobox, Modal, StatusText } from "../../panel-kit";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ArrowDown, ArrowUp, Plus, Search, Workflow } from "lucide-react";
 import { commitAutomationStudioMutation } from "../stores/mutation-transaction-store";
 
-// From the module that defines it: the `authoring` barrel leads back here
-// through the view registry, which would close an import cycle.
-import { TaskInstructionsPanel } from "../authoring/TaskInstructionsPanel";
+import { TaskInstructionsPanel } from "../authoring";
 
 const WORKBENCH_PAGE_SIZE = 25;
 

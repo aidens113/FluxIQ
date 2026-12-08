@@ -1,6 +1,6 @@
 "use client";
 
-import type { ButtonSize, ButtonVariant } from "../../programs/components";
+import type { ButtonSize, ButtonVariant } from "../controls";
 import { LinkButton } from "../controls";
 import { cloudBrowserHref } from "./browser-href";
 

@@ -9,7 +9,6 @@ const ALLOWED_DIRECTORIES = new Set(["artifacts", "cache", "logs", "security", "
 const RECOGNIZED_GLOBAL_TABLES = new Set([
   "automation.state",
   "background.tasks",
-  "compute.nodes",
   "deployment.targets",
   "identity.users",
   "production.targets",

@@ -15,7 +15,7 @@
 // `automation.instructions_required` still reaches Take over / Hand back.
 
 import type { ChatResult } from "@fluxiq/ui-components";
-import type { ApiResponse } from "../../programs/program-api";
+import type { ApiResponse } from "../../engine-requests";
 
 const NOT_REACHED = "Couldn't reach FluxIQ. Try again.";
 const CANCELLED = "The request was cancelled.";

@@ -1,5 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+// A request with no workspace session: the settings file and Core's defaults stand.
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
+vi.mock("../../../lib/workspaces", () => ({ workspaceFluxIQ: async () => null }));
 import { checkPanelBrandContrast, getPlatformRegistry, panelBranding } from "fluxiq/platform/panel";
 import { GlobalTopbar, LoginPanel } from "../../AuthShell";
 import { PanelBrandingProvider, STOCK_PANEL_BRANDING } from "../client";

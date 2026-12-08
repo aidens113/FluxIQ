@@ -39,7 +39,7 @@ describe("ActivitySection", () => {
     const first = text(renderer);
     for (const shown of ["Ada changed someone's role.", "Cy tried to change someone's role.", "Not allowed", "Ben", "5 min ago", "2 h ago", "Load more"]) expect([shown, first.includes(shown)]).toEqual([shown, true]);
     await act(async () => {
-      renderer.root.findByProps({ className: "activity-more" }).props.onClick();
+      renderer.root.findByProps({ children: "Load more" }).props.onClick();
     });
     expect(asked).toEqual([null, "100.2"]);
     const after = text(renderer);
@@ -56,10 +56,10 @@ describe("ActivitySection", () => {
   });
 
   it("says when nothing is recorded, and when it could not read", async () => {
-    expect(text(await mount(async () => ({ state: "ready", data: { entries: [], next: null } })))).toContain("Nothing has been recorded yet.");
+    expect(text(await mount(async () => ({ state: "ready", data: { entries: [], next: null } })))).toContain("Nothing has been recorded yet");
     expect(text(await mount(async () => {
       throw new Error("down");
-    }))).toContain("Could not read the activity.");
+    }))).toContain("Could not read the activity");
   });
 
   it("keeps what it showed when an older page cannot be read", async () => {
@@ -70,7 +70,7 @@ describe("ActivitySection", () => {
       return { state: "ready", data: { entries: [entry(NOW, "Ada")], next: "5.1" } };
     });
     await act(async () => {
-      renderer.root.findByProps({ className: "activity-more" }).props.onClick();
+      renderer.root.findByProps({ children: "Load more" }).props.onClick();
     });
     expect(text(renderer)).toContain("Ada");
     expect(text(renderer)).toContain("Could not read more activity.");
@@ -82,7 +82,7 @@ describe("ActivitySection", () => {
     const html = renderToStaticMarkup(createElement(ActivityList, { entries: [list(4), list(1), list()], now: NOW }));
     expect(html).toContain("This workspace · 4 items hidden · ");
     expect(html).toContain("This workspace · 1 item hidden · ");
-    expect(html.match(/hidden/gu)).toHaveLength(2);
+    expect(html.match(/items? hidden/gu)).toHaveLength(2);
     expect(html).toContain("Bo was not allowed to list projects.");
   });
 

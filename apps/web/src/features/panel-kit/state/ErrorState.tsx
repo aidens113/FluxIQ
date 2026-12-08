@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Button } from "../../programs/components";
+import { Button } from "../controls";
 import "../panel-kit.css";
 
 /** Something could not be read or done: what failed, what to do, and a Retry when there is one. */

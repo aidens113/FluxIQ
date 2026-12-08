@@ -18,7 +18,7 @@ describe("programPermissionPolicy", () => {
     { action: "studio:GetFlow", programId: "automation-studio", held: true },
     { action: "studio:SaveFlow", programId: "automation-studio", held: false },
     { action: "ops:Snapshot", programId: "database-manager", held: true },
-    { action: "ops:Snapshot", programId: "compute-control", held: false },
+    { action: "ops:Snapshot", programId: "deployment-sync", held: false },
     { action: "ops:Status", programId: "runtime", held: true },
     { action: "ops:Status", programId: "docs", held: true }
   ];
@@ -29,7 +29,7 @@ describe("programPermissionPolicy", () => {
     expect(decide(policy, "studio:GetFlow", iamWorkspaceFrn(WS))).toBe("allow");
     expect(decide(policy, "studio:SaveFlow", "frn:fluxiq:studio:ws-1:project/p1")).toBe("deny");
     expect(decide(policy, "ops:Snapshot", iamProgramFrn(WS, "database-manager"))).toBe("allow");
-    expect(decide(policy, "ops:Snapshot", iamProgramFrn(WS, "compute-control"))).toBe("deny");
+    expect(decide(policy, "ops:Snapshot", iamProgramFrn(WS, "deployment-sync"))).toBe("deny");
     expect(decide(policy, "ops:Status", iamProgramFrn(WS, "docs"))).toBe("allow");
     expect(decide(policy, "studio:GetFlow", "frn:fluxiq:studio:other:project/p1")).toBe("deny");
   });

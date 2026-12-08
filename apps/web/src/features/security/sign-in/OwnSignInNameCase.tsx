@@ -2,7 +2,7 @@
 
 import { CaseSensitive } from "lucide-react";
 import { useState } from "react";
-import { Field, Modal, VisualAlert } from "../../programs/shared-ui";
+import { Field, Modal, VisualAlert } from "../../panel-kit";
 
 /**
  * The person's own control, in "Your sign-in", for the capitals of their

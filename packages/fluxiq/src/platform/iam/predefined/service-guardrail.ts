@@ -24,10 +24,9 @@ const LOCAL_IDENTITY_ADMINISTRATION_ACTIONS = Object.freeze([
  * policy of the hosted service, applied to every principal in a workspace.
  *
  * - `DenyOperatorPrograms`: `ops:*`, every operator program (Database
- *   Manager, Deployment Sync, Compute Control, root Docs, background tasks,
+ *   Manager, Deployment Sync, root Docs, background tasks,
  *   the runtime and the production runner). That covers framework migrate,
- *   whose action is `ops:RunMigration` (Database Manager), and
- *   `ops:RegisterNode` (Compute Control's compute nodes).
+ *   whose action is `ops:RunMigration` (Database Manager).
  * - `DenyPlatform`: `platform:*`; accounts and workspaces are provisioned,
  *   never reached from inside a workspace.
  * - `DenyLocalIdentityAdministration` (v2):

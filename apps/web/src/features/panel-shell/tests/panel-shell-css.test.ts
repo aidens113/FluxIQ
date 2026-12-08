@@ -10,6 +10,11 @@ describe("panel shell on a phone", () => {
     expect(phone).toMatch(/\.panel-topbar-facts \{[^}]*flex: 1 1 100%/u);
   });
 
+  it("keeps all ten places visible: four per row, a long label wrapping to two lines", () => {
+    expect(phone).toMatch(/\.panel-rail ul \{[^}]*repeat\(4, minmax\(0, 1fr\)\)/u);
+    expect(phone).toMatch(/\.panel-rail-label \{[^}]*-webkit-line-clamp: 2/u);
+  });
+
   it("gives the Ask button a row of its own instead of floating it over page rows", () => {
     expect(phone).toContain('grid-template-areas: "top" "page" "ask" "rail"');
     const button = /\.panel-dock-button \{([^}]*)\}/u.exec(phone)?.[1] ?? "";

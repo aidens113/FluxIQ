@@ -94,10 +94,10 @@ describe("local and self-hosted decide exactly as the permission check did", () 
 
   it("decides an operator action several programs share per registration", async () => {
     const shared = (programId: string, permission: ProgramApiRegistrationParams["permission"]): ProgramApiRegistrationParams => ({ programId, endpoint: "probe-state", permission, classification: "read", action: "ops:ProbeState", accessLevel: "Read", resource: endpointResource.program(), handler: ok });
-    const built = registry(undefined, shared("database-manager", "data.manage"), shared("compute-control", "compute.control"));
+    const built = registry(undefined, shared("database-manager", "data.manage"), shared("deployment-sync", "runtime.control"));
     const who = actor("o", "custom-role", ["data.manage"]);
     await expect(built.call({ programId: "database-manager", endpoint: "probe-state", scope: {}, actor: who })).resolves.toMatchObject({ ok: true });
-    await expect(built.call({ programId: "compute-control", endpoint: "probe-state", scope: {}, actor: who })).resolves.toMatchObject({ errorCode: "authorization.forbidden" });
+    await expect(built.call({ programId: "deployment-sync", endpoint: "probe-state", scope: {}, actor: who })).resolves.toMatchObject({ errorCode: "authorization.forbidden" });
   });
 
   it("gives the administrator the full-access fast path, so a list is one decision", async () => {

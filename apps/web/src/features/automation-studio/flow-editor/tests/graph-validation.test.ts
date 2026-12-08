@@ -2,7 +2,7 @@ import type { Edge, Node } from "@xyflow/react";
 import { describe, expect, it } from "vitest";
 import { automationFlowGraphProblems, type AutomationGraphValidationContext } from "../graph-validation";
 import type { AutomationFlowNodeData } from "../node-types";
-import type { JsonObject } from "../../../programs/program-api";
+import type { JsonObject } from "../../../engine-requests";
 
 const anyPort = (id: string) => ({ id, label: id, valueType: "any" as const });
 const EVENT_OPTIONS = ["start", "before", "retry", "fail", "before_next"].map((value) => ({ label: "Runs " + value, value }));

@@ -6,10 +6,10 @@ import { AdaptationsView } from "../adaptations/AdaptationsView";
 import type { AdaptationsViewHostCommands, AdaptationsViewHostModel } from "../adaptations/adaptation-host";
 import { ClientGatewayView } from "../clients/ClientGatewayView";
 import { FlowEditorView } from "../flow-editor/components/FlowEditorView";
-import { InspectorView } from "../inspector/InspectorView";
+import { InspectorView } from "../inspector";
 import { InstructionsView } from "../instructions/InstructionsView";
 import type { InstructionsViewHostCommands, InstructionsViewHostModel } from "../instructions/instruction-host";
-import { ProblemsView } from "../problems/ProblemsView";
+import { ProblemsView } from "../problems";
 import { RecordingTimelineView } from "../recordings/RecordingTimelineView";
 import { RouterView } from "../router/RouterView";
 import type { RouterViewHostCommands, RouterViewHostModel } from "../router/router-host";
@@ -18,7 +18,7 @@ import type { RuntimeViewHostCommands, RuntimeViewHostModel } from "../runtime/r
 import { SettingsView } from "../settings/SettingsViews";
 import type { SettingsViewHostCommands, SettingsViewHostModel } from "../settings/settings-host";
 import { StateExplorerView } from "../state/StateExplorerView";
-import { SubflowsView } from "../subflows/SubflowsView";
+import { SubflowsView } from "../subflows";
 import type { SubflowsViewHostCommands, SubflowsViewHostModel } from "../subflows/subflow-host";
 import {
   defineAutomationStudioViews,

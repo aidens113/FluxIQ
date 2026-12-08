@@ -3,7 +3,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { BackgroundTasksLive } from "../BackgroundTasksLive";
 const fixture = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn() } }));
-vi.mock("../../../../programs/program-api", () => ({ useProgramApi: () => fixture.api }));
+vi.mock("../../../../engine-requests/api", () => ({ useProgramApi: () => fixture.api }));
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 let renderer: ReactTestRenderer | undefined;
 let visibility: EventTarget & { visibilityState: string };

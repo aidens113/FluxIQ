@@ -2,9 +2,9 @@
 
 import { ExternalLink, ListChecks, Search } from "lucide-react";
 import { useEffect, useState } from "react";
-import { SummaryStrip } from "../../programs/shared-ui";
-import { ClipboardButton } from "../../programs/components";
-import { useUiRenderMetric } from "../../programs/ui-performance";
+import { SummaryStrip } from "../../panel-kit";
+import { ClipboardButton } from "../../panel-kit";
+import { useUiRenderMetric } from "../../engine-requests/performance";
 import type { AutomationSelection } from "../shared/selection-contracts";
 import { InspectorFilterProvider, InspectorSection } from "./InspectorSection";
 import type { InspectorIdentity, InspectorPanelModel } from "./types";
