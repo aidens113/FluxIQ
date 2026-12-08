@@ -1,4 +1,4 @@
-import type { ApiResponse, JsonObject } from "../../programs/program-api";
+import type { ApiResponse, JsonObject } from "../../engine-requests";
 import type { ProgramCommandTransport } from "./program-transport";
 
 type Listing = Record<string, unknown> & { page?: Record<string, unknown> & { total?: number } };

@@ -1,4 +1,4 @@
-import type { JsonObject } from "../../../programs/program-api";
+import type { JsonObject } from "../../../engine-requests";
 import {
   AUTOMATION_RECORDING_ENDPOINTS,
   recordingCommandPostflight,

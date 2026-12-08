@@ -1,5 +1,6 @@
 "use client";
 
+import { Button, ErrorState, InlineNotice, PageSection, SkeletonRows } from "../../panel-kit";
 import { PairedClientsList } from "../../security/access";
 import { forgetPairedClient } from "../../security/data";
 import { useProgramTransport } from "../../automation-studio/data/use-program-transport";
@@ -19,24 +20,23 @@ export function ConnectClientSection() {
   return (
     // The Security tab already says "Devices and apps"; a second heading under it would only repeat it.
     <section aria-label="Devices and apps" className="devices">
-      {state.state === "loading" ? <p role="status">Loading your devices…</p> : null}
+      {state.state === "loading" ? <SkeletonRows label="Loading your devices" /> : null}
       {state.state === "error" ? (
-        <div role="alert">
-          <p>Could not read your devices. Check that the engine is running.</p>
-          <button type="button" className="button" onClick={reload}>Try again</button>
-        </div>
+        <ErrorState title="Could not read your devices" message="Check that the engine is running." onRetry={reload} />
       ) : null}
       {state.state === "ready" ? (
         <>
-          {live === "reconnecting" ? <p role="status" className="devices-muted">Live updates dropped and are reconnecting. This page is read again as soon as they are back.</p> : null}
+          {live === "reconnecting" ? <InlineNotice tone="warning" message="Live updates dropped and are reconnecting. This page is read again as soon as they are back." /> : null}
           {live === "closed" ? (
-            <p role="status" className="devices-muted">Live updates are off, so this page may be out of date. <button type="button" className="button" onClick={reload}>Reconnect</button></p>
+            <InlineNotice tone="warning" message="Live updates are off, so this page may be out of date." action={<Button onClick={reload}>Reconnect</Button>} />
           ) : null}
-          <h3>Waiting for your approval</h3>
-          <PendingPairings requests={state.view.pending} onDone={reload} />
-          <h3>Connected browsers and apps</h3>
-          <PairedClientsList rows={state.view.clients} now={Date.now()} onForget={(id) => forgetPairedClient(studio, id)} onDone={reload} />
-          <h3>Connect another browser</h3>
+          <PageSection title="Waiting for your approval">
+            <PendingPairings requests={state.view.pending} onDone={reload} />
+          </PageSection>
+          <PageSection title="Connected browsers and apps">
+            <PairedClientsList rows={state.view.clients} now={Date.now()} onForget={(id) => forgetPairedClient(studio, id)} onDone={reload} />
+          </PageSection>
+          <PageSection title="Connect another browser">
           <ol className="devices-steps">
             <li>Open the FluxIQ extension and choose Connect.</li>
             <li>Type this address when it asks, or let the extension find it.</li>
@@ -48,6 +48,7 @@ export function ConnectClientSection() {
             <CopyField label="Connection address" value={state.view.info.gatewayUrl} missing="Connections are not switched on." />
             <CopyField label="Discovery data (/.well-known/fluxiq)" value={state.view.info.discoveryText} multiline missing={state.view.discoveryFailed ? "Could not be read. Reload to try again." : "Unavailable"} />
           </details>
+          </PageSection>
         </>
       ) : null}
     </section>

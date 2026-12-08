@@ -1,6 +1,6 @@
 "use client";
 
-import { DataTable, StatusBadge, SummaryStrip } from "../../programs/shared-ui";
+import { DataTable, StatusBadge, SummaryStrip } from "../../panel-kit";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CircleCheck } from "lucide-react";
 import { RunHistory } from "./RunHistory";
@@ -25,7 +25,7 @@ import {
 import { useRuntimeExecutionCommands, type RuntimeExecutionCommands } from "./runtime-host";
 import { subscribeToAutomationStudioMutations } from "../stores/mutation-transaction-store";
 import { registerAutomationStudioRuntimeActions, updateAutomationStudioRuntimeActions } from "../workspace/studio-action-registry";
-import { AUTOMATION_LLM_PROGRESS_LABELS } from "../authoring/blank-flow-authoring-model";
+import { AUTOMATION_LLM_PROGRESS_LABELS } from "../authoring";
 export type FlowRunViewProps = {
   projectId: string | null;
   /**

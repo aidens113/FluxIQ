@@ -29,6 +29,8 @@ describe("page pieces", () => {
     const id = html.match(/aria-labelledby="([^"]+)"/u)?.[1];
     expect(id).toBeTruthy();
     expect(html).toContain(`<h2 id="${id}">Keys</h2>`);
+    expect(html).not.toContain("aria-busy");
+    expect(renderToStaticMarkup(<PageSection title="Keys" busy>x</PageSection>)).toContain('aria-busy="true"');
   });
 });
 

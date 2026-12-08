@@ -1,6 +1,6 @@
 import type { NodeStatePhase } from "fluxiq/automation";
 import type { AutomationNodeParameter, AutomationNodePort } from "fluxiq/automation/nodes";
-import type { JsonObject } from "../../programs/program-api";
+import type { JsonObject } from "../../engine-requests";
 
 export type AutomationSelection =
   | { kind: "workspace"; id: "clients" | "runs" }

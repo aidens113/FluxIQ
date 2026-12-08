@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { useProgramApi } from "../../programs/program-api";
+import { useProgramApi } from "../../engine-requests";
 import {
   captureClientSnapshot,
   executeClientAction,

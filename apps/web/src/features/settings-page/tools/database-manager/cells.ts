@@ -1,4 +1,4 @@
-import { shortJson } from "../../../programs/format";
+import { shortJson } from "../../../panel-kit";
 
 export function isSensitiveDatabaseStore(kind: string): boolean {
   const key = kind.trim().toLowerCase();

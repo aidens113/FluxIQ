@@ -1,5 +1,6 @@
 "use client";
 
+import { Button, StatusChip } from "../../panel-kit";
 import { useId } from "react";
 import type { KeyRow } from "../model";
 
@@ -32,7 +33,7 @@ export function KeyList(props: {
               <button type="button" className="settings-key-name" aria-pressed={row.id === props.selectedId} onClick={() => props.onSelect(row.id)}>{row.name}</button>
               <span className="settings-key-facts">
                 {row.provider}
-                <span className="settings-key-state" data-state={row.status === "On" ? "on" : "off"}>{row.status === "On" ? "Turned on" : "Turned off"}</span>
+                <StatusChip tone={row.status === "On" ? "ok" : "neutral"} label={row.status === "On" ? "Turned on" : "Turned off"} />
                 {row.lastUsed ? <span>last used {row.lastUsed}</span> : null}
               </span>
             </div>
@@ -51,8 +52,8 @@ export function KeyList(props: {
               ) : onOffer && !row.heldByYou && row.offered ? <span className="settings-key-offer">Offered to the workspace</span> : null}
             </div>
             <div className="settings-key-buttons">
-              <button type="button" className="button" disabled={props.busy} onClick={() => props.onReplace(row.id)} aria-label={`Replace ${row.name}`}>Replace</button>
-              <button type="button" className="button" disabled={props.busy} onClick={() => props.onRemove(row.id)} aria-label={`Remove ${row.name}`}>Remove</button>
+              <Button disabled={props.busy} onClick={() => props.onReplace(row.id)} aria-label={`Replace ${row.name}`}>Replace</Button>
+              <Button disabled={props.busy} onClick={() => props.onRemove(row.id)} aria-label={`Remove ${row.name}`}>Remove</Button>
             </div>
           </li>
         ))}

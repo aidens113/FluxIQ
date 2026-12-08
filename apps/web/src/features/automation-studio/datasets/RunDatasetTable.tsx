@@ -1,6 +1,6 @@
 "use client";
 
-import { DataTable } from "../../programs/components";
+import { DataTable } from "../../panel-kit";
 import { JsonToggle } from "../runtime";
 import type { AutomationStudioRecordField, AutomationStudioRecordSchema } from "fluxiq/automation/nodes";
 

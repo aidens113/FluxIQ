@@ -2,7 +2,7 @@
 // the chat reads otherwise. Nothing throws through a port.
 
 import type { ChatResult } from "@fluxiq/ui-components";
-import type { ApiResponse } from "../../programs/program-api";
+import type { ApiResponse } from "../../engine-requests";
 import { chatFailure } from "./chat-failure";
 
 /** `response`'s payload as the value, or `pick(payload)` when only part of it may reach the chat. */

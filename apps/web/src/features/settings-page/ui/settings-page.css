@@ -1,9 +1,9 @@
 /* Settings: one column that never scrolls the page sideways, down to a phone. Colours and sizes come from tokens. */
 .settings-page { max-width: var(--settings-column, 960px); min-width: 0; display: grid; gap: calc(var(--space-4) + var(--space-2)); }
 /* Room for the assistant and spending sections while the keys load: they are about this tall, so nothing below shifts. */
-.settings-reserve { min-height: var(--settings-late-height, 26rem); padding-top: var(--space-4); border-top: 1px solid var(--divider); color: var(--muted); }
+.settings-reserve { min-height: var(--settings-late-height, 26rem); }
 .settings-page section, .settings-page details { min-width: 0; }
-.settings-page section[id] { scroll-margin-top: var(--space-lg, 20px); }
+.settings-page .kit-page-body > [id] { scroll-margin-top: var(--space-lg, 20px); }
 .settings-page form, .settings-remove, .settings-replace { display: grid; gap: var(--space-2); max-width: 100%; }
 .settings-page label { display: grid; gap: var(--space-1); min-width: 0; }
 /* Text boxes, lists and buttons share one height, so a row of them lines up; a radio or a checkbox is drawn below. */
@@ -32,8 +32,6 @@
 .settings-keybox > * + * { border-top: 1px solid var(--divider); }
 .settings-keybox > .model-key-card[data-variant="full"] { border: 0; border-radius: 0; background: transparent; }
 .settings-page .settings-keybox > :is(p, .settings-replace, .settings-remove) { padding: var(--space-sm) var(--space-lg); }
-.settings-page .settings-keybox-note { color: var(--muted); font-size: var(--font-size-compact); }
-.settings-page .settings-keybox-note[data-tone="warn"] { color: var(--warning-text); background: var(--warning-soft); }
 .settings-page .settings-keybox > :is(.settings-replace, .settings-remove) { background: var(--surface-muted); padding-block: var(--space-md); }
 .settings-keys-legend { margin: 0; padding: var(--space-sm) var(--space-lg) 0; color: var(--muted); font-size: var(--font-size-compact); }
 .settings-keys ul { list-style: none; margin: 0; padding: 0; display: grid; }
@@ -47,8 +45,6 @@
 .settings-key-main { grid-area: main; display: grid; gap: var(--space-xxs, 2px); min-width: 0; }
 .settings-key-name { background: none; border: 0; padding: 0; color: inherit; font: inherit; font-weight: var(--font-weight-semibold, 600); text-align: left; cursor: pointer; min-height: 0; overflow-wrap: anywhere; justify-self: start; }
 .settings-key-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-sm); color: var(--muted); font-size: var(--font-size-compact, 0.9rem); overflow-wrap: anywhere; }
-.settings-key-state { padding: 0 var(--space-sm); border: 1px solid var(--divider); border-radius: var(--radius-pill, 999px); white-space: nowrap; }
-.settings-key-state[data-state="on"] { color: var(--success); border-color: var(--success); }
 .settings-key-options { grid-area: options; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-lg); }
 .settings-key-options[hidden] { display: none; }
 .settings-page .settings-key-default, .settings-page .settings-key-offer { display: inline-flex; flex-direction: row; align-items: center; gap: var(--space-compact, 6px); font-size: var(--font-size-compact, 0.9rem); }
@@ -87,13 +83,9 @@
 .settings-page :is(.humanness-explain, .humanness-inherited, .humanness-status, .humanness-ends) { font-size: var(--font-size-body-small, 13px); }
 .settings-page .humanness-status { display: block; min-height: 1.45em; }
 
-/* Sections read as one family: a hairline between them, the same heading rhythm, the same muted notes. */
-.settings-page > section, .settings-page > details { padding-top: var(--space-lg, 20px); border-top: 1px solid var(--divider); }
-.settings-page > h1 { margin: 0; font-size: var(--font-size-page-title, 24px); }
+/* Sections are the kit's; only the Advanced disclosure and the form rhythm are the page's. */
+.settings-page > .kit-page > .kit-page-body > details { padding-top: var(--space-lg, 20px); border-top: 1px solid var(--divider); }
 .settings-page h2, .settings-page h3 { margin: 0; }
 .settings-page h3 { font-size: var(--font-size-body, 1rem); }
-.settings-page section > p { margin: var(--space-xs, 4px) 0 0; }
-.settings-page section > .settings-keybox { margin: var(--space-sm, 8px) 0; }
 .settings-muted { color: var(--muted); font-size: var(--font-size-compact); overflow-wrap: anywhere; }
-.settings-problem { color: var(--danger); margin: 0; }
 .settings-page .field { max-width: 32rem; }

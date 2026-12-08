@@ -30,8 +30,8 @@ const auth = vi.hoisted(() => ({ request: vi.fn(async () => true) }));
 vi.mock("../../features/client-gateway-changes", () => ({
   useGatewayChanges: () => ({ ...useSyncExternalStore(gateway.subscribe, gateway.get), refresh: gateway.refresh })
 }));
-vi.mock("../../features/programs/program-auth-recovery", () => ({ requestProgramAuthentication: auth.request }));
-vi.mock("../../features/programs/shared-ui", () => ({
+vi.mock("../../features/engine-requests/auth-recovery", () => ({ requestProgramAuthentication: auth.request }));
+vi.mock("../../features/panel-kit", () => ({
   Button: (props: any) => <button {...props} />,
   InlineNotice: (props: any) => <aside data-title={props.title}><p>{props.title}</p><p>{props.message}</p>{props.action}</aside>,
   Modal: (props: any) => <section aria-label={props.title} data-modal onClick={undefined}>{props.children}<button data-close onClick={props.onClose}>Close dialog</button></section>

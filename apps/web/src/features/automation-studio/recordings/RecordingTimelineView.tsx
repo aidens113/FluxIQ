@@ -3,7 +3,7 @@
 import { CheckCircle2, ChevronLeft, ChevronRight, CircleDot, Clock, FileText, List, RefreshCcw, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
-import { StatusText } from "../../programs/shared-ui";
+import { StatusText } from "../../panel-kit";
 import type { AutomationSelection } from "../shared/selection-contracts";
 import type { RecordingProcessingStatus } from "./recording-status";
 import { formatRecordingDuration, recordingEventSummary, recordingEventTitle } from "./recording-event-format";

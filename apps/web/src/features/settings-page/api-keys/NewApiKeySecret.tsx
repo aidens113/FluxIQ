@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "../../panel-kit";
 import { useState } from "react";
 
 /**
@@ -24,7 +25,7 @@ export function NewApiKeySecret(props: { keyId: string; secret: string; serverAd
       <p className="settings-api-key-warning" role="note">Copy it now. This is the only time FluxIQ shows it: FluxIQ keeps only the public half, so it cannot show this again. If you lose it, revoke it and make a new one.</p>
       <div className="settings-api-key-value">
         <code>{props.secret}</code>
-        <button type="button" className="button" onClick={() => void copy()} aria-label="Copy the new key">Copy</button>
+        <Button onClick={() => void copy()} aria-label="Copy the new key">Copy</Button>
       </div>
       {copied === "yes" ? <p role="status">Copied.</p> : null}
       {copied === "no" ? <p role="alert">Could not copy. Select the key and copy it yourself.</p> : null}
@@ -32,7 +33,7 @@ export function NewApiKeySecret(props: { keyId: string; secret: string; serverAd
         Keep it where your program reads secrets, never in a web page or your code. Set it as <code>FLUXIQ_KEY</code>, then connect with <code>{`FluxIQ.connect({ url: "${props.serverAddress}" })`}</code>.
       </p>
       <div className="settings-actions">
-        <button type="button" className="button primary" onClick={props.onDone}>I have saved it</button>
+        <Button variant="primary" onClick={props.onDone}>I have saved it</Button>
       </div>
     </div>
   );

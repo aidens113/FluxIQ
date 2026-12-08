@@ -1,6 +1,6 @@
 "use client";
 
-import { Field, Modal } from "../../programs/shared-ui";
+import { Field, Modal } from "../../panel-kit";
 import { AUTOMATION_IDENTITY_ACCESS_HREF } from "../authorization";
 import { recordingDialogCopy, type RecordingActionKind } from "./recording-model";
 

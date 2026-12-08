@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { ProgramChatWidget } from "../chat-widget";
+import { InlineNotice, PageLayout } from "../panel-kit";
 import { PublishPanelPage, onScreenFromContext, usePanelContext } from "../panel-shell";
 import { chatHref } from "./chat-href";
 import "./chats.css";
@@ -38,19 +38,20 @@ export function ChatThreadPage(props: { conversationId: string; projectId?: stri
   return (
     <div className="chats chats-thread">
       <PublishPanelPage page="chats" />
-      <p className="chats-crumbs"><Link href="/chats">All chats</Link></p>
-      {projectId ? (
-        <div className="chats-thread-body">
-          <ProgramChatWidget projectId={projectId} requestedConversationId={props.conversationId} onSelectedConversationChange={follow} />
-        </div>
-      ) : (
-        <>
-          <p className="chats-note">This chat was started before every chat belonged to a project. You can still read and continue it here; a new chat goes into your project.</p>
+      <PageLayout title="Chat" description="Read this conversation and carry on where it left off." back={{ href: "/chats", label: "All chats" }}>
+        {projectId ? (
           <div className="chats-thread-body">
-            <ProgramChatWidget projectId={null} requestedConversationId={props.conversationId} panel={earlier} onProjectFound={projectFound} />
+            <ProgramChatWidget projectId={projectId} requestedConversationId={props.conversationId} onSelectedConversationChange={follow} />
           </div>
-        </>
-      )}
+        ) : (
+          <>
+            <InlineNotice tone="info" message="This chat was started before every chat belonged to a project. You can still read and continue it here; a new chat goes into your project." />
+            <div className="chats-thread-body">
+              <ProgramChatWidget projectId={null} requestedConversationId={props.conversationId} panel={earlier} onProjectFound={projectFound} />
+            </div>
+          </>
+        )}
+      </PageLayout>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { useProgramApi } from "../../programs/program-api";
+import { useProgramApi } from "../../engine-requests";
 import type { SettingsCallPayload, SettingsPort } from "../model";
 
 /** The panel's program API as the Settings page's port: a read when no payload is given, else a post. */

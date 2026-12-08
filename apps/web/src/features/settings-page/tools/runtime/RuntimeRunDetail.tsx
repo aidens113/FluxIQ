@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FluxIQRuntimeRun } from "fluxiq/runtime";
-import { EmptyState, KeyValue, LoadingState, VisualAlert } from "../../../programs/components";
-import { useProgramApi } from "../../../programs/program-api";
+import { EmptyState, KeyValue, LoadingState, VisualAlert } from "../../../panel-kit";
+import { useProgramApi } from "../../../engine-requests";
 import { projectRuntimeSnapshot } from ".";
 
 type Row = NonNullable<ReturnType<typeof projectRuntimeSnapshot>>["runs"][number];

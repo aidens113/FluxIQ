@@ -1,9 +1,7 @@
 /* Devices and apps: the connect page's own styles (it is reached from Security, not only from Settings). */
 .devices { display: grid; gap: var(--space-md, 12px); min-width: 0; }
 .devices h2, .devices h3 { margin: 0; }
-.devices > h3 { margin-top: var(--space-sm, 8px); }
 .devices-muted { color: var(--muted); font-size: var(--font-size-body-small, 13px); overflow-wrap: anywhere; }
-.devices-problem { color: var(--danger); margin: 0; }
 .devices-steps { margin: 0; padding-left: calc(var(--space-4) + var(--space-2)); list-style: decimal; display: grid; gap: var(--space-1); overflow-wrap: anywhere; }
 .devices-steps li::marker { color: var(--accent-text); font-weight: 600; }
 .devices-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0; min-width: 0; padding: var(--space-sm, 8px) var(--space-md, 12px); border: 1px solid var(--divider); border-radius: var(--radius-control, 8px); }

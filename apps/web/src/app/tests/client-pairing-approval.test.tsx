@@ -2,7 +2,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { GlobalClientGatewayPairing } from "../GlobalClientGatewayPairing";
 
-vi.mock("../../features/programs/shared-ui", () => ({
+vi.mock("../../features/panel-kit", () => ({
   Button: (props: any) => <button {...props} />,
   InlineNotice: (props: any) => <p>{props.message}</p>,
   Modal: (props: any) => <section>{props.children}</section>

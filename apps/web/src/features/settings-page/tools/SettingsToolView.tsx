@@ -4,16 +4,12 @@
 // These are the views the retired /programs/<id> pages rendered, unchanged.
 
 import dynamic from "next/dynamic";
-import type { CurrentUser } from "../../programs/types";
-import { Panel } from "../../programs/shared-ui";
-import { useUiRenderMetric } from "../../programs/ui-performance";
+import type { CurrentUser } from "../../engine-requests";
+import { Panel } from "../../panel-kit";
+import { useUiRenderMetric } from "../../engine-requests/performance";
 
 const BackgroundTasksLive = dynamic(
   () => import("./background-tasks").then((module) => module.BackgroundTasksLive),
-  { loading: ToolViewLoading }
-);
-const ComputeControlLive = dynamic(
-  () => import("./compute-control").then((module) => module.ComputeControlLive),
   { loading: ToolViewLoading }
 );
 const DatabaseManagerLive = dynamic(
@@ -42,7 +38,6 @@ export function SettingsToolView({ toolId, user }: { toolId: string; user: Curre
   switch (toolId) {
     case "database-manager": return <DatabaseManagerLive currentUser={user} />;
     case "background-tasks": return <BackgroundTasksLive />;
-    case "compute-control": return <ComputeControlLive />;
     case "deployment-sync": return <DeploymentSyncLive />;
     case "docs": return <DocsLive />;
     case "production-runner": return <ProductionRunnerLive />;

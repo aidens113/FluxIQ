@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { chipTone } from "../chip-tone";
 import { connectedGroups, NO_REVOKED, readRevokedAccess } from "../connected";
 import { needsYouItems } from "../needs-you";
 import { readClients } from "../read-clients";
@@ -164,5 +165,12 @@ describe("connectedGroups (Home's browsers and apps)", () => {
   it("keeps a name that was removed and approved again", () => {
     const again = readRevokedAccess([{ trustedClientId: "t1", name: "Old laptop", status: "revoked" }, { trustedClientId: "t9", name: "Old laptop", status: "active" }]);
     expect(connectedGroups([client("gone", "Old laptop", "offline")], again, NOW).connected).toHaveLength(1);
+  });
+});
+
+describe("chipTone", () => {
+  it("reads a result tone as the page kit chip tone", () => {
+    expect(chipTone("bad")).toBe("danger");
+    expect(["ok", "warn", "neutral"].map((tone) => chipTone(tone as "ok" | "warn" | "neutral"))).toEqual(["ok", "warn", "neutral"]);
   });
 });

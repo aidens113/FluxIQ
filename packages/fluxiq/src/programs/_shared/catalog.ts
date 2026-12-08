@@ -1,6 +1,5 @@
 import { AUTOMATION_STUDIO_PROGRAM } from "../automation-studio/metadata.ts";
 import { BACKGROUND_TASKS_PROGRAM } from "../background-tasks/metadata.ts";
-import { COMPUTE_CONTROL_PROGRAM } from "../compute-control/metadata.ts";
 import { DATABASE_MANAGER_PROGRAM } from "../database-manager/metadata.ts";
 import { DEPLOYMENT_SYNC_PROGRAM } from "../deployment-sync/metadata.ts";
 import { DOCS_PROGRAM } from "../docs/metadata.ts";
@@ -16,7 +15,6 @@ export const GLOBAL_PROGRAMS: GlobalProgramDefinition[] = [
   SECRET_KEYS_PROGRAM,
   DATABASE_MANAGER_PROGRAM,
   BACKGROUND_TASKS_PROGRAM,
-  COMPUTE_CONTROL_PROGRAM,
   DEPLOYMENT_SYNC_PROGRAM,
   RUNTIME_PROGRAM,
   DOCS_PROGRAM,

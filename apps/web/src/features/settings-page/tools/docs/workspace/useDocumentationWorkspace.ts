@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DocumentationPageContent, DocsSnapshotResponse } from "fluxiq/docs";
-import type { useProgramApi } from "../../../../programs/program-api";
+import type { useProgramApi } from "../../../../engine-requests";
 
 type Api = ReturnType<typeof useProgramApi>;
 type Options = { api: Api; isOwner(): boolean; requestedPage(pages: DocsSnapshotResponse["pages"]): string };

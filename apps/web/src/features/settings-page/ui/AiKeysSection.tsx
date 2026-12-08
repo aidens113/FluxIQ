@@ -1,5 +1,6 @@
 "use client";
 
+import { Button, InlineNotice, PageSection } from "../../panel-kit";
 import { useEffect, useState } from "react";
 import type { ModelKeyHostAction } from "@fluxiq/ui-components";
 import { ModelKeyCardView, type PanelModelKeysPort } from "../../model-keys";
@@ -60,14 +61,13 @@ export function AiKeysSection(props: { data: SettingsData; port: PanelModelKeysP
   }
   const notice = useLiveDefaultNotice(data.choices.defaultNotice, data.keys, data.choices.defaultKeyId);
   return (
-    <section id="ai-keys" aria-labelledby="settings-ai-keys">
-      <h2 id="settings-ai-keys">AI keys</h2>
-      <p>FluxIQ uses an AI key to understand and build what you ask. It keeps the key and never shows it again.</p>
+    <div id="ai-keys">
+     <PageSection title="AI keys" description="FluxIQ uses an AI key to understand and build what you ask. It keeps the key and never shows it again.">
       <div className="settings-keybox">
         <ModelKeyCardView port={port} variant="full" onAction={onCardAction} />
-        {notice ? <p role="status" className="settings-keybox-note" data-tone="warn">{notice}</p> : null}
-        {choosesDefault ? null : <p className="settings-keybox-note">This workspace&rsquo;s owner chooses its default key.</p>}
-        {props.sharing ? <p className="settings-keybox-note">Your keys pay only for your own messages. Offer one to the workspace to let it pay for other people&rsquo;s too, once an owner or administrator chooses it as the workspace&rsquo;s key.</p> : null}
+        {notice ? <InlineNotice tone="warning" message={notice} /> : null}
+        {choosesDefault ? null : <InlineNotice tone="info" message="This workspace’s owner chooses its default key." />}
+        {props.sharing ? <InlineNotice tone="info" message="Your keys pay only for your own messages. Offer one to the workspace to let it pay for other people’s too, once an owner or administrator chooses it as the workspace’s key." /> : null}
         <KeyList
           rows={rows}
           selectedId={props.selectedId}
@@ -113,7 +113,8 @@ export function AiKeysSection(props: { data: SettingsData; port: PanelModelKeysP
         ) : null}
       </div>
       <p role="status" className="settings-saved">{status}</p>
-    </section>
+     </PageSection>
+    </div>
   );
 }
 
@@ -130,7 +131,7 @@ function WorkspaceKeyLine(props: { data: SettingsData; rows: readonly KeyRow[]; 
     return (
       <p className="settings-workspace-key">
         No key is chosen to pay for other people&rsquo;s messages yet.{" "}
-        {choices.assistantKeyId === null ? <button type="button" className="button" disabled={props.busy} onClick={() => props.onChoose(usedId)}>Choose {name} as the workspace&rsquo;s key</button> : null}
+        {choices.assistantKeyId === null ? <Button disabled={props.busy} onClick={() => props.onChoose(usedId)}>Choose {name} as the workspace&rsquo;s key</Button> : null}
       </p>
     );
   }

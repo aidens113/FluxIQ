@@ -2,15 +2,15 @@ import React, { useLayoutEffect, type SyntheticEvent } from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { RecordEnvelope } from "fluxiq/database-manager";
-import type { ApiResponse, useProgramApi } from "../../../../programs/program-api";
-import type { CurrentUser } from "../../../../programs/types";
+import type { ApiResponse, useProgramApi } from "../../../../engine-requests";
+import type { CurrentUser } from "../../../../engine-requests";
 import { DatabaseManagerLive } from "../DatabaseManagerLive";
 
 type Api = ReturnType<typeof useProgramApi>;
 const fixture = vi.hoisted(() => ({ api: undefined as Api | undefined }));
-vi.mock("../../../../programs/program-api", () => ({ useProgramApi: () => fixture.api }));
-vi.mock("../../../../programs/shared-ui", async (original) => {
-  const actual = await original<typeof import("../../../../programs/shared-ui")>();
+vi.mock("../../../../engine-requests/api", () => ({ useProgramApi: () => fixture.api }));
+vi.mock("../../../../panel-kit", async (original) => {
+  const actual = await original<typeof import("../../../../panel-kit")>();
   return { ...actual, Modal: (props: Parameters<typeof actual.Modal>[0]) => <section data-modal={props.title}>{props.children}</section> };
 });
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

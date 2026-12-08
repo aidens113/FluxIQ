@@ -2,7 +2,7 @@
 
 import { ChevronRight, FolderPlus, GitBranch, Workflow } from "lucide-react";
 import { memo, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { Field, Modal, VisualAlert } from "../../programs/shared-ui";
+import { Field, Modal, VisualAlert } from "../../panel-kit";
 import { AUTOMATION_IDENTITY_ACCESS_HREF } from "../authorization";
 import { automationHierarchyNodeIsSubflowCategory, automationHierarchyNodeIsSubflowRoot } from "./capabilities";
 import { automationHierarchyCategoryLabel, type AutomationCreatableHierarchyKind, type AutomationHierarchyNode } from "./contracts";

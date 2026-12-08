@@ -1,6 +1,6 @@
 "use client";
 
-import { StatusBadge } from "../../programs/shared-ui";
+import { StatusBadge } from "../../panel-kit";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Search } from "lucide-react";
 import type { RunHistoryQuery } from "./run-queries";
 import { formatRuntimeDuration, formatRuntimeTimestamp } from "./run-format";

@@ -3,6 +3,7 @@
 import { useCallback, useRef, type ReactNode } from "react";
 import { AccountsAdmin, applyMemberChange, loadMembers, MemberActions, sendInvite, TwoStepContext, type CredentialProof, type MemberChange, type MemberSource, type MembersView } from "../../accounts";
 import type { Resource } from "../../home/data";
+import { InlineNotice, PageSection } from "../../panel-kit";
 import { useProgramTransport } from "../../automation-studio/data/use-program-transport";
 import { loadAccess, revokeSession } from "../data";
 import type { Guarded } from "../model";
@@ -49,15 +50,14 @@ export function PeopleSection(props: { twoStep: boolean }) {
   };
   const admin = view !== null
     ? <AccountsAdmin view={view} now={now} onInvite={sendInvite} onApply={apply("account")} onDone={reloadPeople} />
-    : members.resource.state === "error" ? <p className="security-note security-error" role="alert">Could not read the people you manage. Reload to try again.</p> : undefined;
+    : members.resource.state === "error" ? <InlineNotice tone="error" message="Could not read the people you manage. Reload to try again." /> : undefined;
   return (
     <TwoStepContext.Provider value={props.twoStep}>
-      <section className="security-section" aria-labelledby="security-people">
-        <h2 id="security-people">People</h2>
+      <PageSection title="People" description="Everyone who can use this FluxIQ, with their role and where they are signed in.">
         <SectionBody resource={people.resource} noun="who has access">
           {(access) => <PeopleList access={access} onRevoke={(digest) => revokeSession(identity, digest)} onDone={reloadPeople} actions={actions} admin={admin} />}
         </SectionBody>
-      </section>
+      </PageSection>
     </TwoStepContext.Provider>
   );
 }

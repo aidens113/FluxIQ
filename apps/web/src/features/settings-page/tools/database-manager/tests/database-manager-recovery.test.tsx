@@ -3,9 +3,9 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { DatabaseManagerLive } from "../DatabaseManagerLive";
 const fixture = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn() }, onCommit: null as (() => void) | null }));
-vi.mock("../../../../programs/program-api", () => ({ useProgramApi: () => fixture.api }));
-vi.mock("../../../../programs/shared-ui", async (original) => {
-  const actual = await original<typeof import("../../../../programs/shared-ui")>();
+vi.mock("../../../../engine-requests/api", () => ({ useProgramApi: () => fixture.api }));
+vi.mock("../../../../panel-kit", async (original) => {
+  const actual = await original<typeof import("../../../../panel-kit")>();
   return { ...actual, Modal: (props: any) => <section data-modal={props.title} data-close={props.onClose}>{props.children}</section>, VisualAlert: (props: Parameters<typeof actual.VisualAlert>[0]) => <CommitAlert><actual.VisualAlert {...props} /></CommitAlert>, StatusText: () => null };
 });
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;

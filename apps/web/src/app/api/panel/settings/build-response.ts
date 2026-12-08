@@ -1,5 +1,6 @@
 import type { GlobalProgramSettings } from "fluxiq";
 import {
+  PANEL_SETTINGS_REGISTRY,
   SERVER_SETTINGS_REGISTRY,
   SETTINGS_ACCESS_REGISTRY,
   SETTINGS_BEHAVIOUR_REGISTRY,
@@ -10,7 +11,7 @@ import type { PanelResolvedSetting, PanelSettingItem, PanelSettingsResponse } fr
 /**
  * Builds the JSON response for `GET` and `PUT /api/panel/settings` from `fluxiq.programs.settings`.
  * Only includes the setting groups the caller is authorized to read (`includeBehaviour` and/or
- * `includeAccess`). Server-kind settings are read-only and included alongside access settings.
+ * `includeAccess`). Server-kind settings are read-only and included alongside access settings, as are the panel's own (`panel.*`), which the workspace may set.
  */
 export async function buildPanelSettingsResponse(input: {
   settings: GlobalProgramSettings;
@@ -28,7 +29,8 @@ export async function buildPanelSettingsResponse(input: {
   const definitions: SettingDefinition<unknown>[] = [
     ...(includeBehaviour ? SETTINGS_BEHAVIOUR_REGISTRY : []),
     ...(includeAccess ? SETTINGS_ACCESS_REGISTRY : []),
-    ...(includeAccess ? SERVER_SETTINGS_REGISTRY : [])
+    ...(includeAccess ? SERVER_SETTINGS_REGISTRY : []),
+    ...(includeAccess ? PANEL_SETTINGS_REGISTRY : [])
   ];
   const visibleKeys = new Set(definitions.map((definition) => definition.key));
   const serverValues = server.values ?? {};

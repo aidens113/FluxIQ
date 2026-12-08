@@ -1,5 +1,5 @@
-// Barrel for the panel's per-use-case presets: which screens and Settings tools a
-// deployment shows (FLUXIQ_PANEL_PRESET). Server side; presets only hide, IAM still decides.
+// Barrel for the panel's per-use-case presets: which screens and Settings tools a deployment shows
+// (the `panel.preset` setting). Server side; presets only hide, IAM still decides.
 export { ALWAYS_REACHABLE_PAGES, DEFAULT_PANEL_PRESET_ID, PANEL_PRESETS, type PanelPreset } from "./panel-presets";
 export { resolvePanelPreset } from "./resolve-panel-preset";
 export { currentPanelPreset } from "./current-panel-preset";

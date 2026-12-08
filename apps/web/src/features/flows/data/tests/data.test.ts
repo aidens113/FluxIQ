@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProgramCommandTransport } from "../../../automation-studio/data/program-transport";
-import type { ApiResponse } from "../../../programs/program-api";
+import type { ApiResponse } from "../../../engine-requests";
 import { findFlowProject, loadFlowFacts, loadFlowListing, loadOutline, loadStepNode } from "..";
 
 type Answer = ApiResponse<unknown>;

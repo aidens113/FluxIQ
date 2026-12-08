@@ -9,7 +9,6 @@ export * from "../framework/persistence/program-state/state-connections.ts";
 export * from "./_shared/types.ts";
 export * from "./automation-studio/index.ts";
 export * from "./background-tasks/index.ts";
-export * from "./compute-control/index.ts";
 export * from "./database-manager/index.ts";
 export * from "./deployment-sync/index.ts";
 export * from "./docs/index.ts";

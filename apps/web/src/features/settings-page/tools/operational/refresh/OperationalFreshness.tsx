@@ -1,6 +1,6 @@
 "use client";
 
-import { VisualAlert } from "../../../../programs/components";
+import { VisualAlert } from "../../../../panel-kit";
 
 export function OperationalFreshness(props: { loading: boolean; error: string; paused: boolean; stale: boolean; lastSuccessAt: number | null; refresh(): Promise<void>; /** A second reading under the same page: it adds only what differs (a pause, a failure, staleness), not the confirmation line the page already shows. */ followUp?: boolean }) {
   return <div aria-live="polite" aria-busy={props.loading}>

@@ -19,7 +19,7 @@ it("asks a signed-out visitor to sign in before reading anything", async () => {
 
 it("shows each retired program's tool with the signed-in person's factors", async () => {
   state.authenticated = true;
-  for (const id of ["background-tasks", "compute-control", "database-manager", "deployment-sync", "docs", "production-runner", "runtime"]) {
+  for (const id of ["background-tasks", "database-manager", "deployment-sync", "docs", "production-runner", "runtime"]) {
     const result = await SettingsToolRoute(props(id));
     expect(result.type).toBe(SettingsToolPage);
     expect(result.props.tool).toMatchObject({ id, href: `/settings/${id}` });

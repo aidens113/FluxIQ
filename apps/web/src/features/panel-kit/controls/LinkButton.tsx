@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import type { ButtonSize, ButtonVariant } from "../../programs/components";
+import type { ButtonSize, ButtonVariant } from "./Button";
 
 /** A link that goes somewhere, styled as a button: same variants and sizes as `Button`. */
 export function LinkButton(props: { href: string; children: ReactNode; variant?: ButtonVariant; size?: ButtonSize; className?: string; ariaLabel?: string }) {

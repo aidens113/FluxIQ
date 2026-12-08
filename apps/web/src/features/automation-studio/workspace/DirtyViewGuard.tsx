@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Button, Modal } from "../../programs/shared-ui";
+import { Button, Modal } from "../../panel-kit";
 import {
   dirtyViewRegistrySnapshot,
   hasDirtyAutomationViews,

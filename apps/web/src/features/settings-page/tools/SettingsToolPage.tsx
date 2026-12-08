@@ -1,8 +1,8 @@
 "use client";
 
 import { PublishPanelPage } from "../../panel-shell";
-import type { CurrentUser } from "../../programs/types";
-import { TechnicalDetails } from "../../programs/technical-details";
+import type { CurrentUser } from "../../engine-requests";
+import { TechnicalDetails } from "../../panel-kit";
 import type { EngineTool } from "../model";
 import { SettingsToolView } from "./SettingsToolView";
 import "./settings-tool.css";

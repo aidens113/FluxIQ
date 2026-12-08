@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ApiResponse } from "../../../../programs/program-api";
+import type { ApiResponse } from "../../../../engine-requests";
 
 type Options<T> = {
   owner: object;

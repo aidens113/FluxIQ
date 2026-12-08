@@ -1,5 +1,5 @@
 import type { ProductionRun } from "fluxiq/production-runner";
-import { shortJson } from "../../../programs/format";
+import { shortJson } from "../../../panel-kit";
 
 export type ProductionLogRow = { id: string; atMs: number; target: string; loop: string; status: string; message: string; type: string };
 

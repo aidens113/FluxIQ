@@ -1,5 +1,6 @@
 "use client";
 
+import { Button, EmptyState, InlineNotice } from "../../panel-kit";
 import { useState } from "react";
 import { resolvePairing } from "./resolve-pairing";
 import type { PendingPairing } from "./pending-pairing";
@@ -18,10 +19,10 @@ export function PendingPairings(props: { requests: PendingPairing[]; onDone: () 
     setProblem(outcome.ok ? "" : outcome.problem);
     props.onDone();
   }
-  if (props.requests.length === 0) return <p className="devices-muted">Nothing is waiting. When you connect a browser or app, its request appears here.</p>;
+  if (props.requests.length === 0) return <EmptyState title="Nothing is waiting" description="When you connect a browser or app, its request appears here." />;
   return (
     <>
-      {problem ? <p role="alert" className="devices-problem">{problem}</p> : null}
+      {problem ? <InlineNotice tone="error" message={problem} /> : null}
       <ul aria-label="Pairing requests waiting" className="devices-pairings">
         {props.requests.map((request) => {
           const handledInDialog = inDialog !== null && inDialog === request.reference;
@@ -33,8 +34,8 @@ export function PendingPairings(props: { requests: PendingPairing[]; onDone: () 
                 <span role="status" className="devices-pairing-dialog">Being handled in the confirmation dialog.</span>
               ) : (
                 <span className="devices-pairing-actions">
-                  <button type="button" className="button primary" disabled={busy !== ""} onClick={() => void act("approve", request.pairingCode)}>Approve</button>
-                  <button type="button" className="button" disabled={busy !== ""} onClick={() => void act("dismiss", request.pairingCode)}>Decline</button>
+                  <Button variant="primary" disabled={busy !== ""} onClick={() => void act("approve", request.pairingCode)}>Approve</Button>
+                  <Button disabled={busy !== ""} onClick={() => void act("dismiss", request.pairingCode)}>Decline</Button>
                 </span>
               )}
             </li>

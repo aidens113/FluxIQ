@@ -1,6 +1,6 @@
 "use client";
 
-import type { CurrentUser } from "../../programs/types";
+import type { CurrentUser } from "../../engine-requests";
 import { YourSignIn } from "../sign-in";
 import { SecurityTabPage } from "./SecurityTabPage";
 

@@ -10,9 +10,9 @@ vi.mock("next/navigation", () => ({
 
 // `Modal` portals into `document.body`, and these tests run without a DOM, so the
 // real one renders nothing. `AuthorizationDialog` imports it directly, so the
-// module itself is stubbed rather than the `shared-ui` barrel. Everything else in
+// module itself is stubbed rather than the panel kit barrel. Everything else in
 // the prompt — the dialog, its PIN field, its buttons — is the real component.
-vi.mock("../../../programs/components/overlays/Modal", () => ({
+vi.mock("../../../panel-kit/overlays/Modal", () => ({
   Modal: (props: { children: ReactNode; title: string }) => createElement("section", { "aria-label": props.title }, props.children)
 }));
 

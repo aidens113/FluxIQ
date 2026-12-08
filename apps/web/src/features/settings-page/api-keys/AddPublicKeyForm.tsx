@@ -1,5 +1,6 @@
 "use client";
 
+import { Button, InlineNotice } from "../../panel-kit";
 import { useId, useState, type FormEvent } from "react";
 import { readPublicKeyText } from "./read-public-key-text";
 
@@ -30,10 +31,10 @@ export function AddPublicKeyForm(props: { onAdd(publicKey: string): Promise<stri
       <label htmlFor={fieldId}>Public key</label>
       <textarea id={fieldId} className="settings-api-key-paste" rows={4} spellCheck={false} autoComplete="off" value={text} onChange={(event) => setText(event.target.value)} />
       <p className="settings-muted">Paste the whole of <code>owner.pub</code> from <code>npx fluxiq init</code>, or any Ed25519 public key. Never paste the private half.</p>
-      {problem ? <p role="alert" className="settings-problem">{problem}</p> : null}
+      {problem ? <InlineNotice tone="error" message={problem} /> : null}
       <div className="settings-actions">
-        <button type="submit" className="button primary" disabled={pending}>{pending ? "Adding…" : "Add key"}</button>
-        <button type="button" className="button" disabled={pending} onClick={props.onCancel}>Cancel</button>
+        <Button type="submit" variant="primary" disabled={pending}>{pending ? "Adding…" : "Add key"}</Button>
+        <Button disabled={pending} onClick={props.onCancel}>Cancel</Button>
       </div>
     </form>
   );

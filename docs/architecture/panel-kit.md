@@ -40,7 +40,7 @@ export function ReportsPage() {
 | --- | --- |
 | The page | `PageLayout` (`title`, `description?`, `actions?`, `back?: { href, label }`): the one `h1` |
 | A header without the body | `PageHeader`, same props |
-| A titled block | `PageSection` (`title`, `description?`, `actions?`): an `h2` card |
+| A titled block | `PageSection` (`title`, `description?`, `actions?`, `busy?`): an `h2` card |
 | Any async content | `ResourceView` over a `Resource` from `useResource` |
 | Loading, failed, nothing yet | `SkeletonRows`, `LoadingState`, `ErrorState` (`onRetry?`), `EmptyState` (`action?`) |
 | A message in place | `InlineNotice` (`tone`: info, success, warning, error) |

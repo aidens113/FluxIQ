@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { EmptyState } from "../../programs/components";
+import { EmptyState } from "../feedback";
 import type { Resource } from "../../home/data";
 import { ErrorState } from "./ErrorState";
 import { SkeletonRows } from "./SkeletonRows";

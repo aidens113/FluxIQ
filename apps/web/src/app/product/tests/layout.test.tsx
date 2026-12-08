@@ -4,9 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../globals.css", () => ({}));
 vi.mock("../../styles/product-branding.css", () => ({}));
 vi.mock("../../../lib/auth", () => ({ currentFluxIQUser: async () => null }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
+vi.mock("../../../lib/workspaces", () => ({ workspaceFluxIQ: async () => null }));
 vi.mock("../../GlobalClientGatewayPairing", () => ({ GlobalClientGatewayPairing: () => null }));
 vi.mock("../../session-reauthentication", () => ({ SessionReauthentication: () => null }));
-vi.mock("../../../features/programs/shared-ui", () => ({ GlobalAlertViewport: () => null }));
+vi.mock("../../../features/panel-kit", () => ({ GlobalAlertViewport: () => null }));
 import RootLayout, { generateMetadata } from "../../layout";
 import { FULL_PRODUCT, registerProduct, resetPanelProductState } from "./support";
 

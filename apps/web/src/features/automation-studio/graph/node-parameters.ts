@@ -1,5 +1,5 @@
 import type { AutomationNodeParameter, AutomationNodePort } from "fluxiq/automation/nodes";
-import type { JsonObject } from "../../programs/program-api";
+import type { JsonObject } from "../../engine-requests";
 
 export function defaultAutomationParameterValues(parameters: AutomationNodeParameter[]): JsonObject {
   return Object.fromEntries(parameters.map((parameter) => [parameter.id, parameter.defaultValue ?? defaultAutomationParameterValue(parameter)]));

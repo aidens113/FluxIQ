@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { SESSION_RESTORED_EVENT } from "../../features/panel-changes";
-import { Button, Field, InlineNotice, Modal } from "../../features/programs/shared-ui";
-import { hasPendingProgramAuthentication, programAuthenticationRequiredEvent, resolveProgramAuthentication } from "../../features/programs/program-auth-recovery";
+import { Button, Field, InlineNotice, Modal } from "../../features/panel-kit";
+import { hasPendingProgramAuthentication, programAuthenticationRequiredEvent, resolveProgramAuthentication } from "../../features/engine-requests";
 import { sanitizeAsciiDigits } from "../../lib/input-sanitizers";
 
 export function SessionReauthentication() {

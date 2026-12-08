@@ -3,13 +3,13 @@
 import { AlertTriangle, BookOpen, Menu, RefreshCcw, Search } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { DocumentationPage, DocsSnapshotResponse } from "fluxiq/docs";
-import { useProgramApi } from "../../../programs/program-api";
+import { useProgramApi } from "../../../engine-requests";
 import { VirtualDocumentationTree } from "./tree";
 export { flattenDocumentationTree, type DocsVisibleRow } from "./tree";
 import { useDocumentationWorkspace } from "./workspace";
-import { Drawer, EmptyState, LoadingState, StatusText } from "../../../programs/shared-ui";
+import { Drawer, EmptyState, LoadingState, StatusText } from "../../../panel-kit";
 import { buildDocumentationTree, docRouteKey, docsLinkCandidates, normalizeDocPath, resolveDocsLink, sandboxedDocumentationHtml, type DocsTreeNode } from "./model";
-import { formatTime } from "../../../programs/format";
+import { formatTime } from "../../../panel-kit";
 
 type OutlineEntry = { id: string; label: string; level: number };
 

@@ -57,8 +57,8 @@ Planned work:
 
 ## Runtime And Compute
 
-Production Runner and Compute Control should converge into a coherent runtime
-execution model.
+Production Runner and the managed compute shown under Settings, Compute should
+converge into a coherent runtime execution model.
 
 Planned work:
 
