@@ -11,6 +11,7 @@ import {
   deadlinesModelSilenceBaseMsSetting,
   deadlinesModelSilenceCapMsSetting,
   deadlinesPersonWaitMsSetting,
+  handlersSetting,
   judgeCriteriaSetting,
   modelsExploreSetting,
   modelsJudgeSetting,
@@ -39,7 +40,8 @@ export const fluxNodeOverridesShape = z
       .partial()
       .strict(),
     retryWaits: z.object({ backoffMs: retryWaitsBackoffMsSetting.schema, perNodeMs: retryWaitsPerNodeMsSetting.schema, perRunMs: retryWaitsPerRunMsSetting.schema }).partial().strict(),
-    pace: z.object({ minStepGapMs: paceMinStepGapMsSetting.schema }).partial().strict()
+    pace: z.object({ minStepGapMs: paceMinStepGapMsSetting.schema }).partial().strict(),
+    handlers: handlersSetting.schema
   })
   .partial()
   .strict();

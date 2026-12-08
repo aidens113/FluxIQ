@@ -11,10 +11,18 @@
 // nothing here imports a store, a pool or a database. The collaborator
 // satisfies the host by having the three methods; a test satisfies it with
 // three functions.
+//
+// The person-needed handler chain (`../handlers/`) is installed here, around
+// the thread, so every question a run, a build or a repair puts to a person can
+// be offered to the handlers a run's settings name while the person is asked.
+// With none, the port is exactly the thread's. A handler's answer is written
+// with the host's `answerAsk`, the same write a person's answer is, so the
+// thread keeps one answer per ask and says who gave it (`handler:<id>`).
 
 import type { AutomationStudioConversationAsk, AutomationStudioConversationAskInput, AutomationStudioConversationSubject, AutomationStudioConversationWriter } from "../conversations/index.ts";
+import { automationStudioNeedHandlerPort, type AutomationStudioNeedContext } from "../handlers/index.ts";
 import { AutomationStudioGatewayTraceInstallation } from "../recording/gateway-trace/installation.ts";
-import type { AutomationStudioAsk } from "../interaction/index.ts";
+import type { AutomationStudioAsk, AutomationStudioConversationAnswerKind } from "../interaction/index.ts";
 import type { AutomationStudioAskAnswer } from "../parking/index.ts";
 import type { AutomationStudioParkingPort } from "../parking/index.ts";
 
@@ -29,6 +37,12 @@ export type AutomationStudioConversationParkingHost = {
   expireAsk(input: { projectId: string; askId: string }): Promise<AutomationStudioConversationAsk>;
   /** Tells this process the moment an ask is settled here, so waiting is not polling alone. Returns the way to stop listening. */
   onAskSettled?(askId: string, listener: () => void): () => void;
+  /**
+   * Settles an ask as a person's answer would be settled, refusing a second, different one. A
+   * handler's answer to a person-only check is written through it; absent, a handler's answer
+   * is the run's without being written to the thread.
+   */
+  answerAsk?(input: { projectId: string; askId: string; kind: AutomationStudioConversationAnswerKind; value?: string | undefined; actorId?: string | undefined }): Promise<AutomationStudioConversationAsk>;
 };
 
 export type AutomationStudioConversationParkingPortInput = {
@@ -38,6 +52,12 @@ export type AutomationStudioConversationParkingPortInput = {
   subject: AutomationStudioConversationSubject;
   pollIntervalMs?: number;
   now?: () => number;
+  /**
+   * What a person-needed handler is told about this run beyond its id: where it is and, on a cloud
+   * run, the live view a person takes a handed-off moment in (`/cloud/browsers/<environmentId>`
+   * under the panel's public origin). Absent: only the run id, when the subject is a run.
+   */
+  needContext?: AutomationStudioNeedContext;
 };
 
 /**
@@ -106,7 +126,7 @@ export function automationStudioConversationParkingPort(input: AutomationStudioC
     }
   }
 
-  return {
+  const port: AutomationStudioParkingPort = {
     open: async (ask) => {
       await thread().ask({ text: ask.text, ask: automationStudioConversationAskInput(ask) });
     },
@@ -116,6 +136,22 @@ export function automationStudioConversationParkingPort(input: AutomationStudioC
       return answer;
     }
   };
+  const answerAsk = host.answerAsk;
+  return automationStudioNeedHandlerPort(port, {
+    settle: answerAsk
+      ? async (ask, answer) => {
+          await answerAsk.call(host, {
+            projectId: input.projectId,
+            askId: ask.askId,
+            kind: answer.kind,
+            ...(answer.value === null ? {} : { value: answer.value }),
+            ...(answer.actorId === null ? {} : { actorId: answer.actorId })
+          });
+        }
+      : undefined,
+    context: { runId: input.subject.kind === "run" ? input.subject.id : null, ...input.needContext },
+    now
+  });
 }
 
 /**

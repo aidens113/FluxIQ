@@ -34,7 +34,8 @@ const SAMPLE_BY_KEY: Readonly<Record<string, unknown>> = {
   "retryWaits.backoffMs": [200, 800],
   "retryWaits.perNodeMs": 40_000,
   "retryWaits.perRunMs": 180_000,
-  "pace.minStepGapMs": 250
+  "pace.minStepGapMs": 250,
+  handlers: { desk: { use: "http", kinds: ["person_check"], url: "https://hooks.example.com/fluxiq", secretRef: "desk-signing", deadlineMs: 60_000 } }
 };
 
 describe("checkedClientSettings and linkToServer", () => {

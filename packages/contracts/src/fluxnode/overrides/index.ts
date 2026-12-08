@@ -3,6 +3,7 @@
 // retry waits, pace), the sections and tools it may touch, the named refusals, and the merge
 // of a declaration with a run's own.
 export * from "./digest.ts";
+export * from "./handlers/index.ts";
 export * from "./judge-digest.ts";
 export * from "./limits.ts";
 export * from "./resolve.ts";

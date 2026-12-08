@@ -19,7 +19,10 @@ export type FluxNodeOverrides = z.infer<typeof fluxNodeOverridesShape>;
  * - `deadlines`: the longest a model call, the judge, a person's answer, and the backoff after
  *   a silent model may wait;
  * - `retryWaits`: the waits between retries of a step, per node and per run;
- * - `pace`: the least gap between steps.
+ * - `pace`: the least gap between steps;
+ * - `handlers`: by id, who else is offered a moment that needs a person while the person is
+ *   asked (`./handlers/`); `{ use: "off" }` drops a declared or lower layer's entry. A handler
+ *   never answers a permission question, and the person can always answer.
  *
  * Total override text is at most 32,000 characters. Unknown keys are refused; one that names
  * a safety gate is refused as `overrides.safety_not_overridable`.

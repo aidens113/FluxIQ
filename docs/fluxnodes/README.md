@@ -162,6 +162,7 @@ list of safety words and gates out of reach.
 
 Guides
 
+- [Handlers](handlers.md): offering a moment only a person can pass to your own code, and the HTTP hand-off.
 - [Settings](guides/settings.md): the seven layers, `fluxiq.settings.json`, run provenance, and access permissions.
 - [Defining an environment](guides/defining-an-environment.md): every field, the client, and tests with no device.
 - [Replay and offline building](guides/replay-and-offline-building.md)

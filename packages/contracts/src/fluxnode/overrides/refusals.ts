@@ -10,8 +10,9 @@ type Add = (path: (string | number)[], code: string, message: string) => void;
 
 // Property names each object level accepts; `null` marks a level whose keys are data.
 const TEXT_ENTRY_KEYS = ["mode", "text"];
+const HANDLER_ENTRY_KEYS = ["use", "kinds", "url", "secretRef", "deadlineMs", "order"];
 const LEVELS: Record<string, string[]> = {
-  "": ["prompts", "judgeCriteria", "tools", "models", "deadlines", "retryWaits", "pace"],
+  "": ["prompts", "judgeCriteria", "tools", "models", "deadlines", "retryWaits", "pace", "handlers"],
   models: ["explore", "judge", "repair"],
   deadlines: ["llmCallMs", "judgeMs", "personWaitMs", "modelSilence"],
   "deadlines.modelSilence": ["baseMs", "capMs"],
@@ -44,6 +45,10 @@ export function refuseFluxNodeOverrides(raw: unknown, add: Add): { namedUnknownP
         add(["tools", id], "overrides.tool_append_only", `The tool "${id}" may only be appended to, not replaced: its description holds a rule that must stay.`);
       }
     }
+  }
+  const handlers = raw["handlers"];
+  if (isRecord(handlers)) {
+    for (const [id, entry] of Object.entries(handlers)) if (isRecord(entry)) scanKeys(entry, HANDLER_ENTRY_KEYS, ["handlers", id], add, named);
   }
   return { namedUnknownPaths: named };
 }

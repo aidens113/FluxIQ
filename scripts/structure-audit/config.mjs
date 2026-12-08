@@ -237,7 +237,10 @@ export const CONFIG = {
     "packages/fluxiq/src/runtime", "packages/fluxiq/src/engine/automation",
     "packages/fluxiq/src/framework/automation-service", "packages/fluxiq/src/ui"
   ],
-  automationAddressExceptions: [],
+  automationAddressExceptions: [
+    { path: "packages/fluxiq/src/runtime/handlers/http/address/check-url.ts",
+      reason: "Checks a developer's own HTTP hand-off endpoint (scheme, no credentials) before the guard resolves and pins it: a transport validating its own outbound endpoint, never an environment's address (t1190)." }
+  ],
   // Known person-facing wording owners; do not police arbitrary internal literals.
   humanWordingPaths: [
     "packages/fluxiq/src/ui/activity-status", "packages/fluxiq/src/ui/activity-action",

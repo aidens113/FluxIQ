@@ -5678,6 +5678,40 @@
         "reason": "A recursion guard on how deep a call's evidence is searched for control words; evidence is never nested this deep."
       }
     },
+    "packages/fluxiq/src/runtime/handlers/http/answer.ts": {
+      "NOTE_CHARACTER_LIMIT": {
+        "class": "safety",
+        "reason": "Validates the note an outside hand-off endpoint may send with its answer; a longer note makes the answer malformed and it is declined, nothing is cut."
+      }
+    },
+    "packages/fluxiq/src/runtime/handlers/http/callback/listener.ts": {
+      "CALLBACK_BODY_BYTE_LIMIT": {
+        "class": "safety",
+        "reason": "Bounds a hand-off callback body before it is read or authenticated; an answer is a small JSON object, and a larger body is refused with 413."
+      }
+    },
+    "packages/fluxiq/src/runtime/handlers/http/hand-offs/store.ts": {
+      "MAX_TIMER_DELAY_MS": {
+        "class": "numeric",
+        "reason": "The largest delay a JavaScript timer accepts (2^31-1 ms); a longer hand-off wait is counted in steps of it, never shortened."
+      }
+    },
+    "packages/fluxiq/src/runtime/handlers/http/request/send-with-retries.ts": {
+      "HAND_OFF_RETRIES": {
+        "class": "rule",
+        "reason": "The user's rule (2026-10-07): every node retries automatically, the first attempt plus 3 retries; after them the handler declines and the need moves on, never a failure."
+      },
+      "MAX_TIMER_DELAY_MS": {
+        "class": "numeric",
+        "reason": "The largest delay a JavaScript timer accepts (2^31-1 ms); a longer turn ends by its own signal, not by this timer."
+      }
+    },
+    "packages/fluxiq/src/runtime/handlers/http/send/guarded.ts": {
+      "HAND_OFF_REPLY_BYTE_LIMIT": {
+        "class": "safety",
+        "reason": "Bounds an untrusted hand-off endpoint's answer body; an answer is a small JSON object, never data a run captured, and a larger one is declined as too large."
+      }
+    },
     "packages/fluxiq/src/runtime/llm/action-batch/grammar/schema.ts": {
       "minItems": {
         "class": "numeric",

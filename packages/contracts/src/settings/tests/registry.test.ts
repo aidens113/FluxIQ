@@ -70,7 +70,7 @@ describe("the settings registry", () => {
         seen.add(next);
       }
     }
-    expect(SETTINGS_REGISTRY.filter((entry) => entry.merge === "entries").map((entry) => entry.key).sort()).toEqual(["prompts", "tools"]);
+    expect(SETTINGS_REGISTRY.filter((entry) => entry.merge === "entries").map((entry) => entry.key).sort()).toEqual(["handlers", "prompts", "tools"]);
     expect(SETTINGS_REGISTRY.filter((entry) => entry.merge === "lowest").map((entry) => entry.key)).toEqual(["budgetCeilingUsd"]);
   });
 

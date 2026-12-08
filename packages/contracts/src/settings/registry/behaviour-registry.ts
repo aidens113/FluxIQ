@@ -11,6 +11,7 @@ import {
   deadlinesModelSilenceBaseMsSetting,
   deadlinesModelSilenceCapMsSetting,
   deadlinesPersonWaitMsSetting,
+  handlersSetting,
   humannessSetting,
   judgeCriteriaSetting,
   judgeSetting,
@@ -60,5 +61,6 @@ export const SETTINGS_BEHAVIOUR_REGISTRY: SettingsRegistry = Object.freeze([
   retryWaitsPerNodeMsSetting,
   retryWaitsPerRunMsSetting,
   paceMinStepGapMsSetting,
+  handlersSetting,
   assistantAllowanceUsdSetting
 ]);

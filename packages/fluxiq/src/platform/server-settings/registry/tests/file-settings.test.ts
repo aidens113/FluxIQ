@@ -7,6 +7,7 @@ import { SERVER_FILE_REGISTRY, SERVER_FILE_SETTINGS, SERVER_SETTINGS_REGISTRY } 
 const VALUES: Record<string, unknown> = {
   retries: 5, judge: "always", budgetUsd: 2, model: "claude-haiku-5-5", mode: "explore", timeoutMs: 60_000, humanness: 20, recordings: false, offlineEngine: false,
   budgetCeilingUsd: 3, startingHumanness: 10, prompts: { "explorer.role.rows": { mode: "default" } }, judgeCriteria: ["Every row has a price."], tools: {},
+  handlers: { desk: { use: "http", kinds: ["person_check"], url: "https://hooks.example.com/fluxiq", secretRef: "desk-signing", deadlineMs: 60_000 } },
   "models.explore": "claude-sonnet-5-5", "models.judge": "claude-sonnet-5-5", "models.repair": "claude-sonnet-5-5",
   "deadlines.llmCallMs": 30_000, "deadlines.judgeMs": 30_000, "deadlines.personWaitMs": 60_000, "deadlines.modelSilence.baseMs": 2_000, "deadlines.modelSilence.capMs": 30_000,
   "retryWaits.backoffMs": [100, 200], "retryWaits.perNodeMs": 10_000, "retryWaits.perRunMs": 100_000, "pace.minStepGapMs": 500, "assistant.allowanceUsd": 1,

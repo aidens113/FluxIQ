@@ -7,18 +7,19 @@ Regenerate it with `pnpm docs:reference`; CI verifies freshness with `pnpm docs:
 
 ## API Summary
 
-- Public declarations: 928
-- Class: 58
+- Public declarations: 944
+- Class: 59
 - Interface: 1
-- Object: 103
-- Type: 609
-- Value: 157
+- Object: 105
+- Type: 613
+- Value: 166
 
 ## Public Declarations
 
 | Name | Kind | Source | Summary |
 | --- | --- | --- | --- |
 | `AcquireComputeLeaseRequest` | Type | `packages/fluxiq/src/programs/compute-control/api/contracts.ts` | - |
+| `activeServerSettings` | Value | `packages/fluxiq/src/platform/server-settings/layer/active.ts` | - |
 | `ACTIVITY_ACTION_CONTROL_NOUNS` | Object | `packages/fluxiq/src/ui/activity-action/control-nouns.ts` | Every noun `activityActionControlNoun` says, for a card to read a sentence that names a control by one ("Clicking a button") back (`./action-of.ts`). |
 | `ACTIVITY_ACTION_ICONS` | Object | `packages/fluxiq/src/ui/activity-action/icons.ts` | The icon each action kind's card shows: a lucide icon name (Core's icon set, `lucide-react`), in kebab case. A client maps the name to its own component. |
 | `ACTIVITY_ACTION_NAMES` | Object | `packages/fluxiq/src/ui/activity-action/names.ts` | The short label each action kind's card carries beside its icon. |
@@ -98,6 +99,8 @@ Regenerate it with `pnpm docs:reference`; CI verifies freshness with `pnpm docs:
 | `BackgroundTasksStore` | Type | `packages/fluxiq/src/programs/background-tasks/storage/contracts.ts` | - |
 | `BackgroundTaskStatus` | Type | `packages/fluxiq/src/programs/background-tasks/types.ts` | - |
 | `BackgroundTasksViewState` | Type | `packages/fluxiq/src/programs/background-tasks/ui/contracts.ts` | - |
+| `bindServerSettings` | Value | `packages/fluxiq/src/platform/server-settings/layer/bound.ts` | - |
+| `boundServerSettings` | Value | `packages/fluxiq/src/platform/server-settings/layer/bound.ts` | - |
 | `buildProgramDirectory` | Value | `packages/fluxiq/src/programs/_shared/catalog.ts` | - |
 | `CandidateTrial` | Class | `packages/fluxiq/src/ui/activity-status/candidate-trial.ts` | - |
 | `chooseNextEdge` | Value | `packages/fluxiq/src/engine/index.ts` | - |
@@ -389,7 +392,7 @@ Regenerate it with `pnpm docs:reference`; CI verifies freshness with `pnpm docs:
 | `ClientGatewayTraceStateCallKind` | Type | `packages/fluxiq/src/client-gateway/trace-state/types.ts` | What a call does to the state: looks at it, moves the page, or acts on it. |
 | `ClientGatewayTraceStateCallOutcome` | Type | `packages/fluxiq/src/client-gateway/trace-state/types.ts` | How a call came out: `succeeded` starts a new state when the call moves or acts; `no_effect` and `failed` never do. |
 | `ClientGatewayTraceStateClockSpan` | Type | `packages/fluxiq/src/client-gateway/trace-state/types.ts` | The time a recording spans, on the wall clock it was recorded under: what a simulated run's clock reads. |
-| `ClientGatewayTraceStateCommand` | Type | `packages/fluxiq/src/client-gateway/trace-state/types.ts` | A command with what the run showed when it was sent; `null` when nothing says. |
+| `ClientGatewayTraceStateCommand` | Type | `packages/fluxiq/src/client-gateway/trace-state/types.ts` | A command with what the run showed when it was sent; `null` when nothing says. `optional` marks an optional interruption-dismissal step whose argument mismatch does not poison subsequent absolute place transitions. |
 | `ClientGatewayTraceStateComputedRead` | Type | `packages/fluxiq/src/client-gateway/trace-state/types.ts` | A read's answer computed from recorded reads: the recorded read it came from, the answer in its place, and its rows by identity. |
 | `ClientGatewayTraceStateDomain` | Type | `packages/fluxiq/src/client-gateway/trace-state/types.ts` | The domain's half of the rule. Core never reads a target, a selector or a URL. - `labelCall`: read, page move or act, from the domain's own classification; - `pageMoveForm`: `absolute` names where it goes, and may be made from anywhere; `relative` moves from where the page is, so its place is part of its identity; - `canonicalKey`: equal keys are the same call, as JSON text of what is compared. Every difference it removes is in `normalisations`; row identity and the call's values are never removed; - `siblingKey`: the canonical key apart from row identity. Two acts with equal sibling keys and different canonical keys act on two rows of one list; - `waitMs`: the wait the command gave, when it names one; - `isOneTimeLayerAct`: whether a recorded act closed a layer in front of the page, judged from the read before it. Such an act may be gone the next time (rule 6); - `handleScope`: a fresh reader of one run's calls in order, which rewrites what a run mints for itself (which tab, which frame, the instant it reads dates at) to where it stands in that run, so two runs' calls compare and a genuinely new handle still differs. `clock` is the time the recording spans: an instant inside it is the recording's own, and one outside it stays in the key. With no clock every instant is the run's own. Declared among `normalisations`. Calls go through it before `canonicalKey`; - `unansweredCall`: what a read or a page move the recording cannot answer is told so the run can go on and report what else it cannot answer, or `null` when it cannot go on. It says nothing was read and nothing moved. It is never recorded data, and any such answer leaves the verdict `inconclusive`. An act has none: a run never hears that an act landed when it did not; - `computeRead`: a read the recording holds no answer for, computed from recorded reads of the state it stands in, or `null` when the page would be needed. It is also asked when `recordedAnswerFits` says a same-input answer does not stand as it is; - `recordedAnswerFits`: whether a recorded answer to a call with the same canonical key stands for this command as it is, asked of reads, page moves and acts alike. A read it refuses is offered to `computeRead`; a page move or an act it refuses is gap `argument_mismatch`, so a recorded answer that did not act (a no-op the client reported) never answers a command that would act. A domain whose keys already say everything answers `true`; - `sightOf`: what a message the client sent says it shows, for a domain whose commands name things of that view. The recording then says of each call what the client showed when it was sent and what it showed by the next one, and those are the call's places; every member that reads an operation is given the sight it was sent on. `undefined` for a message that says nothing of it: the last sight stands; - `sameCall`: whether a command, sent on what the run shows, is the call the recording holds, sent on what the client showed then. Asked in place of comparing keys, for a domain whose handles name the same thing differently from one view to the next; - `callGroup`: what `sameCall` never joins, as text: two calls of different groups are never the same one, so it is asked of no such two. Without it every call is asked of every other. |
 | `clientGatewayTraceStateEndCheck` | Value | `packages/fluxiq/src/client-gateway/trace-state/end-check.ts` | - |
@@ -434,6 +437,7 @@ Regenerate it with `pnpm docs:reference`; CI verifies freshness with `pnpm docs:
 | `ClientGatewayUnknownPayload` | Type | `packages/contracts/src/client-gateway/message/unknown-payload.ts` | - |
 | `Clock` | Type | `packages/fluxiq/src/core/index.ts` | - |
 | `cloneClientGatewayTraceJson` | Value | `packages/fluxiq/src/client-gateway/trace/clone-json.ts` | - |
+| `COMMAND_ANSWER_MARGIN_MS` | Object | `packages/fluxiq/src/client-gateway/service/command-answer-margin.ts` | How long past a command's own `timeoutMs` FluxIQ still waits for its target's answer, before reporting that the target never answered. `timeoutMs` is the time the target is given to do the work, and a client that honours it reports its own timeout, with its own failure record, when that time runs out. That report still has to be produced and carried back, and a client may spend time outside its budget first: the web extension settles its tab for 1,000-1,250 ms before an action starts, measured end to end at 1,007-1,011 ms. Waiting only `timeoutMs` would therefore always give up first and discard the answer that says what happened. 3,000 ms covers that settle more than twice, plus the round trip. Both deadlines that wait on a command use it: `RuntimeService` for every adapter and transport target, and the client gateway's pending command when a timeout is sent. An in-process adapter's work is bounded by the timeout anyway, so the margin only delays a hung target's failure. A gateway command sent with no timeout keeps `commandTimeoutMs`. |
 | `CompleteComputeCommandRequest` | Type | `packages/fluxiq/src/programs/compute-control/api/contracts.ts` | - |
 | `ComponentDefinition` | Type | `packages/fluxiq/src/components/index.ts` | - |
 | `ComponentParamSpec` | Type | `packages/fluxiq/src/components/index.ts` | - |
@@ -633,6 +637,7 @@ Regenerate it with `pnpm docs:reference`; CI verifies freshness with `pnpm docs:
 | `GlobalProgramRuntime` | Type | `packages/fluxiq/src/programs/_shared/runtime.ts` | - |
 | `GlobalProgramRuntimeActivity` | Type | `packages/fluxiq/src/programs/_shared/runtime.ts` | The work in flight in one runtime. Every count is zero when it is idle. - `openProjectDatabases`: Automation Studio project databases open. A run and a build hold theirs for as long as they work, so this is how one is seen; any other project operation holds one for its own length, and the pool closes an idle one within a second. - `backgroundTasksRunning`: background task runs not yet settled. - `backgroundTasksScheduled`: tasks outside the built-in `maintenance` queue that a person turned on with an interval through this runtime. - `openGatewaySessions`: client gateway sessions not disconnected. - `taskAttemptsInFlight`: answer-first task attempts entered and not yet ended. An attempt can wait a long time holding nothing (a person's answer, a provider's backoff), with no project database open and its gateway session gone, so this is the count that says it is still working, whether or not tracing is on. |
 | `GlobalProgramRuntimeOptions` | Type | `packages/fluxiq/src/programs/_shared/runtime.ts` | How a program runtime is built; each field is optional, and absent means today's local behaviour. |
+| `GlobalProgramSettings` | Type | `packages/fluxiq/src/programs/_shared/runtime.ts` | The unified settings facade for the panel (settings plan, E7): reads the bound server layer, reads and updates the workspace and project layers in `SettingsPanelStore`, and resolves every registered setting to its effective value with `setBy` and `from`. |
 | `HeldKeys` | Class | `packages/fluxiq/src/programs/secret-keys/runtime/held-keys.ts` | Custody of password-derived keys held after a successful check: session unlocks and one-use reveal authorizations. Invariant: every held key opens its record's current seal. Rotation, metadata edits, and deletion revoke a key's holders; a re-seal or credential change replaces their keys. Every buffer dropped or replaced is zeroed. A `SecretKeysService` creates its own, or is given one that outlives it (a workspace manager's, so evicting an idle instance does not lock its users' keys). Expiry timers come from here and hold only this custody and an id, never the service that asked for them or the password that unlocked them. |
 | `IDENTITY_ACCESS_ENDPOINTS` | Object | `packages/fluxiq/src/programs/identity-access/api/contracts.ts` | - |
 | `IDENTITY_ACCESS_PROGRAM` | Object | `packages/fluxiq/src/programs/identity-access/metadata.ts` | - |
@@ -689,6 +694,7 @@ Regenerate it with `pnpm docs:reference`; CI verifies freshness with `pnpm docs:
 | `isHeadlineEcho` | Value | `packages/fluxiq/src/ui/activity-status/headline-echo.ts` | - |
 | `isInternalStep` | Value | `packages/fluxiq/src/ui/activity-status/internal-step.ts` | - |
 | `isModelThought` | Value | `packages/fluxiq/src/ui/activity-status/model/thought.ts` | - |
+| `isServerSettingsLayer` | Value | `packages/fluxiq/src/platform/server-settings/layer/active.ts` | - |
 | `issueClientGatewayTraceCallerCommand` | Value | `packages/fluxiq/src/client-gateway/trace-replay/walk/caller-command.ts` | - |
 | `JsonObject` | Type | `packages/contracts/src/core.ts` | - |
 | `JsonPrimitive` | Type | `packages/contracts/src/core.ts` | - |
@@ -720,6 +726,7 @@ Regenerate it with `pnpm docs:reference`; CI verifies freshness with `pnpm docs:
 | `OutputAdapter` | Type | `packages/fluxiq/src/io/index.ts` | - |
 | `OutputDispatchRequest` | Type | `packages/fluxiq/src/io/index.ts` | - |
 | `OutputDispatchResult` | Type | `packages/fluxiq/src/io/index.ts` | - |
+| `parseServerSettingsFile` | Value | `packages/fluxiq/src/platform/server-settings/file/parse.ts` | - |
 | `PasswordIdentityCredentials` | Type | `packages/fluxiq/src/programs/identity-access/runtime/providers/password.ts` | What the password provider takes: the `authenticate` input, without the test-only clock. |
 | `PasswordSealedSecretValueRecord` | Type | `packages/fluxiq/src/programs/secret-keys/types.ts` | The seals a password opens: written before t928, still read, upgraded and re-sealed at a credential change. |
 | `pathSize` | Value | `packages/fluxiq/src/framework/storage-layout.ts` | - |
@@ -805,6 +812,9 @@ Regenerate it with `pnpm docs:reference`; CI verifies freshness with `pnpm docs:
 | `RepositoryListPage` | Type | `packages/fluxiq/src/framework/persistence/repository/types.ts` | - |
 | `RepositoryListPageOptions` | Type | `packages/fluxiq/src/framework/persistence/repository/types.ts` | - |
 | `RepositoryScope` | Type | `packages/fluxiq/src/framework/persistence/repository/types.ts` | - |
+| `resolveClientGatewayConfig` | Value | `packages/fluxiq/src/client-gateway/service/config.ts` | - |
+| `resolveServerSettings` | Value | `packages/fluxiq/src/platform/server-settings/resolve.ts` | - |
+| `resolveSettingsForRun` | Value | `packages/fluxiq/src/framework/settings/resolve-for-run.ts` | - |
 | `ResultState` | Type | `packages/fluxiq/src/core/index.ts` | - |
 | `RetryState` | Type | `packages/fluxiq/src/ui/activity-status/run-retry.ts` | What a run's recovery makes of one event. |
 | `RevealSecretKeyRequest` | Type | `packages/fluxiq/src/programs/secret-keys/api/contracts.ts` | - |
@@ -885,10 +895,12 @@ Regenerate it with `pnpm docs:reference`; CI verifies freshness with `pnpm docs:
 | `SecretKeyUsePrincipal` | Type | `packages/fluxiq/src/programs/secret-keys/runtime/access/types.ts` | Trusted in-process references; a user id alone is never an authenticated principal. |
 | `SecretRevealAuthorizationMetadata` | Type | `packages/fluxiq/src/programs/secret-keys/runtime/held-keys.ts` | - |
 | `serializedMetricBytes` | Value | `packages/fluxiq/src/framework/persistence/performance-metrics/performance-metrics.ts` | - |
+| `serverSetting` | Value | `packages/fluxiq/src/platform/server-settings/layer/read.ts` | - |
 | `ServerSettingsFile` | Type | `packages/fluxiq/src/platform/server-settings/file/types.ts` | A settings file, read and checked: - `path`: where it is, absolute; - `count`: how many values it sets; - `layer`: its values as the server layer, `from` naming the file by its name alone (a run's record reaches clients, and the server's folders are not theirs to see). |
 | `ServerSettingsFileError` | Class | `packages/fluxiq/src/platform/server-settings/file/file-error.ts` | A settings file that cannot be used: every problem at once, one line each, `<file>: <key>: <problem>`, and never a secret's value. |
 | `serverSettingsFileNamed` | Value | `packages/fluxiq/src/platform/server-settings/file/named.ts` | - |
 | `ServerSettingsFileNamed` | Type | `packages/fluxiq/src/platform/server-settings/file/named.ts` | The settings file a host was given, absolute, and what named it: the flag, or the variable. |
+| `ServerSettingsLayer` | Type | `packages/fluxiq/src/platform/server-settings/layer/bound.ts` | The server layer (from `fluxiq.settings.json`) as every server-only resolver reads it. |
 | `serverSettingsStartLine` | Value | `packages/fluxiq/src/platform/server-settings/file/start-line.ts` | - |
 | `Session` | Type | `packages/fluxiq/src/programs/identity-access/types.ts` | - |
 | `SessionRequest` | Type | `packages/fluxiq/src/programs/identity-access/api/contracts.ts` | - |
@@ -896,6 +908,10 @@ Regenerate it with `pnpm docs:reference`; CI verifies freshness with `pnpm docs:
 | `SetBackgroundTaskEnabledRequest` | Type | `packages/fluxiq/src/programs/background-tasks/api/contracts.ts` | - |
 | `SetDefaultKeyRequest` | Type | `packages/fluxiq/src/programs/secret-keys/api/contracts.ts` | - |
 | `SetIdentitySecretRequest` | Type | `packages/fluxiq/src/programs/identity-access/api/contracts.ts` | - |
+| `SettingsBinding` | Object | `packages/fluxiq/src/framework/settings/binding.ts` | - |
+| `SettingsBound` | Type | `packages/fluxiq/src/framework/settings/holder.ts` | What a service was bound with: the server layer and the panel's store. |
+| `SettingsChange` | Type | `packages/fluxiq/src/framework/settings/change.ts` | What a person may change at once, by setting key: a value to set it, or `null` to leave it to the layers below. Absent keys are untouched. |
+| `SettingsPanelStore` | Class | `packages/fluxiq/src/framework/settings/panel-store.ts` | - |
 | `slugify` | Value | `packages/fluxiq/src/core/index.ts` | - |
 | `SQLiteConnectionPool` | Class | `packages/fluxiq/src/framework/persistence/repository/connection-pool.ts` | Keeps one connection per database file open between the operations of an owner's unit of work, so a burst of reads and writes on one file opens it once instead of once per operation (t435: a required run read its session 43 times, and each read opened, prepared and closed the database twice). - By default connections are kept only inside `keepWhile`. Outside it every operation opens and closes its own connection, exactly as without a pool, so code that removes or rewrites a database file after an operation is never blocked by a handle it cannot see. - With `idleCloseMs`, a connection used outside `keepWhile` stays open that long after its operation, and the next operation on the file takes it (the project database pool's rule, `AutomationStudioProjectDatabasePool`): an owner whose operations come one at a time, such as a store a route calls several times per request, opens its file once per burst. Its owner calls `close` before removing the files; an idle timer never keeps the process alive. - When the last `keepWhile` in the process ends, every kept connection is closed before it returns; `closeAll` does the same for an owner that is disposed (FluxIQ's close), and `close` also stops keeping from then on. - Every use runs inside the file's operation queue (`./operation-queue.ts`), so a kept connection serves one operation at a time, as a fresh one did. - A kept connection is used again only while the file is the one it opened (same device and inode); a file removed or replaced since is opened anew. - An operation that fails closes its connection rather than keeping it, so no half-finished transaction or broken handle is ever handed on. Nothing but the handle is kept: every operation still reads and writes the database itself. |
 | `SQLiteConnector` | Type | `packages/fluxiq/src/framework/persistence/repository/connection-pool.ts` | How a repository opens, prepares and closes a connection to one database file. |

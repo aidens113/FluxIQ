@@ -45,6 +45,7 @@ Core's defaults, then the declaration, then the run's own. The later one wins.
 | Group | How layers combine |
 | --- | --- |
 | `prompts`, `tools` | Merged by id. For one id, the run's entry replaces the declared entry whole, so appends never stack. `{ mode: "default" }` in a run drops the declared entry. |
+| `handlers` | Merged by id. For one id, the run's entry replaces the declared entry whole. `{ use: "off" }` in a run drops it. |
 | `judgeCriteria` | The run's list replaces the declared list. `[]` clears it. |
 | `models`, `deadlines`, `retryWaits`, `pace` | Merged leaf by leaf. A leaf the run sets wins. |
 
@@ -194,6 +195,32 @@ them. See [retries and deadlines](../guides/retries-and-deadlines.md).
 | `minStepGapMs` | 0 | 600000 | none | The least gap between two steps. |
 
 Pace slows a run to be gentle on its environment. It does not make it faster.
+
+## Handlers
+
+`handlers` registers who else is offered a moment that needs a person, such as a check only a person can pass, while the
+person is asked. It is a map by handler id. See [handlers](../handlers.md) for what a handler receives and may answer.
+
+```ts
+overrides: {
+  handlers: {
+    pager: { use: "http", kinds: ["person_check"], url: "https://example.com/fluxiq/needs", secretRef: "handlers.pager", deadlineMs: 120_000 }
+  }
+}
+```
+
+| Field | Rule |
+| --- | --- |
+| id | A letter or digit, then letters, digits, `.`, `_` and `-`, at most 64. Never `person`. |
+| `use` | `"http"`, or `"off"` to drop a lower layer's entry of that id. |
+| `kinds` | One to three of `person_check`, `sign_in`, `permission`, each once. |
+| `url` | https, no credentials, at most 2048 characters. http only for `localhost`, `127.0.0.1` or `[::1]`. |
+| `secretRef` | The name of a stored secret, never the secret. |
+| `deadlineMs` | 1000 to 604800000 (7 days). |
+| `order` | Optional, 0 to 1000000. Lower goes first. |
+
+The person is never an entry and always answers last. A permission question is only relayed to a handler, never
+answered by one. A key that names a safety gate is refused by name.
 
 ## Total size
 

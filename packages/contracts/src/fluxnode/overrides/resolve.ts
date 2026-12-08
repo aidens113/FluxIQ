@@ -1,8 +1,10 @@
 // Layering: Core's defaults, then the declaration, then the run's own. `prompts` and `tools`
 // merge by key and a run's entry replaces the declared one whole (so appends never stack;
-// `default` drops it); `judgeCriteria` is replaced; the rest merge leaf by leaf.
+// `default` drops it); `handlers` merge by id the same way, `{ use: "off" }` dropping one;
+// `judgeCriteria` is replaced; the rest merge leaf by leaf.
 
 import { fluxNodeOverridesDigest } from "./digest.ts";
+import type { NeedHandlerRegistration } from "./handlers/index.ts";
 import { fluxNodeJudgeDigest } from "./judge-digest.ts";
 import type { FluxNodeResolvedOverrides } from "./resolved.ts";
 import type { FluxNodeOverrides } from "./schema.ts";
@@ -14,6 +16,14 @@ function mergeEntries(declared: Entries, perRun: Entries): FluxNodeResolvedOverr
   const merged: Record<string, FluxNodeTextOverride> = { ...declared, ...perRun };
   const out: FluxNodeResolvedOverrides["prompts"] = {};
   for (const [id, entry] of Object.entries(merged)) if (entry.mode !== "default") out[id] = entry;
+  return out;
+}
+
+type Handlers = Record<string, NeedHandlerRegistration> | undefined;
+
+function mergeHandlers(declared: Handlers, perRun: Handlers): NonNullable<FluxNodeResolvedOverrides["handlers"]> {
+  const out: NonNullable<FluxNodeResolvedOverrides["handlers"]> = {};
+  for (const [id, entry] of Object.entries({ ...declared, ...perRun })) if (entry.use !== "off") out[id] = entry;
   return out;
 }
 
@@ -41,5 +51,7 @@ export async function resolveFluxNodeOverrides(
     retryWaits: mergeLeaves(declared?.retryWaits, perRun?.retryWaits),
     pace: mergeLeaves(declared?.pace, perRun?.pace)
   };
+  const handlers = mergeHandlers(declared?.handlers, perRun?.handlers);
+  if (Object.keys(handlers).length > 0) overrides.handlers = handlers;
   return { overrides, digest: await fluxNodeOverridesDigest(overrides), judgeDigest: await fluxNodeJudgeDigest(overrides) };
 }
