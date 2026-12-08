@@ -1,7 +1,7 @@
 "use client";
 
-import { StatusChip } from "../status/StatusChip";
-import { CLOUD_BROWSER_STATUS_WORDS, type CloudBrowserStatus } from "./cloud-browser-status";
+import { StatusChip } from "../status";
+import { CLOUD_BROWSER_STATUS_WORDS, type CloudBrowserStatus } from "./browser-status";
 
 /** A cloud browser's state, worded the same everywhere. */
 export function CloudBrowserBadge(props: { status: CloudBrowserStatus }) {

@@ -1,4 +1,4 @@
-import type { StatusTone } from "../status/status-tone";
+import type { StatusTone } from "../status";
 
 /** A cloud browser's state as a person sees it. */
 export type CloudBrowserStatus = "starting" | "ready" | "running" | "needs-you" | "stopped" | "problem";

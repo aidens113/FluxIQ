@@ -1,8 +1,8 @@
 "use client";
 
-import { LinkButton } from "../controls/LinkButton";
+import { LinkButton } from "../controls";
 import type { ButtonSize, ButtonVariant } from "../../programs/components";
-import { cloudRunHref } from "./cloud-run-href";
+import { cloudRunHref } from "./run-href";
 import { useCloudBrowsersAvailable } from "./use-cloud-browsers-available";
 
 /** "Run in cloud" for one Flow. Renders nothing unless this server runs Flows on cloud browsers. */
