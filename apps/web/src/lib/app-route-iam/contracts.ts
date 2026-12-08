@@ -31,10 +31,11 @@ import type { AppRouteIamContract, AppRouteResource, AppRouteResourceInput } fro
 //   `FluxIQAdministratorAccess` and `FluxIQOwnerFullAccess` grant them;
 // - reading the workspace's activity (the IAM audit) is `identity.manage` on
 //   the workspace too: who did what is the administrators' to read;
-// - the hosted plans (`/api/platform/v1/commerce/checkout`): reading the
-//   workspace's billing and starting a Checkout act on the workspace, under
-//   `iam` (the account's own administration, which `FluxIQServiceGuardrail`
-//   leaves to the workspace's policies, unlike `platform`). They check only
+// - billing (`/api/platform/v1/commerce/**`): reading the workspace's
+//   billing, invoices and usage (`commerce:ViewInvoices`), starting a Checkout
+//   or opening the portal (`commerce:ManageBilling`) and spending limits
+//   (`commerce:SetSpendingLimit`) act on the workspace, under `commerce` (the
+//   account's own administration, which the `BillingAdmin` policy grants). They check only
 //   authentication before IAM, so on `service` the caller's policies decide:
 //   administrators and owners, not ordinary members;
 // - the hosted dedicated browsers (`/api/platform/v1/environments`): listing,
@@ -169,8 +170,15 @@ export const APP_ROUTE_IAM_CONTRACTS: readonly AppRouteIamContract[] = Object.fr
   memberChange("resend-invite", "iam:ResendInvite"),
   memberChange("revoke-invite", "iam:RevokeInvite"),
   { path: "/api/security/audit", method: "GET", action: "iam:ListAuditEvents", callers: { panel: "identity.manage" }, resource: workspace },
-  { path: "/api/platform/v1/commerce/checkout", method: "GET", action: "iam:GetBillingStatus", callers: { panel: "none" }, resource: workspace },
-  { path: "/api/platform/v1/commerce/checkout", method: "POST", action: "iam:StartCheckout", callers: { panel: "none" }, resource: workspace },
+  { path: "/api/platform/v1/commerce/checkout", method: "GET", action: "commerce:ViewInvoices", callers: { panel: "none" }, resource: workspace },
+  { path: "/api/platform/v1/commerce/checkout", method: "POST", action: "commerce:ManageBilling", callers: { panel: "none" }, resource: workspace },
+  { path: "/api/platform/v1/commerce/billing", method: "GET", action: "commerce:ViewInvoices", callers: { panel: "none" }, resource: workspace },
+  { path: "/api/platform/v1/commerce/invoices", method: "GET", action: "commerce:ViewInvoices", callers: { panel: "none" }, resource: workspace },
+  { path: "/api/platform/v1/commerce/portal", method: "POST", action: "commerce:ManageBilling", callers: { panel: "none" }, resource: workspace },
+  { path: "/api/platform/v1/commerce/usage", method: "GET", action: "commerce:ViewInvoices", callers: { panel: "none" }, resource: workspace },
+  { path: "/api/platform/v1/commerce/spending", method: "GET", action: "commerce:SetSpendingLimit", callers: { panel: "none" }, resource: workspace },
+  { path: "/api/platform/v1/commerce/spending", method: "PUT", action: "commerce:SetSpendingLimit", callers: { panel: "none" }, resource: workspace },
+  { path: "/api/platform/v1/commerce/spending", method: "DELETE", action: "commerce:SetSpendingLimit", callers: { panel: "none" }, resource: workspace },
   { path: "/api/platform/v1/environments", method: "GET", action: "iam:ListEnvironments", callers: { panel: "none" }, resource: workspace },
   { path: "/api/platform/v1/environments", method: "POST", action: "iam:CreateEnvironment", callers: { panel: "none" }, resource: workspace },
   { path: "/api/platform/v1/environments/[environmentId]/start", method: "POST", action: "iam:StartEnvironment", callers: { panel: "none" }, resource: workspace },

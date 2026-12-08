@@ -31,7 +31,7 @@
       "seat": {
         "priceId": "price_team_seat_monthly",
         "unit": "seat",
-        "grants": [{ "key": "cloud.shared", "allocation": "shared", "capabilities": ["execute"], "regions": ["local"] }]
+        "grants": [{ "key": "seats", "allocation": "control", "capabilities": ["iam.organisation"] }]
       },
       "shared": {
         "priceId": "price_shared_monthly",

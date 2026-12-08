@@ -27,6 +27,23 @@
         "unit": "dedicated-browser",
         "quantity": 1,
         "grants": [{ "key": "cloud.dedicated", "allocation": "dedicated", "capabilities": ["execute", "environment.dedicated"], "regions": ["local"] }]
+      },
+      "team": {
+        "name": "Team: two browsers and five seats",
+        "lines": [
+          {
+            "priceId": "price_team_browser_monthly",
+            "unit": "dedicated-browser",
+            "quantity": 2,
+            "grants": [{ "key": "cloud.dedicated", "allocation": "dedicated", "capabilities": ["execute", "environment.dedicated"], "regions": ["local"] }]
+          },
+          {
+            "priceId": "price_team_seat_monthly",
+            "unit": "seat",
+            "quantity": 5,
+            "grants": [{ "key": "seats", "allocation": "control", "capabilities": ["iam.organisation"] }]
+          }
+        ]
       }
     }
   },

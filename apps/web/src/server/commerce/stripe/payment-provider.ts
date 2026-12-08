@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import Stripe from "stripe";
-import { CommerceBillingError, PaymentProviderUnavailableError, PaymentWebhookVerificationError } from "fluxiq/platform";
+import { CommerceBillingError, CommerceInvoicesUnavailableError, PaymentProviderUnavailableError, PaymentWebhookVerificationError } from "fluxiq/platform";
 import type {
+  CommerceInvoice,
+  CommerceInvoiceSource,
   PaymentCheckout,
   PaymentCheckoutExpiry,
   PaymentCheckoutRequest,
@@ -11,6 +13,7 @@ import type {
   ProviderWebhookEvent
 } from "fluxiq/platform";
 import type { CommercePlanCatalog } from "../types";
+import { stripeInvoice } from "./stripe-invoice";
 import { stripeEventCheckout } from "./event-checkout";
 import { stripeEventSubscriptionId } from "./event-subscription-id";
 import { isStripeOutage } from "./is-stripe-outage";
@@ -38,7 +41,7 @@ export type StripePaymentProviderOptions = {
  * payer is the FluxIQ account FluxIQ recorded with the checkout; the
  * subscription's metadata repeats it only to be cross-checked.
  */
-export class StripePaymentProvider implements PaymentProvider {
+export class StripePaymentProvider implements PaymentProvider, CommerceInvoiceSource {
   readonly providerId = "stripe";
   private readonly stripe: Stripe;
   private readonly webhookSecret: string;
@@ -84,16 +87,16 @@ export class StripePaymentProvider implements PaymentProvider {
   /**
    * Expires an open Checkout Session. Stripe refuses one that is no longer
    * open; it is then read back: an expired one counts as expired, a complete
-   * one is answered as completed. An outage is `PaymentProviderUnavailableError`.
+   * one is answered as completed with the subscription it created. An outage is `PaymentProviderUnavailableError`.
    */
   async expireCheckout(checkoutId: string): Promise<PaymentCheckoutExpiry> {
     try {
       await this.stripe.checkout.sessions.expire(checkoutId);
-      return "expired";
+      return { outcome: "expired" };
     } catch (error) {
       if (isStripeOutage(error)) throw new PaymentProviderUnavailableError("expireCheckout", { cause: error });
       if (!(error instanceof Stripe.errors.StripeInvalidRequestError)) throw error;
-      if (error.code === "resource_missing") return "expired";
+      if (error.code === "resource_missing") return { outcome: "expired" };
       let session: Stripe.Checkout.Session;
       try {
         session = await this.stripe.checkout.sessions.retrieve(checkoutId);
@@ -101,8 +104,8 @@ export class StripePaymentProvider implements PaymentProvider {
         if (isStripeOutage(retrieval)) throw new PaymentProviderUnavailableError("expireCheckout", { cause: retrieval });
         throw retrieval;
       }
-      if (session.status === "complete") return "completed";
-      if (session.status === "expired") return "expired";
+      if (session.status === "complete") return { outcome: "completed", subscriptionId: typeof session.subscription === "string" ? session.subscription : session.subscription?.id ?? null };
+      if (session.status === "expired") return { outcome: "expired" };
       throw error;
     }
   }
@@ -110,6 +113,21 @@ export class StripePaymentProvider implements PaymentProvider {
   async createPortal(request: PaymentPortalRequest): Promise<{ url: string }> {
     const session = await this.stripe.billingPortal.sessions.create({ customer: request.customerId, return_url: request.returnUrl });
     return { url: session.url };
+  }
+
+  /**
+   * Every invoice Stripe issued to the customer, in Stripe's own order
+   * (newest first), read page by page. An outage is `CommerceInvoicesUnavailableError`.
+   */
+  async listInvoices(customerId: string): Promise<CommerceInvoice[]> {
+    const invoices: CommerceInvoice[] = [];
+    try {
+      for await (const invoice of this.stripe.invoices.list({ customer: customerId })) invoices.push(stripeInvoice(invoice, customerId));
+    } catch (error) {
+      if (isStripeOutage(error)) throw new CommerceInvoicesUnavailableError({ cause: error });
+      throw error;
+    }
+    return invoices;
   }
 
   async verifyWebhook(rawBody: string, signatureHeader: string | null): Promise<ProviderWebhookEvent> {

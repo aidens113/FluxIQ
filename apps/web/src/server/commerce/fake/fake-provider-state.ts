@@ -4,7 +4,7 @@ import type { ProviderSubscriptionState } from "fluxiq/platform";
 
 /** What the fake provider keeps, as a real provider keeps it outside FluxIQ: its checkouts and its subscriptions. */
 export type FakeProviderState = {
-  checkouts: Record<string, { planId: string; accountId: string; customerId: string | null; status: "open" | "completed" | "expired" }>;
+  checkouts: Record<string, { planId: string; accountId: string; customerId: string | null; status: "open" | "completed" | "expired"; subscriptionId: string | null }>;
   subscriptions: Record<string, ProviderSubscriptionState>;
 };
 

@@ -26,12 +26,10 @@ export function renderCommerceConfig(config: CloudConfig): string | null {
     ...(billing.maxVerificationAgeMs === null ? {} : { maxVerificationAgeMs: billing.maxVerificationAgeMs }),
     ...(billing.checkoutLifetimeMs === null ? {} : { checkoutLifetimeMs: billing.checkoutLifetimeMs }),
     ...(billing.region === null ? {} : { region: billing.region }),
+    // A plan of one price is written inline, as Core's file allows; several prices go in `lines`.
     plans: Object.fromEntries(Object.entries(billing.plans).map(([id, plan]) => [id, {
       ...(plan.name === null ? {} : { name: plan.name }),
-      priceId: plan.priceId,
-      unit: plan.unit,
-      quantity: plan.quantity,
-      grants: plan.grants
+      ...(plan.lines.length === 1 ? plan.lines[0] : { lines: plan.lines })
     }])),
     ...(stripe ? { secretKeyFile: "/run/secrets/stripe_secret_key" } : {}),
     webhookSecretFile: "/run/secrets/stripe_webhook_secret",

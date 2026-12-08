@@ -6,9 +6,12 @@ import { CommerceBillingService, FakePaymentProvider, PaymentProviderUnavailable
 import type { PlatformWorkspaceRecord } from "fluxiq/platform";
 import { afterEach, describe, expect, it } from "vitest";
 import type { CommercePlanCatalog } from "../../../../../../../server/commerce";
+import { billingOverview } from "../billing-overview";
 import { billingStatus } from "../billing-status";
+import { createPortal } from "../create-portal";
+import { listInvoices } from "../list-invoices";
 import { startCheckout } from "../start-checkout";
-import type { CommerceRouteDeps } from "../types";
+import type { BillingInvoice, CommerceRoutePorts, CommerceRouteDeps } from "../types";
 
 // The checkout routes' work over the real billing service and ledger with the
 // fake payment provider. The route wrapper's IAM decision is the shared
@@ -41,7 +44,13 @@ async function setup() {
     ["ws-a", { workspaceId: "ws-a", kind: "personal", ownerUserId: "account-a", createdAtMs: 0 }],
     ["org", { workspaceId: "org", kind: "organisation", ownerUserId: null, createdAtMs: 0 }]
   ]);
-  const deps = (workspaceId = "ws-a"): CommerceRouteDeps => ({ workspaceId, billing, config: { plans }, workspaces: { getWorkspace: async (id) => workspaces.get(id) ?? null }, publicOrigin: "https://app.example.test/", now: () => clock.nowMs });
+  const invoice = (invoiceId: string, periodStartMs: number): BillingInvoice => ({ invoiceId, customerId: "cus-a", subscriptionId: "sub-a", status: "paid", currency: "usd", amountDueMinor: 900, amountPaidMinor: 900, periodStartMs, periodEndMs: periodStartMs + 1000, finalizedAtMs: periodStartMs, hostedUrl: null, pdfUrl: null });
+  const ports: CommerceRoutePorts = {
+    getSeatAllowance: async () => ({ limit: 5, used: 2 }),
+    listInvoices: async (accountId) => (accountId === "account-a" ? [invoice("in_old", 100), invoice("in_new", 200)] : []),
+    summarizeUsage: async () => [{ meter: "dedicated-environment", unit: "ms", quantity: 42, workspaceId: "ws-a", environmentId: "env-1" }]
+  };
+  const deps = (workspaceId = "ws-a"): CommerceRouteDeps => ({ workspaceId, billing, config: { plans }, ports, workspaces: { getWorkspace: async (id) => workspaces.get(id) ?? null }, publicOrigin: "https://app.example.test/", now: () => clock.nowMs });
   return { provider, billing, deps };
 }
 
@@ -90,6 +99,52 @@ describe("the checkout routes", () => {
     expect(await startCheckout(w.deps("org"), JSON.stringify({ planId: "team" }))).toMatchObject({ status: 409, body: { code: "commerce.no_billing_account" } });
     expect((await billingStatus(w.deps("org"))).body).toMatchObject({ ok: true, account: null });
     expect(w.provider.checkouts.size).toBe(0);
+  });
+
+  it("returns Checkout to the page the person came from, and never off the origin", async () => {
+    const w = await setup();
+    const deps = w.deps();
+    const seen: { successUrl: string; cancelUrl: string }[] = [];
+    const spy: CommerceRouteDeps = { ...deps, billing: { ...deps.billing, createCheckout: async (request) => {
+      seen.push(request);
+      return deps.billing.createCheckout(request);
+    } } };
+    await startCheckout(spy, JSON.stringify({ planId: "team", returnTo: "/cloud/run?flow=f1" }));
+    await startCheckout(spy, JSON.stringify({ planId: "team", returnTo: "//evil.example" }));
+    expect(seen.map((request) => [request.successUrl, request.cancelUrl])).toEqual([
+      ["https://app.example.test/cloud/run?flow=f1&checkout=success", "https://app.example.test/cloud/run?flow=f1&checkout=cancel"],
+      ["https://app.example.test/plans?checkout=success", "https://app.example.test/plans?checkout=cancel"]
+    ]);
+  });
+
+  it("answers the billing overview with state, plan, seats and this month's usage", async () => {
+    const w = await setup();
+    expect((await billingOverview(w.deps("org"))).body).toEqual({ ok: true, account: null });
+    expect((await billingOverview(w.deps())).body).toMatchObject({ ok: true, account: { state: "none", plan: null, grants: [], seats: { limit: 5, used: 2 }, usage: { fromMs: 0, toMs: 10_000, rows: [{ meter: "dedicated-environment", quantity: 42 }] } } });
+    await startCheckout(w.deps(), JSON.stringify({ planId: "team" }));
+    w.provider.completeCheckout("fake_cs_1");
+    w.provider.putSubscription({ accountId: null, customerId: "cus-a", subscriptionId: "sub-a", status: "active", paidThroughMs: 50_000, cancelAtPeriodEnd: false, endedAtMs: null, verifiedAtMs: 0, entitlements: [
+      { ...dedicated, resourceIds: [], quantity: 2, validFromMs: 0, validUntilMs: 50_000 },
+      { key: "cloud.shared", allocation: "shared", capabilities: ["execute"], regions: ["local"], resourceIds: [], quantity: 5, validFromMs: 0, validUntilMs: 50_000 }
+    ] });
+    const { rawBody, signature } = w.provider.signedEvent({ id: "evt-done", type: "checkout.session.completed", subscriptionId: "sub-a", checkout: { checkoutId: "fake_cs_1", outcome: "completed" } });
+    await w.billing.ingestWebhook(rawBody, signature);
+    expect((await billingOverview(w.deps())).body).toMatchObject({ account: { state: "active", plan: { id: "team", name: "Team" }, grants: [{ key: "cloud.dedicated", quantity: 2 }, { key: "cloud.shared", quantity: 5 }] } });
+  });
+
+  it("lists the paying account's invoices newest first, none without an account", async () => {
+    const w = await setup();
+    expect((await listInvoices(w.deps())).body).toMatchObject({ ok: true, invoices: [{ invoiceId: "in_new" }, { invoiceId: "in_old" }] });
+    expect((await listInvoices(w.deps("org"))).body).toEqual({ ok: true, invoices: [] });
+  });
+
+  it("opens the billing portal only for an account with a customer", async () => {
+    const w = await setup();
+    expect(await createPortal(w.deps("org"))).toMatchObject({ status: 409, body: { code: "commerce.no_billing_account" } });
+    expect(await createPortal(w.deps())).toMatchObject({ status: 409, body: { code: "commerce.no_customer" } });
+    const deps = w.deps();
+    const portal: CommerceRouteDeps = { ...deps, billing: { ...deps.billing, createPortal: async (request) => ({ url: `https://portal.example/?return=${encodeURIComponent(request.returnUrl)}` }) } };
+    expect(await createPortal(portal)).toEqual({ status: 200, body: { ok: true, portal: { url: "https://portal.example/?return=https%3A%2F%2Fapp.example.test%2Fbilling" } } });
   });
 
   it("answers 503 when the payment provider does not answer", async () => {

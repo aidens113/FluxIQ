@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import { grantInForceUntil, subscriptionBillingState } from "../model/index.ts";
+import { grantInForceUntil, restrictionInForce, subscriptionBillingState } from "../model/index.ts";
 import type {
   CommerceBillingPolicy,
   CommerceBillingState,
   CommerceCheckoutRecord,
   CommerceEntitlementGrant,
+  CommerceRestriction,
   CommerceSubscriptionBillingState,
   CommerceSubscriptionRecord
 } from "../model/index.ts";
@@ -14,15 +15,19 @@ import type { CommerceEntitlement } from "./types.ts";
 const PRECEDENCE: readonly CommerceBillingState[] = ["active", "past-due", "cancel-at-period-end", "suspended", "restricted", "checkout-pending", "ended"];
 
 /**
- * An account's entitlement at `nowMs`, from its ledger subscriptions and
- * checkouts. Pure: the same ledger facts and instant give the same answer and
- * revision. Each subscription's meaning comes from `subscriptionBillingState`,
- * the function cloud admission decides by too.
+ * An account's entitlement at `nowMs`, from its ledger subscriptions,
+ * checkouts and operator restrictions. Pure: the same ledger facts and
+ * instant give the same answer and revision. Each subscription's meaning
+ * comes from `subscriptionBillingState`, the function cloud admission decides
+ * by too. An operator restriction in force (`restrictionInForce`, which
+ * admission also decides by) outranks every subscription: the account is
+ * `restricted` with no grants, whatever it has paid.
  */
 export function deriveCommerceEntitlement(input: {
   accountId: string;
   subscriptions: readonly CommerceSubscriptionRecord[];
   checkouts: readonly CommerceCheckoutRecord[];
+  restrictions: readonly CommerceRestriction[];
   nowMs: number;
   policy: CommerceBillingPolicy;
 }): CommerceEntitlement {
@@ -32,7 +37,9 @@ export function deriveCommerceEntitlement(input: {
   const pendingCheckout = input.checkouts.some((checkout) => checkout.accountId === accountId && checkoutOpen(checkout, nowMs));
   const states = new Set<CommerceBillingState>(billed.map(({ billing }) => billing.state));
   if (pendingCheckout) states.add("checkout-pending");
-  const state = PRECEDENCE.find((candidate) => states.has(candidate)) ?? "none";
+  const restrictions = input.restrictions.filter((restriction) => restriction.accountId === accountId);
+  const restriction = restrictions.filter((entry) => restrictionInForce(entry, nowMs)).sort((left, right) => left.restrictedAtMs - right.restrictedAtMs)[0];
+  const state = restriction !== undefined ? "restricted" : PRECEDENCE.find((candidate) => states.has(candidate)) ?? "none";
   const grants: CommerceEntitlementGrant[] = [];
   for (const { subscription, billing } of billed) {
     if (!admits(billing, nowMs)) continue;
@@ -43,7 +50,8 @@ export function deriveCommerceEntitlement(input: {
   const entitlement: CommerceEntitlement = { accountId, revision: "", state, grants: admitting(state) ? grants : [] };
   if (state === "past-due") entitlement.graceEndsAt = latest(billed.filter(({ billing }) => billing.state === "past-due").map(({ billing }) => billing.graceEndsAt));
   if (state === "ended") entitlement.retentionEndsAt = latest(billed.filter(({ billing }) => billing.state === "ended").map(({ billing }) => billing.retentionEndsAt));
-  entitlement.revision = revisionOf(entitlement, subscriptions, input.checkouts.filter((checkout) => checkout.accountId === accountId));
+  if (restriction !== undefined) entitlement.restriction = { category: restriction.category, restrictedAtMs: restriction.restrictedAtMs };
+  entitlement.revision = revisionOf(entitlement, subscriptions, input.checkouts.filter((checkout) => checkout.accountId === accountId), restrictions);
   return entitlement;
 }
 
@@ -82,17 +90,19 @@ function copyGrant(grant: CommerceEntitlementGrant): CommerceEntitlementGrant {
  * versions or verification times: a reconciliation that only re-confirms the
  * same provider state does not change the revision.
  */
-function revisionOf(entitlement: CommerceEntitlement, subscriptions: readonly CommerceSubscriptionRecord[], checkouts: readonly CommerceCheckoutRecord[]): string {
+function revisionOf(entitlement: CommerceEntitlement, subscriptions: readonly CommerceSubscriptionRecord[], checkouts: readonly CommerceCheckoutRecord[], restrictions: readonly CommerceRestriction[]): string {
   const facts = {
     accountId: entitlement.accountId,
     state: entitlement.state,
     grants: entitlement.grants,
     graceEndsAt: entitlement.graceEndsAt ?? null,
     retentionEndsAt: entitlement.retentionEndsAt ?? null,
+    restriction: entitlement.restriction ?? null,
     subscriptions: subscriptions
       .map((subscription) => [subscription.providerId, subscription.subscriptionId, subscription.customerId, subscription.status, subscription.paidThroughMs, subscription.cancelAtPeriodEnd, subscription.endedAtMs, subscription.entitlements])
       .sort(compareJson),
-    checkouts: checkouts.map((checkout) => [checkout.providerId, checkout.checkoutId, checkout.expiresAtMs, checkout.completedAtMs, checkout.expiredAtMs]).sort(compareJson)
+    checkouts: checkouts.map((checkout) => [checkout.providerId, checkout.checkoutId, checkout.expiresAtMs, checkout.completedAtMs, checkout.expiredAtMs]).sort(compareJson),
+    restrictions: restrictions.map((entry) => [entry.restrictionId, entry.restrictedAtMs, entry.lift?.liftedAtMs ?? null]).sort(compareJson)
   };
   return createHash("sha256").update(JSON.stringify(facts), "utf8").digest("hex").slice(0, 32);
 }

@@ -99,6 +99,7 @@ export async function runServiceSmoke(plan: CloudPlan, driver: PlatformDriver, c
     const [payer] = accounts;
     if (payer === undefined) throw new Error("No account to delete.");
     pass("purge", await checkAccountPurge(https, plan, context, payer.session, () => deleteAccount(plan, context, payer)));
+    pass("billing", await (await import("../check/billing-journey/index.ts")).checkBillingJourney(https, plan, context, accounts[1]!.session, () => deleteAccount(plan, context, accounts[1]!)));
   }
 
   pass("teardown", `the final down left nothing labelled ${plan.project} (${await checkTeardown(plan, driver, context)})`);

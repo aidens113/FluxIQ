@@ -68,7 +68,8 @@ export type CloudAdmissionOptions<Actor> = {
   deploymentMode: CommerceDeploymentMode;
   /** Must check the actor's current identity, workspace, action and target IAM. */
   authorize(request: CommerceAdmissionRequest<Actor>): Promise<CommerceExecutionAuthority | null>;
-  ledger?: Pick<CommerceLedger, "listSubscriptions">;
+  /** The account's subscriptions, and its operator restrictions, which refuse new work while in force. */
+  ledger?: Pick<CommerceLedger, "listSubscriptions" | "listRestrictions">;
   policy?: CommerceAdmissionPolicy;
   /**
    * Counts dedicated targets against counted grants (a grant with a
@@ -87,6 +88,7 @@ export type CommerceAdmissionDenial =
   | "capability-unavailable"
   | "cloud-account-required"
   | "commerce-policy-unavailable"
+  | "account-restricted"
   | "subscription-required"
   | "entitlement-required"
   | "entitlement-exhausted";

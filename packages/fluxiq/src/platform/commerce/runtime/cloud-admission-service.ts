@@ -1,4 +1,4 @@
-import { grantInForceUntil, subscriptionBillingState } from "../model/index.ts";
+import { grantInForceUntil, restrictionInForce, subscriptionBillingState } from "../model/index.ts";
 import type { CommerceAllocationClass, CommerceEntitlementGrant, CommerceSubscriptionRecord } from "../model/index.ts";
 import type {
   CloudAdmissionOptions,
@@ -71,9 +71,11 @@ export class CloudAdmissionService<Actor> {
     if (this.policy === null || this.ledger === undefined) return { allowed: false, reason: "commerce-policy-unavailable" };
     const allocation: CommerceAllocationClass = target.kind === "managed-cloud" ? target.allocation : "control";
     const key = this.policy.entitlementKeys[allocation];
-    const subscriptions = await this.ledger.listSubscriptions(authority.accountId);
+    const [subscriptions, restrictions] = await Promise.all([this.ledger.listSubscriptions(authority.accountId), this.ledger.listRestrictions(authority.accountId)]);
     const nowMs = this.now();
     if (!Number.isSafeInteger(nowMs) || nowMs < 0) throw new TypeError("Invalid commerce clock");
+    // An operator's security or abuse restriction refuses new work at once, whatever the account paid; running work is not this call's.
+    if (restrictions.some((restriction) => restriction.accountId === authority.accountId && restrictionInForce(restriction, nowMs))) return { allowed: false, reason: "account-restricted" };
     if (subscriptions.length === 0) return { allowed: false, reason: "subscription-required" };
     // Counted dedicated grants add up across subscriptions; the first one in force names the decision's subscription.
     let limit = 0;

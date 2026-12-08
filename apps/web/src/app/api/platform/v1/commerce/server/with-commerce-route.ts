@@ -3,10 +3,11 @@ import type { AppRouteIamContract } from "../../../../../../lib/app-route-iam";
 import { workspaceRouteContext } from "../../../../../../lib/workspaces";
 import type { WorkspaceRouteRefusal } from "../../../../../../lib/workspaces";
 import { commerceConfig, getCommerceBilling } from "../../../../../../server/commerce";
+import { resolveRoutePorts } from "./resolve-route-ports";
 import type { CommerceRouteAnswer, CommerceRouteDeps } from "./types";
 
 /**
- * Runs one checkout route for a signed-in panel caller, decided by its IAM
+ * Runs one billing route for a signed-in panel caller, decided by its IAM
  * contract in the workspace its session works in (never one the request
  * names), and revalidated after the work, so a session that ended or lost
  * the right meanwhile gets no answer. A server that bills nothing answers
@@ -31,7 +32,7 @@ export async function withCommerceRoute(request: Request, contract: AppRouteIamC
     if (!before.ok) return refusal(before);
     const { getPlatformServices } = await import("../../../../../../server/provisioning-listener");
     const { store } = await getPlatformServices();
-    const answer = await work({ workspaceId: context.workspaceId, billing, config, workspaces: store, publicOrigin: resolveFluxIQDeploymentSettings(process.env).publicOrigin, now: Date.now });
+    const answer = await work({ workspaceId: context.workspaceId, billing, config, workspaces: store, ports: await resolveRoutePorts(), publicOrigin: resolveFluxIQDeploymentSettings(process.env).publicOrigin, now: Date.now });
     const after = await context.revalidate();
     if (!after.ok) return refusal(after);
     if (!context.current()) return refusal({ ok: false, status: 401, error: "Authentication required" });

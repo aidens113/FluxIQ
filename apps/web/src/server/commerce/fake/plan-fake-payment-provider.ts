@@ -1,13 +1,16 @@
 import { randomBytes } from "node:crypto";
 import { FakePaymentProvider } from "fluxiq/platform";
-import type { CommerceEntitlementGrant, PaymentCheckout, PaymentCheckoutExpiry, PaymentCheckoutRequest, PaymentPortalRequest, PaymentProvider, ProviderSubscriptionFetch, ProviderSubscriptionState, ProviderWebhookEvent } from "fluxiq/platform";
+import type { CommerceEntitlementGrant, CommerceInvoice, CommerceInvoiceSource, PaymentCheckout, PaymentCheckoutExpiry, PaymentCheckoutRequest, PaymentPortalRequest, PaymentProvider, ProviderSubscriptionFetch, ProviderSubscriptionState, ProviderWebhookEvent } from "fluxiq/platform";
 import type { CommercePlanCatalog } from "../types";
+import { applyFakeSubscriptionControl } from "./apply-fake-subscription-control";
 import { fakeProviderState } from "./fake-provider-state";
 import type { FakeProviderState } from "./fake-provider-state";
 
 /** How long a fake payment pays for: one month. */
 const PERIOD_MS = 30 * 24 * 3_600_000;
 const DEFAULT_CHECKOUT_LIFETIME_MS = 24 * 60 * 60 * 1000;
+/** The signed event that changes a subscription at the provider, for the rehearsal (see `applyFakeSubscriptionControl`). */
+const FAKE_CONTROL_EVENT = "fake.subscription.set";
 
 type Checkout = FakeProviderState["checkouts"][string];
 
@@ -31,7 +34,7 @@ type Checkout = FakeProviderState["checkouts"][string];
  *
  * The composition refuses it on any origin that is not this machine's.
  */
-export class PlanFakePaymentProvider implements PaymentProvider {
+export class PlanFakePaymentProvider implements PaymentProvider, CommerceInvoiceSource {
   readonly providerId: string;
   private readonly inner: FakePaymentProvider;
   private readonly plans: CommercePlanCatalog;
@@ -56,7 +59,7 @@ export class PlanFakePaymentProvider implements PaymentProvider {
 
   async createCheckout(request: PaymentCheckoutRequest): Promise<PaymentCheckout> {
     const checkoutId = `fake_cs_${randomBytes(9).toString("hex")}`;
-    this.inner.checkouts.set(checkoutId, { planId: request.planId, accountId: request.accountId, customerId: request.customerId ?? null, status: "open" });
+    this.inner.checkouts.set(checkoutId, { planId: request.planId, accountId: request.accountId, customerId: request.customerId ?? null, status: "open", subscriptionId: null });
     this.save();
     return { checkoutId, url: `https://checkout.fake.invalid/${checkoutId}?plan=${encodeURIComponent(request.planId)}`, expiresAtMs: this.now() + this.checkoutLifetimeMs };
   }
@@ -73,12 +76,13 @@ export class PlanFakePaymentProvider implements PaymentProvider {
 
   async verifyWebhook(rawBody: string, signatureHeader: string | null): Promise<ProviderWebhookEvent> {
     const event = await this.inner.verifyWebhook(rawBody, signatureHeader);
+    if (event.type === FAKE_CONTROL_EVENT) return this.control(event, rawBody);
     const settled = event.checkout;
     if (settled?.outcome !== "completed" || event.subscriptionId !== `fake_sub_${settled.checkoutId}`) return event;
     const checkout = this.inner.checkouts.get(settled.checkoutId);
     const plan = checkout === undefined ? undefined : this.plans[checkout.planId];
     if (checkout === undefined || plan === undefined || checkout.status !== "open") return event;
-    this.inner.completeCheckout(settled.checkoutId);
+    this.inner.completeCheckout(settled.checkoutId, `fake_sub_${settled.checkoutId}`);
     const nowMs = this.now();
     const entitlements: CommerceEntitlementGrant[] = plan.lines.flatMap((line) => line.grants.map((grant) => ({
       key: grant.key,
@@ -103,6 +107,20 @@ export class PlanFakePaymentProvider implements PaymentProvider {
     });
     this.save();
     return event;
+  }
+
+  /** A signed control event: the provider's own subscription changes, and billing fetches the new state as for any event naming it. */
+  private control(event: ProviderWebhookEvent, rawBody: string): ProviderWebhookEvent {
+    const current = event.subscriptionId === null ? undefined : this.subscriptions.get(event.subscriptionId);
+    if (current === undefined) throw new TypeError("commerce.fake_control_invalid: the fake provider has no such subscription.");
+    this.put(applyFakeSubscriptionControl(current, (JSON.parse(rawBody) as { set?: unknown }).set, this.now()));
+    this.save();
+    return event;
+  }
+
+  /** One invoice per subscription period, from the subscriptions this provider keeps (Core's fake derives them), so they survive a restart with the state file. */
+  listInvoices(customerId: string): Promise<CommerceInvoice[]> {
+    return this.inner.listInvoices(customerId);
   }
 
   getSubscription(subscriptionId: string): Promise<ProviderSubscriptionFetch | null> {

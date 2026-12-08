@@ -39,7 +39,7 @@ export async function checkEnvironmentJourney(https: Https, plan: CloudPlan, con
   if (payer === undefined || other === undefined) throw new Error("The environment journey needs two signed-in accounts.");
   const billing = plan.config.billing;
   if (billing === null || billing.provider !== "fake") throw new Error("The environment journey runs on a billing section whose provider is fake.");
-  const [planId, sold] = Object.entries(billing.plans).find(([, entry]) => entry.unit === "dedicated-browser") ?? [];
+  const [planId, sold] = Object.entries(billing.plans).map(([id, entry]) => [id, entry.lines.find((line) => line.unit === "dedicated-browser")] as const).find(([, line]) => line !== undefined) ?? [];
   if (planId === undefined || sold === undefined) throw new Error("No plan sells a dedicated browser.");
   const run = randomBytes(6).toString("hex");
   const docker = new DockerCli(context.runner);

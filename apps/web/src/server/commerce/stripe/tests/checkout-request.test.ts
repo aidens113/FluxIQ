@@ -49,13 +49,13 @@ it("sells every line of the plan with its configured quantity, with FluxIQ's exp
 
 it("expires an open checkout, and answers one Stripe refuses to expire by its current status", async () => {
   answers["POST /v1/checkout/sessions/cs_open/expire"] = { status: 200, body: { id: "cs_open", object: "checkout.session", status: "expired" } };
-  expect(await provider.expireCheckout("cs_open")).toBe("expired");
+  expect(await provider.expireCheckout("cs_open")).toEqual({ outcome: "expired" });
   const refused = { status: 400, body: { error: { type: "invalid_request_error", message: "Only Checkout Sessions with a status in [\"open\"] can be expired." } } };
   answers["POST /v1/checkout/sessions/cs_paid/expire"] = refused;
-  answers["GET /v1/checkout/sessions/cs_paid"] = { status: 200, body: { id: "cs_paid", object: "checkout.session", status: "complete" } };
-  expect(await provider.expireCheckout("cs_paid")).toBe("completed");
+  answers["GET /v1/checkout/sessions/cs_paid"] = { status: 200, body: { id: "cs_paid", object: "checkout.session", status: "complete", subscription: "sub_paid" } };
+  expect(await provider.expireCheckout("cs_paid")).toEqual({ outcome: "completed", subscriptionId: "sub_paid" });
   answers["POST /v1/checkout/sessions/cs_gone/expire"] = refused;
   answers["GET /v1/checkout/sessions/cs_gone"] = { status: 200, body: { id: "cs_gone", object: "checkout.session", status: "expired" } };
-  expect(await provider.expireCheckout("cs_gone")).toBe("expired");
-  expect(await provider.expireCheckout("cs_unknown")).toBe("expired");
+  expect(await provider.expireCheckout("cs_gone")).toEqual({ outcome: "expired" });
+  expect(await provider.expireCheckout("cs_unknown")).toEqual({ outcome: "expired" });
 });

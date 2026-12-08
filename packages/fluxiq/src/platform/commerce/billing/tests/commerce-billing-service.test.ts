@@ -170,10 +170,10 @@ it("reconciles subscriptions whose verification is due, and only those", async (
   const billing = await setup();
   billing.fake.putSubscription(state());
   await billing.deliver("evt-1");
-  expect(await billing.service.reconcileDue()).toEqual({ reconciled: [], failed: [] });
+  expect(await billing.service.reconcileDue()).toEqual({ reconciled: [], failed: [], checkoutsExpired: [], checkoutsBound: [], checkoutsAwaitingCompletion: [], checkoutsFailed: [] });
   billing.clock.nowMs = 2_500;
   billing.fake.putSubscription(state({ status: "past-due", paidThroughMs: 2_400 }));
-  expect(await billing.service.reconcileDue()).toEqual({ reconciled: ["sub-a"], failed: [] });
+  expect(await billing.service.reconcileDue()).toEqual({ reconciled: ["sub-a"], failed: [], checkoutsExpired: [], checkoutsBound: [], checkoutsAwaitingCompletion: [], checkoutsFailed: [] });
   expect(await billing.service.getEntitlement("account-a")).toMatchObject({ state: "past-due", graceEndsAt: 3_400 });
   expect(await billing.service.reconcileSubscription("sub-a")).toMatchObject({ outcome: "applied", version: 3 });
 });

@@ -79,34 +79,39 @@ Every problem in a config is reported at once, with its path.
 
 ### Prices Are Configuration
 
-FluxIQ alone sets prices, in the config's `billing.plans`, never in code.
-Each plan is one Stripe price with a `unit`: `dedicated-browser` (a dedicated
-browser each), `seat` (a team seat each) or `flat` (the default: one price
-for the whole plan); the Stripe item quantity is the count. The hosted offer
-is a `browser` plan, a `seat` plan and a `flat` plan, as the examples show.
-`unit` is rendered into `env/commerce.json` and read by
-`apps/web/src/server/commerce/config.ts`; a `dedicated-browser` plan must
-include a dedicated grant.
+FluxIQ alone sets prices, in the config's `billing.plans`, never in code. A plan
+is one or more Stripe prices, each a line with a `unit`: `dedicated-browser`
+(a cloud browser each), `seat` (a team seat each) or `flat` (one price for the
+whole plan); the Stripe item quantity is the count. A one-line plan may name
+its line inline (`priceId`, `unit`, `quantity`, `grants`); a combined plan lists
+`lines`, for example a team plan of two cloud browsers and five seats. Each
+price id appears once across all plans. The section is rendered into
+`env/commerce.json` and read by `apps/web/src/server/commerce/config.ts`. A
+`dedicated-browser` line must include a dedicated grant; a `seat` line must
+include the seat grant `{ key: "seats", allocation: "control", capabilities:
+["iam.organisation"] }`, whose quantity is the account's seat limit.
 
-Quantities are counts. A plan's grants carry a `quantity`; Checkout sells
-each line item with its quantity, and the subscription's grants keep it. Cloud
-admission (`CloudAdmissionService`, still the one admission authority) counts
-the dedicated browsers an account already holds and admits a new one only
-while that count is below the grants' quantity: a `dedicated-browser` item
-bought with quantity two admits two environments, and the third is refused
-with `entitlement-exhausted`. A lapse refuses new environments and never stops a
-running one. Changing a price, a plan or a quantity is a config change.
+Quantities are counts. Checkout sells each line with its quantity, and the
+subscription's grants keep the quantity the provider reports, so buying more
+seats or browsers in the customer portal changes the count. Cloud admission
+(`CloudAdmissionService`, the one admission authority) counts the cloud
+browsers an account holds and admits a new one only while that count is below
+the grants' quantity; the third of two is refused with `entitlement-exhausted`.
+Two keys or people of one workspace share its account's one allowance. A lapse
+refuses new cloud browsers and never stops a running one. Changing a price, a
+plan or a quantity is a config change.
 
 The paying account is resolved from FluxIQ's own records, never from the
 provider's echo alone: starting a Checkout records the account, plan and
 customer, and the webhook binds the subscription to the account through that
-record. The subscription's `fluxiq_account_id` metadata is set and
-cross-checked; metadata naming another account is refused
-(`account-mismatch`), and a subscription no checkout binds is recorded as
-nothing (`unbound`). Starting a new Checkout, or closing the account, expires
-the account's open one. Buying (`iam:StartCheckout`) is open to a workspace's
-administrators and owners; the plan page is `/plans`, which answers 404 while
-the server bills nothing.
+record; metadata naming another account is refused (`account-mismatch`).
+Starting a new Checkout, or closing the account, expires the account's open
+one. Billing routes are decided by `commerce:ViewInvoices`,
+`commerce:ManageBilling` and `commerce:SetSpendingLimit` (the `BillingAdmin`
+policy). `/plans`, `/billing` and every billing route answer 404 while the
+server bills nothing; usage and spending limits work on every server. The
+billing state machine, metering, invoices and spending limits are described in
+[billing.md](billing.md).
 
 ## What `up` Does
 

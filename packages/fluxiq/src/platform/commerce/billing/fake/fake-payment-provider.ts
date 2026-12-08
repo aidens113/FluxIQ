@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { CommerceInvoice, CommerceInvoiceSource } from "../../invoices/index.ts";
 import { PaymentProviderUnavailableError } from "../payment-provider-unavailable-error.ts";
 import { PaymentWebhookVerificationError } from "../payment-webhook-verification-error.ts";
 import { signWebhookPayload, verifyWebhookSignature } from "../signature/index.ts";
@@ -13,6 +14,9 @@ import type {
   ProviderWebhookEvent
 } from "../types.ts";
 
+/** The period one fake invoice covers: a month. */
+const FAKE_INVOICE_PERIOD_MS = 30 * 24 * 3_600_000;
+
 type FakeEventBody = { id: string; type: string; subscriptionId: string | null; checkout?: ProviderWebhookEvent["checkout"] };
 
 /**
@@ -21,7 +25,7 @@ type FakeEventBody = { id: string; type: string; subscriptionId: string | null; 
  * Stripe adapter verifies, and never reaches a network. Its URLs use the
  * reserved `.invalid` domain so nothing can follow them.
  */
-export class FakePaymentProvider implements PaymentProvider {
+export class FakePaymentProvider implements PaymentProvider, CommerceInvoiceSource {
   readonly providerId: string;
   /** How often each subscription was fetched, so tests can prove a duplicate made no provider call. */
   readonly fetches = new Map<string, number>();
@@ -30,7 +34,7 @@ export class FakePaymentProvider implements PaymentProvider {
   /** Each customer closure, by idempotency key. */
   readonly customerClosures = new Map<string, string>();
   /** Each checkout the fake created, by id: the plan it sells and whether it is open, completed or expired. */
-  readonly checkouts = new Map<string, { planId: string; accountId: string; customerId: string | null; status: "open" | "completed" | "expired" }>();
+  readonly checkouts = new Map<string, { planId: string; accountId: string; customerId: string | null; status: "open" | "completed" | "expired"; subscriptionId: string | null }>();
   /** While true, cancelling, closing and expiring throw `PaymentProviderUnavailableError`, as an outage would. */
   unavailable = false;
   private readonly subscriptions = new Map<string, ProviderSubscriptionState>();
@@ -61,23 +65,28 @@ export class FakePaymentProvider implements PaymentProvider {
   async createCheckout(request: PaymentCheckoutRequest): Promise<PaymentCheckout> {
     this.checkoutCount += 1;
     const checkoutId = `fake_cs_${this.checkoutCount}`;
-    this.checkouts.set(checkoutId, { planId: request.planId, accountId: request.accountId, customerId: request.customerId ?? null, status: "open" });
+    this.checkouts.set(checkoutId, { planId: request.planId, accountId: request.accountId, customerId: request.customerId ?? null, status: "open", subscriptionId: null });
     return { checkoutId, url: `https://checkout.fake.invalid/${checkoutId}?plan=${encodeURIComponent(request.planId)}`, expiresAtMs: this.now() + this.checkoutLifetimeMs };
   }
 
-  /** Marks a checkout completed, as a person paying would; its subscription is set separately with `putSubscription`. */
-  completeCheckout(checkoutId: string): void {
+  /**
+   * Marks a checkout completed, as a person paying would; its subscription is
+   * set separately with `putSubscription`. Name it as `subscriptionId` for a
+   * provider that answers which subscription the checkout created.
+   */
+  completeCheckout(checkoutId: string, subscriptionId?: string): void {
     const checkout = this.checkouts.get(checkoutId);
     if (checkout === undefined) throw new Error(`The fake provider has no checkout ${checkoutId}`);
     checkout.status = "completed";
+    checkout.subscriptionId = subscriptionId ?? null;
   }
 
   async expireCheckout(checkoutId: string): Promise<PaymentCheckoutExpiry> {
     if (this.unavailable) throw new PaymentProviderUnavailableError("expireCheckout");
     const checkout = this.checkouts.get(checkoutId);
-    if (checkout?.status === "completed") return "completed";
+    if (checkout?.status === "completed") return { outcome: "completed", subscriptionId: checkout.subscriptionId };
     if (checkout !== undefined) checkout.status = "expired";
-    return "expired";
+    return { outcome: "expired" };
   }
 
   async createPortal(request: PaymentPortalRequest): Promise<{ url: string }> {
@@ -111,6 +120,35 @@ export class FakePaymentProvider implements PaymentProvider {
   async closeCustomer(customerId: string, options: { idempotencyKey: string }): Promise<void> {
     if (this.unavailable) throw new PaymentProviderUnavailableError("closeCustomer");
     if (!this.customerClosures.has(options.idempotencyKey)) this.customerClosures.set(options.idempotencyKey, customerId);
+  }
+
+  /**
+   * One invoice per subscription of the customer, for the subscription's
+   * current paid period (the 30 days ending where `paidThroughMs` says), so
+   * the same state always gives the same invoices. The fake knows no prices:
+   * every amount is 0. A subscription never paid through anything gets none.
+   */
+  async listInvoices(customerId: string): Promise<CommerceInvoice[]> {
+    const invoices: CommerceInvoice[] = [];
+    for (const subscription of this.subscriptions.values()) {
+      if (subscription.customerId !== customerId || subscription.paidThroughMs === null) continue;
+      const periodStartMs = subscription.paidThroughMs - FAKE_INVOICE_PERIOD_MS;
+      invoices.push({
+        invoiceId: `fake_in_${subscription.subscriptionId}_${subscription.paidThroughMs}`,
+        customerId,
+        subscriptionId: subscription.subscriptionId,
+        status: "paid",
+        currency: "usd",
+        amountDueMinor: 0,
+        amountPaidMinor: 0,
+        periodStartMs,
+        periodEndMs: subscription.paidThroughMs,
+        finalizedAtMs: periodStartMs,
+        hostedUrl: `https://invoice.fake.invalid/${encodeURIComponent(subscription.subscriptionId)}`,
+        pdfUrl: null
+      });
+    }
+    return invoices.sort((a, b) => b.periodEndMs - a.periodEndMs);
   }
 
   async getSubscription(subscriptionId: string): Promise<ProviderSubscriptionFetch | null> {

@@ -1,6 +1,6 @@
 import path from "node:path";
-import { CloudAdmissionService, CommerceBillingService, SQLiteCommerceLedger } from "fluxiq/platform";
-import type { PaymentProvider } from "fluxiq/platform";
+import { CloudAdmissionService, CommerceBillingService, CommerceInvoiceService, SQLiteCommerceLedger } from "fluxiq/platform";
+import type { CommerceInvoiceSource, PaymentProvider } from "fluxiq/platform";
 import { resolveFluxIQDeploymentSettings } from "fluxiq/platform/profile";
 import { getFluxIQAfterReload } from "../../lib/fluxiq";
 import { hostedCloudAuthorizer, platformWorkspaces } from "../environments/authority";
@@ -13,6 +13,7 @@ import { commerceCompositions as compositions } from "./compositions";
 import type { CommerceComposition } from "./compositions";
 import { commerceConfig } from "./config";
 import { PlanFakePaymentProvider } from "./fake";
+import { createUsageMetering } from "./metering";
 import { readSecretFile } from "./read-secret-file";
 import { StripePaymentProvider } from "./stripe";
 import type { CommerceConfig } from "./types";
@@ -44,14 +45,18 @@ export async function composedCommerce(): Promise<CommerceComposition | null> {
   return pending;
 }
 
+/** How often metering observes cloud browsers and stored data; an interval is appended once it has closed. */
+const METERING_SAMPLE_MS = 60_000;
+
 async function compose(root: string): Promise<CommerceComposition> {
   const config = commerceConfig();
   if (config === null) throw new Error("commerce.configuration: FLUXIQ_COMMERCE_CONFIG_FILE is not set.");
   const policy = cloudAdmissionPolicy(config);
   const ledger = new SQLiteCommerceLedger({ rootDir: path.join(root, "platform", "commerce") });
+  const payments = await provider(config, root);
   const service = new CommerceBillingService({
     ledger,
-    provider: await provider(config, root),
+    provider: payments,
     policy: { allowTrial: config.allowTrial, graceMs: config.graceMs, retentionMs: config.retentionMs },
     refreshAfterMs: config.refreshAfterMs
   });
@@ -65,6 +70,8 @@ async function compose(root: string): Promise<CommerceComposition> {
     try {
       const report = await service.reconcileDue();
       for (const failure of report.failed) console.error(`[commerce] reconciliation of ${failure.subscriptionId} failed: ${failure.error}`);
+      for (const failure of report.checkoutsFailed) console.error(`[commerce] reconciliation of checkout ${failure.checkoutId} failed: ${failure.error}`);
+      for (const checkoutId of report.checkoutsAwaitingCompletion) console.error(`[commerce] checkout ${checkoutId} completed at the provider, which did not name its subscription`);
     } catch (error) {
       console.error(`[commerce] reconciliation pass failed: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
@@ -74,16 +81,28 @@ async function compose(root: string): Promise<CommerceComposition> {
   // Half the refresh interval: a subscription is reconciled within one interval of falling due.
   const timer = setInterval(() => void reconcile(), Math.max(1, Math.floor(config.refreshAfterMs / 2)));
   timer.unref();
-  const stop = () => clearInterval(timer);
-  // The ledger keeps its connection between operations (t1121): shutdown closes it rather than leaving it to the idle timer.
+  // The account's invoices, read from the provider that bills it; settled ones are kept beside the ledger.
+  const invoices = new CommerceInvoiceService({ ledger, sources: { [payments.providerId]: payments }, rootDir: path.join(root, "platform", "commerce") });
+  // Usage metering: running intervals of cloud browsers from their state transitions, and data stored, appended once
+  // each (unique event ids). This composition exists only on a billing `service`; placement (fleet's
+  // `environmentPlacement`) and data stored (cloud-data's `getWorkspaceDataBytes`) are added here when they land.
+  const metering = createUsageMetering({ root, deployment: "service" });
+  const sample = () => void metering.sample().catch((error: unknown) => console.error(`[commerce] usage metering failed: ${error instanceof Error ? error.message : String(error)}`));
+  const meterTimer = setInterval(sample, METERING_SAMPLE_MS);
+  meterTimer.unref();
+  const stop = () => {
+    clearInterval(timer);
+    clearInterval(meterTimer);
+  };
+  // The stores keep their connections between operations (t1121): shutdown closes them rather than leaving them to the idle timer.
   const close = async () => {
     stop();
-    await ledger.close();
+    await Promise.all([ledger.close(), invoices.close(), metering.close()]);
   };
-  return { service, admission, stop, close };
+  return { service, admission, invoices, usage: metering, stop, close };
 }
 
-async function provider(config: CommerceConfig, root: string): Promise<PaymentProvider> {
+async function provider(config: CommerceConfig, root: string): Promise<PaymentProvider & CommerceInvoiceSource> {
   const webhookSecret = await readSecretFile(config.webhookSecretFile, "webhook secret");
   if (config.provider === "fake") {
     // The fake takes no money, so it serves only an origin on this machine (a `.localhost` rehearsal or the plain panel).

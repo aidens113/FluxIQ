@@ -39,7 +39,7 @@ function setup(subscriptions: CommerceSubscriptionRecord[], options: { holdings?
   const service = new CloudAdmissionService<string>({
     deploymentMode: "service",
     authorize: async (request) => dedicated(request.targetId),
-    ledger: { listSubscriptions: async (accountId) => subscriptions.filter((entry) => entry.accountId === accountId) },
+    ledger: { listSubscriptions: async (accountId) => subscriptions.filter((entry) => entry.accountId === accountId), listRestrictions: async () => [] },
     policy: policy(),
     ...(holdings === null ? {} : { holdings }),
     now: () => clock.nowMs

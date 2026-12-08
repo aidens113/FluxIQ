@@ -1,3 +1,23 @@
+/** What one price of a plan is: written inline on the plan, or once per entry of its `lines`. */
+const PLAN_LINE_PROPERTIES = {
+  priceId: { type: "string", minLength: 1, description: "The provider price the line is sold as." },
+  quantity: { type: "integer", minimum: 1, description: "How many of what the price counts the checkout sells: dedicated browsers or seats (default 1; a flat price sells 1)." },
+  unit: { enum: ["dedicated-browser", "seat", "flat"], description: "What this price counts, the Stripe item quantity being the count: dedicated-browser (a dedicated browser each), seat (a team seat each, granting the organisation seat: allocation control, capability iam.organisation) or flat (default: one price for the whole plan)." },
+  grants: {
+    type: "array", minItems: 1,
+    description: "What the line grants.",
+    items: {
+      type: "object", additionalProperties: false, required: ["key", "allocation", "capabilities"],
+      properties: {
+        key: { type: "string", minLength: 1, description: "The entitlement key." },
+        allocation: { enum: ["control", "shared", "dedicated"], description: "The allocation class." },
+        capabilities: { type: "array", minItems: 1, items: { type: "string", minLength: 1 }, description: "The capabilities granted." },
+        regions: { type: "array", items: { type: "string", minLength: 1 }, description: "Where the grant applies; required unless the allocation is control." }
+      }
+    }
+  }
+} as const;
+
 /**
  * The JSON Schema of `fluxiq-cloud.config.json`. It is the one source of the
  * file's shape: `checkAgainstSchema` validates with it, and the shipped
@@ -94,26 +114,16 @@ export const CLOUD_CONFIG_SCHEMA = {
         region: { type: "string", minLength: 1, description: "The region the deployment's dedicated browsers run in, matched against dedicated grants. Default: the one region every dedicated grant names." },
         plans: {
           type: "object",
-          description: "The plans sold, by plan id.",
+          description: "The plans sold, by plan id. A plan is either one price written inline (priceId, unit, quantity, grants) or a list of `lines`, one price each (a cloud browser price and a seat price together); never both. Each priceId appears once across every line of every plan.",
           additionalProperties: {
-            type: "object", additionalProperties: false, required: ["priceId", "grants"],
+            type: "object", additionalProperties: false,
             properties: {
               name: { type: "string", minLength: 1, maxLength: 80, description: "The plan's name on the plans page (default its id)." },
-              priceId: { type: "string", minLength: 1, description: "The provider price the plan is sold as." },
-              quantity: { type: "integer", minimum: 1, description: "How many of what the price counts the checkout sells: dedicated browsers or seats (default 1; a flat price sells 1)." },
-              unit: { enum: ["dedicated-browser", "seat", "flat"], description: "What this price counts, the Stripe item quantity being the count: dedicated-browser (a dedicated browser each), seat (a team seat each) or flat (default: one price for the whole plan)." },
-              grants: {
+              ...PLAN_LINE_PROPERTIES,
+              lines: {
                 type: "array", minItems: 1,
-                description: "What the plan grants.",
-                items: {
-                  type: "object", additionalProperties: false, required: ["key", "allocation", "capabilities"],
-                  properties: {
-                    key: { type: "string", minLength: 1, description: "The entitlement key." },
-                    allocation: { enum: ["control", "shared", "dedicated"], description: "The allocation class." },
-                    capabilities: { type: "array", minItems: 1, items: { type: "string", minLength: 1 }, description: "The capabilities granted." },
-                    regions: { type: "array", items: { type: "string", minLength: 1 }, description: "Where the grant applies; required unless the allocation is control." }
-                  }
-                }
+                description: "The plan's prices, one line each: for example a dedicated-browser line and a seat line sold together. Written instead of the inline priceId, unit, quantity and grants.",
+                items: { type: "object", additionalProperties: false, required: ["priceId", "grants"], properties: PLAN_LINE_PROPERTIES }
               }
             }
           }

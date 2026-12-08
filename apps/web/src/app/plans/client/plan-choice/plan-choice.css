@@ -1,0 +1,21 @@
+.plan-choice-list {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-choice-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+}
+
+.plan-choice-option p {
+  margin: 4px 0 0;
+}

@@ -6,7 +6,8 @@ import {
   commerceEventIdentity,
   commerceSubscriptionIdentity,
   validateCommerceCheckout,
-  validateCommerceEvent
+  validateCommerceEvent,
+  validateCommerceRestriction
 } from "../model/index.ts";
 import type {
   CommerceApplyOptions,
@@ -15,6 +16,9 @@ import type {
   CommerceEventReceipt,
   CommerceEventResult,
   CommerceLedger,
+  CommerceRestriction,
+  CommerceRestrictionLift,
+  CommerceRestrictionRequest,
   CommerceStoredEvent,
   CommerceSubscriptionRecord,
   CommerceSubscriptionSnapshot,
@@ -154,6 +158,21 @@ export class SQLiteCommerceLedger implements CommerceLedger {
       }
       await records.put(key, record, nowMs);
       await records.put(referenceKey, { accountId: record.accountId } satisfies CheckoutReference, nowMs);
+      await records.put(commerceRecordKey("unsettled-checkout", record.providerId, record.checkoutId), { accountId: record.accountId } satisfies CheckoutReference, nowMs);
+    });
+  }
+
+  listUnsettledCheckouts(providerId: string): Promise<CommerceCheckoutRecord[]> {
+    const prefix = `${commerceRecordKey("unsettled-checkout", providerId)}/`;
+    return this.transaction(async (records) => {
+      const ids = await records.listIds(prefix);
+      const unsettled: CommerceCheckoutRecord[] = [];
+      for (const id of ids) {
+        const checkout = await this.findCheckout(records, providerId, decodeURIComponent(id.slice(prefix.length)));
+        if (checkout === null || checkout.completedAtMs !== null || checkout.expiredAtMs !== null) throw new Error("Commerce unsettled checkout index is inconsistent");
+        unsettled.push(checkout);
+      }
+      return unsettled;
     });
   }
 
@@ -185,6 +204,7 @@ export class SQLiteCommerceLedger implements CommerceLedger {
       // The provider completing it is the fact: a completion outranks an expiry FluxIQ recorded.
       const completed = validateCommerceCheckout({ ...record, subscriptionId, completedAtMs, expiredAtMs: null });
       await records.put(commerceRecordKey("checkout", record.accountId, providerId, checkoutId), completed, nowMs);
+      await records.delete(commerceRecordKey("unsettled-checkout", providerId, checkoutId));
       if (binding === null) await records.put(bindingKey, { accountId: record.accountId, checkoutId } satisfies SubscriptionBinding, nowMs);
       return completed;
     });
@@ -198,6 +218,7 @@ export class SQLiteCommerceLedger implements CommerceLedger {
       if (record === null || record.completedAtMs !== null || record.expiredAtMs !== null) return record;
       const expired = validateCommerceCheckout({ ...record, expiredAtMs });
       await records.put(commerceRecordKey("checkout", record.accountId, providerId, checkoutId), expired, nowMs);
+      await records.delete(commerceRecordKey("unsettled-checkout", providerId, checkoutId));
       return expired;
     });
   }
@@ -212,6 +233,47 @@ export class SQLiteCommerceLedger implements CommerceLedger {
 
   customerAccount(providerId: string, customerId: string): Promise<string | null> {
     return this.transaction(async (records) => (await records.get<{ accountId: string }>(commerceRecordKey("customer", providerId, customerId)))?.accountId ?? null);
+  }
+
+  async restrictAccount(input: CommerceRestrictionRequest): Promise<CommerceRestriction> {
+    const restriction = validateCommerceRestriction({ ...input, lift: null });
+    const nowMs = this.clock();
+    return this.transaction(async (records) => {
+      const key = commerceRecordKey("restriction", restriction.accountId, restriction.restrictionId);
+      const existing = await records.get<CommerceRestriction>(key);
+      if (existing !== null) {
+        if (JSON.stringify({ ...existing, lift: null }) !== JSON.stringify(restriction)) throw new CommerceConflictError("restriction-reused");
+        return existing;
+      }
+      await records.put(key, restriction, nowMs);
+      return restriction;
+    });
+  }
+
+  async liftRestriction(input: CommerceRestrictionLift): Promise<CommerceRestriction | null> {
+    const { accountId, restrictionId } = input;
+    if (!identifier(accountId) || !identifier(restrictionId)) throw new TypeError("Invalid commerce restriction lift");
+    const nowMs = this.clock();
+    return this.transaction(async (records) => {
+      const key = commerceRecordKey("restriction", accountId, restrictionId);
+      const existing = await records.get<CommerceRestriction>(key);
+      if (existing === null) return null;
+      const lift = { liftedBy: input.liftedBy, reason: input.reason, liftedAtMs: input.liftedAtMs };
+      const lifted = validateCommerceRestriction({ ...existing, lift });
+      if (existing.lift !== null) {
+        if (JSON.stringify(existing.lift) !== JSON.stringify(lifted.lift)) throw new CommerceConflictError("restriction-reused");
+        return existing;
+      }
+      await records.put(key, lifted, nowMs);
+      return lifted;
+    });
+  }
+
+  listRestrictions(accountId: string): Promise<CommerceRestriction[]> {
+    const prefix = `${commerceRecordKey("restriction", accountId)}/`;
+    return this.transaction(async (records) => (await records.list<CommerceRestriction>(prefix))
+      .filter((restriction) => restriction.accountId === accountId)
+      .sort((left, right) => left.restrictedAtMs - right.restrictedAtMs));
   }
 
   private async findCheckout(records: CommerceRecords, providerId: string, checkoutId: string): Promise<CommerceCheckoutRecord | null> {

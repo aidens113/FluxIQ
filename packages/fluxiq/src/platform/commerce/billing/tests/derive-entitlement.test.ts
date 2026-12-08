@@ -1,13 +1,16 @@
 import { expect, it } from "vitest";
-import type { CommerceBillingPolicy, CommerceCheckoutRecord, CommerceSubscriptionRecord, CommerceSubscriptionSnapshot } from "../../model/index.ts";
+import type { CommerceBillingPolicy, CommerceCheckoutRecord, CommerceRestriction, CommerceSubscriptionRecord, CommerceSubscriptionSnapshot } from "../../model/index.ts";
 import { checkout as recorded, event, grant } from "../../tests/fixtures.ts";
 import { deriveCommerceEntitlement } from "../index.ts";
 
 const policy: CommerceBillingPolicy = { allowTrial: false, graceMs: 1_000, retentionMs: 10_000 };
 const record = (id: string, changes: Partial<CommerceSubscriptionSnapshot> = {}): CommerceSubscriptionRecord =>
   ({ ...event(id, 1, { subscriptionId: id, ...changes }).subscription, providerId: "fixture-provider" });
-const derive = (subscriptions: CommerceSubscriptionRecord[], checkouts: CommerceCheckoutRecord[] = [], nowMs = 2_000) =>
-  deriveCommerceEntitlement({ accountId: "account-a", subscriptions, checkouts, nowMs, policy });
+const derive = (subscriptions: CommerceSubscriptionRecord[], checkouts: CommerceCheckoutRecord[] = [], nowMs = 2_000, restrictions: CommerceRestriction[] = []) =>
+  deriveCommerceEntitlement({ accountId: "account-a", subscriptions, checkouts, restrictions, nowMs, policy });
+const restriction = (changes: Partial<CommerceRestriction> = {}): CommerceRestriction => ({
+  accountId: "account-a", restrictionId: "r-1", category: "security", reason: "Key reported stolen", restrictedBy: "operator-1", restrictedAtMs: 1_500, lift: null, ...changes
+});
 
 it("reports the most permissive state across an account's subscriptions and only admitting grants", () => {
   const dedicated = grant({ key: "cloud.dedicated", allocation: "dedicated", resourceIds: ["box-1"] });
@@ -54,4 +57,21 @@ it("derives a stable revision that changes with the entitlement or its ledger fa
   expect(derive([record("paid", { paidThroughMs: 6_000 })]).revision).not.toBe(base.revision);
   expect(derive([record("paid")], [], 5_000).revision).not.toBe(base.revision);
   expect(base.revision).toMatch(/^[a-f0-9]{32}$/u);
+});
+
+it("reports an operator restriction in force as restricted with no grants, above every paid state, until it is lifted", () => {
+  const paid = record("paid");
+  const restricted = derive([paid], [], 2_000, [restriction()]);
+  expect(restricted).toMatchObject({ state: "restricted", grants: [], restriction: { category: "security", restrictedAtMs: 1_500 } });
+  expect(restricted.revision).not.toBe(derive([paid]).revision);
+  const lift = { liftedBy: "operator-2", reason: "Key rotated", liftedAtMs: 2_500 };
+  expect(derive([paid], [], 2_000, [restriction({ lift })])).toMatchObject({ state: "restricted" });
+  const lifted = derive([paid], [], 2_500, [restriction({ lift })]);
+  expect(lifted).toMatchObject({ state: "active", grants: [grant()] });
+  expect(lifted.restriction).toBeUndefined();
+  // Not yet in force, and another account's restriction, change nothing.
+  expect(derive([paid], [], 2_000, [restriction({ restrictedAtMs: 2_001 })])).toMatchObject({ state: "active" });
+  expect(derive([paid], [], 2_000, [restriction({ accountId: "account-b" })])).toMatchObject({ state: "active" });
+  // An account with no plan at all is restricted too.
+  expect(derive([], [], 2_000, [restriction({ category: "abuse" })])).toMatchObject({ state: "restricted", restriction: { category: "abuse" } });
 });

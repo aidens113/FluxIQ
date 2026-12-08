@@ -37,7 +37,7 @@ export async function checkCheckoutJourney(https: ReturnType<typeof pinnedHttps>
   if (payer === undefined || other === undefined) throw new Error("The checkout journey needs two signed-in accounts.");
   const billing = plan.config.billing;
   if (billing === null) throw new Error("The checkout journey needs a billing section.");
-  const planId = Object.entries(billing.plans).find(([, entry]) => entry.grants.some((grant) => grant.allocation === "dedicated"))?.[0] ?? Object.keys(billing.plans)[0];
+  const planId = Object.entries(billing.plans).find(([, entry]) => entry.lines.some((line) => line.grants.some((grant) => grant.allocation === "dedicated")))?.[0] ?? Object.keys(billing.plans)[0];
   if (planId === undefined) throw new Error("The billing section names no plan.");
   const status = async (session: readonly string[], label: string): Promise<Status> => {
     const answer = await https({ method: "GET", path: CHECKOUT_PATH, session });

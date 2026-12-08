@@ -12,7 +12,7 @@ export function checkEnvironmentRules(file: CloudConfigFile): CloudConfigIssue[]
   const add = (path: string, message: string) => issues.push({ path, message });
   if ((file.mode ?? "service") !== "service") add("environments", "applies to a service only: a self-hosted server sells no dedicated browser");
   if (file.profile !== "local") add("environments", "runs only on the local profile: production gives each environment its own virtual machine (the vm driver)");
-  const dedicated = Object.values(file.billing?.plans ?? {}).some((plan) => plan.grants.some((grant) => grant.allocation === "dedicated"));
+  const dedicated = Object.values(file.billing?.plans ?? {}).some((plan) => (plan.lines ?? [plan]).some((line) => (line.grants ?? []).some((grant) => grant.allocation === "dedicated")));
   if (!dedicated) add("environments", "needs billing with a plan that grants a dedicated browser: admission is what allocates one");
   return issues;
 }

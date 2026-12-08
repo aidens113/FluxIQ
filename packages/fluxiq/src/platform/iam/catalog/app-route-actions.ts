@@ -39,20 +39,76 @@ const FLUXNODE_ROUTE_ACTIONS: readonly IamRouteRegistration[] = [
 export const IAM_APP_ROUTE_ACTIONS: readonly IamRouteRegistration[] = Object.freeze([
   ...FLUXNODE_ROUTE_ACTIONS,
   {
-    action: "iam:GetBillingStatus",
+    action: "commerce:ViewInvoices",
     method: "GET",
     path: "/api/platform/v1/commerce/checkout",
     accessLevel: "Read",
     destructive: false,
-    description: "Reads the workspace's hosted plans and billing: its state, dedicated browsers, seats and open checkout."
+    description: "Reads the workspace's hosted plans and billing: its state, cloud browsers, seats and open checkout."
   },
   {
-    action: "iam:StartCheckout",
+    action: "commerce:ManageBilling",
     method: "POST",
     path: "/api/platform/v1/commerce/checkout",
     accessLevel: "Write",
     destructive: false,
     description: "Starts a payment checkout of one configured hosted plan for the workspace's paying account."
+  },
+  {
+    action: "commerce:ViewInvoices",
+    method: "GET",
+    path: "/api/platform/v1/commerce/billing",
+    accessLevel: "Read",
+    destructive: false,
+    description: "Reads the workspace's billing overview: its state, plan, seats and metered usage this period."
+  },
+  {
+    action: "commerce:ViewInvoices",
+    method: "GET",
+    path: "/api/platform/v1/commerce/invoices",
+    accessLevel: "Read",
+    destructive: false,
+    description: "Lists the invoices of the workspace's paying account."
+  },
+  {
+    action: "commerce:ManageBilling",
+    method: "POST",
+    path: "/api/platform/v1/commerce/portal",
+    accessLevel: "Write",
+    destructive: false,
+    description: "Opens the payment provider's customer portal for the workspace's paying account."
+  },
+  {
+    action: "commerce:ViewInvoices",
+    method: "GET",
+    path: "/api/platform/v1/commerce/usage",
+    accessLevel: "Read",
+    destructive: false,
+    description: "Reads the workspace's estimated model cost per project, Flow and run, and usage by team."
+  },
+  {
+    action: "commerce:SetSpendingLimit",
+    method: "GET",
+    path: "/api/platform/v1/commerce/spending",
+    accessLevel: "Read",
+    destructive: false,
+    description: "Lists the spending limits on the workspace's company model keys."
+  },
+  {
+    action: "commerce:SetSpendingLimit",
+    method: "PUT",
+    path: "/api/platform/v1/commerce/spending",
+    accessLevel: "Write",
+    destructive: false,
+    description: "Sets a monthly spending limit on a company model key for a team or a person."
+  },
+  {
+    action: "commerce:SetSpendingLimit",
+    method: "DELETE",
+    path: "/api/platform/v1/commerce/spending",
+    accessLevel: "Write",
+    destructive: true,
+    description: "Removes a spending limit on a company model key."
   },
   {
     action: "iam:ListEnvironments",

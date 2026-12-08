@@ -29,7 +29,7 @@ describe("parseCloudConfig", () => {
       sinks: { mail: true, payments: true, mailUiPort: 8025 },
       email: { smtp: "smtp://mailpit:1025", username: null, passwordFile: null },
       payments: { apiBase: "http://stripe-mock:12111", secretKeyFile: null, webhookSecretFile: null },
-      billing: { provider: "stripe", allowTrial: false, graceMs: 259_200_000, refreshAfterMs: 3_600_000, maxVerificationAgeMs: null, plans: { shared: { priceId: "price_shared_monthly", unit: "flat", grants: [{ key: "cloud.shared", allocation: "shared", capabilities: ["execute"], regions: ["local"] }] } } },
+      billing: { provider: "stripe", allowTrial: false, graceMs: 259_200_000, refreshAfterMs: 3_600_000, maxVerificationAgeMs: null, plans: { shared: { lines: [{ priceId: "price_shared_monthly", unit: "flat", grants: [{ key: "cloud.shared", allocation: "shared", capabilities: ["execute"], regions: ["local"] }] }] } } },
       mode: "service", signup: "off",
       images: { core: "fluxiq-cloud/core", caddy: "caddy:2.10-alpine" }
     });
@@ -97,10 +97,11 @@ describe("parseCloudConfig", () => {
     const { plans: _plans, ...withoutPlans } = billing;
     expect(issues({ ...local, billing: withoutPlans })).toEqual(["billing.plans: is required"]);
     expect(issues({ ...local, billing: { ...billing, plans: {} } })).toEqual(["billing.plans: must name at least one plan"]);
-    expect(issues({ ...local, billing: { ...billing, plans: { a: plan, b: plan } } })).toEqual(["billing.plans.b.priceId: is used by another plan"]);
+    expect(issues({ ...local, billing: { ...billing, plans: { a: plan, b: plan } } })).toEqual(["billing.plans.b.priceId: is used by billing.plans.a: each price is sold once across every plan"]);
     expect(issues({ ...local, billing: { ...billing, plans: { a: { priceId: "p", grants: [{ key: "k", allocation: "dedicated", capabilities: ["execute"] }] } } } })).toEqual(["billing.plans.a.grants[0].regions: must name a region unless the allocation is control"]);
     expect(issues({ ...local, billing: { ...billing, plans: { a: { priceId: "p", grants: [{ key: "k", allocation: "cluster", capabilities: ["execute"] }] } } } })).toEqual(['billing.plans.a.grants[0].allocation: must be one of "control", "shared", "dedicated"']);
     expect(issues({ ...local, billing: { ...billing, plans: { a: { priceId: "p", grants: [] } } } })).toEqual(["billing.plans.a.grants: must list at least 1"]);
+    expect(issues({ ...local, billing: { ...billing, plans: { a: { grants: plan.grants } } } })).toEqual(["billing.plans.a.priceId: is required (or write the plan as lines)"]);
     expect(issues({ ...local, billing: { ...billing, refreshAfterMs: 1000, maxVerificationAgeMs: 1000 } })).toEqual(["billing.maxVerificationAgeMs: must exceed billing.refreshAfterMs (1000): admission would refuse a subscription before it is due to be refreshed"]);
     expect(issues({ ...local, billing: { ...billing, provider: "fake" } })).toEqual([]);
     expect(issues({ ...production, billing: { ...(production.billing as Record<string, unknown>), provider: "fake" } })).toEqual(['billing.provider: must be "stripe" on the production profile: the fake provider takes no real money']);
@@ -113,14 +114,30 @@ describe("parseCloudConfig", () => {
 
   it("prices per dedicated browser and per seat, plus a flat plan, as configuration", () => {
     const config = parseCloudConfig(localText, `${examples}local.config.json`);
-    expect(Object.fromEntries(Object.entries(config.billing!.plans).map(([id, plan]) => [id, [plan.priceId, plan.unit]]))).toEqual({
+    expect(Object.fromEntries(Object.entries(config.billing!.plans).map(([id, plan]) => [id, [plan.lines[0]!.priceId, plan.lines[0]!.unit]]))).toEqual({
       browser: ["price_dedicated_browser_monthly", "dedicated-browser"], seat: ["price_team_seat_monthly", "seat"], shared: ["price_shared_monthly", "flat"]
     });
     const billing = local.billing as Record<string, unknown>;
     const grants = [{ key: "cloud.shared", allocation: "shared", capabilities: ["execute"], regions: ["local"] }];
     expect(issues({ ...local, billing: { ...billing, plans: { a: { priceId: "p", unit: "device", grants } } } })).toEqual(['billing.plans.a.unit: must be one of "dedicated-browser", "seat", "flat"']);
     expect(issues({ ...local, billing: { ...billing, plans: { a: { priceId: "p", unit: "dedicated-browser", grants } } } })).toEqual(['billing.plans.a.grants: must include a dedicated grant: a "dedicated-browser" price counts dedicated browsers']);
-    expect(parseCloudConfig(JSON.stringify({ ...local, billing: { ...billing, plans: { a: { priceId: "p", grants } } } }), "/c/x.json").billing!.plans.a?.unit).toBe("flat");
+    expect(parseCloudConfig(JSON.stringify({ ...local, billing: { ...billing, plans: { a: { priceId: "p", grants } } } }), "/c/x.json").billing!.plans.a?.lines[0]?.unit).toBe("flat");
+  });
+
+  it("sells a cloud browser and seats together as the lines of one plan, each price once", () => {
+    const team = parseCloudConfig(readFileSync(`${examples}local-environments.config.json`, "utf8"), `${examples}local-environments.config.json`).billing!.plans.team!;
+    expect(team.lines.map((line) => [line.priceId, line.unit, line.quantity, line.grants.map((grant) => `${grant.key}:${grant.allocation}`)])).toEqual([
+      ["price_team_browser_monthly", "dedicated-browser", 2, ["cloud.dedicated:dedicated"]],
+      ["price_team_seat_monthly", "seat", 5, ["seats:control"]]
+    ]);
+    const billing = local.billing as Record<string, unknown>;
+    const browser = { priceId: "p1", unit: "dedicated-browser", grants: [{ key: "cloud.dedicated", allocation: "dedicated", capabilities: ["execute"], regions: ["local"] }] };
+    const seat = { priceId: "p2", unit: "seat", quantity: 3, grants: [{ key: "seats", allocation: "control", capabilities: ["iam.organisation"] }] };
+    expect(issues({ ...local, billing: { ...billing, plans: { a: { lines: [browser, seat] } } } })).toEqual([]);
+    expect(issues({ ...local, billing: { ...billing, plans: { a: { lines: [browser, { ...seat, priceId: "p1" }] } } } })).toEqual(["billing.plans.a.lines[1].priceId: is used by billing.plans.a.lines[0]: each price is sold once across every plan"]);
+    expect(issues({ ...local, billing: { ...billing, plans: { a: { lines: [browser] }, b: { lines: [seat, { ...browser, priceId: "p2" }] } } } })).toEqual(["billing.plans.b.lines[1].priceId: is used by billing.plans.b.lines[0]: each price is sold once across every plan"]);
+    expect(issues({ ...local, billing: { ...billing, plans: { a: { ...browser, lines: [seat] } } } })).toEqual(["billing.plans.a: writes its price inline and as lines: use one or the other (inline priceId, unit, quantity and grants for a single price, or lines for several)"]);
+    expect(issues({ ...local, billing: { ...billing, plans: { a: { lines: [{ ...seat, grants: [{ key: "k", allocation: "shared", capabilities: ["execute"], regions: ["local"] }] }] } } } })).toEqual(['billing.plans.a.lines[0].grants: must include the seat grant: a "seat" price counts organisation seats, granted as allocation "control" with the capability "iam.organisation"']);
   });
 
   it("takes signup on a service only, off unless asked", () => {

@@ -2,7 +2,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { CommerceBillingService, SQLiteCommerceLedger, signWebhookPayload } from "fluxiq/platform";
+import { CommerceBillingService, CommerceInvoiceService, SQLiteCommerceLedger, signWebhookPayload } from "fluxiq/platform";
 import { afterEach, describe, expect, it } from "vitest";
 import type { CommercePlanCatalog } from "../../types";
 import { PlanFakePaymentProvider } from "../plan-fake-payment-provider";
@@ -42,6 +42,16 @@ async function world() {
 }
 
 describe("the plan fake payment provider", () => {
+  it("answers which subscription a completed checkout created, so billing binds a missed completion", async () => {
+    const w = await world();
+    const checkout = await w.billing.createCheckout({ accountId: "account-a", planId: "browser", successUrl: "https://app.fluxiq.localhost/plans", cancelUrl: "https://app.fluxiq.localhost/plans" });
+    const subscriptionId = `fake_sub_${checkout.checkoutId}`;
+    // The completion event is delivered to the provider only (billing never heard it), then the checkout passes its expiry.
+    const rawBody = JSON.stringify({ id: "evt-1", type: "checkout.session.completed", subscriptionId, checkout: { checkoutId: checkout.checkoutId, outcome: "completed" } });
+    await w.provider.verifyWebhook(rawBody, signWebhookPayload(rawBody, SECRET, 50_000));
+    expect(await w.provider.expireCheckout(checkout.checkoutId)).toEqual({ outcome: "completed", subscriptionId });
+  });
+
   it("creates the plan's subscription when its signed completion arrives, with the line's quantity of dedicated browsers", async () => {
     const w = await world();
     const checkout = await w.billing.createCheckout({ accountId: "account-a", planId: "browser", successUrl: "https://app.fluxiq.localhost/plans", cancelUrl: "https://app.fluxiq.localhost/plans" });
@@ -89,5 +99,54 @@ describe("the plan fake payment provider", () => {
     expect(another.checkoutId).not.toBe(checkout.checkoutId);
     expect(await after.closeAccount("account-a", "receipt-after-restart")).toMatchObject({ cancelled: [subscriptionId] });
     expect((await after.getEntitlement("account-a")).grants).toEqual([]);
+  });
+
+  it("issues a deterministic invoice per subscription period, kept across a restart, and opens a portal for its customer", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "fluxiq-plan-fake-invoices-"));
+    roots.push(root);
+    const now = () => 50_000;
+    const stateFile = path.join(root, "fake-provider.json");
+    const ledger = openLedger({ rootDir: path.join(root, "ledger"), now });
+    const provider = new PlanFakePaymentProvider({ webhookSecret: SECRET, plans, now, stateFile });
+    const billing = new CommerceBillingService({ ledger, provider, policy: { allowTrial: false, graceMs: 0, retentionMs: 0 }, refreshAfterMs: 60_000, now });
+    const checkout = await billing.createCheckout({ accountId: "account-a", planId: "browser", successUrl: "https://app.fluxiq.localhost/plans", cancelUrl: "https://app.fluxiq.localhost/plans" });
+    const subscriptionId = `fake_sub_${checkout.checkoutId}`;
+    const rawBody = JSON.stringify({ id: "evt-paid", type: "checkout.session.completed", subscriptionId, checkout: { checkoutId: checkout.checkoutId, outcome: "completed" } });
+    await billing.ingestWebhook(rawBody, signWebhookPayload(rawBody, SECRET, now()));
+
+    const customerId = `fake_cus_${checkout.checkoutId}`;
+    const invoices = await provider.listInvoices(customerId);
+    expect(invoices).toHaveLength(1);
+    expect(invoices[0]).toMatchObject({ customerId, subscriptionId, status: "paid", periodStartMs: 50_000, periodEndMs: 50_000 + 30 * 24 * 3_600_000 });
+    expect(await new PlanFakePaymentProvider({ webhookSecret: SECRET, plans, now, stateFile }).listInvoices(customerId)).toEqual(invoices);
+    expect((await provider.createPortal({ accountId: "account-a", customerId, returnUrl: "https://app.fluxiq.localhost/billing" })).url).toContain(customerId);
+
+    const service = new CommerceInvoiceService({ ledger, sources: { [provider.providerId]: provider }, rootDir: path.join(root, "invoices"), now });
+    try {
+      expect(await service.listInvoices("account-a")).toEqual(invoices);
+      expect(await service.listInvoices("account-b")).toEqual([]);
+    } finally {
+      await service.close();
+    }
+  });
+
+  it("changes its own subscription on a signed control event: cancel at period end, the end of the period, and a forged account claim billing refuses", async () => {
+    const w = await world();
+    const checkout = await w.billing.createCheckout({ accountId: "account-a", planId: "browser", successUrl: "https://app.fluxiq.localhost/plans", cancelUrl: "https://app.fluxiq.localhost/plans" });
+    const subscriptionId = `fake_sub_${checkout.checkoutId}`;
+    await w.deliver({ id: "evt-paid", type: "checkout.session.completed", subscriptionId, checkout: { checkoutId: checkout.checkoutId, outcome: "completed" } });
+    const set = (id: string, change: unknown) => w.outcomeOf({ id, type: "fake.subscription.set", subscriptionId, set: change });
+
+    expect(await set("evt-cancel", { cancelAtPeriodEnd: true })).toBe("applied");
+    expect((await w.billing.getEntitlement("account-a")).state).toBe("cancel-at-period-end");
+    expect(await set("evt-forged", { accountId: "account-z" })).toBe("account-mismatch");
+    expect((await w.billing.getEntitlement("account-a")).state).toBe("cancel-at-period-end");
+    expect(await set("evt-clear", { accountId: null })).toBe("applied");
+    expect(await set("evt-end", { periodEnded: true })).toBe("applied");
+    expect((await w.billing.getEntitlement("account-a")).state).toBe("ended");
+    // Nothing else can be set, and an unsigned event changes nothing.
+    expect(await set("evt-other", { status: "active" })).toBe("refused");
+    const unsigned = JSON.stringify({ id: "evt-unsigned", type: "fake.subscription.set", subscriptionId, set: { cancelAtPeriodEnd: false } });
+    await expect(w.billing.ingestWebhook(unsigned, signWebhookPayload(unsigned, "whsec_someone_elses_secret", 50_000))).rejects.toMatchObject({ reason: "bad-signature" });
   });
 });

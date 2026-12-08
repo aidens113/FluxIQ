@@ -151,6 +151,12 @@ export interface CommerceLedger {
    * account. Null when no such checkout was recorded.
    */
   completeCheckout(completion: CommerceCheckoutCompletion): Promise<CommerceCheckoutRecord | null>;
+  /**
+   * Every checkout of one provider not settled yet (neither completed nor
+   * expired in the ledger), whatever its `expiresAtMs`, for periodic
+   * reconciliation of those the provider settled without the ledger hearing.
+   */
+  listUnsettledCheckouts(providerId: string): Promise<CommerceCheckoutRecord[]>;
   /** Marks a recorded, not completed checkout expired; repeats harmlessly. Null when no such checkout was recorded. */
   expireCheckout(providerId: string, checkoutId: string, expiredAtMs: number): Promise<CommerceCheckoutRecord | null>;
   /**
@@ -161,7 +167,56 @@ export interface CommerceLedger {
   subscriptionAccount(providerId: string, subscriptionId: string): Promise<string | null>;
   /** The account a provider customer is bound to by an earlier subscription; null when none. */
   customerAccount(providerId: string, customerId: string): Promise<string | null>;
+  /**
+   * Records an operator's restriction of an account. Idempotent by
+   * `restrictionId`: the same restriction again answers the stored record; a
+   * different one under the same id conflicts (`restriction-reused`).
+   * Restrictions are never deleted, so the account's history stays whole.
+   */
+  restrictAccount(restriction: CommerceRestrictionRequest): Promise<CommerceRestriction>;
+  /**
+   * Records the lift of one restriction. Repeating the same lift answers the
+   * stored record; a different lift of an already lifted restriction
+   * conflicts (`restriction-reused`). Null when the account has no such restriction.
+   */
+  liftRestriction(lift: CommerceRestrictionLift): Promise<CommerceRestriction | null>;
+  /** Every restriction of the account, lifted ones included, oldest first. */
+  listRestrictions(accountId: string): Promise<CommerceRestriction[]>;
 }
+
+/** Why an operator restricted an account: a security incident (a compromised account or key) or abuse of the service. */
+export type CommerceRestrictionCategory = "security" | "abuse";
+
+/** An operator's request to restrict an account; `restrictionId` is the operator's request id, so a retry records it once. */
+export type CommerceRestrictionRequest = {
+  accountId: string;
+  restrictionId: string;
+  category: CommerceRestrictionCategory;
+  /** Why, in the operator's words; kept for the audit and the account's support or appeal path. */
+  reason: string;
+  /** The operator principal who restricted it. */
+  restrictedBy: string;
+  restrictedAtMs: number;
+};
+
+/** An operator's lift of one restriction: who lifted it, why and when. */
+export type CommerceRestrictionLift = {
+  accountId: string;
+  restrictionId: string;
+  liftedBy: string;
+  reason: string;
+  liftedAtMs: number;
+};
+
+/**
+ * An operator's security or abuse restriction of an account, as audited:
+ * who restricted it, why and when, and the same for its lift. While in force
+ * (`restrictionInForce`) the account's entitlement is `restricted` and cloud
+ * admission refuses new work; work already running is never stopped by it.
+ */
+export type CommerceRestriction = CommerceRestrictionRequest & {
+  lift: { liftedBy: string; reason: string; liftedAtMs: number } | null;
+};
 
 /**
  * An account's billing state. Only `active` and `past-due` (inside its grace)

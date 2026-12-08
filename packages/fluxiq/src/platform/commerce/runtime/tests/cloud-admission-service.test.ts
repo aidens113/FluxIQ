@@ -74,7 +74,7 @@ it.each<CommerceDeploymentMode>(["local", "self-hosted"])("keeps customer-owned 
   };
   state.authority.cloudAuthorization = null;
   const listSubscriptions = vi.fn(async () => { throw new Error("Billing unreachable"); });
-  expect(await service({ deploymentMode, ledger: { listSubscriptions } }, "policy").admit(request))
+  expect(await service({ deploymentMode, ledger: { listSubscriptions, listRestrictions: async () => [] } }, "policy").admit(request))
     .toMatchObject({ allowed: true, source: "customer-owned", targetId: "pool-a" });
   expect(listSubscriptions).not.toHaveBeenCalled();
 });
@@ -250,7 +250,7 @@ it("checks expiry after storage finishes rather than before an asynchronous look
     state.nowMs = 2_001;
     return rows;
   };
-  expect(await service({ ledger: { listSubscriptions } }).admit(request)).toEqual({ allowed: false, reason: "entitlement-required" });
+  expect(await service({ ledger: { listSubscriptions, listRestrictions: async () => [] } }).admit(request)).toEqual({ allowed: false, reason: "entitlement-required" });
 });
 
 it("propagates authorization or ledger outages without allowing execution", async () => {
@@ -258,7 +258,7 @@ it("propagates authorization or ledger outages without allowing execution", asyn
   const authorize = vi.fn(async () => { throw new Error("IAM unavailable"); });
   await expect(service({ authorize }).admit(request)).rejects.toThrow("IAM unavailable");
   const listSubscriptions = vi.fn(async () => { throw new Error("Ledger unavailable"); });
-  await expect(service({ ledger: { listSubscriptions } }).admit(request)).rejects.toThrow("Ledger unavailable");
+  await expect(service({ ledger: { listSubscriptions, listRestrictions: async () => [] } }).admit(request)).rejects.toThrow("Ledger unavailable");
 });
 
 it("snapshots request binding before asynchronous authorization", async () => {
@@ -283,4 +283,24 @@ it("rejects malformed policy configuration rather than falling back to permissiv
   const { service } = await setup();
   expect(() => service({ policy: policy({ maxVerificationAgeMs: 0 }) })).toThrow(TypeError);
   expect(() => service({ policy: policy({ id: "" }) })).toThrow(TypeError);
+});
+
+it("refuses every commerce admission of an operator-restricted account at once, and admits again once lifted", async () => {
+  const { service, ledger, state } = await setup();
+  const admission = service();
+  expect(await admission.admit(request)).toMatchObject({ allowed: true });
+  await ledger.restrictAccount({ accountId: "account-a", restrictionId: "r-1", category: "abuse", reason: "Automated abuse reported", restrictedBy: "operator-1", restrictedAtMs: 2_000 });
+  expect(await admission.admit(request)).toEqual({ allowed: false, reason: "account-restricted" });
+  // Another account's restriction is not this one's.
+  await ledger.restrictAccount({ accountId: "account-b", restrictionId: "r-2", category: "security", reason: "Compromised key", restrictedBy: "operator-1", restrictedAtMs: 2_000 });
+  await ledger.liftRestriction({ accountId: "account-a", restrictionId: "r-1", liftedBy: "operator-2", reason: "Appeal upheld", liftedAtMs: 2_100 });
+  expect(await admission.admit(request)).toEqual({ allowed: false, reason: "account-restricted" });
+  state.nowMs = 2_100;
+  expect(await admission.admit(request)).toMatchObject({ allowed: true, source: "commerce" });
+});
+
+it("propagates a restriction lookup outage without allowing execution", async () => {
+  const { service, ledger } = await setup();
+  const listRestrictions = vi.fn(async () => { throw new Error("Ledger unavailable"); });
+  await expect(service({ ledger: { listSubscriptions: (accountId) => ledger.listSubscriptions(accountId), listRestrictions } }).admit(request)).rejects.toThrow("Ledger unavailable");
 });

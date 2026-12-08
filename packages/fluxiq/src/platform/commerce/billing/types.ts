@@ -3,6 +3,7 @@ import type {
   CommerceBillingState,
   CommerceEntitlementGrant,
   CommerceLedger,
+  CommerceRestrictionCategory,
   CommerceSubscriptionSnapshot
 } from "../model/index.ts";
 
@@ -22,6 +23,12 @@ export type CommerceEntitlement = {
   graceEndsAt?: number;
   /** ended only: the account's data is kept until this instant. */
   retentionEndsAt?: number;
+  /**
+   * restricted by an operator only: the kind of restriction and since when,
+   * so the account is told to contact support rather than to pay. The
+   * operator's reason and identity stay in the ledger's audit, never here.
+   */
+  restriction?: { category: CommerceRestrictionCategory; restrictedAtMs: number };
 };
 
 /**
@@ -67,8 +74,14 @@ export type PaymentCheckoutRequest = {
 
 export type PaymentCheckout = { checkoutId: string; url: string; expiresAtMs: number };
 
-/** What expiring a checkout came to: expired, or the provider had already completed it (its subscription then arrives as usual). */
-export type PaymentCheckoutExpiry = "expired" | "completed";
+/**
+ * What expiring a checkout came to: expired, or the provider had already
+ * completed it. A completed answer names the subscription the checkout
+ * created, so a missed completion can be bound without waiting for its event;
+ * `null` is a provider that cannot say (the completion then arrives as usual
+ * and the checkout is only listed).
+ */
+export type PaymentCheckoutExpiry = { outcome: "expired" } | { outcome: "completed"; subscriptionId: string | null };
 
 export type PaymentPortalRequest = { accountId: string; customerId: string; returnUrl: string };
 
@@ -83,7 +96,8 @@ export interface PaymentProvider {
   createCheckout(request: PaymentCheckoutRequest): Promise<PaymentCheckout>;
   /**
    * Expires an open checkout so it can no longer be paid; one that already
-   * expired counts as expired. Throws `PaymentProviderUnavailableError` when
+   * expired counts as expired; one the provider had already completed answers
+   * the subscription it created when the provider knows it. Throws `PaymentProviderUnavailableError` when
    * the provider did not answer.
    */
   expireCheckout(checkoutId: string): Promise<PaymentCheckoutExpiry>;
@@ -137,7 +151,38 @@ export type CommerceCloseReport = {
   customersClosed: string[];
 };
 
+/**
+ * What one periodic reconciliation did. Subscriptions due for verification
+ * were fetched again; checkouts left open past their expiry were asked of the
+ * provider: those it reports expired are recorded so; those it reports
+ * completed with their subscription are bound to it and reconciled
+ * (`checkoutsBound`); those completed without a subscription named are
+ * listed, because their completion has not reached the ledger yet.
+ */
 export type CommerceReconcileReport = {
   reconciled: string[];
   failed: { subscriptionId: string; error: string }[];
+  checkoutsExpired: string[];
+  checkoutsBound: string[];
+  checkoutsAwaitingCompletion: string[];
+  checkoutsFailed: { checkoutId: string; error: string }[];
+};
+
+/** An operator's restriction of an account; the time is the service's clock, so it holds at once. */
+export type CommerceRestrictRequest = {
+  accountId: string;
+  /** The operator's request id: a retry with the same id records one restriction. */
+  restrictionId: string;
+  category: CommerceRestrictionCategory;
+  reason: string;
+  /** The operator principal acting. */
+  operatorId: string;
+};
+
+/** An operator's lift of one restriction. */
+export type CommerceLiftRequest = {
+  accountId: string;
+  restrictionId: string;
+  reason: string;
+  operatorId: string;
 };

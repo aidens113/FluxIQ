@@ -9,6 +9,10 @@ export type {
   CommerceEventReceipt,
   CommerceEventResult,
   CommerceLedger,
+  CommerceRestriction,
+  CommerceRestrictionCategory,
+  CommerceRestrictionLift,
+  CommerceRestrictionRequest,
   CommerceStoredEvent,
   CommerceSubscriptionBillingState,
   CommerceSubscriptionRecord,
@@ -19,6 +23,6 @@ export type {
 export { CommerceConflictError } from "./commerce-conflict-error.ts";
 export { commerceEventIdentity, commerceSubscriptionIdentity } from "./event-identity.ts";
 export { grantInForceUntil } from "./grant-in-force.ts";
+export { restrictionInForce } from "./restriction-in-force.ts";
 export { subscriptionBillingState } from "./subscription-billing-state.ts";
-export { validateCommerceCheckout } from "./validate-checkout.ts";
-export { validateCommerceEvent } from "./validate-event.ts";
+export { validateCommerceCheckout, validateCommerceEvent, validateCommerceRestriction } from "./validate/index.ts";

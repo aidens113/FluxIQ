@@ -1,12 +1,14 @@
 import { CommerceConflictError } from "../model/index.ts";
-import type { CommerceBillingPolicy, CommerceCheckoutRecord, CommerceEventResult, CommerceLedger, VerifiedCommerceEvent } from "../model/index.ts";
+import type { CommerceBillingPolicy, CommerceCheckoutRecord, CommerceEventResult, CommerceLedger, CommerceRestriction, VerifiedCommerceEvent } from "../model/index.ts";
 import { CommerceBillingError } from "./commerce-billing-error.ts";
 import { deriveCommerceEntitlement } from "./derive-entitlement.ts";
 import type {
   CommerceBillingServiceOptions,
   CommerceCloseReport,
   CommerceEntitlement,
+  CommerceLiftRequest,
   CommerceReconcileReport,
+  CommerceRestrictRequest,
   CommerceWebhookResult,
   PaymentCheckout,
   PaymentCheckoutRequest,
@@ -51,8 +53,52 @@ export class CommerceBillingService {
   /** Interface I2. Reads the ledger only; never calls the provider. */
   async getEntitlement(accountId: string): Promise<CommerceEntitlement> {
     if (!identifier(accountId)) throw new CommerceBillingError("invalid-request");
-    const [subscriptions, checkouts] = await Promise.all([this.ledger.listSubscriptions(accountId), this.ledger.listCheckouts(accountId)]);
-    return deriveCommerceEntitlement({ accountId, subscriptions, checkouts, nowMs: this.clock(), policy: this.policy });
+    const [subscriptions, checkouts, restrictions] = await Promise.all([
+      this.ledger.listSubscriptions(accountId),
+      this.ledger.listCheckouts(accountId),
+      this.ledger.listRestrictions(accountId)
+    ]);
+    return deriveCommerceEntitlement({ accountId, subscriptions, checkouts, restrictions, nowMs: this.clock(), policy: this.policy });
+  }
+
+  /**
+   * An operator's security or abuse restriction of an account, effective at
+   * once: the entitlement reads `restricted` and cloud admission refuses new
+   * work from this instant. Work already running is not stopped here; read,
+   * stop and export stay. Recorded with who, why and when; a retry with the
+   * same `restrictionId` records it once. The caller must be an authorized
+   * operator: this is a server-side API, never a route a customer reaches.
+   */
+  async restrictAccount(request: CommerceRestrictRequest): Promise<CommerceRestriction> {
+    if (![request.accountId, request.restrictionId, request.operatorId].every(identifier)) throw new CommerceBillingError("invalid-request");
+    if (typeof request.reason !== "string" || request.reason.trim() === "") throw new CommerceBillingError("invalid-request");
+    return this.ledger.restrictAccount({
+      accountId: request.accountId,
+      restrictionId: request.restrictionId,
+      category: request.category,
+      reason: request.reason,
+      restrictedBy: request.operatorId,
+      restrictedAtMs: this.clock()
+    });
+  }
+
+  /** Lifts one restriction at once, recording who, why and when; null when the account has no such restriction. */
+  async liftRestriction(request: CommerceLiftRequest): Promise<CommerceRestriction | null> {
+    if (![request.accountId, request.restrictionId, request.operatorId].every(identifier)) throw new CommerceBillingError("invalid-request");
+    if (typeof request.reason !== "string" || request.reason.trim() === "") throw new CommerceBillingError("invalid-request");
+    return this.ledger.liftRestriction({
+      accountId: request.accountId,
+      restrictionId: request.restrictionId,
+      liftedBy: request.operatorId,
+      reason: request.reason,
+      liftedAtMs: this.clock()
+    });
+  }
+
+  /** The account's restrictions, lifted ones included, oldest first: the operator's audit of them. */
+  async listRestrictions(accountId: string): Promise<CommerceRestriction[]> {
+    if (!identifier(accountId)) throw new CommerceBillingError("invalid-request");
+    return this.ledger.listRestrictions(accountId);
   }
 
   /**
@@ -141,19 +187,46 @@ export class CommerceBillingService {
   /**
    * Reconciles every subscription of this provider verified at least
    * `refreshAfterMs` ago, so admission's verification freshness holds without
-   * waiting for a webhook. Each failure is reported; none hides another.
+   * waiting for a webhook, and settles every checkout the ledger still holds
+   * open past its `expiresAtMs`: the provider is asked (expiring it, which a
+   * checkout it already expired answers as expired), so a missed expiry is
+   * recorded and a missed completion is bound to its subscription (or reported
+   * when the provider does not name it). Each failure is reported;
+   * none hides another.
    */
   async reconcileDue(): Promise<CommerceReconcileReport> {
     const nowMs = this.clock();
     const due = (await this.ledger.listProviderSubscriptions(this.provider.providerId))
       .filter((subscription) => nowMs - subscription.verifiedAtMs >= this.refreshAfterMs);
-    const report: CommerceReconcileReport = { reconciled: [], failed: [] };
+    const report: CommerceReconcileReport = { reconciled: [], failed: [], checkoutsExpired: [], checkoutsBound: [], checkoutsAwaitingCompletion: [], checkoutsFailed: [] };
     for (const subscription of due) {
       try {
         await this.reconcile(subscription.subscriptionId, null);
         report.reconciled.push(subscription.subscriptionId);
       } catch (error) {
         report.failed.push({ subscriptionId: subscription.subscriptionId, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    const overdue = (await this.ledger.listUnsettledCheckouts(this.provider.providerId)).filter((checkout) => nowMs >= checkout.expiresAtMs);
+    for (const checkout of overdue) {
+      try {
+        const expiry = await this.provider.expireCheckout(checkout.checkoutId);
+        if (expiry.outcome === "completed") {
+          if (expiry.subscriptionId === null) {
+            report.checkoutsAwaitingCompletion.push(checkout.checkoutId);
+            continue;
+          }
+          // Read the subscription first, so an outage leaves the checkout unsettled for the next pass instead of bound and never fetched.
+          if (await this.provider.getSubscription(expiry.subscriptionId) === null) throw new CommerceBillingError("subscription-missing-at-provider");
+          await this.settleCheckout(checkout.checkoutId, "completed", expiry.subscriptionId);
+          await this.reconcile(expiry.subscriptionId, null);
+          report.checkoutsBound.push(checkout.checkoutId);
+          continue;
+        }
+        await this.ledger.expireCheckout(this.provider.providerId, checkout.checkoutId, this.clock());
+        report.checkoutsExpired.push(checkout.checkoutId);
+      } catch (error) {
+        report.checkoutsFailed.push({ checkoutId: checkout.checkoutId, error: error instanceof Error ? error.message : String(error) });
       }
     }
     return report;
@@ -215,7 +288,7 @@ export class CommerceBillingService {
       && checkout.completedAtMs === null && checkout.expiredAtMs === null && nowMs < checkout.expiresAtMs);
     const expired: string[] = [];
     for (const checkout of open) {
-      if (await this.provider.expireCheckout(checkout.checkoutId) !== "expired") continue;
+      if ((await this.provider.expireCheckout(checkout.checkoutId)).outcome !== "expired") continue;
       await this.ledger.expireCheckout(this.provider.providerId, checkout.checkoutId, this.clock());
       expired.push(checkout.checkoutId);
     }

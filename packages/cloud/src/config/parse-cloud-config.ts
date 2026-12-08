@@ -3,7 +3,7 @@ import { checkAgainstSchema, checkBillingRules, checkEnvironmentRules, checkMode
 import { CLOUD_CONFIG_SCHEMA } from "./cloud-config-schema.ts";
 import { CloudConfigError } from "./cloud-config-error.ts";
 import { resolveConfigPath } from "./resolve-config-path.ts";
-import type { CloudBilling, CloudConfig, CloudConfigFile, CloudEnvironments } from "./types.ts";
+import type { CloudBilling, CloudBillingLine, CloudBillingLineFile, CloudBillingPlanFile, CloudConfig, CloudConfigFile, CloudEnvironments } from "./types.ts";
 
 /** The images used when a config names none. Pinned, so a rebuild is the same stack. */
 const DEFAULT_IMAGES = { core: "fluxiq-cloud/core", runner: "fluxiq-cloud/runner", caddy: "caddy:2.10-alpine", mailpit: "axllent/mailpit:v1.33.1", stripeMock: "stripe/stripe-mock:v0.205.0" };
@@ -81,12 +81,17 @@ function resolveBilling(value: CloudConfigFile): CloudBilling | null {
     maxVerificationAgeMs: billing.maxVerificationAgeMs ?? null,
     checkoutLifetimeMs: billing.checkoutLifetimeMs ?? null,
     region: billing.region ?? null,
-    plans: Object.fromEntries(Object.entries(billing.plans).map(([id, plan]) => [id, {
-      name: plan.name ?? null,
-      priceId: plan.priceId,
-      unit: plan.unit ?? "flat",
-      quantity: plan.quantity ?? 1,
-      grants: plan.grants.map((grant) => ({ key: grant.key, allocation: grant.allocation, capabilities: [...grant.capabilities], regions: [...(grant.regions ?? [])] }))
-    }]))
+    plans: Object.fromEntries(Object.entries(billing.plans).map(([id, plan]) => [id, { name: plan.name ?? null, lines: linesOf(plan) }]))
   };
+}
+
+/** A plan's lines: its `lines`, or the one price written inline (the rules passed, so exactly one is there). */
+function linesOf(plan: CloudBillingPlanFile): CloudBillingLine[] {
+  const written: CloudBillingLineFile[] = plan.lines ?? [{ priceId: plan.priceId ?? "", unit: plan.unit, quantity: plan.quantity, grants: plan.grants ?? [] }];
+  return written.map((line) => ({
+    priceId: line.priceId,
+    unit: line.unit ?? "flat",
+    quantity: line.quantity ?? 1,
+    grants: line.grants.map((grant) => ({ key: grant.key, allocation: grant.allocation, capabilities: [...grant.capabilities], regions: [...(grant.regions ?? [])] }))
+  }));
 }

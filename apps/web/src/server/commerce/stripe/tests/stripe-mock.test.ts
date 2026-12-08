@@ -31,11 +31,22 @@ describe.skipIf(mockUrl === null)("StripePaymentProvider against stripe-mock", (
   });
 
   it("expires a checkout session", async () => {
-    expect(await provider.expireCheckout("cs_123")).toBe("expired");
+    expect(await provider.expireCheckout("cs_123")).toEqual({ outcome: "expired" });
   });
 
   it("opens a billing portal session for a customer", async () => {
     expect((await provider.createPortal({ accountId: "account-a", customerId: "cus_123", returnUrl: "https://example.invalid/back" })).url).toMatch(/^https:\/\//u);
+  });
+
+  it("lists a customer's invoices through the official SDK", async () => {
+    const invoices = await provider.listInvoices("cus_123");
+    expect(invoices.length).toBeGreaterThan(0);
+    for (const invoice of invoices) {
+      expect(invoice.invoiceId).toMatch(/^in_/u);
+      expect(invoice.customerId).toBe("cus_123");
+      expect(["draft", "open", "paid", "uncollectible", "void"]).toContain(invoice.status);
+      expect(Number.isFinite(invoice.periodEndMs)).toBe(true);
+    }
   });
 
   it("retrieves a subscription whose metadata names no account (stripe-mock's fixture)", async () => {

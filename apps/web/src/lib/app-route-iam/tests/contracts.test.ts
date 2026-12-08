@@ -128,7 +128,7 @@ describe("the app route IAM table", () => {
   it("decides the hosted plans as the workspace's own administration, for a signed-in panel caller only, never under platform", () => {
     const status = appRouteIamContract("GET", "/api/platform/v1/commerce/checkout");
     const start = appRouteIamContract("POST", "/api/platform/v1/commerce/checkout");
-    expect([status.action, start.action]).toEqual(["iam:GetBillingStatus", "iam:StartCheckout"]);
+    expect([status.action, start.action]).toEqual(["commerce:ViewInvoices", "commerce:ManageBilling"]);
     for (const contract of [status, start]) {
       expect(contract.callers).toEqual({ panel: "none" });
       expect(contract.resource.of({ workspaceId: "forged", planId: "browser" })).toEqual({ kind: "workspace" });
