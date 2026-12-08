@@ -2,9 +2,11 @@ import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { DriverContext, PlatformDriver } from "../../drivers/index.ts";
 import type { CloudPlan } from "../../plan/index.ts";
-import { checkAccountPurge, checkCheckoutJourney, checkEnvironmentJourney, checkRestart, checkTeardown, checkWebhook } from "../check/index.ts";
+import { checkAccountPurge, checkCheckoutJourney, checkEnvironmentJourney, checkHttpsRedirect, checkRestart, checkTeardown, checkWebhook } from "../check/index.ts";
 import { ensureUp } from "../ensure-up.ts";
 import { expectStatus } from "../expect-status.ts";
+import { mailpitOnEngine } from "../engine-inbox.ts";
+import { mailpitOverHttp } from "../http-inbox.ts";
 import { waitForMailText } from "../mailpit-inbox.ts";
 import { runOneShot } from "../one-shot-container.ts";
 import { pinnedHttps } from "../pinned-https.ts";
@@ -28,9 +30,10 @@ type ProvisionAnswer = { status: number; body: { ok?: boolean; result?: { status
 
 /**
  * The end-to-end check of a hosted service's local rehearsal, from outside as
- * a customer and a sign-up site would see it: two accounts are created
- * through the private provisioning listener from a one-shot container on its
- * network; their welcome emails are read from Mailpit; both set a password
+ * a customer and a sign-up site would see it: discovery names the service
+ * profile and the wss gateway, and plain http redirects to the public origin
+ * with its port; the provisioning listener answers, as two accounts are
+ * created through it from a one-shot container on its network; their welcome emails are read from Mailpit; both set a password
  * and sign in over TLS pinned to the exported certificate; each sees only
  * itself in its own workspace; the payments API answers; the billing webhook
  * is checked three ways (checkWebhook); the first account pays through a
@@ -42,25 +45,31 @@ type ProvisionAnswer = { status: number; body: { ok?: boolean; result?: { status
  * and `fluxiq-cloud down` removes it.
  */
 export async function runServiceSmoke(plan: CloudPlan, driver: PlatformDriver, context: DriverContext): Promise<SmokeStep[]> {
-  if (plan.mailUi === null || plan.exportedCa === null) throw new Error("smoke runs against a local rehearsal: it needs sinks.mail on and tls.mode \"internal\".");
+  if (plan.mailUi === null || plan.exportedCa === null) throw new Error("smoke runs against a rehearsal: it needs sinks.mail on and a root it can pin (tls.mode \"internal\", or sinks.acme).");
   const steps: SmokeStep[] = [];
   const pass = (name: string, detail: string) => {
     steps.push({ name, detail });
     context.log(`  ok  ${name}: ${detail}`);
   };
   await ensureUp(plan, driver, context);
-  const https = pinnedHttps(plan.publicOrigin, await readFile(plan.exportedCa, "utf8"));
+  const https = pinnedHttps(plan.publicOrigin, await readFile(plan.exportedCa, "utf8"), plan.connectHost);
   const health = await https({ method: "GET", path: "/api/health" });
   expectStatus(health, 200, "GET /api/health over TLS");
   pass("tls", `${plan.publicOrigin}/api/health answered 200 with the certificate pinned to the exported local root`);
 
+  await expectServiceDiscovery(https, plan);
+  pass("discovery", "/.well-known/fluxiq names the service profile and the wss gateway on the public origin");
+  pass("redirect", await checkHttpsRedirect(plan));
+
   const run = randomBytes(4).toString("hex");
   const accounts: Account[] = ["a", "b"].map((name) => ({ email: `smoke-${run}-${name}@example.test`, secret: randomBytes(18).toString("base64url"), session: [], userId: "" }));
   await provision(plan, context, accounts);
-  pass("sign-up", `created ${accounts.map((account) => account.email).join(" and ")} through the provisioning listener from a one-shot container on ${plan.networks.provisioning}`);
+  pass("sign-up", `the provisioning listener answered: created ${accounts.map((account) => account.email).join(" and ")} through it from a one-shot container on ${plan.networks.provisioning}`);
 
+  // Mailpit's API is on the loopback of the host Compose runs on: read over HTTP here, or from a one-shot container on a remote host.
+  const mailpit = plan.composeDir === plan.bundleDir ? mailpitOverHttp(plan.mailUi) : mailpitOnEngine(context.runner, plan);
   for (const account of accounts) {
-    const text = await waitForMailText(plan.mailUi, account.email, context.sleep);
+    const text = await waitForMailText(mailpit, account.email, context.sleep);
     const link = /(https:\/\/\S+)\/welcome#token=([A-Za-z0-9_-]+)/u.exec(text);
     if (link === null) throw new Error(`The email to ${account.email} has no welcome link.`);
     if (link[1] !== plan.publicOrigin) throw new Error(`The welcome link points at ${link[1]}, not ${plan.publicOrigin}.`);
@@ -103,6 +112,16 @@ export async function runServiceSmoke(plan: CloudPlan, driver: PlatformDriver, c
 
   pass("teardown", `the final down left nothing labelled ${plan.project} (${await checkTeardown(plan, driver, context)})`);
   return steps;
+}
+
+/** Discovery names the service profile (Core read its settings file) and the wss gateway on the public origin. */
+async function expectServiceDiscovery(https: ReturnType<typeof pinnedHttps>, plan: CloudPlan): Promise<void> {
+  const answer = await https({ method: "GET", path: "/.well-known/fluxiq" });
+  expectStatus(answer, 200, "GET /.well-known/fluxiq");
+  const discovery = JSON.parse(answer.body) as { instance?: { profile?: string }; gatewayUrl?: string };
+  if (discovery.instance?.profile !== "service") throw new Error(`Discovery names the profile "${String(discovery.instance?.profile)}", not "service".`);
+  const expected = `wss://${new URL(plan.publicOrigin).host}/client`;
+  if (discovery.gatewayUrl !== expected) throw new Error(`Discovery advertises ${String(discovery.gatewayUrl)}, not ${expected}.`);
 }
 
 async function provision(plan: CloudPlan, context: DriverContext, accounts: Account[]): Promise<void> {

@@ -4324,6 +4324,16 @@
         "reason": "an environment operation id longer than 200 characters is refused as an invalid request"
       }
     },
+    "packages/fluxiq/src/platform/environments/vm/aws/aws-vm-provider.ts": {
+      "MinCount": {
+        "class": "wire",
+        "reason": "RunInstances requires a machine count; one environment is exactly one machine, so it asks for one and no more."
+      },
+      "MaxCount": {
+        "class": "wire",
+        "reason": "RunInstances requires a machine count; one environment is exactly one machine, so it asks for one and no more."
+      }
+    },
     "packages/fluxiq/src/platform/iam/audit/buffered-sink.ts": {
       "DEFAULT_MAX_ROWS": {
         "class": "wire",

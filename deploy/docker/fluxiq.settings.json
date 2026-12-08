@@ -1,0 +1,10 @@
+{
+  "$schema": "https://getfluxiq.com/schemas/fluxiq.settings.json",
+  "version": 1,
+  "settings": {
+    "server": {
+      "profile": "self-hosted",
+      "gateway": { "host": "0.0.0.0", "port": 4777 }
+    }
+  }
+}

@@ -21,10 +21,10 @@ function setUp(overrides: Record<string, unknown> = {}, platform: NodeJS.Platfor
   writeFileSync(file, JSON.stringify({ ...example, source: { root: repositoryRoot }, ...overrides }));
   const config = parseCloudConfig(readFileSync(file, "utf8"), file);
   const logs: string[] = [];
-  const probe = createPlatformDriver("local-docker", { runner: { run: async () => ({ code: 0, stdout: "", stderr: "" }) }, log: () => undefined, sleep: async () => undefined, platform }, "0.1.0").plan(config);
+  const probe = createPlatformDriver(config, { runner: { run: async () => ({ code: 0, stdout: "", stderr: "" }) }, log: () => undefined, sleep: async () => undefined, platform }, "0.1.0").plan(config);
   const docker = new FakeDocker({ coreImage: probe.coreImage, services: probe.services, pulledImages: probe.pulledImages });
   const context: DriverContext = { runner: docker, log: (line) => logs.push(line), sleep: async () => undefined, platform };
-  const driver = createPlatformDriver("local-docker", context, "0.1.0");
+  const driver = createPlatformDriver(config, context, "0.1.0");
   const plan = driver.plan(config);
   const state = async () => (await cloudStateStore.read(plan.stateFile)) ?? cloudStateStore.empty(plan);
   return { root, config, docker, driver, plan, state, logs };
@@ -59,7 +59,7 @@ describe("local-docker driver", () => {
     expect(state.pulledImages).toEqual(["caddy:2.10-alpine", "axllent/mailpit:v1.33.1", "stripe/stripe-mock:v0.205.0", "node:22-trixie-slim"]);
     expect(readFileSync(plan.exportedCa ?? "", "utf8")).toBe(docker.pem);
     expect(existsSync(`${plan.bundleDir}/compose/cloud.override.yml`)).toBe(true);
-    expect([...docker.secretsVolumeFiles.keys()]).toEqual(["provisioning_token", "setup_code", "secret_keyring", "stripe_secret_key", "stripe_webhook_secret", "commerce_config"]);
+    expect([...docker.secretsVolumeFiles.keys()]).toEqual(["provisioning_token", "setup_code", "secret_keyring", "stripe_secret_key", "stripe_webhook_secret", "commerce_config", "fluxiq_settings"]);
     expect(docker.secretsVolumeFiles.get("commerce_config")).toBe(plan.renderedFiles[0]?.content);
     expect(JSON.parse(docker.secretsVolumeFiles.get("commerce_config") ?? "")).toMatchObject({ provider: "stripe", webhookSecretFile: "/run/secrets/stripe_webhook_secret" });
     expect(docker.secretsVolumeFiles.get("stripe_webhook_secret")).toMatch(/^whsec_[0-9a-f]{48}\n$/u);
@@ -199,10 +199,11 @@ describe("local-docker driver", () => {
 });
 
 describe("drivers that are not built", () => {
-  it.each(["vm", "aws", "gcp", "azure"] as const)("%s refuses every operation with a clear error", async (name) => {
-    const { config, plan, state } = setUp({ driver: name });
+  it.each(["aws", "gcp", "azure"] as const)("%s refuses every operation with a clear error", async (name) => {
+    const { config: local, plan, state } = setUp();
+    const config = { ...local, driver: name };
     const docker = new FakeDocker({ coreImage: plan.coreImage, services: [], pulledImages: [] });
-    const driver = createPlatformDriver(name, { runner: docker, log: () => undefined, sleep: async () => undefined, platform: "linux" }, "0.1.0");
+    const driver = createPlatformDriver(config, { runner: docker, log: () => undefined, sleep: async () => undefined, platform: "linux" }, "0.1.0");
     expect(() => driver.plan(config)).toThrow(`The "${name}" driver is not built yet`);
     expect(() => driver.up(plan, { build: false })).toThrow("not built");
     const recorded = await state();

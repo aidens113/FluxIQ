@@ -19,8 +19,12 @@ const LABELS = { [CLOUD_PROJECT_LABEL]: "${FLUXIQ_CLOUD_PROJECT}" };
  * file's secrets are therefore cleared (`!reset`). The volume is `external`:
  * the driver creates, fills and removes it, by the project label.
  *
+ * The base file's settings file secret (`fluxiq_settings`, the operator's
+ * own when Compose runs the base file alone) is cleared with the rest: the
+ * rendered settings file is in the volume under the same name.
+ *
  * The file is the same for every config of a mode (a self-hosted server has
- * no provisioning network and no base secrets), except that a rehearsal with
+ * no provisioning network), except that a rehearsal with
  * dedicated browsers gives Core the Docker engine's socket, in its group, for
  * its docker driver; its values come from compose.env.
  */
@@ -46,8 +50,7 @@ export function renderOverride(mode: CloudMode = "service", environments = false
       "caddy-config": { labels: LABELS },
       secrets: { external: true, name: "${FLUXIQ_CLOUD_PROJECT}_secrets" }
     },
-    // The self-hosted base file declares no top-level secrets to clear.
-    ...(selfHosted ? {} : { secrets: { yamlTag: "!reset", value: {} } })
+    secrets: { yamlTag: "!reset", value: {} }
   };
   return `${HEADER}${toYaml(override)}`;
 }

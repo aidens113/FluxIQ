@@ -1,0 +1,17 @@
+{
+  "$schema": "https://getfluxiq.com/schemas/fluxiq.settings.json",
+  "version": 1,
+  "settings": {
+    "server": {
+      "profile": "self-hosted",
+      "publicOrigin": "https://fluxiq.example.org",
+      "trustProxy": true,
+      "gateway": {
+        "host": "0.0.0.0",
+        "port": 4777,
+        "allowedOrigins": ["chrome-extension://<chrome-extension-id>", "chrome-extension://<edge-extension-id>", "moz-extension://*"]
+      },
+      "email": { "sender": "file" }
+    }
+  }
+}

@@ -31,7 +31,7 @@
         "local",
         "production"
       ],
-      "description": "local: a rehearsal on this machine (local certificate authority, Mailpit, stripe-mock). production: a real server with a domain (ACME, a real SMTP relay, Stripe)."
+      "description": "local: a rehearsal, on this machine or a rehearsal host (a local or private certificate authority, Mailpit, stripe-mock). production: a real server with a domain (Let's Encrypt, a real mail relay, Stripe)."
     },
     "mode": {
       "enum": [
@@ -43,12 +43,12 @@
     "driver": {
       "enum": [
         "local-docker",
-        "vm",
+        "remote",
         "aws",
         "gcp",
         "azure"
       ],
-      "description": "local-docker runs Docker Compose on the machine `fluxiq-cloud` runs on (a laptop or the real server). The others are not built yet and refuse."
+      "description": "local-docker runs Docker Compose on the machine `fluxiq-cloud` runs on (a laptop or the real server). remote runs the same bundle on a Linux host over SSH (the remote section). The clouds are not built yet and refuse."
     },
     "source": {
       "type": "object",
@@ -105,7 +105,7 @@
             "internal",
             "acme"
           ],
-          "description": "internal: Caddy's own local certificate authority (local profile). acme: a public certificate from Let's Encrypt (production)."
+          "description": "internal: Caddy's own local certificate authority (local profile). acme: a public certificate from Let's Encrypt (production), or on a rehearsal from the Pebble sink (sinks.acme)."
         },
         "email": {
           "type": "string",
@@ -188,9 +188,9 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "from",
-        "smtp"
+        "from"
       ],
+      "description": "How account email leaves: exactly one of smtp (a relay such as smtps://smtp.resend.com:465, or the Mailpit sink) and resendApiKeyFile (Core's Resend sender).",
       "properties": {
         "from": {
           "type": "string",
@@ -211,6 +211,11 @@
           "type": "string",
           "minLength": 1,
           "description": "A file holding the relay's password, relative to this file or absolute. Mounted as a secret, never copied."
+        },
+        "resendApiKeyFile": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Production only, in place of smtp: a file holding a Resend API key, relative to this file or absolute, for Core's Resend sender. Mounted as a secret, never copied."
         }
       }
     },
@@ -396,6 +401,10 @@
           "type": "boolean",
           "description": "Run stripe/stripe-mock as the payments API (local only)."
         },
+        "acme": {
+          "type": "boolean",
+          "description": "Run Pebble, a private ACME authority, and have Caddy get the site's certificate from it (local only, with tls.mode acme and a .test domain): the rehearsal of Let's Encrypt."
+        },
         "mailUiPort": {
           "type": "integer",
           "minimum": 1,
@@ -415,13 +424,58 @@
         }
       }
     },
+    "remote": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "host",
+        "user",
+        "identityFile",
+        "knownHostsFile",
+        "dir"
+      ],
+      "description": "The Linux host the remote driver deploys to over SSH, with the system ssh. Required with driver remote, refused with any other.",
+      "properties": {
+        "host": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$",
+          "description": "The host's name or IPv4 address."
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Its SSH port (default 22)."
+        },
+        "user": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_-]{0,31}$",
+          "description": "The account signed in as; it must be allowed to run docker."
+        },
+        "identityFile": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The private key signed in with, relative to this file or absolute."
+        },
+        "knownHostsFile": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A known_hosts file holding the host's key, relative to this file or absolute. The key is checked strictly: a host whose key is not in it is refused, and nothing is ever added to it."
+        },
+        "dir": {
+          "type": "string",
+          "pattern": "^(/(?!\\.\\.?(/|$))[A-Za-z0-9._-]+)+$",
+          "description": "The folder on the host the bundle is written to (its deploy/ subfolder), absolute, without . or .. segments, e.g. /srv/fluxiq."
+        }
+      }
+    },
     "environments": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "runner"
       ],
-      "description": "Dedicated browsers on a local rehearsal (service, local profile, billing with a dedicated grant): one runner container per environment, created by Core's docker driver. Production runs one virtual machine per environment instead (the vm driver, not built yet).",
+      "description": "Dedicated (cloud) browsers: one runner container per environment, created by Core's docker driver through the engine's socket. On a service's rehearsal (local profile, billing with a dedicated grant) or on a self-hosted server. A service in production runs one virtual machine per environment instead.",
       "properties": {
         "runner": {
           "type": "object",
@@ -433,7 +487,7 @@
             "context": {
               "type": "string",
               "minLength": 1,
-              "description": "The runner image's build context: the FluxIQ web extension checkout (with apps/extension/dist/chrome and packages/browser-host/dist built), relative to this file or absolute."
+              "description": "The runner image's build context: the FluxIQ web extension checkout, relative to this file or absolute. prepare builds what its Dockerfile copies."
             },
             "dockerfile": {
               "type": "string",
@@ -444,6 +498,18 @@
               "type": "string",
               "pattern": "^[a-z][a-z0-9-]*$",
               "description": "The domain the runner's client declares at the gateway, which its enrolment tickets are minted for (default web-automation, the web extension's)."
+            },
+            "prepare": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9@+=:,./_-]+$"
+                }
+              },
+              "description": "Commands up runs in the context, in order, before it builds the runner image (the checkout's own build), each a program and its arguments, such as [\"pnpm\", \"--filter\", \"<package>\", \"build\"]. Plain characters only: on Windows a command shim runs through cmd.exe."
             }
           }
         },
@@ -493,6 +559,10 @@
           "minLength": 1
         },
         "stripeMock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pebble": {
           "type": "string",
           "minLength": 1
         }

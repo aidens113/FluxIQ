@@ -12,7 +12,8 @@ const UNAUTHENTICATED = ["auth", "discovery"];
 // These exact endpoints authenticate their own proof, never a panel cookie or submitted actor.
 // Self-forget only reduces credential authority; it does not require a live content/IAM session.
 // The payment provider's webhook proves itself by the provider's signature over the raw body.
-const PUBLIC_PROOF_ROUTES = new Set(["POST /api/keys/session", "POST /api/connect/token", "POST /api/connect/revoke", "POST /api/client-gateway/forget-pairing", "POST /api/platform/v1/commerce/webhook"]);
+// The operations monitor proves itself by a bearer token from FLUXIQ_MONITORING_TOKEN_FILE; without the file the route answers 404.
+const PUBLIC_PROOF_ROUTES = new Set(["GET /api/monitoring", "POST /api/keys/session", "POST /api/connect/token", "POST /api/connect/revoke", "POST /api/client-gateway/forget-pairing", "POST /api/platform/v1/commerce/webhook"]);
 const PERMISSIONS = new Set(["programs.read", "programs.write", "flows.write", "runtime.control", "compute.control", "identity.manage", "data.manage", "secrets.manage", "none"]);
 
 function routeFiles(directory: string, found: string[] = []): string[] {
@@ -97,8 +98,8 @@ describe("the app route IAM table", () => {
     }
     for (const operation of PUBLIC_PROOF_ROUTES) {
       const [method, path] = operation.split(" ");
-      expect(method).toBe("POST");
-      expect(["/api/keys/session", "/api/connect/token", "/api/connect/revoke", "/api/client-gateway/forget-pairing", "/api/platform/v1/commerce/webhook"]).toContain(path);
+      expect(method).toBe(path === "/api/monitoring" ? "GET" : "POST");
+      expect(["/api/keys/session", "/api/connect/token", "/api/connect/revoke", "/api/client-gateway/forget-pairing", "/api/platform/v1/commerce/webhook", "/api/monitoring"]).toContain(path);
     }
   });
 

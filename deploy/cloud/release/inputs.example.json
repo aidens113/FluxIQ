@@ -1,0 +1,26 @@
+{
+  "release": "replace-with-release-id",
+  "profile": "service",
+  "platform": "linux/amd64",
+  "images": {
+    "core": "ghcr.io/your-organization/fluxiq-core@sha256:REPLACE_WITH_64_LOWERCASE_HEX_DIGEST",
+    "caddy": "caddy@sha256:REPLACE_WITH_64_LOWERCASE_HEX_DIGEST",
+    "runner": "ghcr.io/your-organization/fluxiq-runner@sha256:REPLACE_WITH_64_LOWERCASE_HEX_DIGEST"
+  },
+  "core": {
+    "checkout": "REPLACE_WITH_PATH_TO_THE_CORE_CHECKOUT",
+    "commit": "REPLACE_WITH_40_HEX_CORE_COMMIT",
+    "shippedManifests": []
+  },
+  "extension": {
+    "checkout": "REPLACE_WITH_PATH_TO_THE_EXTENSION_CHECKOUT",
+    "commit": "REPLACE_WITH_40_HEX_EXTENSION_COMMIT",
+    "builtAgainstCoreCommit": "REPLACE_WITH_THE_SAME_40_HEX_CORE_COMMIT",
+    "artifactSha256": "REPLACE_WITH_64_HEX_SHA256_OF_THE_EXTENSION_ZIP",
+    "shippedManifests": []
+  },
+  "website": {
+    "commit": "REPLACE_WITH_40_HEX_WEBSITE_COMMIT",
+    "artifactSha256": "REPLACE_WITH_64_HEX_SHA256_OF_THE_WEBSITE_BUNDLE"
+  }
+}

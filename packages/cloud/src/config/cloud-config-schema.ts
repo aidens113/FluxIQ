@@ -16,9 +16,9 @@ export const CLOUD_CONFIG_SCHEMA = {
   properties: {
     $schema: { type: "string", description: "The schema this file follows (for editors)." },
     project: { type: "string", pattern: "^[a-z][a-z0-9-]{1,30}[a-z0-9]$", description: "The deployment's name: the Compose project, the prefix of every network and volume, and the value of the label com.fluxiq.cloud.project that `down` removes by." },
-    profile: { enum: ["local", "production"], description: "local: a rehearsal on this machine (local certificate authority, Mailpit, stripe-mock). production: a real server with a domain (ACME, a real SMTP relay, Stripe)." },
+    profile: { enum: ["local", "production"], description: "local: a rehearsal, on this machine or a rehearsal host (a local or private certificate authority, Mailpit, stripe-mock). production: a real server with a domain (Let's Encrypt, a real mail relay, Stripe)." },
     mode: { enum: ["service", "self-hosted"], description: "service (default): the hosted multi-user service, with billing, the provisioning listener and sign-up. self-hosted: one company's own server with the full base product and no billing, provisioning or payments." },
-    driver: { enum: ["local-docker", "vm", "aws", "gcp", "azure"], description: "local-docker runs Docker Compose on the machine `fluxiq-cloud` runs on (a laptop or the real server). The others are not built yet and refuse." },
+    driver: { enum: ["local-docker", "remote", "aws", "gcp", "azure"], description: "local-docker runs Docker Compose on the machine `fluxiq-cloud` runs on (a laptop or the real server). remote runs the same bundle on a Linux host over SSH (the remote section). The clouds are not built yet and refuse." },
     source: {
       type: "object", additionalProperties: false, required: ["root"],
       properties: { root: { type: "string", minLength: 1, description: "The FluxIQ Core checkout whose deploy/ (Dockerfile, compose file, Caddyfile) is used, relative to this file or absolute." } }
@@ -35,7 +35,7 @@ export const CLOUD_CONFIG_SCHEMA = {
     tls: {
       type: "object", additionalProperties: false, required: ["mode", "email"],
       properties: {
-        mode: { enum: ["internal", "acme"], description: "internal: Caddy's own local certificate authority (local profile). acme: a public certificate from Let's Encrypt (production)." },
+        mode: { enum: ["internal", "acme"], description: "internal: Caddy's own local certificate authority (local profile). acme: a public certificate from Let's Encrypt (production), or on a rehearsal from the Pebble sink (sinks.acme)." },
         email: { type: "string", pattern: "^[^\\s@<>]+@[^\\s@<>]+$", description: "The operator's address for the certificate authority's notices." },
         trustLocalCa: { type: "boolean", description: "Local only, off by default: add Caddy's local root certificate to the current Windows user's trust store (never the machine store); `down` removes it. With it off, clients pin the exported certificate." }
       }
@@ -63,12 +63,14 @@ export const CLOUD_CONFIG_SCHEMA = {
       }
     },
     email: {
-      type: "object", additionalProperties: false, required: ["from", "smtp"],
+      type: "object", additionalProperties: false, required: ["from"],
+      description: "How account email leaves: exactly one of smtp (a relay such as smtps://smtp.resend.com:465, or the Mailpit sink) and resendApiKeyFile (Core's Resend sender).",
       properties: {
         from: { type: "string", minLength: 3, description: "The From address of account email, `Name <address>` or a bare address." },
         smtp: { type: "string", pattern: "^(smtp|smtps|smtp\\+starttls)://[^/@\\s]+$", description: "smtp://mailpit:1025 for the local sink; smtp+starttls://host:587 or smtps://host:465 for a real relay." },
         username: { type: "string", minLength: 1, description: "The relay's sign-in name, with passwordFile." },
-        passwordFile: { type: "string", minLength: 1, description: "A file holding the relay's password, relative to this file or absolute. Mounted as a secret, never copied." }
+        passwordFile: { type: "string", minLength: 1, description: "A file holding the relay's password, relative to this file or absolute. Mounted as a secret, never copied." },
+        resendApiKeyFile: { type: "string", minLength: 1, description: "Production only, in place of smtp: a file holding a Resend API key, relative to this file or absolute, for Core's Resend sender. Mounted as a secret, never copied." }
       }
     },
     payments: {
@@ -129,6 +131,7 @@ export const CLOUD_CONFIG_SCHEMA = {
       properties: {
         mail: { type: "boolean", description: "Run Mailpit as the mail sink (local only)." },
         payments: { type: "boolean", description: "Run stripe/stripe-mock as the payments API (local only)." },
+        acme: { type: "boolean", description: "Run Pebble, a private ACME authority, and have Caddy get the site's certificate from it (local only, with tls.mode acme and a .test domain): the rehearsal of Let's Encrypt." },
         mailUiPort: { type: "integer", minimum: 1, maximum: 65535, description: "The loopback port of Mailpit's web view and API (default 8025)." }
       }
     },
@@ -136,16 +139,33 @@ export const CLOUD_CONFIG_SCHEMA = {
       type: "object", additionalProperties: false,
       properties: { dir: { type: "string", minLength: 1, description: "Where the provisioning token, setup code and keyring files live; generated there when absent (default <state>/secrets)." } }
     },
+    remote: {
+      type: "object", additionalProperties: false, required: ["host", "user", "identityFile", "knownHostsFile", "dir"],
+      description: "The Linux host the remote driver deploys to over SSH, with the system ssh. Required with driver remote, refused with any other.",
+      properties: {
+        host: { type: "string", pattern: "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$", description: "The host's name or IPv4 address." },
+        port: { type: "integer", minimum: 1, maximum: 65535, description: "Its SSH port (default 22)." },
+        user: { type: "string", pattern: "^[a-z_][a-z0-9_-]{0,31}$", description: "The account signed in as; it must be allowed to run docker." },
+        identityFile: { type: "string", minLength: 1, description: "The private key signed in with, relative to this file or absolute." },
+        knownHostsFile: { type: "string", minLength: 1, description: "A known_hosts file holding the host's key, relative to this file or absolute. The key is checked strictly: a host whose key is not in it is refused, and nothing is ever added to it." },
+        dir: { type: "string", pattern: "^(/(?!\\.\\.?(/|$))[A-Za-z0-9._-]+)+$", description: "The folder on the host the bundle is written to (its deploy/ subfolder), absolute, without . or .. segments, e.g. /srv/fluxiq." }
+      }
+    },
     environments: {
       type: "object", additionalProperties: false, required: ["runner"],
-      description: "Dedicated browsers on a local rehearsal (service, local profile, billing with a dedicated grant): one runner container per environment, created by Core's docker driver. Production runs one virtual machine per environment instead (the vm driver, not built yet).",
+      description: "Dedicated (cloud) browsers: one runner container per environment, created by Core's docker driver through the engine's socket. On a service's rehearsal (local profile, billing with a dedicated grant) or on a self-hosted server. A service in production runs one virtual machine per environment instead.",
       properties: {
         runner: {
           type: "object", additionalProperties: false, required: ["context"],
           properties: {
-            context: { type: "string", minLength: 1, description: "The runner image's build context: the FluxIQ web extension checkout (with apps/extension/dist/chrome and packages/browser-host/dist built), relative to this file or absolute." },
+            context: { type: "string", minLength: 1, description: "The runner image's build context: the FluxIQ web extension checkout, relative to this file or absolute. prepare builds what its Dockerfile copies." },
             dockerfile: { type: "string", minLength: 1, description: "The runner's Dockerfile inside the context (default deploy/runner/Dockerfile)." },
-            domain: { type: "string", pattern: "^[a-z][a-z0-9-]*$", description: "The domain the runner's client declares at the gateway, which its enrolment tickets are minted for (default web-automation, the web extension's)." }
+            domain: { type: "string", pattern: "^[a-z][a-z0-9-]*$", description: "The domain the runner's client declares at the gateway, which its enrolment tickets are minted for (default web-automation, the web extension's)." },
+            prepare: {
+              type: "array",
+              items: { type: "array", minItems: 1, items: { type: "string", pattern: "^[A-Za-z0-9@+=:,./_-]+$" } },
+              description: "Commands up runs in the context, in order, before it builds the runner image (the checkout's own build), each a program and its arguments, such as [\"pnpm\", \"--filter\", \"<package>\", \"build\"]. Plain characters only: on Windows a command shim runs through cmd.exe."
+            }
           }
         },
         limits: {
@@ -165,7 +185,8 @@ export const CLOUD_CONFIG_SCHEMA = {
         runner: { type: "string", pattern: "^[a-z0-9][a-z0-9._/-]*$", description: "The repository the dedicated browsers' runner image is tagged in (default fluxiq-cloud/runner); the tag is the package version." },
         caddy: { type: "string", minLength: 1 },
         mailpit: { type: "string", minLength: 1 },
-        stripeMock: { type: "string", minLength: 1 }
+        stripeMock: { type: "string", minLength: 1 },
+        pebble: { type: "string", minLength: 1 }
       }
     }
   }

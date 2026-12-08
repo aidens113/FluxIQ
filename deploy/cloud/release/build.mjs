@@ -24,19 +24,20 @@ export async function buildRelease(manifestPath, outputPath) {
   }
   await copyFile(resolve(here, 'launch.sh'), resolve(output, 'launch.sh'));
   await writeFile(resolve(output, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  // The runner image is pinned in the manifest and started by the VM driver, not by this Compose project.
   // The last Compose file fixes image pins and stores every persistent volume on the retained disk.
   // No build is executed: launch.sh always pulls and uses --no-build.
   const overlay = {
     services: {
       fluxiq: {
-        image: manifest.coreImage,
+        image: manifest.images.core,
         platform: manifest.platform,
         environment: { FLUXIQ_EMAIL_API_KEY_FILE: '/run/secrets/email_api_key' },
         secrets: ['email_api_key'],
         volumes: [{ type: 'bind', source: '/srv/fluxiq/core', target: '/data' }],
       },
       caddy: {
-        image: manifest.caddyImage,
+        image: manifest.images.caddy,
         platform: manifest.platform,
         volumes: [
           { type: 'bind', source: '/srv/fluxiq/caddy-data', target: '/data' },

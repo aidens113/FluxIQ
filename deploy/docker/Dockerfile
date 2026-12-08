@@ -4,9 +4,10 @@
 #
 #   docker build -f deploy/docker/Dockerfile -t fluxiq-core .   (from the repository root)
 #
-# One image serves all three profiles. FLUXIQ_PROFILE (local, self-hosted or
-# service), the public origin, the gateway's Origin allowlist and every secret
-# are runtime settings, never build arguments, so nothing private is baked in.
+# One image serves the self-hosted and service profiles. The profile
+# (server.profile), the public origin, the gateway's Origin allowlist and every
+# secret are runtime settings, read from the settings file FLUXIQ_SETTINGS_FILE
+# names, never build arguments, so nothing private is baked in.
 # docs/operations/self-hosting.md is the operator's guide.
 #
 # Release builds pin NODE_IMAGE to a digest (node:22-trixie-slim@sha256:...),
@@ -68,6 +69,12 @@ ENV FLUXIQ_WEB_STANDALONE=1
 # build only, never the runtime, so image and local builds share one value.
 # Type checking stays on. Keep it under the build machine's memory.
 RUN pnpm build
+# The operator's command lines are imported by no route, so Next's trace of
+# the panel leaves part of what they load out of the standalone output (the
+# SDK's command table the `fluxiq` bin dispatches through, for one). Trace them
+# as Next traces a route and add what is missing; cli-check.mjs proves it below.
+RUN node deploy/docker/trace-cli.mjs apps/web/.next/standalone \
+  packages/fluxiq/dist/server/cli/main.js packages/fluxiq/dist/platform/provisioning/cli/main.js
 
 # --- runtime: the standalone server, non-root, writable only at /data -------
 FROM ${NODE_IMAGE} AS runtime
@@ -76,20 +83,22 @@ ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     HOSTNAME=0.0.0.0 \
     PORT=3000 \
-    FLUXIQ_PROFILE=self-hosted \
     FLUXIQ_ROOT=/data \
-    FLUXIQ_CLIENT_GATEWAY_HOST=0.0.0.0 \
-    FLUXIQ_CLIENT_GATEWAY_PORT=4777 \
+    FLUXIQ_SETTINGS_FILE=/app/deploy/fluxiq.settings.json \
     FLUXIQ_GATEWAY_SERVER_MODULE=/app/apps/web/.server-runtime/client-gateway-server.mjs
 
-# FLUXIQ_PROFILE defaults to self-hosted, not local: local starts with the
+# Core reads its server settings only from the settings file
+# FLUXIQ_SETTINGS_FILE names, and an unset server.profile is local: the
 # loopback admin account and no setup code, which a container reachable from a
-# network must never do. self-hosted refuses to start without
-# FLUXIQ_PUBLIC_ORIGIN, and a gateway bound beyond loopback refuses to start
-# without FLUXIQ_CLIENT_GATEWAY_ALLOWED_ORIGINS, so a forgotten setting fails
-# closed (never ready) instead of opening it. HOSTNAME is Next's bind address; the
-# gateway binds every interface so a reverse proxy on the container network
-# reaches it. Neither port is meant to be published to the internet directly.
+# network must never run. So the image's own file (deploy/fluxiq.settings.json)
+# says self-hosted, with the gateway on every interface so a reverse proxy on
+# the container network reaches it, and the CMD runs require-profile.mjs first,
+# which refuses to start a server whose settings file (the image's, or the
+# operator's that replaces it) names any profile but self-hosted or service.
+# self-hosted then refuses to start without server.publicOrigin, and a gateway
+# bound beyond loopback without server.gateway.allowedOrigins, so a forgotten
+# setting fails closed (never ready) instead of opening it. HOSTNAME is Next's
+# bind address. Neither port is meant to be published to the internet directly.
 
 WORKDIR /app
 # Application files stay owned by root: the runtime user can read, not write.
@@ -98,6 +107,9 @@ COPY --from=build /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=build /app/apps/web/.server-runtime ./apps/web/.server-runtime
 COPY deploy/docker/healthcheck.mjs ./deploy/healthcheck.mjs
 COPY deploy/docker/one-core.mjs ./deploy/one-core.mjs
+COPY deploy/docker/cli-check.mjs ./deploy/cli-check.mjs
+COPY deploy/docker/require-profile.mjs ./deploy/require-profile.mjs
+COPY deploy/docker/fluxiq.settings.json ./deploy/fluxiq.settings.json
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 # One copy of Core in the server process. The panel imports Core through Node
 # (apps/web/scripts/core-bridge), and the client gateway bundle, loaded by a
@@ -106,10 +118,18 @@ COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 # need (apps/web/scripts/core-trace fails a build whose traces lack it), so
 # the standalone output holds the one Core both load, at packages/fluxiq. The
 # image build fails if any of them resolves another copy, or if the operator
-# command line (packages/fluxiq/dist/platform/provisioning/cli/main.js, on the
-# same Core) cannot load.
+# command lines (packages/fluxiq/dist/platform/provisioning/cli/main.js, and
+# the `fluxiq` bin's storage, backup and export, on the same Core) cannot load.
+# The command lines reach the standalone output through trace-cli.mjs in the
+# build stage; cli-check.mjs runs each command's --help from the image's own
+# files. /usr/local/bin/fluxiq runs that bin, so an operator types
+# `docker compose exec fluxiq fluxiq backup create ...`
+# (docs/operations/backup-and-restore.md).
 RUN node deploy/one-core.mjs apps/web/.next/server/chunks apps/web/.next/server/chunks/ssr apps/web/.server-runtime \
-  && node packages/fluxiq/dist/platform/provisioning/cli/main.js accounts --help > /dev/null
+  && node packages/fluxiq/dist/platform/provisioning/cli/main.js accounts --help > /dev/null \
+  && node deploy/cli-check.mjs packages/fluxiq/dist/server/cli/main.js \
+  && printf '#!/bin/sh\nexec node /app/packages/fluxiq/dist/server/cli/main.js "$@"\n' > /usr/local/bin/fluxiq \
+  && chmod 0755 /usr/local/bin/fluxiq
 
 # /data holds .fluxiq (accounts, workspaces, the generated setup code). It is
 # the only path the runtime user may write; run the container with a
@@ -128,4 +148,7 @@ EXPOSE 3000 4777
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
   CMD ["node", "/app/deploy/healthcheck.mjs", "/api/health"]
 
-CMD ["node", "apps/web/server.js"]
+# require-profile.mjs refuses a settings file that names no self-hosted or
+# service profile; then the shell is replaced by the server (exec), so the
+# server gets the stop signal and drains exactly as before.
+CMD ["sh", "-c", "node deploy/require-profile.mjs && exec node apps/web/server.js"]

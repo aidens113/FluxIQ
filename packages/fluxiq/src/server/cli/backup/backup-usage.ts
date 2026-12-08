@@ -1,0 +1,25 @@
+/** `fluxiq backup`'s help text. */
+export const BACKUP_USAGE = [
+  "Usage: fluxiq backup <key|create|restore|verify> [flags]",
+  "",
+  "Encrypted backups of a FluxIQ data root: accounts, workspaces, Flows, datasets, sealed keys,",
+  "commerce and environments, with the host keyring. The backup key never goes into an archive:",
+  "keep it apart from the archives, off the server.",
+  "  key      --out <file>",
+  "           Write a new backup key to <file> (owner-only; never over an existing file).",
+  "  create   --key <file> --out <archive> [--root <dir>] [--keyring <file>] [--live]",
+  "           Snapshot the root (every database through SQLite) and the keyring into one archive,",
+  "           encrypted and authenticated under the key. Holds the root as a server does, so it is",
+  "           refused while a server serves it; --live backs up a served root instead, each database",
+  "           at one moment of its own. Records the attempt in <root>/.fluxiq/platform/backup/status.json.",
+  "  restore  --archive <file> --key <file> [--root <dir>] [--keyring-out <file>]",
+  "           Restore into an empty or missing root. The whole archive is checked before anything",
+  "           is written; files are owner-only. --keyring-out is where the archived keyring goes.",
+  "  verify   [--root <dir>] [--keyring <file>] [--workspace-id <id>]",
+  "           Prove a restored root: people can sign in, every sealed key opens with the keyring",
+  "           in its own workspace, and every record belongs to its tenant. Prints counts only.",
+  "  --root     The data root (the folder that holds .fluxiq). Default: FLUXIQ_ROOT",
+  "  --keyring  The host keyring file. Default: FLUXIQ_SECRET_KEYS_KEYRING_FILE; without either,",
+  "             the root's own keyring (local and self-hosted keep it inside the root)",
+  "Prints the result as JSON, with \"code\" on failure. Exit: 0 done, 1 refused or failed, 2 usage."
+].join("\n");

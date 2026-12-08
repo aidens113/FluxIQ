@@ -31,7 +31,14 @@
     }
   },
   "environments": {
-    "runner": { "context": "../../../../!FluxIQWebExtension", "dockerfile": "deploy/runner/Dockerfile" },
+    "runner": {
+      "context": "../../../../!FluxIQWebExtension",
+      "dockerfile": "deploy/runner/Dockerfile",
+      "prepare": [
+        ["pnpm", "--filter", "@fluxiq-web-extension/extension", "build"],
+        ["pnpm", "--filter", "@fluxiq-web-extension/browser-host", "build"]
+      ]
+    },
     "limits": { "memory": "1g", "cpus": "1", "pids": 512 }
   },
   "sinks": { "mail": true, "payments": true, "mailUiPort": 8025 }

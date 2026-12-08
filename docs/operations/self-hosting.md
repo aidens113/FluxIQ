@@ -29,16 +29,22 @@ environment client ------https, wss--> Caddy :443 --/client--> fluxiq:4777 (gate
 sign-up site backend --http, private network--> fluxiq:<private address>:4780 (service only)
 ```
 
-One image serves every profile; `FLUXIQ_PROFILE` chooses:
+Core reads the profile, like every server setting, from its settings file
+(`server.profile`; see Settings):
 
 | Profile | For | What changes |
 | --- | --- | --- |
 | `local` | One person on their own machine | Loopback, no TLS, first start keeps the loopback `admin` account. Not for a container reachable from a network |
-| `self-hosted` (image default) | One owner, optionally a few administrators, on a server they run | Requires a public origin; the first owner is claimed with a setup code; single tenancy |
+| `self-hosted` (the image's default) | One owner, optionally a few administrators, on a server they run | Requires a public origin; the first owner is claimed with a setup code; single tenancy |
 | `service` | A multi-user service whose accounts a separate sign-up site creates | https origin required; a workspace per user; the provisioning listener |
 
-The image defaults to `self-hosted` rather than `local`, so a container started
-with a forgotten setting fails closed (it never becomes ready) instead of
+The image serves `self-hosted` and `service` only. Its own settings file
+(`deploy/docker/fluxiq.settings.json`, which `FLUXIQ_SETTINGS_FILE` names)
+says `self-hosted`, and before the server starts the image runs
+`deploy/require-profile.mjs`, which stops the container when the settings
+file in use (the image's, or yours that replaces it) names any other profile
+or none (an unset profile is `local`). A container started with a forgotten
+setting fails closed (it never starts, or never becomes ready) instead of
 opening with a default account.
 
 ## Files
@@ -47,11 +53,15 @@ opening with a default account.
 | --- | --- |
 | `deploy/docker/Dockerfile` | The image: a Node 22 build stage and a non-root runtime stage |
 | `deploy/docker/healthcheck.mjs` | The image's `HEALTHCHECK` (`/api/health`) |
+| `deploy/docker/fluxiq.settings.json` | The image's own settings file: `server.profile` `self-hosted` |
+| `deploy/docker/require-profile.mjs` | Run before the server: refuses any profile but `self-hosted` or `service` |
+| `deploy/docker/trace-cli.mjs` | Build step: adds what the operator command lines load to the standalone output |
 | `deploy/docker/smoke.sh` | The image smoke test CI runs; runs anywhere Docker does |
 | `deploy/compose/self-hosted.compose.yml` | Core and Caddy, `self-hosted` |
 | `deploy/compose/service.compose.yml` | Core and Caddy, `service`, with the private provisioning network |
 | `deploy/caddy/Caddyfile.example` | Caddy: TLS, the WebSocket route, the client address |
-| `deploy/env/*.env.example` | The settings you fill in (no secrets) |
+| `deploy/env/*.settings.example.json` | Core's server settings you fill in (no secrets) |
+| `deploy/env/*.env.example` | The few values Core and Caddy read from their environment (no secrets) |
 | `deploy/secrets/` | Where secret files go on the server (git ignores its contents) |
 | `.github/workflows/deploy.yml` | Image build and smoke on demand; the deploy job is switched off |
 
@@ -74,8 +84,11 @@ the runtime uses.
 The runtime stage holds only the standalone server, its static files and the
 client gateway bundle. Core is in the standalone output once, at
 `/app/packages/fluxiq`: the panel's server and the gateway bundle both import
-`fluxiq` through Node and resolve that one copy, and the operator command line
-runs from it too. The image build refuses a second copy
+`fluxiq` through Node and resolve that one copy, and the operator command
+lines run from it too: no route imports them, so the build stage traces them
+the way Next traces a route and adds what they load
+(`deploy/docker/trace-cli.mjs`), and the image build runs each one's `--help`
+(`deploy/docker/cli-check.mjs`). The image build refuses a second copy
 (`deploy/docker/one-core.mjs`), and the panel build refuses traces that would
 leave Core out (`apps/web/scripts/core-trace/`). It runs as the `node` user, and `/data` is the only path that user can
 write. `.dockerignore` keeps `.fluxiq`, every `.env` file, `deploy/env`,
@@ -93,8 +106,10 @@ bash deploy/docker/smoke.sh fluxiq-core:local self-hosted
 bash deploy/docker/smoke.sh fluxiq-core:local service
 ```
 
-It starts the image with a read-only root, waits for Docker's health verdict,
-and checks health, readiness, discovery, that it is not root, that the root
+It first checks that the image refuses a settings file naming the `local`
+profile, or none. Then it starts the image with a read-only root and a
+settings file naming the profile, waits for Docker's health verdict, and
+checks health, readiness, discovery naming that profile, that it is not root, that the root
 filesystem refuses writes, that the gateway refuses a foreign Origin, and on
 `service` a provisioning round trip on the private listener. Every secret it
 uses is generated for the run and removed afterwards.
@@ -115,20 +130,23 @@ Any Linux VM with Docker Engine and the Compose plugin. Scale vertically first.
 
 ```sh
 cp deploy/env/self-hosted.env.example deploy/env/self-hosted.env
-# edit deploy/env/self-hosted.env
+cp deploy/env/self-hosted.settings.example.json deploy/env/self-hosted.settings.json
+# edit both
 docker compose -f deploy/compose/self-hosted.compose.yml up -d --build
 ```
 
-Set at least:
+The compose file mounts `deploy/env/self-hosted.settings.json` (or the file
+`FLUXIQ_SETTINGS_HOST_FILE` names) at `/run/secrets/fluxiq_settings` and
+points `FLUXIQ_SETTINGS_FILE` at it. In the settings file, keep
+`server.profile` `self-hosted`, `server.trustProxy` `true` and the gateway's
+`host` `0.0.0.0` and `port` 4777 (Caddy reaches it there), and set at least:
 
-- `FLUXIQ_PUBLIC_ORIGIN`: `https://<your host>`, no path. Sign-in, the
+- `server.publicOrigin`: `https://<your host>`, no path. Sign-in, the
   connect flow and the session cookie (`__Host-fluxiq_session`) are bound to
   it, and the gateway URL a client is given is derived from it
   (`wss://<your host>/client`).
-- `FLUXIQ_SITE_ADDRESS`: the same host name, for Caddy.
-- `ACME_EMAIL`: where the certificate authority writes.
-- `FLUXIQ_CLIENT_GATEWAY_ALLOWED_ORIGINS`: the browser origins the gateway
-  admits, comma separated. Only a client that runs in a browser sends an
+- `server.gateway.allowedOrigins`: the browser origins the gateway
+  admits, a list. Only a client that runs in a browser sends an
   Origin, so this is where a browser extension is admitted; a native client
   (an SDK program, an Android driver) sends none and is admitted by the
   rules in [Client gateway transport](../integrations/client-gateway-websocket.md#origin-allowlist).
@@ -139,8 +157,13 @@ Set at least:
   `moz-extension://*`, paths, `null`). The example's `<...>` entries are
   refused until you replace them.
 
-The compose file fixes `FLUXIQ_PROFILE=self-hosted`, `FLUXIQ_ROOT=/data` and
-`FLUXIQ_TRUST_PROXY=true`. Trusting the proxy is safe only because nothing but
+In the env file, set:
+
+- `FLUXIQ_SITE_ADDRESS`: the host of `server.publicOrigin`, for Caddy.
+- `ACME_EMAIL`: where the certificate authority writes.
+
+The compose file fixes `FLUXIQ_ROOT=/data` and `FLUXIQ_SETTINGS_FILE`.
+Trusting the proxy (`server.trustProxy`) is safe only because nothing but
 Caddy can reach the container: Caddy replaces any `X-Forwarded-For` a client
 sends with the address it sees, and Core reads the rightmost entry. If you put
 another proxy or a CDN in front of Caddy, configure Caddy's `trusted_proxies`
@@ -161,8 +184,8 @@ docker compose -f deploy/compose/self-hosted.compose.yml exec fluxiq cat /data/.
 ```
 
 To choose the code yourself instead, mount a file holding it (at least 16
-characters) and set `FLUXIQ_SETUP_CODE_FILE` to its path in the container, as
-the service compose file does. Once the owner is claimed the code is no longer
+characters) and set `server.setupCodeFile` to its path in the container, as
+the service settings example does. Once the owner is claimed the code is no longer
 read, and a generated code file is removed.
 
 ### Connect A Client
@@ -213,7 +236,7 @@ connects to the gateway over `wss`. Its extension-side initiation and tab
 observer are still being integrated; endpoint discovery alone does not prove
 the installed extension supports this flow. Existing local/self-hosted
 pairing remains available, and the extension origin must be admitted by
-`FLUXIQ_CLIENT_GATEWAY_ALLOWED_ORIGINS`.
+`server.gateway.allowedOrigins`.
 
 New discovery documents explicitly publish `connect.flows`. Clients may
 start hosted PKCE only when `authorizationCodePkce` is true; it is advertised
@@ -227,7 +250,8 @@ not proof that its listed connection URLs are implemented.
 
 ```sh
 cp deploy/env/service.env.example deploy/env/service.env
-# edit deploy/env/service.env
+cp deploy/env/service.settings.example.json deploy/env/service.settings.json
+# edit both
 openssl rand -hex 32 > deploy/secrets/provisioning-token
 openssl rand -hex 24 > deploy/secrets/setup-code
 sudo chown 1000:1000 deploy/secrets/provisioning-token deploy/secrets/setup-code
@@ -235,10 +259,13 @@ sudo chmod 0400 deploy/secrets/provisioning-token deploy/secrets/setup-code
 docker compose -f deploy/compose/service.compose.yml up -d --build
 ```
 
-The settings are the self-hosted ones (the origin must be https) plus, when
-there is a sign-up site, `FLUXIQ_SIGN_UP_URL`. The compose file fixes the
-profile, the data root, proxy trust, and the provisioning listener's address,
-source ranges and token file. Running the `service` profile for customers or
+The settings are the self-hosted ones with `server.profile` `service` (the
+origin must be https), the setup code file, sign-up and the provisioning
+listener, as `deploy/env/service.settings.example.json` writes them; the env
+file adds `FLUXIQ_INSTANCE_ID` and, when there is a sign-up site,
+`FLUXIQ_SIGN_UP_URL`. The compose file mounts the settings file, fixes the
+data root, and puts the container on the provisioning network at the address
+the example's `server.provisioning.listen` names. Running the `service` profile for customers or
 other third parties needs a commercial licence
 ([COMMERCIAL-LICENSING.md](../../COMMERCIAL-LICENSING.md),
 [Licensing](../legal/licensing.md)).
@@ -256,19 +283,20 @@ listener below. Self-hosted setup retains its single-workspace owner policy.
 A sign-up site creates accounts by calling Core's provisioning operations
 (`createAccount`, `getAccount`, `sendWelcome`, `setPolicies`, and the rest) on
 a private HTTP listener. No password ever crosses it. It starts only on the
-`service` profile and only when `FLUXIQ_PROVISIONING_TOKEN_FILE` is set; then:
+`service` profile and only when the settings file sets
+`server.provisioning.tokenFile`; then:
 
-- `FLUXIQ_PROVISIONING_LISTEN` (`host:port`, an IP literal or `localhost`) is
+- `server.provisioning.listen` (`host:port`, an IP literal or `localhost`) is
   required, and the panel's and gateway's ports are refused, because the proxy
-  routes those to the internet. The service compose file binds the container's
+  routes those to the internet. The service example binds the container's
   own address on the internal `fluxiq-provisioning` network
   (`172.31.250.10:4780` by default).
-- `FLUXIQ_PROVISIONING_ALLOWED_CIDRS` lists the source ranges admitted; every
-  entry must be loopback or private. The compose file admits only the
-  provisioning network's subnet (`172.31.250.0/24` by default). Change both
-  defaults with `FLUXIQ_PROVISIONING_SUBNET` and `FLUXIQ_PROVISIONING_ADDRESS`
-  in the shell or a `.env` beside the compose file if that range is taken on
-  the host.
+- `server.provisioning.allowedCidrs` lists the source ranges admitted; every
+  entry must be loopback or private. The example admits only the
+  provisioning network's subnet (`172.31.250.0/24` by default). If that range
+  is taken on the host, change `FLUXIQ_PROVISIONING_SUBNET` and
+  `FLUXIQ_PROVISIONING_ADDRESS` in the shell or a `.env` beside the compose
+  file, and `listen` and `allowedCidrs` in the settings file with them.
 - The token file holds one token, or two while rotating, one per line, each at
   least 32 bytes. Core keeps only their SHA-256 digests. The sign-up backend
   sends the token as a bearer token.
@@ -290,9 +318,12 @@ network and has no route to the listener.
 remove the old line and restart again.
 
 **From the command line.** The operator command runs the same operations
-through the listener from inside the container. Without the listener variables
-it would open the data itself, which is refused while the server runs ("One
-Server Per Data Volume" below):
+through the listener from inside the container. It finds the listener from its
+own environment, `FLUXIQ_PROVISIONING_LISTEN` and
+`FLUXIQ_PROVISIONING_TOKEN_FILE`, which the service compose file sets for it
+(the server itself reads only the settings file). Without them it would open
+the data itself, which is refused while the server runs ("One Server Per Data
+Volume" below):
 
 ```sh
 docker compose -f deploy/compose/service.compose.yml exec fluxiq \
@@ -303,7 +334,7 @@ docker compose -f deploy/compose/service.compose.yml exec fluxiq \
 
 Core can take sign-ups itself at `<origin>/signup`, so a website only links
 there instead of running a backend on the provisioning network. It is off by
-default. `FLUXIQ_SIGNUP=open` turns it on, and only on the `service` profile,
+default. `server.signup: "open"` turns it on, and only on the `service` profile,
 where each sign-up gets its own personal workspace. On `local` and
 `self-hosted` it stays off whatever the value, because a sign-up there would
 join the one shared workspace. Any value other than `off` or `open` refuses
@@ -315,7 +346,7 @@ over the listener's port. The new account is pending: it has no password and
 an unverified email, it administers a new personal workspace
 (`FluxIQAdministratorAccess`), and the terms version the person accepted is
 recorded on it. Core then sends the welcome email through the configured
-sender (`FLUXIQ_EMAIL_SENDER`). The link opens `/welcome`, which verifies the
+sender (`server.email.sender`). The link opens `/welcome`, which verifies the
 address, sets the password and signs the person in. It lasts 24 hours.
 
 The answer is always "check your email", whether or not the address is
@@ -331,7 +362,7 @@ Abuse controls:
 - Each normalised email may sign up at most 3 times per 15 minutes, so no one
   can flood an inbox.
 - Each client address may sign up at most 10 times per 10 minutes. This limit
-  needs `FLUXIQ_TRUST_PROXY=true` (the compose files set it), because the
+  needs `server.trustProxy` `true` (the settings examples set it), because the
   client address comes from the proxy.
 - The counters are kept in memory for each server process.
 
@@ -342,34 +373,48 @@ the person to reload.
 
 ## Settings Reference
 
-Settings an operator usually sets; each is read from the container's
-environment. The resolver is `packages/fluxiq/src/platform/profile/resolve/`.
+Core reads its server settings only from its settings file, the JSON file
+`FLUXIQ_SETTINGS_FILE` names (`{ "version": 1, "settings": { ... } }`), and
+checks every value when it starts, refusing a wrong one by name. A setting
+may be written nested (`{ "server": { "profile": "service" } }`) or named
+with dots (`{ "server.profile": "service" }`). The full list, with each
+default, is the settings file's schema (`fluxiq.settings.schema.json`); the
+ones an operator usually sets:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `server.profile` | `self-hosted` in the image's own file | `self-hosted` or `service` in a container (the image refuses any other); `local` only outside one |
+| `server.publicOrigin` | none (required off `local`) | The public origin; must be https on `service` |
+| `server.trustProxy` | `false`; `true` in the examples | Read the client address from `X-Forwarded-For` |
+| `server.gateway.host`, `server.gateway.port` | `127.0.0.1`, 4777; `0.0.0.0` in the image and examples | Where the client gateway listens; Caddy reaches it on the container network |
+| `server.gateway.allowedOrigins` | none (required when reachable) | The browser origins the gateway admits (where a browser extension is admitted) |
+| `server.gateway.publicUrl` | `wss://<origin host>/client` | Overrides the gateway URL clients are told |
+| `server.gateway.limits.*` | 16 MiB frames, hello within 10 s, 50 messages/s, bursts of 200 off `local` | Gateway limits |
+| `server.drainSeconds` | `30` off `local` | How long a stopping server lets work finish; keep `stop_grace_period` above it |
+| `server.logFormat` | `json` off `local` | `json` or `text` |
+| `server.setupCodeFile` | a generated code under `/data` | A file holding the owner setup code |
+| `server.signup` | `off` | `open` serves Core's own sign-up page at `/signup` (`service` only; see The Sign-Up Page) |
+| `server.email.sender` | `file` (outbox under `/data`) | `none`, `file`, `file:<dir>`, `resend` or an SMTP relay URL |
+| `server.email.from` | unset | Required verified sender address for `resend` and SMTP |
+| `server.email.apiKeyFile` | unset | Mounted Resend key file; mutually exclusive with `FLUXIQ_EMAIL_API_KEY` |
+| `server.workspaces.idleMs`, `server.workspaces.cacheMax` | 15 minutes, 100 | How long and how many workspaces stay loaded (`service`) |
+| `server.provisioning.*` | off | The provisioning listener (above) |
+| `panel.preset` | `full` | Which panel screens and Settings tools show (see Customise The Panel) |
+
+A few values are still read from the container's environment:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `FLUXIQ_PROFILE` | `self-hosted` in the image | `local`, `self-hosted` or `service`; anything else refuses to start |
-| `FLUXIQ_PUBLIC_ORIGIN` | none (required off `local`) | The public origin; must be https on `service` |
-| `FLUXIQ_CLIENT_GATEWAY_ALLOWED_ORIGINS` | none (required when reachable) | The browser origins the gateway admits (where a browser extension is admitted) |
-| `FLUXIQ_PUBLIC_CLIENT_WS_URL` | `wss://<origin host>/client` | Overrides the gateway URL clients are told |
+| `FLUXIQ_SETTINGS_FILE` | `/app/deploy/fluxiq.settings.json` in the image; `/run/secrets/fluxiq_settings` in the compose files | The settings file |
 | `FLUXIQ_ROOT` | `/data` in the image | Where `.fluxiq` lives |
-| `FLUXIQ_TRUST_PROXY` | `false`; `true` in the compose files | Read the client address from `X-Forwarded-For` |
-| `FLUXIQ_DRAIN_SECONDS` | `30` off `local` | How long a stopping server lets work finish; keep `stop_grace_period` above it |
-| `FLUXIQ_LOG_FORMAT` | `json` off `local` | `json` or `text` |
-| `FLUXIQ_SETUP_CODE_FILE` | a generated code under `/data` | A file holding the owner setup code |
-| `FLUXIQ_EMAIL_SENDER` | `file` (outbox under `/data`) | `none`, `file`, `file:<dir>` or `resend` |
-| `FLUXIQ_EMAIL_FROM` | unset | Required verified sender address for `resend` |
-| `FLUXIQ_EMAIL_API_KEY_FILE` | unset | Mounted Resend key file; mutually exclusive with `FLUXIQ_EMAIL_API_KEY` |
-| `FLUXIQ_EMAIL_API_KEY` | unset | Alternative operator environment credential; never commit or expose |
+| `FLUXIQ_INSTANCE_ID` | none | The stable instance identity (see SDK Keys) |
 | `FLUXIQ_INSTANCE_NAME` | `FluxIQ` | The name discovery gives a client |
 | `FLUXIQ_SIGN_UP_URL` | none | Where a client sends someone without an account |
-| `FLUXIQ_SIGNUP` | `off` | `open` serves Core's own sign-up page at `/signup` (`service` only; see The Sign-Up Page) |
-| `FLUXIQ_PANEL_PRESET` | `full` | Which panel screens and Settings tools show: `full`, `data-collection` or `task-automation` (see Customise The Panel) |
-| `FLUXIQ_WORKSPACE_IDLE_MS`, `FLUXIQ_WORKSPACE_CACHE_MAX` | 15 minutes, 100 | How long and how many workspaces stay loaded (`service`) |
-| `FLUXIQ_CLIENT_GATEWAY_*` limits | 16 MiB frames, hello within 10 s, 50 messages/s, bursts of 200 off `local` | Gateway limits; see the resolver |
-| `FLUXIQ_PROVISIONING_*` | off | The provisioning listener (above) |
+| `FLUXIQ_COMMERCE_CONFIG_FILE` | none | The billing configuration (`service`) |
+| `FLUXIQ_SECRET_KEYS_KEYRING_FILE` | none | The host keyring file (`service`) |
+| `FLUXIQ_EMAIL_API_KEY` | unset | Alternative operator environment credential; never commit or expose |
 
-The image also sets `HOSTNAME=0.0.0.0`, `PORT=3000`,
-`FLUXIQ_CLIENT_GATEWAY_HOST=0.0.0.0`, `FLUXIQ_CLIENT_GATEWAY_PORT=4777` and
+The image also sets `HOSTNAME=0.0.0.0`, `PORT=3000` and
 `FLUXIQ_GATEWAY_SERVER_MODULE`; leave them as they are.
 
 ## Customise The Panel
@@ -388,8 +433,8 @@ the contrast check refuses the manifest at startup. With no product the panel
 is stock FluxIQ: the name "FluxIQ" and the FluxIQ mark (`/fluxiq-mark.svg`).
 
 **Presets** choose the screens and Settings tools a deployment lists, set with
-`FLUXIQ_PANEL_PRESET` (default `full`; an unknown name stops the panel with an
-error that lists the choices).
+`panel.preset` in the settings file (default `full`; an unknown name stops
+the panel with an error that lists the choices).
 
 | Preset | Screens | Settings tools |
 | --- | --- | --- |
@@ -427,7 +472,7 @@ no access log in the example, because request lines carry the connect flow's
 query strings.
 
 On `docker compose stop` or a deploy, Core receives SIGTERM, reports not
-ready, drains the gateway's connections for up to `FLUXIQ_DRAIN_SECONDS`, and
+ready, drains the gateway's connections for up to `server.drainSeconds`, and
 exits. The compose files allow 45 seconds before Docker kills it.
 
 ## One Server Per Data Volume
@@ -508,20 +553,42 @@ then start `fluxiq` again.
 Everything Core keeps is in the `fluxiq-data` volume (`fluxiq_fluxiq-data` for
 the self-hosted project, `fluxiq-service_fluxiq-data` for the service one):
 accounts, sessions, policies, workspaces, Flows, recordings, sealed keys and
-the audit. Back it up while Core is stopped, so every SQLite database is
-consistent:
+the audit. `fluxiq backup` turns it into one encrypted, authenticated archive
+([Backup And Restore](backup-and-restore.md) has every flag, the archive
+format and the machine codes). Never copy the volume's files raw: a live
+SQLite database copied byte by byte is not a backup.
+
+Make a backup key once, keep it off the server and apart from the archives,
+and give it to uid 1000 with mode `0600` (the commands refuse a key others can
+read):
 
 ```sh
 compose="docker compose -f deploy/compose/self-hosted.compose.yml"
+mkdir -p backups && sudo chown 1000:1000 backups
+$compose run --rm --no-deps -v "$PWD/backups:/backups" fluxiq fluxiq backup key --out /backups/backup.key
+sudo mv backups/backup.key /secure/fluxiq-backup.key   # then move it off the server
+```
+
+Back up while Core is stopped, so every database is from one moment:
+
+```sh
 $compose stop fluxiq
-docker run --rm -v fluxiq_fluxiq-data:/data:ro -v "$PWD/backups:/backup" \
-  busybox tar czf "/backup/fluxiq-$(date +%Y%m%d-%H%M%S).tar.gz" -C /data .
+$compose run --rm --no-deps -v "$PWD/backups:/backups" -v /secure/fluxiq-backup.key:/run/backup.key:ro \
+  fluxiq fluxiq backup create --key /run/backup.key --out "/backups/fluxiq-$(date +%Y%m%d-%H%M%S).fxbk"
 $compose start fluxiq
 ```
 
-A backup holds account data and users' sealed keys: encrypt it before it
-leaves the server, keep it off the server, and test a restore. Caddy's
-`caddy-data` volume (certificates) can be recreated and does not need a backup.
+On the service file the keyring at `/run/secrets/secret_keyring` goes into
+the archive too (the service sets `FLUXIQ_SECRET_KEYS_KEYRING_FILE`); on
+self-hosted it is already inside the volume. `--live` backs up without
+stopping Core, each database consistent on its own. Each attempt writes
+`/data/.fluxiq/platform/backup/status.json` (`lastAttemptAt`,
+`lastSuccessAt`, `lastFailure`) for monitoring.
+
+The archive is encrypted, but whoever holds it and the key holds every
+account's data and sealed keys: keep them in different places. Test a restore
+(below). Caddy's `caddy-data` volume (certificates) can be recreated and does
+not need a backup.
 
 ## Upgrade
 
@@ -541,27 +608,47 @@ step 1 and run the previous image.
 
 ## Restore
 
+Restore refuses a root that holds anything, so empty the stopped server's
+volume first, then restore and prove the result before starting Core:
+
 ```sh
 compose="docker compose -f deploy/compose/self-hosted.compose.yml"
 $compose stop fluxiq
-docker run --rm -v fluxiq_fluxiq-data:/data -v "$PWD/backups:/backup:ro" \
-  busybox sh -c 'rm -rf /data/..?* /data/.[!.]* /data/* && tar xzf /backup/<backup file> -C /data && chown -R 1000:1000 /data'
+docker run --rm -v fluxiq_fluxiq-data:/data busybox sh -c 'rm -rf /data/..?* /data/.[!.]* /data/*'
+$compose run --rm --no-deps -v "$PWD/backups:/backups:ro" -v /secure/fluxiq-backup.key:/run/backup.key:ro \
+  fluxiq fluxiq backup restore --archive /backups/<backup file> --key /run/backup.key
+$compose run --rm --no-deps fluxiq fluxiq backup verify
 $compose start fluxiq
 ```
 
-Restore into a stopped server only, and with the image version that wrote the
-backup or a newer one.
+The whole archive is checked before anything is written, and the files are
+written owner-only. `backup verify` must exit 0: it proves every person can
+sign in, every sealed key opens in its own workspace, and every record belongs
+to its tenant, printing counts only.
+
+A service archive carries the keyring: add a writable folder and
+`--keyring-out /restored/secret-keyring` to the restore, move that file to
+`deploy/secrets/secret-keyring` (uid 1000, `0600`) before `verify` and
+`start`, which read it from `/run/secrets/secret_keyring`.
+
+Restore with the image version that wrote the backup or a newer one. Test
+the whole drill on a spare volume before you need it.
 
 ## Running Without Compose
 
 ```sh
 docker run -d --name fluxiq --read-only --tmpfs /tmp --tmpfs /app/apps/web/.next/cache \
   -v fluxiq-data:/data --env-file deploy/env/self-hosted.env \
-  -e FLUXIQ_TRUST_PROXY=true --network <the proxy's network> fluxiq-core:local
+  -v "$PWD/deploy/env/self-hosted.settings.json:/run/fluxiq/settings.json:ro" \
+  -e FLUXIQ_SETTINGS_FILE=/run/fluxiq/settings.json \
+  --network <the proxy's network> fluxiq-core:local
 ```
 
-Publish 3000 and 4777 only to a proxy that terminates TLS and replaces
-`X-Forwarded-For`; without such a proxy, leave `FLUXIQ_TRUST_PROXY` unset.
+Without a settings file of your own the image uses its own, which names
+`self-hosted` and nothing else, so the server refuses to become ready until it
+has a public origin and the gateway's origins. Publish 3000 and 4777 only to a
+proxy that terminates TLS and replaces `X-Forwarded-For`; without such a
+proxy, leave `server.trustProxy` out of the settings file.
 
 ## SDK Keys
 
@@ -589,9 +676,9 @@ routing and execution acceptance before offering SDK cloud runs.
 
 ## Production Email
 
-Select `FLUXIQ_EMAIL_SENDER=resend` explicitly and set `FLUXIQ_EMAIL_FROM`
+Set `server.email.sender` to `resend` explicitly and `server.email.from`
 to an address on a domain verified with Resend. Supply the API key using a
-read-only mounted file named by `FLUXIQ_EMAIL_API_KEY_FILE`, or the secret
+read-only mounted file named by `server.email.apiKeyFile`, or the secret
 environment variable `FLUXIQ_EMAIL_API_KEY`, never both. Compose operators
 must add that secret mount; naming a path does not mount it. Local installs
 continue to use the file outbox unless another sender is selected.

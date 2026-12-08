@@ -35,14 +35,43 @@ export type ServiceStatus = {
   ports: string;
 };
 
-/** A deployment's status: each service, the URLs, and how many labelled resources exist. */
+/** A deployment's status: where its engine is, each service, the URLs, and how many labelled resources exist. */
 export type CloudStatus = {
   project: string;
   phase: CloudState["phase"];
-  dockerRunning: boolean;
+  /** Where the deployment's Docker engine is: "this machine", or the remote account and host. */
+  engine: string;
+  /** Whether that engine answered; null when it did, else what went wrong. */
+  unreachable: string | null;
   services: ServiceStatus[];
   urls: { panel: string; mail: string | null };
   labelled: { containers: number; networks: number; volumes: number; images: number };
+};
+
+/**
+ * The engine a Compose deployment runs on, as the shared up, down and status
+ * see it: this machine's Docker (local-docker), or a remote host's over SSH.
+ * Images are always built on this machine; a host that is elsewhere receives
+ * them (`deliverImages`), and the bundle written here is placed where Compose
+ * runs it (`placeBundle`).
+ */
+export type DeploymentHost = {
+  /** "this machine", or user@host:port. */
+  readonly description: string;
+  /** Whether images are built on the deployment's own engine (so a build's pulled base images are that engine's). */
+  readonly buildsOnEngine: boolean;
+  /** Runs `docker` on the deployment's engine. */
+  readonly engine: CommandRunner;
+  /** Null when the engine answers, else what is wrong, in a sentence. */
+  unreachable(): Promise<string | null>;
+  /** Puts the bundle written at plan.bundleDir where Compose runs it (plan.composeDir). */
+  placeBundle(plan: CloudPlan): Promise<void>;
+  /** Whether a bundle is where Compose ran it, so down can stop the services gracefully first. */
+  hasBundle(state: CloudState): Promise<boolean>;
+  /** Removes the bundle where Compose ran it, when that is not this machine's bundle folder; answers how many folders it removed. */
+  removeBundle(state: CloudState): Promise<number>;
+  /** Makes images built on this machine present, with the same id, on the deployment's engine. */
+  deliverImages(plan: CloudPlan, references: readonly string[]): Promise<void>;
 };
 
 /**
@@ -53,6 +82,8 @@ export type CloudStatus = {
  */
 export type PlatformDriver = {
   readonly name: CloudDriverName;
+  /** Runs `docker` against the engine the deployment runs on (the smoke's one-shot containers and checks go through it). */
+  readonly engine: CommandRunner;
   plan(config: CloudConfig): CloudPlan;
   up(plan: CloudPlan, options: UpOptions): Promise<CloudState>;
   down(state: CloudState, options: DownOptions): Promise<DownReport>;

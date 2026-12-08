@@ -1,0 +1,24 @@
+{
+  "$schema": "https://getfluxiq.com/schemas/fluxiq.settings.json",
+  "version": 1,
+  "settings": {
+    "server": {
+      "profile": "service",
+      "publicOrigin": "https://app.example.org",
+      "trustProxy": true,
+      "setupCodeFile": "/run/secrets/setup_code",
+      "signup": "off",
+      "gateway": {
+        "host": "0.0.0.0",
+        "port": 4777,
+        "allowedOrigins": ["chrome-extension://<chrome-extension-id>", "chrome-extension://<edge-extension-id>", "moz-extension://*"]
+      },
+      "provisioning": {
+        "tokenFile": "/run/secrets/provisioning_token",
+        "listen": "172.31.250.10:4780",
+        "allowedCidrs": ["172.31.250.0/24"]
+      },
+      "email": { "sender": "file" }
+    }
+  }
+}

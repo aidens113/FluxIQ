@@ -1,5 +1,6 @@
 // Barrel for the smoke checks: the pieces the per-mode smokes are made of.
 export * from "./checkout-journey.ts";
+export * from "./https-redirect.ts";
 export * from "./ready.ts";
 export * from "./restart.ts";
 export * from "./teardown.ts";

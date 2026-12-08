@@ -1,12 +1,22 @@
 # FluxIQ Core, self-hosted: one server, one owner, Caddy terminating TLS.
 #
-#   cp deploy/env/self-hosted.env.example deploy/env/self-hosted.env   # then edit it
+#   cp deploy/env/self-hosted.env.example deploy/env/self-hosted.env                       # then edit it
+#   cp deploy/env/self-hosted.settings.example.json deploy/env/self-hosted.settings.json   # then edit it
 #   docker compose -f deploy/compose/self-hosted.compose.yml up -d --build
 #
+# Core reads its server settings (server.profile, the public origin, proxy
+# trust, the gateway's bind and origins, mail) only from its settings file,
+# FLUXIQ_SETTINGS_FILE, never from the environment. This file mounts the
+# operator's settings file (FLUXIQ_SETTINGS_HOST_FILE, default
+# ../env/self-hosted.settings.json) there; it must say
+# "server": { "profile": "self-hosted", "trustProxy": true, ... }, and the
+# image refuses to start on any profile but self-hosted or service.
+#
 # Only Caddy publishes ports (80 and 443; FLUXIQ_HTTP_PORT and FLUXIQ_HTTPS_PORT
-# move them, as @fluxiq/cloud does for a local rehearsal). The panel (3000) and the client
-# gateway (4777) are reachable on the compose network only, which is what
-# makes FLUXIQ_TRUST_PROXY=true safe: the only peer that can set
+# move them, as @fluxiq/cloud does for a local rehearsal, and Caddy's
+# http-to-https redirect keeps FLUXIQ_HTTPS_PORT). The panel (3000) and the
+# client gateway (4777) are reachable on the compose network only, which is
+# what makes server.trustProxy safe: the only peer that can set
 # X-Forwarded-For is Caddy, and Caddy replaces it. The guide is
 # docs/operations/self-hosting.md.
 #
@@ -24,9 +34,10 @@ services:
     env_file:
       - ${FLUXIQ_ENV_FILE:-../env/self-hosted.env}
     environment:
-      FLUXIQ_PROFILE: self-hosted
       FLUXIQ_ROOT: /data
-      FLUXIQ_TRUST_PROXY: "true"
+      FLUXIQ_SETTINGS_FILE: /run/secrets/fluxiq_settings
+    secrets:
+      - fluxiq_settings
     volumes:
       - fluxiq-data:/data
     # The root filesystem is read-only; /data is the one writable volume.
@@ -39,7 +50,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    # Above FLUXIQ_DRAIN_SECONDS (30 by default) so the drain finishes before
+    # Above server.drainSeconds (30 by default) so the drain finishes before
     # the container is killed.
     stop_grace_period: 45s
     restart: unless-stopped
@@ -50,6 +61,9 @@ services:
     image: ${CADDY_IMAGE:-caddy:2.10-alpine}
     env_file:
       - ${FLUXIQ_ENV_FILE:-../env/self-hosted.env}
+    environment:
+      # The published https port, for the http-to-https redirect (Caddyfile.example).
+      FLUXIQ_HTTPS_PORT: ${FLUXIQ_HTTPS_PORT:-443}
     ports:
       - "${FLUXIQ_HTTP_PORT:-80}:80"
       - "${FLUXIQ_HTTPS_PORT:-443}:443"
@@ -69,6 +83,11 @@ services:
 
 networks:
   edge: {}
+
+secrets:
+  # The operator's settings file: no secret in it (secrets are files it names).
+  fluxiq_settings:
+    file: ${FLUXIQ_SETTINGS_HOST_FILE:-../env/self-hosted.settings.json}
 
 volumes:
   # Everything FluxIQ keeps: accounts, workspaces, Flows, recordings, keys

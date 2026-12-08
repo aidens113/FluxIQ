@@ -73,7 +73,7 @@ describe("parseCloudConfig", () => {
   });
 
   it("keeps a local rehearsal off real DNS, certificates, mail and money", () => {
-    expect(issues({ ...local, tls: { mode: "acme", email: "a@b.example" } })).toEqual(['tls.mode: must be "internal" on the local profile: a rehearsal never asks a public certificate authority']);
+    expect(issues({ ...local, tls: { mode: "acme", email: "a@b.example" } })).toEqual(['tls.mode: must be "internal" on the local profile unless sinks.acme is on: a rehearsal never asks a public certificate authority']);
     expect(issues({ ...local, domain: "app.example.org" })).toEqual(["domain: must end in .localhost on the local profile, so nothing reaches real DNS"]);
     expect(issues({ ...local, sinks: { mail: true, payments: false } })).toEqual(["payments.apiBase: must be https:// unless it is the stripe-mock sink", "payments.secretKeyFile: is required unless the stripe-mock sink runs", "payments.webhookSecretFile: is required with billing unless the stripe-mock sink runs: it is the signing secret of this endpoint"]);
     expect(issues({ ...local, sinks: { mail: false, payments: true } })).toEqual(["email.smtp: names the Mailpit sink, which runs only with sinks.mail on"]);

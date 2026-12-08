@@ -1,3 +1,4 @@
+import { readFileSync, writeFileSync } from "node:fs";
 import type { CommandRequest, CommandResult, CommandRunner } from "../../../command/index.ts";
 
 type Labels = Record<string, string>;
@@ -13,13 +14,17 @@ export type FakeComposeProject = { coreImage: string; services: string[]; pulled
  * can check what was removed and that nothing else was touched.
  */
 export class FakeDocker implements CommandRunner {
-  readonly calls: { command: string; args: string[]; input: string | undefined }[] = [];
+  readonly calls: { command: string; args: string[]; input: CommandRequest["input"]; cwd: string | undefined }[] = [];
+  /** Commands other than docker and certutil (a prepare step), and whether each succeeds. */
+  readonly programs = new Map<string, number>();
   /** What the secrets volume holds, by file name (the one-shot sync writes it). */
   readonly secretsVolumeFiles = new Map<string, string>();
   readonly containers = new Map<string, { labels: Labels; image: string }>();
   readonly networks = new Map<string, Labels>();
   readonly volumes = new Map<string, Labels>();
   readonly images = new Map<string, Labels>();
+  /** Image ids by reference, where a test sets one; any other image's id is "sha256:x". */
+  readonly imageIds = new Map<string, string>();
   readonly trusted = new Set<string>();
   running = true;
   failComposeUp = false;
@@ -33,12 +38,13 @@ export class FakeDocker implements CommandRunner {
 
   async run(command: string, request: CommandRequest): Promise<CommandResult> {
     const args = [...request.args];
-    this.calls.push({ command, args, input: request.input });
+    this.calls.push({ command, args, input: request.input, cwd: request.cwd });
     if (command === "certutil") return this.certutil(args);
+    if (command !== "docker") return { code: this.programs.get(command) ?? 0, stdout: "", stderr: "" };
     if (command !== "docker" || !this.running) return fail("Cannot connect to the Docker daemon");
     const [verb = "", ...rest] = args;
     if (verb === "version") return ok("29.9.3");
-    if (verb === "image") return this.image(rest);
+    if (verb === "image") return this.image(rest, request);
     if (verb === "ps") return this.ps(rest);
     if (verb === "rm") return this.remove(this.containers, rest.filter((arg) => !arg.startsWith("--")));
     if (verb === "network") return this.network(rest);
@@ -50,7 +56,7 @@ export class FakeDocker implements CommandRunner {
       return ok("");
     }
     if (verb === "run" && rest[rest.indexOf("--entrypoint") + 1] === "stat") return ok("0");
-    if (verb === "run") return this.oneShot(rest, request.input ?? "");
+    if (verb === "run") return this.oneShot(rest, String(request.input ?? ""));
     return fail(`fake docker does not know ${verb}`);
   }
 
@@ -69,9 +75,29 @@ export class FakeDocker implements CommandRunner {
     return this.trusted.delete("added") || this.trusted.delete(thumbprint) ? ok("") : fail("not found");
   }
 
-  private image(rest: string[]): CommandResult {
+  private image(rest: string[], request: CommandRequest): CommandResult {
     const [sub = ""] = rest;
-    if (sub === "inspect") return this.images.has(rest.at(-1) ?? "") ? ok("sha256:x") : fail("No such image");
+    if (sub === "inspect") {
+      const reference = rest.at(-1) ?? "";
+      const labels = this.images.get(reference);
+      if (labels === undefined) return fail("No such image");
+      return ok(rest.some((arg) => arg.includes(".Config.Labels")) ? labels[PROJECT_LABEL] ?? "<no value>" : this.imageIds.get(reference) ?? "sha256:x");
+    }
+    if (sub === "save") {
+      // An archive naming the image, its labels and its id, which load reads back.
+      const reference = rest.at(-1) ?? "";
+      const labels = this.images.get(reference);
+      if (labels === undefined) return fail("No such image");
+      writeFileSync(rest[rest.indexOf("--output") + 1] ?? "", JSON.stringify({ reference, labels, id: this.imageIds.get(reference) ?? "sha256:x" }));
+      return ok("");
+    }
+    if (sub === "load") {
+      const archive = request.inputFile === undefined ? String(request.input ?? "") : readFileSync(request.inputFile, "utf8");
+      const { reference, labels, id } = JSON.parse(archive) as { reference: string; labels: Labels; id: string };
+      this.images.set(reference, labels);
+      this.imageIds.set(reference, id);
+      return ok(`Loaded image: ${reference}`);
+    }
     if (sub === "ls") {
       const filter = labelFilter(rest);
       return ok([...this.images].filter(([, labels]) => matches(labels, filter)).map(([reference]) => `${reference} sha256-${reference.length}`).join("\n"));

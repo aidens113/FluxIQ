@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 release_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-profile="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["profile"])' "$release_dir/manifest.json")"
+profile="$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["schema"] == 2; print(m["profile"])' "$release_dir/manifest.json")"
 case "$profile" in self-hosted|service) ;; *) echo 'Invalid release profile' >&2; exit 1 ;; esac
 export FLUXIQ_ENV_FILE=/etc/fluxiq/runtime.env
 export FLUXIQ_SECRETS_DIR=/etc/fluxiq/secrets
