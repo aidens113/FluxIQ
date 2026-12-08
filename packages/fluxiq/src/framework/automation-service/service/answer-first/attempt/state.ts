@@ -2,6 +2,7 @@
 // must survive a fresh start (the act record, the rows, what was tried, the draft) and the
 // counts its row reports. A round is thrown away; this is not.
 
+import type { JsonObject } from "../../../../../core/index.ts";
 import type { AutomationStudioResultTrailStep } from "../../../../../runtime/result-verification/index.ts";
 import type { AutomationStudioTaskAttemptLoopsCaught, AutomationStudioTaskAttemptPath, AutomationStudioTaskAttemptSimulation } from "@fluxiq/contracts/automation";
 import type { AutomationStudioInputUseObservation } from "../../../../../engine/automation/input-use/index.ts";
@@ -96,8 +97,8 @@ export type AutomationStudioAnswerFirstAttemptRun = {
   pacing: AutomationStudioLlmModelPacing;
   /** A repair turn ended on what would end every turn after it the same way, and it was said: no other turn asks (`./rounds.ts`). */
   repairEnded?: boolean | undefined;
-  /** Draft flow signature whose offline check last failed before entering repair, plus failing step summary (`../offline-engine/after-draft.ts`, `./round.ts`). */
-  offlineFailedDraft?: { signature: string; failingSummary: string } | undefined;
+  /** Draft flow signature whose offline check last failed before entering repair, plus failing step summary/details (`../offline-engine/after-draft.ts`, `./round.ts`). */
+  offlineFailedDraft?: { signature: string; failingSummary: string; failures?: readonly JsonObject[] | undefined; said?: string | undefined } | undefined;
   /** Silences of the model service in a row (`../../../../../runtime/answer-first/keep-going/backoff.ts`). */
   backoffs: number;
   /** Time spent waiting on a person or a silent service, which a round's own clock leaves out. */

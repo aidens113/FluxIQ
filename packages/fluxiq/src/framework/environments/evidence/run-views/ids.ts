@@ -75,7 +75,7 @@ export class EnvironmentRunIds {
       const id = liveIds.has(engineId) || this.#preRestartRetired.has(engineId)
         ? mintEnvironmentNodeId(
             environmentNodeKeyParts(this.#rules, node),
-            { has: (candidate) => liveIds.has(candidate) || this.#preRestartRetired.has(candidate) },
+            { live: liveIds, retired: this.#preRestartRetired },
             this.#key
           )
         : engineId;

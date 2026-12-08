@@ -218,4 +218,23 @@ describe("failing step identity in core.attempt_note", () => {
     const note = automationStudioAnswerFirstRoundNote(run, undefined);
     expect((note?.rowsKept as { handles?: unknown })?.handles).toBe("none");
   });
+
+  it("retains offlineCheck failing step id, action, and error code across subsequent repair rounds", () => {
+    const run = {
+      ...runThatFailed(undefined),
+      flowRun: undefined,
+      offlineFailedDraft: {
+        signature: "sig.17",
+        failingSummary: "step 17 (example.move) [target://search]: environment.view_not_settled",
+        failures: [{ step: 17, actionId: "example.move", target: "target://search", code: "environment.view_not_settled", why: "The step ended somewhere other than expected." }],
+        said: "Offline failure at step 17 (example.move): environment.view_not_settled."
+      }
+    } as unknown as AutomationStudioAnswerFirstAttemptRun;
+    const note = automationStudioAnswerFirstRoundNote(run, { round: 2 });
+    expect(note?.offlineCheck).toMatchObject({
+      said: expect.stringContaining("environment.view_not_settled"),
+      failingSteps: [{ step: 17, actionId: "example.move", target: "target://search", code: "environment.view_not_settled" }]
+    });
+    expect(JSON.stringify(note?.offlineCheck)).not.toMatch(/\b(page|site|browser|click|url)\b/iu);
+  });
 });

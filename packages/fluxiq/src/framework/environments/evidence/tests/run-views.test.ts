@@ -99,4 +99,22 @@ describe("EnvironmentRunViews", () => {
       expect(idOf(revisited, "Search crates")).toBe(firstId);
     }
   });
+
+  it("never grows active short handles past 5 chars across repeated SPA navigations through empty loading shells and distinct detail views", () => {
+    const routeRules: EnvironmentNodeRules = {
+      environmentId: "registry",
+      attributes: { text: { weight: 24, showToModel: true, modelFormat: "quoted" }, route: { weight: 40, compare: "exact", showToModel: false } },
+      identity: { idFrom: ["text"] }
+    };
+    const views = new EnvironmentRunViews(routeRules);
+    const seen = new Set<string>();
+    for (let visit = 0; visit < 6; visit += 1) {
+      const shown = views.present(SCOPE, view({ ref: `item-${visit}`, attributes: { text: "1 day ago", route: `/crates/${visit}` } })).text;
+      const id = idOf(shown, "1 day ago");
+      expect(id).toHaveLength(5);
+      expect(seen.has(id)).toBe(false);
+      seen.add(id);
+      views.present(SCOPE, view());
+    }
+  });
 });

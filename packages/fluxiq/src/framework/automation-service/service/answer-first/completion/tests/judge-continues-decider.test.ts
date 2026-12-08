@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AutomationStudioLlmProvider, AutomationStudioLlmTaskRequest } from "../../../../../../runtime/llm/index.ts";
 import { createAutomationStudioAnthropicProvider } from "../../../../../../runtime/llm/anthropic/index.ts";
 import { automationStudioLlmRequestDecisionTools } from "../../../../../../runtime/llm/provider-task/index.ts";
+import { bindServerSettings, boundServerSettings } from "../../../../../../platform/server-settings/index.ts";
 import { complete, judgedYes, READ_LOANS, runNode, scriptedAttempt } from "../../tests/fake-library.ts";
 
 vi.setConfig({ testTimeout: 180_000 });
@@ -62,8 +63,9 @@ function throughTheAdapter(scripted: AutomationStudioLlmProvider, bodies: Wire[]
 describe("an attempt started the way a chat starts it", () => {
   it("sends the judge after a decision as a continuation of its own decider, and its step says so", async () => {
     const directory = mkdtempSync(join(tmpdir(), "t971-step-log-"));
-    const before = process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-    process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+    // The step log's folder is a server setting (settings E8); the old environment variable is not read.
+    const before = boundServerSettings();
+    bindServerSettings({ values: { ...before.values, "server.llmStepLogDir": directory }, from: "judge-continues-decider.test" });
     const bodies: Wire[] = [];
     try {
       const attempt = await scriptedAttempt({
@@ -85,8 +87,7 @@ describe("an attempt started the way a chat starts it", () => {
       expect(judged).toBeDefined();
       expect(judged!.messages.at(-1)).toMatchObject({ role: "system" });
     } finally {
-      if (before === undefined) delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-      else process.env.FLUXIQ_LLM_STEP_LOG_DIR = before;
+      bindServerSettings(before);
       rmSync(directory, { recursive: true, force: true });
     }
   });

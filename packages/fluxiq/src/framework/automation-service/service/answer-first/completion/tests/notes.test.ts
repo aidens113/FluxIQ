@@ -40,7 +40,9 @@ describe("completion notes", () => {
     const { check, summaries } = made("yes");
     const out = await check.check({ summary: "got it", notes: { worked: "the loans tab", quirks: "x".repeat(900), failed: "" } });
     expect(out).toEqual({ ok: true });
-    expect(check.check.length).toBe(1);
+    // The notes come only inside the result: the check's one other parameter is the loop decision's finish_with_best
+    // (t1168), which carries no notes.
+    expect(check.check.length).toBe(2);
     expect(check.state.achieved).toBe(true);
     expect(check.state.notes?.worked).toBe("the loans tab");
     expect(check.state.notes?.quirks).toHaveLength(900);

@@ -26,11 +26,13 @@ export function automationStudioAnswerFirstOfflineFailedUnchanged(input: {
 
   const code = "answer_first.offline_failed_unchanged";
   const summary = run.offlineFailedDraft.failingSummary;
+  const failingSteps = run.offlineFailedDraft.failures;
   const unchanged: Extract<CheckResult, { ok: false }> = {
     ok: false,
     issueCodes: [code],
     feedback: {
       code,
+      ...(failingSteps?.length ? { failingSteps: [...failingSteps] } : {}),
       said: `The offline check failed on ${summary} and the draft is unchanged since that failure. Do not call complete again on the same unedited draft: use amend_draft to drop or fix the failing step (or core.run_offline after replacing a stale recording), then complete.`
     }
   };

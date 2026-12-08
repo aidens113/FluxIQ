@@ -8,6 +8,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { bindServerSettings, boundServerSettings } from "../../../../platform/server-settings/index.ts";
 import {
   AutomationStudioLlmProviderError,
   automationStudioLlmModelLadder,
@@ -67,7 +68,10 @@ const judge = (provider: AutomationStudioLlmProvider, extra: Partial<AutomationS
 });
 
 const environment = { ...process.env };
+// The step log's folder is a server setting (settings E8); the old environment variable is not read.
+const serverSettings = boundServerSettings();
 afterEach(() => {
+  bindServerSettings(serverSettings);
   process.env = { ...environment };
   vi.restoreAllMocks();
 });
@@ -175,7 +179,7 @@ describe("a judge continuing the decider's conversation whose reply could not be
 
   it.each(["claude-haiku-5-5", "claude-sonnet-5-5"])("keeps %s after a JSON-text continuation fails and re-asks in its native standalone format (t979; t1065 keeps a decider sent as tools in its conversation)", async (startingModel) => {
     const directory = mkdtempSync(join(tmpdir(), "t979-step-log-"));
-    process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+    bindServerSettings({ values: { ...serverSettings.values, "server.llmStepLogDir": directory }, from: "judge-unreadable.test" });
     try {
       const sent: Wire[] = [];
       const replies = [
@@ -274,7 +278,7 @@ describe("a judge that sends the same unreadable reply again", () => {
 
   it("is caught as repeating itself and steered: told what it repeated, how often, and the judge's decision, on the same model", async () => {
     const directory = mkdtempSync(join(tmpdir(), "t1000-judge-loop-"));
-    process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+    bindServerSettings({ values: { ...serverSettings.values, "server.llmStepLogDir": directory }, from: "judge-unreadable.test" });
     try {
       const { provider, seen } = scripted(3);
       expect(await judge(provider)).toMatchObject({ verdict: "no" });
