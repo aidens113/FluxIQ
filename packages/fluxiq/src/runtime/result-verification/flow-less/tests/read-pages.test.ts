@@ -143,4 +143,55 @@ describe("the pages a result's rows were read from", () => {
     expect(working[1]).toMatchObject({ step: "prev_reader", listKey: "list.prev", kept: 30, superseded: true, rowsOmitted: 30 });
     expect(working[1]).not.toHaveProperty("rows");
   });
+
+  it("compacts all Flow-replayed non-active working entries under judgeEvidenceVersion 1 regardless of replacement receipts (arXiv Wave 10)", () => {
+    const fiftyRows = Array.from({ length: 50 }, (_, index) => ({
+      title: `Paper ${index} ${"abstract ".repeat(280)}`,
+      url: `https://example.invalid/abs/${index}`
+    }));
+    const flowReplayedWorking = {
+      source: "node.bootstrap.main.s14.attempt.10",
+      datasetId: "records.read_list.abc",
+      step: "step14.read_results",
+      version: 1,
+      position: 14,
+      conditions: [],
+      fields: {},
+      listKey: "list.search_results",
+      place: "https://example.invalid/search",
+      kept: 50,
+      rows: fiftyRows
+    };
+    const activeDetail = {
+      source: "node.bootstrap.main.s17.attempt.10",
+      datasetId: "records.read.def",
+      step: "step17.read_detail",
+      version: 1,
+      position: 17,
+      conditions: [],
+      fields: {},
+      kept: 1,
+      rows: [{ title: "Paper 0", summary: "concise" }]
+    };
+    const sent = automationStudioFlowLessJudgedSummary(
+      summary({
+        rows: { totalRows: 1, truncated: false, columns: [{ id: "title", label: "Title" }], rows: [{ title: "Paper 0" }] },
+        resultEvidence: { pages: [activeDetail], coverage: [], working: [flowReplayedWorking], looks: [] }
+      }),
+      [],
+      { judgeEvidenceVersion: 1 }
+    ).sent as unknown as Record<string, unknown>;
+    const working = (sent.resultEvidence as { working: Array<Record<string, unknown>> }).working;
+    expect(working).toHaveLength(1);
+    expect(working[0]).toEqual({
+      step: "step14.read_results",
+      position: 14,
+      listKey: "list.search_results",
+      place: "https://example.invalid/search",
+      kept: 50,
+      rowsOmitted: 50
+    });
+    expect(working[0]).not.toHaveProperty("rows");
+    expect(JSON.stringify(sent).length).toBeLessThan(10_000);
+  });
 });

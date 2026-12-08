@@ -84,6 +84,7 @@
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioLlmLoopAttemptRecord } from "./attempt-record.ts";
 import { AUTOMATION_STUDIO_LLM_LOOP_MAX_CYCLE_PERIOD, AUTOMATION_STUDIO_LLM_LOOP_NEAR_REPEAT_AT, AUTOMATION_STUDIO_LLM_LOOP_NO_PROGRESS_WINDOW, AUTOMATION_STUDIO_LLM_LOOP_SAME_ACT_AT, AUTOMATION_STUDIO_LLM_LOOP_SAME_REPLAY_AT, AUTOMATION_STUDIO_LLM_LOOP_SAME_SUCCESS_AT, AUTOMATION_STUDIO_LLM_LOOP_SINGLE_CYCLE_AT } from "./limits.ts";
+import { automationStudioLlmEvidenceDatasetIdFree } from "../dataset-id-free.ts";
 import { automationStudioLlmEvidenceTimingFree, type AutomationStudioLlmEvidenceTimingOf } from "../timing-free.ts";
 import { automationStudioLlmLoopCallKey, automationStudioLlmLoopDigest, automationStudioLlmLoopRanKey } from "./meaningful-input.ts";
 import type { AutomationStudioLlmLoopAmendment, AutomationStudioLlmLoopAskedRepeats, AutomationStudioLlmLoopCall, AutomationStudioLlmLoopFinding, AutomationStudioLlmLoopUnchanged } from "./types.ts";
@@ -137,9 +138,9 @@ export function automationStudioLlmLoopDetector(options: {
   timingOf?: AutomationStudioLlmEvidenceTimingOf | undefined;
 }): AutomationStudioLlmLoopDetector {
   const { record, holds, askedRepeats, judgesWithNoPage } = options;
-  // What a call asks, as written or as it ran: free text and declared timing out.
-  const callKey = (toolId: string, input: JsonObject, context: string | undefined): string => automationStudioLlmLoopCallKey(toolId, automationStudioLlmEvidenceTimingFree(toolId, input, options.timingOf).asks, context);
-  const ranKey = (toolId: string, ranAs: JsonObject, node: JsonObject[string] | undefined, context: string | undefined): string => automationStudioLlmLoopRanKey(toolId, automationStudioLlmEvidenceTimingFree(toolId, ranAs, options.timingOf, ranAs.node ?? node).asks, context);
+  // What a call asks, as written or as it ran: free text, declared timing, and cosmetic recordOutput.datasetId out.
+  const callKey = (toolId: string, input: JsonObject, context: string | undefined): string => automationStudioLlmLoopCallKey(toolId, automationStudioLlmEvidenceTimingFree(toolId, automationStudioLlmEvidenceDatasetIdFree(toolId, input), options.timingOf).asks, context);
+  const ranKey = (toolId: string, ranAs: JsonObject, node: JsonObject[string] | undefined, context: string | undefined): string => automationStudioLlmLoopRanKey(toolId, automationStudioLlmEvidenceTimingFree(toolId, automationStudioLlmEvidenceDatasetIdFree(toolId, ranAs), options.timingOf, ranAs.node ?? node).asks, context);
   const visited = new Set<string>();
   const landed = new Set<string>();
   const rowsSeen = new Set<string>();

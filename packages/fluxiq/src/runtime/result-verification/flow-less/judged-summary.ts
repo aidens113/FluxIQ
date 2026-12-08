@@ -54,7 +54,7 @@ export function automationStudioFlowLessJudgedSummary(summary: AutomationStudioF
   const looked = lookedShown(summary.looked ?? []);
   const readPages = automationStudioFlowLessReadPagesShown(summary, words, deniedEvidenceKeys);
   // The declared result's own pages, coverage, working reads and looks (`../result-evidence/`, t905): the final data's provenance, screened value by value.
-  const compactedEvidence = summary.resultEvidence ? summarizeSupersededWorkingReads(summary.resultEvidence) : undefined;
+  const compactedEvidence = summary.resultEvidence ? summarizeSupersededWorkingReads(summary.resultEvidence, semantic?.judgeEvidenceVersion === 1) : undefined;
   const resultEvidence = compactedEvidence ? withScreenedPagePreviews(automationStudioResultEvidenceScreen(compactedEvidence, deniedEvidenceKeys), readPages.pages, readPages.rowMarkers) : undefined;
   // Everything the attempt did, each step with what the site answered, screened member by member (`../run-trail/`, t963).
   const trail = automationStudioResultRunTrail(summary.trail, deniedEvidenceKeys);
@@ -196,9 +196,10 @@ function screenedSet(rows: NonNullable<AutomationStudioFlowLessSummary["rows"]>,
 }
 
 function summarizeSupersededWorkingReads(
-  evidence: NonNullable<AutomationStudioFlowLessSummary["resultEvidence"]>
+  evidence: NonNullable<AutomationStudioFlowLessSummary["resultEvidence"]>,
+  compactAllWorking = false
 ): NonNullable<AutomationStudioFlowLessSummary["resultEvidence"]> {
-  if (!evidence.pages.length || !evidence.working.length) return evidence;
+  if (!evidence.working.length || (!compactAllWorking && !evidence.pages.length)) return evidence;
   const hasNonCarriedActive = evidence.pages.some((page) => !page.carried);
   const replacedSources = new Set<string>();
   const replacedSteps = new Set<string>();
@@ -223,7 +224,8 @@ function summarizeSupersededWorkingReads(
     const isOlderSameStep = evidence.pages.some((active) => active.step === page.step && active.version > page.version)
       || evidence.working.some((other) => "rows" in other && other.step === page.step && other.version > page.version);
     const isSupersededDataset = page.datasetId !== undefined && activeDatasetIds.has(page.datasetId) && !activeSources.has(page.source);
-    if (!isReplaced && !isStaleCarried && !isOlderSameStep && !isSupersededDataset) return entry;
+    const superseded = isReplaced || isStaleCarried || isOlderSameStep || isSupersededDataset;
+    if (!compactAllWorking && !superseded) return entry;
     changed = true;
     return {
       step: page.step,
@@ -233,7 +235,7 @@ function summarizeSupersededWorkingReads(
       ...(page.where === undefined ? {} : { where: page.where }),
       kept: page.kept,
       ...(page.carried ? { carried: true } : {}),
-      superseded: true as const,
+      ...(superseded ? { superseded: true as const } : {}),
       rowsOmitted: page.rows.length
     };
   });

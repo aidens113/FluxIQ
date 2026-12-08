@@ -61,6 +61,7 @@ function stepView(step: AutomationStudioAnswerFirstOfflineStep): JsonObject {
     ...(step.actionId && step.status === "failed" ? { actionId: step.actionId } : {}),
     ...(step.target && step.status === "failed" ? { target: step.target } : {}),
     status: step.status,
+    ...(step.status === "failed" && step.code ? { code: step.code } : {}),
     ...(step.why ? { why: step.why } : {}),
     ...(step.rowsOut === undefined ? {} : { rowsOut: step.rowsOut })
   };

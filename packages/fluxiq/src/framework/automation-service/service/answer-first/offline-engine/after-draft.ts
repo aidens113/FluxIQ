@@ -115,8 +115,20 @@ export async function automationStudioAnswerFirstOfflineAfterDraft(input: Automa
     if (steer && steered.has(key)) return said({ simulation, report }, "The same Flow kept failing the same way, even after a different way was asked for, so the offline repair stopped. The result stands as it was found.");
     if (steer) steered.add(key);
     seen.add(key);
+    const failingSteps = failingStepDetails(report);
+    const summaryText = failingSteps.map(formatFailingStep).join("; ");
+    const repairNote = summaryText
+      ? `${REPAIR_SAID} Failed: ${summaryText}. Calling complete without editing the draft will be refused (answer_first.offline_failed_unchanged).`
+      : REPAIR_SAID;
     try {
-      const outcome = await input.repair({ offlineCheck: { said: REPAIR_SAID, result: automationStudioAnswerFirstOfflinePresented(report, checked.viewChars), ...(steer ? { repeated: STEER_SAID } : {}) } });
+      const outcome = await input.repair({
+        offlineCheck: {
+          said: repairNote,
+          ...(failingSteps.length ? { failingSteps } : {}),
+          result: automationStudioAnswerFirstOfflinePresented(report, checked.viewChars),
+          ...(steer ? { repeated: STEER_SAID } : {})
+        }
+      });
       if (outcome && typeof outcome === "object" && (outcome as { unchangedStop?: boolean }).unchangedStop === true) {
         return said({ simulation, report }, "The same Flow kept failing the same way with no draft change, so the offline repair stopped. The result stands as it was found.");
       }
@@ -137,7 +149,41 @@ function leftReason(input: AutomationStudioAnswerFirstOfflineStageInput): string
 
 /** Every failing recording and step, as a key: the same failures are the same key. */
 function failures(report: AutomationStudioAnswerFirstOfflineReport): string {
-  return report.recordings.filter((each) => each.status === "failed").map((each) => `${each.recordingId}:${each.steps.filter((step) => step.status === "failed").map((step) => `${step.step}=${step.why ?? ""}`).join(",")}:${each.why ?? ""}`).join("|");
+  return report.recordings.filter((each) => each.status === "failed").map((each) => `${each.recordingId}:${each.steps.filter((step) => step.status === "failed").map((step) => `${step.step}=${step.code ?? ""}:${step.why ?? ""}`).join(",")}:${each.why ?? ""}`).join("|");
+}
+
+function failingStepDetails(report: AutomationStudioAnswerFirstOfflineReport): JsonObject[] {
+  const details: JsonObject[] = [];
+  const seen = new Set<string>();
+  for (const recording of report.recordings) {
+    if (recording.status !== "failed") continue;
+    for (const step of recording.steps) {
+      if (step.status !== "failed") continue;
+      const dedupeKey = `${step.step}\u0000${step.actionId ?? ""}\u0000${step.code ?? ""}\u0000${step.target ?? ""}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      details.push({
+        recording: recording.recordingId,
+        step: step.step,
+        ...(step.label ? { label: step.label } : {}),
+        ...(step.actionId ? { actionId: step.actionId } : {}),
+        ...(step.target ? { target: step.target } : {}),
+        ...(step.code ? { code: step.code } : {}),
+        ...(step.why ? { why: step.why } : {})
+      });
+    }
+  }
+  return details;
+}
+
+function formatFailingStep(entry: JsonObject): string {
+  const stepNum = typeof entry.step === "number" ? `step ${entry.step}` : "a step";
+  const action = typeof entry.actionId === "string" ? entry.actionId : typeof entry.label === "string" ? entry.label : undefined;
+  const target = typeof entry.target === "string" ? entry.target : undefined;
+  const actionText = action ? ` (${action}${target && !action.includes(target) ? `: ${target}` : ""})` : target ? ` (${target})` : "";
+  const code = typeof entry.code === "string" ? `: ${entry.code}` : "";
+  const why = typeof entry.why === "string" ? ` - ${entry.why}` : "";
+  return `${stepNum}${actionText}${code}${why}`;
 }
 
 /** A plain note of why the engine did not run; the slot says `not_run` where the attempt had an engine to run (`slot`). */

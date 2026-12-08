@@ -21,7 +21,7 @@ import type { AutomationStudioAnswerFirstRoundEnd } from "../../../../../runtime
 import { automationStudioActivityAskPort, observeAutomationStudioEvidenceLoop } from "../../../../../runtime/automation-activity/index.ts";
 import { automationStudioPersonNeededToolCalls } from "../../../../../runtime/automation-parking/index.ts";
 import { automationStudioFlowBootstrapInstructionColumns, automationStudioInstructedActs } from "../../../../../runtime/flow-authoring/bootstrap/index.ts";
-import { automationStudioFlowDraftStepCopy, automationStudioFlowDraftStepId } from "../../../../../runtime/flow-authoring/draft/index.ts";
+import { automationStudioFlowDraftFlowSignature, automationStudioFlowDraftStepCopy, automationStudioFlowDraftStepId } from "../../../../../runtime/flow-authoring/draft/index.ts";
 import { automationStudioFlowBootstrapDraftActs, automationStudioFlowDraftReplayClearedCode, automationStudioLlmProjectedEach, automationStudioLlmProviderWithDomainInstructions, automationStudioNodeReplayStatus, runAutomationStudioLlmEvidenceLoop, type AutomationStudioLlmEvidenceLoopInput, type AutomationStudioLlmEvidenceLoopResult } from "../../../../../runtime/llm/index.ts";
 import { runWithAutomationStudioLlmModelRole } from "../../../../../runtime/llm/role-routing/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_COMPLETION_SENT_AGAIN_KEY } from "../../../../../runtime/llm/decision-handlers/index.ts";
@@ -81,6 +81,18 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
   // What the earlier rounds did and found, built once as this one starts (`../earlier-rounds/`, t1014): a fresh round reframes the conversation, never empties it.
   // A carried-on attempt's first round is a fresh round too: its trail holds what the earlier segments did, across the restart.
   const earlier = round.ordinal > 1 || run.prior !== undefined ?automationStudioAnswerFirstEarlierRounds({ trail: automationStudioLlmProjectedEach(binding.projectForModel, run.trail), observedStateKeys: options.observedStateKeys, readRowsKey: binding.readRowsKey, deniedEvidenceKeys: binding.deniedEvidenceKeys }) : undefined;
+  const matchesFailedOfflineBeforeSeed = round.ordinal === 1
+    && run.offlineFailedDraft !== undefined
+    && automationStudioFlowDraftFlowSignature(run.steps) === run.offlineFailedDraft.signature;
+  let sawModelDecision = false;
+  const baseDecide = automationStudioAnswerFirstDecide(run, {
+    ordinal: round.ordinal,
+    note: round.note,
+    clientHere: client.checkpoint,
+    ...(earlier ? { earlier } : {}),
+    provider: automationStudioLlmProviderWithDomainInstructions(input.provider.provider, automationStudioAnswerFirstSystemInstructions(binding.systemInstructions)),
+    startLocation
+  });
   const loop: AutomationStudioLlmEvidenceLoopInput = {
     ...input.limits.loop,
     // The purse's cost is what is told, and the only cost ending; a person's or a silence's wait is not the round's time.
@@ -134,6 +146,9 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
       resultRead: (step) => !automationStudioAnswerFirstResultIntermediate(step.input),
       acts: (steps) => {
         run.steps = steps.map((step) => automationStudioFlowDraftStepCopy(step));
+        if (!sawModelDecision && matchesFailedOfflineBeforeSeed && run.offlineFailedDraft !== undefined) {
+          run.offlineFailedDraft = { ...run.offlineFailedDraft, signature: automationStudioFlowDraftFlowSignature(run.steps) };
+        }
         return acts.acts(steps);
       },
       actsMissing: acts.actsMissing,
@@ -145,14 +160,10 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
     completionSchema: AUTOMATION_STUDIO_ANSWER_FIRST_COMPLETION_SCHEMA,
     // A completion declares the task's processing itself, required until one is held (`../result-processing/completion.ts`, t1144).
     completionProcessing: () => automationStudioAnswerFirstCompletionProcessing(run),
-    decide: automationStudioAnswerFirstDecide(run, {
-      ordinal: round.ordinal,
-      note: round.note,
-      clientHere: client.checkpoint,
-      ...(earlier ? { earlier } : {}),
-      provider: automationStudioLlmProviderWithDomainInstructions(input.provider.provider, automationStudioAnswerFirstSystemInstructions(binding.systemInstructions)),
-      startLocation
-    }),
+    decide: async (request) => {
+      sawModelDecision = true;
+      return await baseDecide(request);
+    },
     executeTool: client.executeTool(automationStudioAnswerFirstOfflineExecutor(run, automationStudioAnswerFirstResultProcessingExecutor(run, input.routing.recording(person.executeTool))))
   };
   const signalled = automationStudioAnswerFirstLoopSignal({
@@ -259,6 +270,16 @@ async function checked(run: AutomationStudioAnswerFirstAttemptRun, result: JsonO
     return { ok: true };
   }
   declaredRefusals.set(run, evidenceKey);
+  // A repeat the check refused before judging anything names its readiness code beside the same-evidence one
+  // (`../completion/check.ts`, `unreadyRefuse`). That is a completion refused again over the same draft, which the
+  // evidence loop's own ladder steers in the same round and lets the model decide on (t1014); this ladder, which ends
+  // the round at its second repeat, is for a judged refusal only. Sent through it, a request whose rows were never read
+  // ended its round after three completions (t1182; user, 2026-11-24: "THERE SHOULDNT BE ANY ARBITRARY FUCKING CALL
+  // LIMIT THAT RANDOMLY JUST RESETS EVERYTHING"). The loop counts it by its own code, as the same refusal again.
+  if (answer.issueCodes.includes(AUTOMATION_STUDIO_ANSWER_FIRST_SAME_EVIDENCE_CODE) && answer.issueCodes.some((code) => code !== AUTOMATION_STUDIO_ANSWER_FIRST_SAME_EVIDENCE_CODE)) {
+    const issueCodes = answer.issueCodes.filter((code) => code !== AUTOMATION_STUDIO_ANSWER_FIRST_SAME_EVIDENCE_CODE);
+    return { ...answer, issueCodes, feedback: { ...answer.feedback, resultHolds: resultHolds(run), [AUTOMATION_STUDIO_LLM_EVIDENCE_COMPLETION_SENT_AGAIN_KEY]: sentAgain(issueCodes) } };
+  }
   const rung = answer.issueCodes.includes(AUTOMATION_STUDIO_ANSWER_FIRST_SAME_EVIDENCE_CODE)
     ? automationStudioAnswerFirstCompletionRefusedAgain({ times: state.refusedAgain, evidence: state.refused?.digest ?? "", iteration: run.decidedAt ?? 0, record: run.tried, caught: run.loopsCaught, say: automationStudioAnswerFirstSay })
     : "steered";

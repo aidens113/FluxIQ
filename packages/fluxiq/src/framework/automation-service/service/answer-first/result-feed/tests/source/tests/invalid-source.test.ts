@@ -1,4 +1,8 @@
 import { expect, it } from "vitest";
+import type { JsonObject } from "../../../../../../../../core/index.ts";
+import { automationStudioDatasetCaptureData } from "../../../../../../../../engine/automation/records/source/index.ts";
+import type { AutomationStudioFlowDraftStep } from "../../../../../../../../runtime/flow-authoring/draft/index.ts";
+import { automationStudioAnswerFirstTaskProcessing } from "../../../../result-processing/index.ts";
 import { automationStudioAnswerFirstRestoreResult, automationStudioAnswerFirstResultFeed, readAutomationStudioAnswerFirstResultEvidence } from "../../../index.ts";
 import { automaticFeed, REFERENCE, SCHEMA } from "../../automatic-support.ts";
 import { reread } from "./source-validation-support.ts";
@@ -80,4 +84,56 @@ it("applies the same source-invalid readiness to saved replay batches and clears
   replay.batches([{ step, batch: { ...batch, rows: [safe, fixed], invalidCount: 0 } }]);
   expect(replay.readiness()).toEqual({ state: "ready" });
   expect(replay.rows().rows).toEqual([safe, fixed]);
+});
+
+it("ignores incomplete source coverage on superseded working reads when core.set_result_processing runs", () => {
+  const instructionText = "List the matching records.";
+  const processing = automationStudioAnswerFirstTaskProcessing({ instructionText, declared: {}, kept: undefined, legacy: false })!;
+  const feed = automationStudioAnswerFirstResultFeed({ instructionText, readRowsKey: "read.extracted", processing, processingReferenceTimeMs: REFERENCE });
+  const steps: AutomationStudioFlowDraftStep[] = [];
+  const dirtyRow = { id: "d1", title: "Overlay Row", price: "$5", promoted: false, date: "2030-01-09" };
+  const cleanOne = { id: "c1", title: "Clean One", price: "$10", promoted: false, date: "2030-01-09" };
+  const cleanTwo = { id: "c2", title: "Clean Two", price: "$12", promoted: false, date: "2030-01-09" };
+
+  const dirtyInput: JsonObject = { node: "fixture.read_dirty", parameters: { read: { fields: { id: ".id", title: ".title", price: ".price", promoted: ".promoted", date: ".date" } }, recordOutput: { datasetId: "dirty_records" } } };
+  const dirtyStep: AutomationStudioFlowDraftStep = { id: "step4.read_results_page1", callId: "step4", position: 1, iteration: 1, disposition: "kept", proposes: true, effect: "observe", input: dirtyInput, toolId: "core.run_node", actionId: "fixture.read_dirty" };
+  steps.push(dirtyStep);
+  const dirtySchema = { ...SCHEMA, fields: SCHEMA.fields.filter((field) => field.handling !== "exclude") };
+  const incompleteAnswer = automationStudioDatasetCaptureData.attach(
+    { kind: "llm_evidence_tool_execution" as const, effectApplied: false, evidence: { read: { extracted: [dirtyRow], listKey: "dirty.list", place: "page=1" } } },
+    { records: [dirtyRow], recordsCapture: { version: 1, captureId: "cap_dirty", datasetId: "read.step4" }, datasetCaptures: [{ version: 1, captureId: "cap_dirty", datasetId: "read.step4", state: "incomplete", recordCount: 1, byteCount: 32, chunkCount: 1, exclusions: { count: 0, reasons: ["covered_by_overlay"] }, issues: ["covered_by_overlay"], digest: "a".repeat(64) }], sourceState: "incomplete" },
+    {},
+    "read"
+  );
+  feed.expect({ kind: "add", position: dirtyStep.position, intermediate: false });
+  feed.called({ callId: "step4", toolId: "core.run_node", value: dirtyInput }, incompleteAnswer, { rows: [dirtyRow], schema: dirtySchema, datasetId: "read.step4", invalidCount: 0, truncated: false });
+  feed.draft(steps);
+  // Latches the incomplete source state while dirtyStep is active.
+  expect(feed.rows().totalRows).toBe(0);
+  expect(feed.readiness()).toMatchObject({ state: "missing-evidence", code: "answer_first.processing_source_missing" });
+
+  const pushClean = (id: string, callId: string, row: typeof cleanOne, place: string) => {
+    const input: JsonObject = { node: "fixture.read_clean", parameters: { read: { fields: { id: ".id", title: ".title", price: ".price", promoted: ".promoted", date: ".date" } }, recordOutput: { datasetId: "clean_records", writeMode: "append" } } };
+    const step: AutomationStudioFlowDraftStep = { id, callId, position: steps.length + 1, iteration: steps.length + 1, disposition: "kept", proposes: true, effect: "observe", input, toolId: "core.run_node", actionId: "fixture.read_clean" };
+    steps.push(step);
+    const completeAnswer = automationStudioDatasetCaptureData.attach(
+      { kind: "llm_evidence_tool_execution" as const, effectApplied: false, evidence: { read: { extracted: [row], listKey: "clean.list", place } } },
+      { records: [row], recordsCapture: { version: 1, captureId: `cap_${callId}`, datasetId: `read.${callId}` }, datasetCaptures: [{ version: 1, captureId: `cap_${callId}`, datasetId: `read.${callId}`, state: "complete", recordCount: 1, byteCount: 32, chunkCount: 1, exclusions: { count: 0, reasons: [] }, issues: [], digest: "b".repeat(64) }], sourceState: "complete" },
+      {},
+      "read"
+    );
+    feed.expect({ kind: "add", position: step.position, intermediate: false });
+    feed.called({ callId, toolId: "core.run_node", value: input }, completeAnswer, { rows: [row], schema: dirtySchema, datasetId: `read.${callId}`, invalidCount: 0, truncated: false });
+    feed.draft(steps);
+  };
+
+  pushClean("step19", "step19", cleanOne, "page=1");
+  pushClean("step27", "step27", cleanTwo, "page=2");
+
+  // Dirty step has been demoted to working reads; active result reads are clean.
+  expect(feed.evidence().working.some((entry) => "source" in entry && entry.source === "step4")).toBe(true);
+  expect(feed.readiness()).toMatchObject({ state: "missing-evidence", code: "answer_first.processing_declaration_missing" });
+  expect(feed.amendProcessing({ sort: [{ field: "id", order: "asc" }] }, "Sort clean reads.")).toEqual({ ok: true, changed: true });
+  expect(feed.readiness()).toEqual({ state: "ready" });
+  expect(feed.rows().rows).toEqual([cleanOne, cleanTwo]);
 });

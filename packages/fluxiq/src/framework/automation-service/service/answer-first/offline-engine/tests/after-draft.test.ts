@@ -220,6 +220,60 @@ describe("the offline engine after the draft", () => {
     await expect(staged({ check: async () => ran(recording("recording.two", "failed", 2)), repair: async () => { throw new Error("The repair broke."); } })).rejects.toThrow("The repair broke.");
   });
 
+  it("carries failing step number, action, target, error code, and completion_check warning into offlineCheck repair notes", async () => {
+    const repairNotes: JsonObject[] = [];
+    const { result } = await staged({
+      check: async () => ran(
+        {
+          recordingId: "recording.two",
+          place: "search",
+          route: "explore",
+          at: 1,
+          current: true,
+          status: "failed",
+          why: "The step stopped.",
+          steps: [{
+            step: 17,
+            label: "example.move (target://search)",
+            actionId: "example.move",
+            target: "target://search",
+            status: "failed",
+            code: "environment.view_not_settled",
+            why: "The step ended somewhere other than expected."
+          }]
+        }
+      ),
+      repair: async (note) => {
+        repairNotes.push(note);
+        return { unchangedStop: true };
+      }
+    });
+    expect(result.simulation).toEqual({ verdict: "failed", flags: 1 });
+    expect(repairNotes[0]).toMatchObject({
+      offlineCheck: {
+        said: expect.stringMatching(/step 17.*example\.move.*environment\.view_not_settled.*answer_first\.offline_failed_unchanged/u),
+        failingSteps: [{
+          recording: "recording.two",
+          step: 17,
+          actionId: "example.move",
+          target: "target://search",
+          code: "environment.view_not_settled"
+        }],
+        result: {
+          recordings: [{
+            steps: [{
+              step: 17,
+              actionId: "example.move",
+              target: "target://search",
+              status: "failed",
+              code: "environment.view_not_settled"
+            }]
+          }]
+        }
+      }
+    });
+  });
+
   it("does not run at all after a person's Stop, and says so", async () => {
     const { result, notes, checks } = await staged({ ending: "stopped_by_person" });
     expect(checks).toEqual([]);

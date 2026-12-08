@@ -278,6 +278,7 @@ import { createHash } from "node:crypto";
 import type { AutomationStudioFailureRecord } from "@fluxiq/contracts/automation";
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import { automationStudioLlmEvidenceCanonicalJson } from "../evidence-loop-decision.ts";
+import { automationStudioLlmEvidenceDatasetIdFree } from "./dataset-id-free.ts";
 import { automationStudioLlmEvidenceResendAdmission } from "./resend-admission.ts";
 import { automationStudioLlmEvidenceRetriesLater, automationStudioLlmFailureIsViewNotSettled } from "./retry-later.ts";
 import { automationStudioLlmEvidenceSearchStreak, type AutomationStudioLlmEvidenceSearchStreak } from "./searching.ts";
@@ -491,7 +492,9 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
   let unsettledStreak: { state: string; count: number } | undefined;
   // What a call is answered against besides its page: the draft a part run runs.
   const against = (toolId: string): string => options.draftOf?.(toolId) ?? "";
-  const key = (toolId: string, input: JsonObject, state: string): string => `${toolId}\u0000${state}\u0000${against(toolId)}\u0000${automationStudioLlmEvidenceCanonicalJson(automationStudioLlmEvidenceTimingFree(toolId, input, options.timingOf).asks)}`;
+  const normalizedAsks = (toolId: string, input: JsonObject): JsonObject =>
+    automationStudioLlmEvidenceTimingFree(toolId, automationStudioLlmEvidenceDatasetIdFree(toolId, input), options.timingOf).asks;
+  const key = (toolId: string, input: JsonObject, state: string): string => `${toolId}\u0000${state}\u0000${against(toolId)}\u0000${automationStudioLlmEvidenceCanonicalJson(normalizedAsks(toolId, input))}`;
   // The timing a call ran with, in canonical form, empty for none (header, R6).
   const timingOf = (toolId: string, input: JsonObject): string => automationStudioLlmEvidenceTimingFree(toolId, input, options.timingOf).timing ?? "";
   // A decision is keyed on the draft it was sent on, which a call key never starts with (a call's starts with its tool id, never empty).

@@ -34,7 +34,7 @@ describe("a landed act whose node moved", () => {
     expect(second.sent()).toBe(0);
   });
 
-  it("is not made again in its own attempt, after the node went and came back elsewhere under another id", async () => {
+  it("is not made again in its own attempt, after the node went and came back elsewhere, under the id it had", async () => {
     const task = kioskTask(paymentScreen());
     await task.open();
     const before = task.id('"Pay"');
@@ -43,7 +43,8 @@ describe("a landed act whose node moved", () => {
     await task.open();
     task.context.client.sendView(paymentScreen(MOVED));
     await task.open();
-    expect(task.id('"Pay"')).not.toBe(before);
+    // The node that came back is the same node, so Core names it by the id it had (t1180).
+    expect(task.id('"Pay"')).toBe(before);
     expect((await task.act("pay", { target: { handle: task.id('"Pay"') } as JsonObject, amount: 12.5 }, MONEY)).resultCode).toBe(DONE);
     expect(task.sent()).toBe(1);
   });
