@@ -6,6 +6,9 @@ The style is the FluxIQ brand: an ink ground, one amber accent, Geist and
 Geist Mono, compact and predictable, optimized for repeated operational work.
 It is not a copy of AWS Console navigation or UX patterns.
 
+Panel pages are composed from the shared [panel page kit](panel-kit.md); this page defines the tokens and
+classes underneath it.
+
 ## One Token System
 
 The web panel (`apps/web`) and every other client of the chat share one set of
