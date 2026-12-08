@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, EmptyState, ErrorState, InlineNotice, PageSection, SkeletonRows } from "../../panel-kit";
 import type { Guarded } from "../model";
 import { ActivityList } from "./ActivityList";
 import { loadActivity } from "./data";
@@ -61,28 +62,30 @@ export function ActivitySection(props: { load?: Load; now?: () => number }) {
   }, [view]);
 
   return (
-    <section className="security-section" aria-labelledby="security-activity">
-      <h2 id="security-activity">Activity</h2>
-      <label className="activity-system"><input type="checkbox" checked={showSystem} onChange={(event) => setShowSystem(event.target.checked)} /> Show system activity</label>
+    <PageSection
+      title="Activity"
+      description="What people did in this FluxIQ, newest first."
+      actions={<label className="activity-system"><input type="checkbox" checked={showSystem} onChange={(event) => setShowSystem(event.target.checked)} /> Show system activity</label>}
+    >
       <ActivityBody view={view} showSystem={showSystem} now={(props.now ?? Date.now)()} onMore={() => void loadMore()} />
-    </section>
+    </PageSection>
   );
 }
 
 function ActivityBody(props: { view: ActivityState; showSystem: boolean; now: number; onMore: () => void }) {
   const { view } = props;
-  if (view.state === "loading") return <p className="security-note" role="status">Loading activity…</p>;
-  if (view.state === "denied") return <p className="security-note" role="status">You do not have access to this.</p>;
-  if (view.state === "error") return <p className="security-note security-error" role="alert">Could not read the activity. Check that the engine is running, then reload.</p>;
+  if (view.state === "loading") return <SkeletonRows label="Loading activity" />;
+  if (view.state === "denied") return <InlineNotice tone="info" message="You do not have access to this." />;
+  if (view.state === "error") return <ErrorState title="Could not read the activity" message="Check that the engine is running, then reload." />;
   const entries = props.showSystem ? view.entries : view.entries.filter((entry) => !isSystemActivity(entry));
   const empty = entries.length === 0 && view.next === null;
   return (
     <>
-      {empty ? <p className="security-note">Nothing has been recorded yet. What people do here shows up in this list.</p> : <ActivityList entries={entries} now={props.now} />}
+      {empty ? <EmptyState title="Nothing has been recorded yet" description="What people do here shows up in this list." /> : <ActivityList entries={entries} now={props.now} />}
       {view.next !== null ? (
-        <button type="button" className="activity-more" disabled={view.more === "loading"} onClick={props.onMore}>{view.more === "loading" ? "Loading…" : "Load more"}</button>
-      ) : empty ? null : <p className="security-note">That is everything recorded.</p>}
-      {view.more === "error" ? <p className="security-note security-error" role="alert">Could not read more activity. Try again.</p> : null}
+        <Button disabled={view.more === "loading"} onClick={props.onMore}>{view.more === "loading" ? "Loading…" : "Load more"}</Button>
+      ) : empty ? null : <p className="security-muted">That is everything recorded.</p>}
+      {view.more === "error" ? <InlineNotice tone="error" message="Could not read more activity. Try again." /> : null}
     </>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
-import { Button, Field, InlineNotice, KeyValue, Modal } from "../../programs/shared-ui";
-import type { CurrentUser } from "../../programs/types";
+import { Button, Field, InlineNotice, KeyValue, Modal } from "../../panel-kit";
+import type { CurrentUser } from "../../engine-requests";
 import { AutomationPinRequirementNotice } from "../authorization";
 import type { AutomationProjectModal, AutomationStudioProject, AutomationStudioProjectCategory } from "./model";
 

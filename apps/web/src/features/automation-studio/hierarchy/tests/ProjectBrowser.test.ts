@@ -65,7 +65,8 @@ describe("AutomationProjectBrowser", () => {
       onDrop: () => undefined, onOpenProject: () => undefined, onRefresh: () => undefined,
       onRenameCategory: () => undefined, onRenameProject: () => undefined
     }));
-    expect(markup).toContain("The projects could not be loaded.");
+    expect(markup).toContain("The projects could not be loaded");
+    expect(markup).toContain("<h1");
     expect(markup.match(/Try again/gu)).toHaveLength(1);
     expect(markup).not.toContain("boom");
     expect(markup).not.toContain("Retry");

@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import { Combobox, Field, Menu, Modal, StatusBadge, StatusText } from "../../programs/shared-ui";
+import { Combobox, Field, Menu, Modal, StatusBadge, StatusText } from "../../panel-kit";
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronLeft, ChevronRight, CircleCheck, Copy, MoreHorizontal, Pencil, Plus, Power, Route, Search, Trash2, Workflow, X } from "lucide-react";
 import { flowMapFallbackLabel } from "../runtime";
 import { FLOW_MAP_CONDITION_OPERATORS, flowMapConditionOperatorLabel, flowMapConditionSummary, flowMapConditionText, targetSubflowLabel } from "./route-condition-model";

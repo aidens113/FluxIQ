@@ -17,17 +17,17 @@ export const DEFAULT_PANEL_PRESET_ID = "full";
 export const PANEL_PRESETS: Readonly<Record<string, PanelPreset>> = Object.freeze({
   full: {
     id: "full",
-    pages: ["home", "projects", "flows", "runs", "data", "chats", "security", "settings"],
-    settingsTools: ["background-tasks", "deployment-sync", "database-manager", "docs", "runtime", "compute-control", "production-runner"]
+    pages: ["home", "projects", "flows", "runs", "cloud", "data", "chats", "security", "billing", "settings"],
+    settingsTools: ["background-tasks", "deployment-sync", "database-manager", "docs", "runtime", "production-runner", "branding", "compute"]
   },
   "data-collection": {
     id: "data-collection",
-    pages: ["home", "projects", "flows", "runs", "data", "chats", "security", "settings"],
-    settingsTools: ["docs", "runtime"]
+    pages: ["home", "projects", "flows", "runs", "cloud", "data", "chats", "security", "billing", "settings"],
+    settingsTools: ["docs", "runtime", "branding", "compute"]
   },
   "task-automation": {
     id: "task-automation",
-    pages: ["home", "projects", "flows", "runs", "chats", "security", "settings"],
-    settingsTools: ["background-tasks", "production-runner", "docs", "runtime"]
+    pages: ["home", "projects", "flows", "runs", "cloud", "chats", "security", "billing", "settings"],
+    settingsTools: ["background-tasks", "production-runner", "docs", "runtime", "branding", "compute"]
   }
 });

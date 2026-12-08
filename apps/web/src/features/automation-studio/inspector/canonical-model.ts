@@ -1,5 +1,5 @@
 import type { NodeStatePhase } from "fluxiq/automation";
-import type { JsonObject } from "../../programs/program-api";
+import type { JsonObject } from "../../engine-requests";
 import type { AutomationSelection } from "../shared/selection-contracts";
 import { inspectorIdentity } from "./inspector-identity";
 import { inspectorStateNodeId } from "./panel-helpers";

@@ -104,7 +104,7 @@ describe("Settings > API keys", () => {
   it("makes a key by sending only its public half, shows the private half once with Copy and a warning, then forgets it", async () => {
     const { api, calls } = fakeApi();
     const renderer = await mount(api);
-    expect(all(renderer)).toContain("You have no API keys here yet.");
+    expect(all(renderer)).toContain("You have no API keys here yet");
     await press(renderer, "Make a key");
     expect(calls).toContainEqual(["register", PUBLIC]);
     expect(JSON.stringify(calls)).not.toContain(SECRET);

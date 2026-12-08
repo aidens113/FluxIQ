@@ -3,14 +3,14 @@
 import { KeyRound, MoreHorizontal, QrCode, Search, UserPlus, UserRound } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import type { IdentityAccessListedUser, IdentityAccessSnapshotResponse, User } from "fluxiq/identity-access";
-import { useProgramApi, type ApiResponse, type JsonObject } from "../../programs/program-api";
-import { DataTable, EmptyState, Field, KeyValue, LoadingState, Menu, Modal, Panel, Segmented, StatusBadge, StatusText, VisualAlert, type AlertTone } from "../../programs/shared-ui";
-import type { CurrentUser } from "../../programs/types";
-import { OperationBusyBoundary, useOperationLock } from "../../programs/use-operation-lock";
-import { reconcileVisibleSelection } from "../../programs/selection";
-import { digits, formatTime } from "../../programs/format";
+import { useProgramApi, type ApiResponse, type JsonObject } from "../../engine-requests";
+import { DataTable, EmptyState, Field, KeyValue, LoadingState, Menu, Modal, Panel, Segmented, StatusBadge, StatusText, VisualAlert, type AlertTone } from "../../panel-kit";
+import type { CurrentUser } from "../../engine-requests";
+import { OperationBusyBoundary, useOperationLock } from "../../panel-kit";
+import { reconcileVisibleSelection } from "../../panel-kit";
+import { digits, formatTime } from "../../panel-kit";
 import { emptyCredentialEdit } from "./emptyCredentialEdit";
-import { ClipboardButton } from "../../programs/components";
+import { ClipboardButton } from "../../panel-kit";
 import { ManagedUnderAccess } from "./ManagedUnderAccess";
 
 type IdentityView = "Users" | "Roles" | "Authentication Policy";

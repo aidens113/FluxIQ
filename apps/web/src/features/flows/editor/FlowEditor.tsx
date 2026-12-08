@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useProgramTransport } from "../../automation-studio/data/use-program-transport";
+import { ErrorState, LinkButton, PageLayout, RunInCloudLink, dataHref } from "../../panel-kit";
 import { loadFlowFacts } from "../data";
 import { appendPoint, graphEditorHref, mayWords, statusLine, stepViews } from "../model";
 import { useLoaded } from "../use-loaded";
@@ -82,16 +82,22 @@ export function FlowEditor(props: { projectId: string; flowId: string }) {
   const runWhole = () => (answer?.outline.interface.needs.length ? run.ask() : void run.start({}));
 
   return (
+    <PageLayout
+      title={name}
+      back={{ href: "/flows", label: "All Flows" }}
+      {...(known ? { description: known.whatItDoes ?? "No description yet. Ask FluxIQ to write one." } : {})}
+      actions={(
+        <>
+          <RunControl run={run.run} needs={answer?.outline.interface.needs ?? []} ask={run.ask} cancel={run.cancel} start={(inputs) => void run.start(inputs)} stop={() => void run.stop()} takeControl={() => void run.takeControl()} returnControl={() => void run.returnControl()} carriedOn={(runId) => void run.follow(runId)} flowId={flow.flowId} person={run.person} />
+          <div className="flows-title-links">
+            <RunInCloudLink projectId={flow.projectId} flowId={flow.flowId} />
+            <LinkButton href={dataHref({ projectId: flow.projectId, flowId: flow.flowId })}>Data</LinkButton>
+          </div>
+        </>
+      )}
+    >
     <div className="flows flows-editor">
-      <nav className="flows-crumbs" aria-label="Breadcrumb">
-        <Link href="/flows">Flows</Link> <span aria-hidden="true">›</span> <span aria-current="page">{name}</span>
-      </nav>
-      <div className="flows-title">
-        <h1>{name}</h1>
-        <RunControl run={run.run} needs={answer?.outline.interface.needs ?? []} ask={run.ask} cancel={run.cancel} start={(inputs) => void run.start(inputs)} stop={() => void run.stop()} takeControl={() => void run.takeControl()} returnControl={() => void run.returnControl()} carriedOn={(runId) => void run.follow(runId)} flowId={flow.flowId} person={run.person} />
-      </div>
-      {facts.state === "error" ? <p className="flows-note flows-error" role="alert">This Flow’s details could not be loaded: {facts.message} <button type="button" onClick={facts.reload}>Try again</button></p> : null}
-      <p className="flows-what"><strong>What it does:</strong> {known ? known.whatItDoes ?? "No description yet. Ask FluxIQ to write one." : "…"}</p>
+      {facts.state === "error" ? <ErrorState title="This Flow’s details could not be loaded" message={facts.message} onRetry={facts.reload} /> : null}
       <p className="flows-status" data-tone={status?.tone ?? "neutral"} role="status">
         <span>{status ? status.text : known && !known.runsRead ? `How it last ran could not be read${answer ? ` · version ${answer.revision}` : ""}` : "…"}</span>
         <button type="button" className="flows-tool" aria-expanded={historyOpen} disabled={!answer} onClick={() => setHistoryOpen((was) => !was)}>History</button>
@@ -139,6 +145,7 @@ export function FlowEditor(props: { projectId: string; flowId: string }) {
         <p><a href={graphEditorHref(flow.projectId, flow.flowId)}>Open this Flow in the graph editor</a></p>
       </details>
     </div>
+    </PageLayout>
   );
 }
 

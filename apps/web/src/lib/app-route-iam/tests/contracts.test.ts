@@ -13,7 +13,7 @@ const UNAUTHENTICATED = ["auth", "discovery"];
 // Self-forget only reduces credential authority; it does not require a live content/IAM session.
 // The payment provider's webhook proves itself by the provider's signature over the raw body.
 const PUBLIC_PROOF_ROUTES = new Set(["POST /api/keys/session", "POST /api/connect/token", "POST /api/connect/revoke", "POST /api/client-gateway/forget-pairing", "POST /api/platform/v1/commerce/webhook"]);
-const PERMISSIONS = new Set(["programs.read", "programs.write", "flows.write", "runtime.control", "compute.control", "identity.manage", "data.manage", "secrets.manage", "none"]);
+const PERMISSIONS = new Set(["programs.read", "programs.write", "flows.write", "runtime.control", "identity.manage", "data.manage", "secrets.manage", "none"]);
 
 function routeFiles(directory: string, found: string[] = []): string[] {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {

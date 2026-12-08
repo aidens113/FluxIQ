@@ -70,6 +70,14 @@ describe("IAM action catalog entries", () => {
     expect(iamActionCatalogEntrySchema.safeParse(withoutSources).success).toBe(false);
   });
 
+  it("accepts a declared action, alone or with a later route, and an environments resource type", () => {
+    const declared: IamActionCatalogEntry = { action: "environments:View", accessLevel: "Read", resourceTypes: ["environment"], sources: [{ kind: "declared" }], destructive: false, description: "Watch a cloud browser." };
+    expect(iamActionCatalogEntrySchema.parse(declared)).toEqual(declared);
+    const merged = { ...declared, sources: [{ kind: "declared" as const }, { kind: "route" as const, method: "GET" as const, path: "/api/platform/v1/environments/[environmentId]/viewer" }] };
+    expect(iamActionCatalogEntrySchema.parse(merged)).toEqual(merged);
+    expect(iamActionCatalogEntrySchema.safeParse({ ...declared, sources: [{ kind: "declared", extra: 1 }] }).success).toBe(false);
+  });
+
   it("refuses a catalog that names an action twice", () => {
     expect(iamActionCatalogSchema.safeParse([createProject, readFlow, routeEntry]).success).toBe(true);
     expect(iamActionCatalogSchema.safeParse([createProject, createProject]).success).toBe(false);

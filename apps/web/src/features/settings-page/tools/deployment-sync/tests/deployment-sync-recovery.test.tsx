@@ -6,8 +6,8 @@ import { DeploymentSyncLive } from "../DeploymentSyncLive";
 
 const context = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn() } }));
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-vi.mock("../../../../programs/program-api", () => ({ useProgramApi: () => context.api }));
-vi.mock("../../../../programs/components/overlays/Modal", () => ({ Modal: ({ children, title, onClose }: { children: React.ReactNode; title: string; onClose(): void }) => <div data-modal={title}><button onClick={onClose}>Dismiss</button>{children}</div> }));
+vi.mock("../../../../engine-requests/api", () => ({ useProgramApi: () => context.api }));
+vi.mock("../../../../panel-kit/overlays/Modal", () => ({ Modal: ({ children, title, onClose }: { children: React.ReactNode; title: string; onClose(): void }) => <div data-modal={title}><button onClick={onClose}>Dismiss</button>{children}</div> }));
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: unknown) => void;

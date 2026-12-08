@@ -16,7 +16,6 @@ describe("global programs", () => {
       "secret-keys",
       "database-manager",
       "background-tasks",
-      "compute-control",
       "deployment-sync",
       "runtime",
       "docs",

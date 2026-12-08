@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Modal } from "../../../programs/shared-ui";
+import { Modal } from "../../../panel-kit";
 import { identityCall, type IdentityPost } from "../identity-call";
 
 type Enrolment = { secret: string; qrSvg: string };

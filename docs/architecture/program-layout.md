@@ -86,7 +86,6 @@ selection, Escape dismissal, backdrop dismissal, and narrow-viewport scrolling.
 - `secret-keys`
 - `database-manager`
 - `background-tasks`
-- `compute-control`
 - `deployment-sync`
 - `docs`
 - `production-runner`

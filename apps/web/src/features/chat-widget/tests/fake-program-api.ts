@@ -1,7 +1,7 @@
 // Test support: a `ProgramCommandTransport` that records every request and
 // answers from a table of endpoints, the way the web route would.
 
-import type { ApiResponse, JsonObject } from "../../programs/program-api";
+import type { ApiResponse, JsonObject } from "../../engine-requests";
 import type { ProgramCommandTransport } from "../../automation-studio/data/program-transport";
 
 export type RecordedCall = { method: "get" | "post"; endpoint: string; payload: JsonObject | undefined };

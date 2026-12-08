@@ -519,7 +519,7 @@ describe("FluxIQ hosted runtime wiring", () => {
   // Every profile persists its route decisions (a change and every refusal, never an allowed read) in the
   // platform's audit, and defers an account holder's role and sign-in to provisioning. Real instances, a real
   // platform audit under the temporary root; every value is a dummy.
-  const ADMIN = { sessionId: "session-admin-dummy", userId: "admin.dummy", roleId: "admin", permissions: ["programs.read", "programs.write", "flows.write", "runtime.control", "compute.control", "identity.manage", "data.manage", "secrets.manage"] as const, channel: "panel" as const };
+  const ADMIN = { sessionId: "session-admin-dummy", userId: "admin.dummy", roleId: "admin", permissions: ["programs.read", "programs.write", "flows.write", "runtime.control", "identity.manage", "data.manage", "secrets.manage"] as const, channel: "panel" as const };
   const VIEWER = { sessionId: "session-viewer-dummy", userId: "viewer.dummy", roleId: "viewer", permissions: ["programs.read"] as const, channel: "panel" as const };
   const NOBODY = { sessionId: "session-nobody-dummy", userId: "nobody.dummy", roleId: "nobody", permissions: [] as const, channel: "panel" as const };
   type Caller = typeof ADMIN | typeof VIEWER | typeof NOBODY;

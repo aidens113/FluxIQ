@@ -27,7 +27,8 @@ describe("Phase 10F ownership architecture", () => {
     const imports = productionFiles("shared").flatMap((path) =>
       [...readFileSync(path, "utf8").matchAll(/from\s+["']([^"']+)["']/gu)].map((match) => match[1])
     );
-    expect(imports.filter((specifier) => specifier?.startsWith("../") && !specifier.includes("/programs/"))).toEqual([]);
+    // Outside the studio, only the generic panel kit and the engine request transport, never another feature's data.
+    expect(imports.filter((specifier) => specifier?.startsWith("../") && !/^\.\.\/\.\.\/(?:panel-kit|engine-requests)(?:\/|$)/u.test(specifier))).toEqual([]);
   });
 
   it("isolates transports and legacy compatibility from canonical views", () => {

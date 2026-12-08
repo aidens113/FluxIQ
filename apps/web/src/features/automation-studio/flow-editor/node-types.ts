@@ -1,6 +1,6 @@
 import type { AutomationNodeParameter, AutomationNodePort } from "fluxiq/automation/nodes";
 import type { Node } from "@xyflow/react";
-import type { JsonObject } from "../../programs/program-api";
+import type { JsonObject } from "../../engine-requests";
 
 export type AutomationEditorNodeSpec = {
   id: string;

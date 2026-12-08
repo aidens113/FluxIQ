@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "../../panel-kit";
 import type { ChangeResult } from "../data";
 
 type Phase = "idle" | "asking" | "working";
@@ -33,7 +34,7 @@ export function ConfirmButton(props: { label: string; question: string; confirmL
   if (phase === "idle") {
     return (
       <span className="security-action">
-        <button type="button" className="button" onClick={ask}>{props.label}</button>
+        <Button onClick={ask}>{props.label}</Button>
         {problem ? <span className="security-error" role="alert">{problem}</span> : null}
       </span>
     );
@@ -41,8 +42,8 @@ export function ConfirmButton(props: { label: string; question: string; confirmL
   return (
     <span className="security-action" role="group" aria-label={props.question}>
       <span>{props.question}</span>
-      <button type="button" className="button danger" disabled={phase === "working"} onClick={() => void confirm()}>{props.confirmLabel}</button>
-      <button type="button" className="button" disabled={phase === "working"} onClick={() => setPhase("idle")}>Cancel</button>
+      <Button variant="danger" disabled={phase === "working"} onClick={() => void confirm()}>{props.confirmLabel}</Button>
+      <Button disabled={phase === "working"} onClick={() => setPhase("idle")}>Cancel</Button>
     </span>
   );
 }

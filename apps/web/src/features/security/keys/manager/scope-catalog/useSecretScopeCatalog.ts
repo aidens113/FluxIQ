@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { useProgramApi } from "../../../../programs/program-api";
+import type { useProgramApi } from "../../../../engine-requests";
 type Option = { id: string; label: string };
 type Options = { api: ReturnType<typeof useProgramApi>; active: boolean; epoch: string; isOwner(): boolean };
 const empty = { domains: [] as Option[], projects: [] as Option[], flows: [] as Option[], projectId: "", loading: false, error: "", catalogError: "", projectError: "" };

@@ -397,6 +397,7 @@ Server-only settings live under `server.*` in `fluxiq.settings.json`, are settab
 - **Workspaces:** `server.workspaces.primaryId`, `idleMs`, `cacheMax`.
 - **Email delivery:** `server.email.sender`, `from`, `apiKeyFile`, `smtpUsername`, `smtpPasswordFile`, `smtpCaFile`.
 - **Provisioning listener:** `server.provisioning.tokenFile`, `listen`, `allowedCidrs`.
+- **Panel (also settable by the workspace):** `panel.preset` (`full`, `data-collection` or `task-automation`), `panel.brand.name`, `panel.brand.logo` (an https address or a path on the panel's own origin) and `panel.brand.accent` (a six-digit hex colour that reads clearly on white). They are access settings set at `default`, `server` and `workspace` only: they change what the panel shows, never how a run behaves.
 - **Hosted environments:** `server.environments.driver`, `clientDomain`, `docker.{project,image,network}`, `runner.{authorityFile,resolveTo,memory,cpus,pids,stopSeconds}`.
 
 For every key's exact type, default and bounds, see `packages/fluxiq/schemas/fluxiq.settings.schema.json`.

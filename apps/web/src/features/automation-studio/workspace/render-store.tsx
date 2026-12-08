@@ -3,7 +3,7 @@
 import { memo, useSyncExternalStore, type ReactNode } from "react";
 import type { AutomationWorkspacePrefs } from "./layout/contracts";
 import { createScopedExternalStore, type ScopedExternalStore } from "../stores/external-store";
-import { useUiRenderMetric } from "../../programs/ui-performance";
+import { useUiRenderMetric } from "../../engine-requests/performance";
 
 type AutomationWorkspaceRenderState = {
   prefs: AutomationWorkspacePrefs;

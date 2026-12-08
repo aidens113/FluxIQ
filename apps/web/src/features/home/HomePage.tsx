@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo } from "react";
 import { useProgramTransport } from "../automation-studio/data/use-program-transport";
+import { PageLayout } from "../panel-kit";
 import { PublishPanelPage, useEngineReading, usePanelContext, type EngineStatus } from "../panel-shell";
 import { useGatewayChanges } from "../client-gateway-changes";
 import { pendingPairings } from "../settings-page/connect";
@@ -35,9 +36,8 @@ export function HomePage() {
   const revoked = useMemo(() => readRevokedAccess(gateway.snapshot?.trustedClients), [gateway.snapshot]);
   const waiting = pendingPairings(gateway.snapshot?.pairings, now).length;
   return (
-    <div className="home">
+    <PageLayout title="Home" description="How your engine is, what is connected, what needs you, and your latest runs.">
       <PublishPanelPage page="home" />
-      <h1>Home</h1>
       <HomeAiKey />
       <div className="home-grid">
         <HomeEngine engine={engine} />
@@ -46,6 +46,6 @@ export function HomePage() {
         <HomeNeedsYou threads={threads} runs={runs} />
       </div>
       <HomeRecentRuns runs={runs} now={now} />
-    </div>
+    </PageLayout>
   );
 }

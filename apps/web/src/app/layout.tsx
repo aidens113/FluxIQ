@@ -5,7 +5,7 @@ import "@fluxiq/ui-components/styles/tokens.css";
 import "./globals.css";
 import "./styles/product-branding.css";
 import { GlobalClientGatewayPairing } from "./GlobalClientGatewayPairing";
-import { GlobalAlertViewport } from "../features/programs/shared-ui";
+import { GlobalAlertViewport } from "../features/panel-kit";
 import { currentFluxIQUser } from "../lib/auth";
 import { SessionReauthentication } from "./session-reauthentication";
 import { currentPanelBranding } from "./product/server";

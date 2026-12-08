@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AuthorizationDialog, type AuthorizationCredentials } from "../../programs/shared-ui";
+import { AuthorizationDialog, type AuthorizationCredentials } from "../../panel-kit";
 import { RunDatasetTable } from "./RunDatasetTable";
 import { RUN_DATASET_PAGE_SIZE } from "./dataset-queries";
 import type { RunDatasetCommands } from "./dataset-commands";

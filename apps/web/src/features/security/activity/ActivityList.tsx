@@ -1,3 +1,4 @@
+import { StatusChip } from "../../panel-kit";
 import { agoText } from "../../home/model";
 import { activitySentence, resourceWords, type ActivityEntry } from "./model";
 
@@ -21,7 +22,7 @@ export function ActivityList(props: { entries: readonly ActivityEntry[]; now: nu
           <li key={`${entry.at}-${index}`} className="security-row activity-row">
             <span className="activity-line">
               <span className="security-title">{activitySentence(entry)}</span>
-              {entry.outcome === "denied" ? <span className="activity-outcome activity-denied">Not allowed</span> : null}
+              {entry.outcome === "denied" ? <StatusChip tone="danger" label="Not allowed" /> : null}
             </span>
             <span className="security-muted">
               {also.length > 0 ? `${also.join(", ")} · ` : ""}

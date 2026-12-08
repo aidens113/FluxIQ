@@ -1,3 +1,4 @@
+import { EmptyState } from "../../panel-kit";
 import { agoText } from "../../home/model";
 import { ConfirmButton } from "../confirm";
 import type { ChangeResult } from "../data";
@@ -23,7 +24,7 @@ export function PairedClientsList(props: { rows: PairedClientRow[]; now: number;
   const removed = props.rows.filter((row) => row.status === "revoked");
   return (
     <>
-      {connected.length === 0 ? <p className="security-note">No browsers or apps are connected yet.</p> : (
+      {connected.length === 0 ? <EmptyState title="No browsers or apps are connected yet" description="A browser or app shows up here once you connect it." /> : (
         <ul className="security-list" aria-label="Connected browsers and apps">
           {connected.map((row) => (
             <li key={row.trustedClientId} className="security-row">

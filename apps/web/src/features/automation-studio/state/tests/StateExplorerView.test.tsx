@@ -14,7 +14,7 @@ describe("State Explorer orchestration", () => {
     expect(source).toContain('aria-expanded="true"');
     expect(source).toContain("aria-controls={regionId}");
     expect(source).toContain("ClipboardButton");
-    const clipboard = readFileSync(new URL("../../../programs/components/controls/ClipboardButton.tsx", import.meta.url), "utf8");
+    const clipboard = readFileSync(new URL("../../../panel-kit/controls/ClipboardButton.tsx", import.meta.url), "utf8");
     expect(clipboard).toContain('role="status"');
   });
 

@@ -2,7 +2,7 @@ import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { useDocumentationWorkspace } from "../useDocumentationWorkspace";
-import type { useProgramApi } from "../../../../../programs/program-api";
+import type { useProgramApi } from "../../../../../engine-requests";
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 type Workspace = ReturnType<typeof useDocumentationWorkspace>;
 let current!: Workspace, view: ReactTestRenderer, owner = true;

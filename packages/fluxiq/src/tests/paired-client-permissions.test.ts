@@ -12,7 +12,7 @@ import { PAIRED_CLIENT_PERMISSIONS } from "../programs/_shared/paired-client/ind
 import { pairedClientActor } from "../server/program-route/index.ts";
 
 /** Every permission a role can hold, the ones no paired actor may carry first. */
-const EVERY_PERMISSION = ["secrets.manage", "identity.manage", "data.manage", "compute.control", "programs.read", "programs.write", "flows.write", "runtime.control"];
+const EVERY_PERMISSION = ["secrets.manage", "identity.manage", "data.manage", "programs.read", "programs.write", "flows.write", "runtime.control"];
 const directory = { users: [{ id: "owner", roleId: "admin", enabled: true }], roles: [{ id: "admin", permissions: EVERY_PERMISSION }] };
 
 /** The actor the key-access authority builds for a trusted client of `owner`, as IAM is asked to decide it. */

@@ -7,12 +7,12 @@ describe("predefined IAM policies", () => {
   it("names every policy of the plan's table once, in the policy-name grammar", () => {
     const names = IAM_PREDEFINED_POLICIES.map((policy) => policy.name);
     expect(new Set(names).size).toBe(names.length);
-    expect(names).toHaveLength(7);
+    expect(names).toHaveLength(8);
     for (const name of names) expect(IAM_POLICY_NAME_PATTERN.test(name)).toBe(true);
   });
 
   it("lets provisioning attach only the user-level policies", () => {
-    for (const name of ["FluxIQOwnerFullAccess", "FluxIQAdministratorAccess", "FluxIQReadOnlyAccess", "FluxIQUserAccess"]) expect(isProvisionablePolicyName(name)).toBe(true);
+    for (const name of ["FluxIQOwnerFullAccess", "FluxIQAdministratorAccess", "FluxIQReadOnlyAccess", "FluxIQUserAccess", "BillingAdmin"]) expect(isProvisionablePolicyName(name)).toBe(true);
     for (const name of ["FluxIQBrowserSession", "FluxIQProvisioner", "FluxIQServiceGuardrail", "CustomPolicy"]) expect(isProvisionablePolicyName(name)).toBe(false);
   });
 

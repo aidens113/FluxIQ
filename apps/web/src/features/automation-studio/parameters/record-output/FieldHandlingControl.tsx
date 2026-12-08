@@ -3,7 +3,7 @@ import {
   AUTOMATION_STUDIO_RECORD_FIELD_HANDLINGS,
   type AutomationStudioRecordFieldHandling
 } from "fluxiq/automation/nodes";
-import { Tooltip } from "../../../programs/shared-ui";
+import { Tooltip } from "../../../panel-kit";
 
 const HANDLING_LABELS: Readonly<Record<AutomationStudioRecordFieldHandling, string>> = {
   include: "Include",

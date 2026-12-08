@@ -33,7 +33,6 @@ import type { Environment, EnvironmentView } from "@fluxiq/contracts/environment
 import { automationStudioTaskAttemptsInFlight } from "../../framework/automation-service/service/answer-first/attempt-in-flight/index.ts";
 import { AutomationStudioPersonHumanness } from "../../framework/automation-service/service/person-humanness/index.ts";
 import { BackgroundTasksService, registerBackgroundTasksApi } from "../background-tasks/index.ts";
-import { ComputeControlService, registerComputeControlApi } from "../compute-control/index.ts";
 import { DatabaseManagerService, registerDatabaseManagerApi, SQLiteRepository } from "../database-manager/index.ts";
 import { DeploymentSyncService, registerDeploymentSyncApi } from "../deployment-sync/index.ts";
 import { DocsService, registerDocsApi } from "../docs/index.ts";
@@ -56,7 +55,6 @@ export type GlobalProgramRuntime = {
   clientGateway: ClientGatewayService;
   automationStudioClientGateway: AutomationStudioClientGatewayBridge;
   backgroundTasks: BackgroundTasksService;
-  computeControl: ComputeControlService;
   databaseManager: DatabaseManagerService;
   deploymentSync: DeploymentSyncService;
   docs: DocsService;
@@ -190,8 +188,8 @@ export type GlobalProgramRuntimeOptions = {
    */
   heldKeys?: HeldKeys | undefined;
   /**
-   * How the registry decides. `profile` defaults to the one `FLUXIQ_PROFILE`
-   * resolves (`local` when unset), so a local or self-hosted install decides
+   * How the registry decides. `profile` defaults to the server's
+   * `server.profile` setting (`local` when unset), so a local or self-hosted install decides
    * as it always has; `service` decides by the policies `source` attaches and
    * records each decision in `audit`.
    */
@@ -293,7 +291,6 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
   const backgroundTasksRepository = paths ? new SQLiteRepository({ rootDir: paths.databases, kind: "background.tasks", layoutVersion: storageLayoutVersion }) : undefined;
   const identityUsersRepository = paths ? new SQLiteRepository({ rootDir: paths.databases, kind: "identity.users", layoutVersion: storageLayoutVersion }) : undefined;
   const backgroundTasks = new BackgroundTasksService(backgroundTasksRepository ? { repository: backgroundTasksRepository } : {});
-  const computeControl = new ComputeControlService(storageOptions);
   const databaseManager = new DatabaseManagerService(storageOptions);
   const deploymentSync = new DeploymentSyncService(undefined, paths ? { ...storageOptions, rootDir: paths.root } : storageOptions);
   const docsRootDir = paths ? path.join(paths.root, "docs") : undefined;
@@ -418,7 +415,7 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
   // A run whose request carried no starting humanness starts from the person's own stored value (W2, t898).
   AutomationStudioPersonHumanness.bind(automationStudio, (userId) => identityAccess.preferences.startingHumanness(userId));
   // The server's own layer (its settings file), and the panel's workspace and project layers, kept beside the workspace's other records.
-  const offlinePanel = new AutomationStudioOfflineSettingsPanelStore({ repository: paths ? new SQLiteRepository({ rootDir: paths.databases, kind: AutomationStudioOfflineSettingsPanelStore.kind, layoutVersion: storageLayoutVersion }) : undefined });
+  const offlinePanel = new AutomationStudioOfflineSettingsPanelStore({ repository: paths ? new SQLiteRepository({ rootDir: paths.databases, kind: AutomationStudioOfflineSettingsPanelStore.kind, layoutVersion: storageLayoutVersion }) : undefined, registry: SERVER_FILE_REGISTRY });
   SettingsBinding.bind(automationStudio, { server: options.serverSettings, panel: offlinePanel });
   if (options.serverSettings) bindAutomationStudioServerSettings(options.serverSettings);
   const offlineSettings: GlobalProgramOfflineSettings = {
@@ -477,7 +474,6 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
       .registerRepository(SecretKeysService.storeKind, secretKeysRepository!)
       .registerRepository(SecretKeysService.credentialUnlockStoreKind, credentialUnlockRepository!)
       .registerRepository("background.tasks", backgroundTasksRepository!)
-      .registerRepository("compute.nodes", new SQLiteRepository({ rootDir: paths.databases, kind: "compute.nodes", layoutVersion: storageLayoutVersion }))
       .registerRepository("deployment.targets", new SQLiteRepository({ rootDir: paths.databases, kind: "deployment.targets", layoutVersion: storageLayoutVersion }))
       .registerRepository("production.targets", new SQLiteRepository({ rootDir: paths.databases, kind: "production.targets", layoutVersion: storageLayoutVersion }));
 
@@ -535,7 +531,6 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
       .bindSettings({ allowanceUsd: () => secretKeys.modelKeys.assistantAllowance(), setAllowanceUsd: (usd) => secretKeys.modelKeys.setAssistantAllowance(usd) });
   }
   registerBackgroundTasksApi(api, backgroundTasks);
-  registerComputeControlApi(api, computeControl);
   registerDatabaseManagerApi(api, databaseManager, identityAccess);
   registerDeploymentSyncApi(api, deploymentSync);
   registerDocsApi(api, docs);
@@ -592,7 +587,6 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     clientGateway,
     automationStudioClientGateway,
     backgroundTasks,
-    computeControl,
     databaseManager,
     deploymentSync,
     docs,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { Button, InlineNotice, PageSection, SkeletonRows } from "../../panel-kit";
 import { createPanelEngineSettingsApi } from "./engine-settings-api";
 import { SettingRow } from "./SettingRow";
 import type { EngineSettingsApi, EngineSettingsRead, EngineSettingsScope } from "./types";
@@ -63,12 +64,11 @@ export function EngineSettingsSection(props: {
   const serverItems = state.status === "ready" ? state.settings.items.filter((item) => item.kind === "server") : [];
 
   return (
-    <section aria-labelledby="settings-engine" className="engine-settings">
-      <h2 id="settings-engine">Engine settings</h2>
-      <p>Effective values resolve from Core&apos;s defaults, the server&apos;s settings file, this workspace, and this project.</p>
-      {state.status === "loading" ? <p role="status">Loading engine settings…</p> : null}
-      {state.status === "unavailable" ? <p role="status">{state.error}</p> : null}
-      {problem ? <p role="alert" className="settings-problem">{problem}</p> : null}
+    <PageSection title="Engine settings" description="Effective values resolve from Core's defaults, the server's settings file, this workspace, and this project.">
+     <div className="engine-settings">
+      {state.status === "loading" ? <SkeletonRows label="Loading engine settings" /> : null}
+      {state.status === "unavailable" ? <InlineNotice tone="warning" message={state.error} /> : null}
+      {problem ? <InlineNotice tone="error" message={problem} /> : null}
       {state.status === "ready" ? (
         <>
           {state.settings.serverFile ? (
@@ -78,22 +78,12 @@ export function EngineSettingsSection(props: {
           ) : null}
           {projectId !== undefined ? (
             <div className="engine-settings-scopes" role="group" aria-label="Settings scope">
-              <button
-                type="button"
-                className="button"
-                aria-pressed={effectiveLayer === "workspace"}
-                onClick={() => setActiveLayer("workspace")}
-              >
+              <Button aria-pressed={effectiveLayer === "workspace"} onClick={() => setActiveLayer("workspace")}>
                 This workspace
-              </button>
-              <button
-                type="button"
-                className="button"
-                aria-pressed={effectiveLayer === "project"}
-                onClick={() => setActiveLayer("project")}
-              >
+              </Button>
+              <Button aria-pressed={effectiveLayer === "project"} onClick={() => setActiveLayer("project")}>
                 {props.projectName ? `Project: ${props.projectName}` : "This project"}
-              </button>
+              </Button>
             </div>
           ) : null}
 
@@ -132,6 +122,7 @@ export function EngineSettingsSection(props: {
           ) : null}
         </>
       ) : null}
-    </section>
+     </div>
+    </PageSection>
   );
 }

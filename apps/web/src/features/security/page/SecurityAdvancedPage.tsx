@@ -1,7 +1,7 @@
 "use client";
 
-import type { CurrentUser } from "../../programs/types";
-import { TechnicalDetails } from "../../programs/technical-details";
+import type { CurrentUser } from "../../engine-requests";
+import { TechnicalDetails } from "../../panel-kit";
 import { IdentityAccessLive } from "../sign-in";
 import { SecuritySubPage } from "./SecuritySubPage";
 

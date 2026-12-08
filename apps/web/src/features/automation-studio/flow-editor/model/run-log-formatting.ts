@@ -1,4 +1,4 @@
-import type { JsonObject } from "../../../programs/program-api";
+import type { JsonObject } from "../../../engine-requests";
 
 export function formatDbCell(value: unknown): string {
   if (value === null) return "null";

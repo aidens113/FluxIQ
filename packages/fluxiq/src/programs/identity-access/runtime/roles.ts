@@ -7,7 +7,6 @@ export const adminRole: Role = {
     "programs.write",
     "flows.write",
     "runtime.control",
-    "compute.control",
     "identity.manage",
     "data.manage",
     "secrets.manage"

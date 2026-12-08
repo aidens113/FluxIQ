@@ -1,7 +1,7 @@
 "use client";
 
 import { QrCode, Radio, RefreshCcw, Zap } from "lucide-react";
-import { AuthorizationDialog, Field, KeyValue, StatusBadge, StatusText, VisualAlert } from "../../programs/shared-ui";
+import { AuthorizationDialog, Field, KeyValue, StatusBadge, StatusText, VisualAlert } from "../../panel-kit";
 import { clientAuthorizationCopy } from "./client-model";
 import { formatClientTime } from "./client-format";
 import { useClientGatewayController } from "./useClientGatewayController";

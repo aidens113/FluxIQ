@@ -3,12 +3,12 @@
 import { ChevronLeft, ChevronRight, Pause, Play, RefreshCcw, Search } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BackgroundTaskDefinition, BackgroundTaskRun, BackgroundTasksSnapshotResponse } from "fluxiq/background-tasks";
-import { useProgramApi } from "../../../programs/program-api";
+import { useProgramApi } from "../../../engine-requests";
 import { validateBackgroundSnapshot, validateBackgroundRunPage, validateBackgroundRun } from "../operational/payloads";
-import { EmptyState, KeyValue, LoadingState, StatusBadge, StatusText, SummaryStrip, VisualAlert } from "../../../programs/shared-ui";
+import { EmptyState, KeyValue, LoadingState, StatusBadge, StatusText, SummaryStrip, VisualAlert } from "../../../panel-kit";
 import { formatCountdown, formatDuration, scheduleProgress } from "./schedule";
-import { formatTime, shortJson } from "../../../programs/format";
-import { reconcileVisibleSelection } from "../../../programs/selection";
+import { formatTime, shortJson } from "../../../panel-kit";
+import { reconcileVisibleSelection } from "../../../panel-kit";
 import { OperationalFreshness, useOperationalSnapshot } from "../operational/refresh";
 
 type RunPage = { task?: BackgroundTaskDefinition; runs: BackgroundTaskRun[]; total: number; limit: number; offset: number };

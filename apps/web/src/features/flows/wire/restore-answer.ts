@@ -1,4 +1,4 @@
-import type { ApiResponse } from "../../programs/program-api";
+import type { ApiResponse } from "../../engine-requests";
 import { asRecord, numberOf, textOf } from "../../home/model";
 
 export type RestoreAnswer = { kind: "restored"; revision: number } | { kind: "conflict" } | { kind: "refused"; reason: string };

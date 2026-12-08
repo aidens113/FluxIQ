@@ -4,7 +4,7 @@ import { mayChooseWorkspaceKeys } from "../may-choose-workspace-keys";
 // The roles' permissions as identity access defines them: hosted Owners and
 // Administrators, and the local owner, are `admin`; every other hosted member
 // and a local viewer are `viewer`.
-const ADMIN = ["programs.read", "programs.write", "flows.write", "runtime.control", "compute.control", "identity.manage", "data.manage", "secrets.manage"];
+const ADMIN = ["programs.read", "programs.write", "flows.write", "runtime.control", "identity.manage", "data.manage", "secrets.manage"];
 const VIEWER = ["programs.read"];
 
 describe("who may change the workspace's default key and the assistant's key", () => {

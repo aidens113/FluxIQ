@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DeploymentGitVersion, DeploymentSyncRun, DeploymentSyncSnapshotResponse } from "fluxiq/deployment-sync";
-import { useProgramApi, type ApiResponse } from "../../../programs/program-api";
-import { AuthorizationDialog, DataTable, EmptyState, Field, KeyValue, LoadingState, Panel, Segmented, StatusText, SummaryStrip, VisualAlert } from "../../../programs/shared-ui";
-import type { AuthorizationCredentials } from "../../../programs/shared-ui";
-import { formatTime, yesNo } from "../../../programs/format";
+import { useProgramApi, type ApiResponse } from "../../../engine-requests";
+import { AuthorizationDialog, DataTable, EmptyState, Field, KeyValue, LoadingState, Panel, Segmented, StatusText, SummaryStrip, VisualAlert } from "../../../panel-kit";
+import type { AuthorizationCredentials } from "../../../panel-kit";
+import { formatTime, yesNo } from "../../../panel-kit";
 
 const NO_CREDENTIALS: AuthorizationCredentials = { password: "", pin: "", totp: "" };
 

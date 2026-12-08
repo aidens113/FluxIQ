@@ -1,6 +1,6 @@
 {
   "name": "fluxiq",
-  "version": "0.89.10",
+  "version": "0.91.0",
   "description": "Domain-neutral FluxIQ framework runtime for Node.js.",
   "license": "SEE LICENSE IN LICENSE.md",
   "type": "module",
@@ -98,14 +98,6 @@
     "./components/automation/action-effect": {
       "types": "./dist/components/automation/action-effect/index.d.ts",
       "import": "./dist/components/automation/action-effect/index.js"
-    },
-    "./compute": {
-      "types": "./dist/programs/compute-control/index.d.ts",
-      "import": "./dist/programs/compute-control/index.js"
-    },
-    "./compute-control": {
-      "types": "./dist/programs/compute-control/index.d.ts",
-      "import": "./dist/programs/compute-control/index.js"
     },
     "./core": {
       "types": "./dist/core/index.d.ts",
@@ -218,6 +210,10 @@
     "./settings": {
       "types": "./dist/settings.d.ts",
       "import": "./dist/settings.js"
+    },
+    "./settings-file": {
+      "types": "./dist/settings-file.d.ts",
+      "import": "./dist/settings-file.js"
     },
     "./ui": {
       "types": "./dist/ui/index.d.ts",
