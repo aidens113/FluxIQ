@@ -117,9 +117,12 @@ describe("a check only a person can clear", () => {
     expect(answer.result?.rows?.totalRows).toBe(3);
     // The next decision sees the page as it is after the check, as its current view: the fresh look the cleared call
     // stands with, never the page from before it (scripted pair run-mwa3kh87-d34c2f04 read a gone page's handles).
-    const next = decisions(attempt)[1]!.context.evidenceLoop?.evidence ?? [];
-    const view = next.find((entry) => entry.toolId === "core.current_view")?.value as { groups?: { group: string; callId: string }[] } | undefined;
-    expect(view?.groups?.find((group) => group.group === "top")?.callId).toBe("read.checked");
+    // Here the page after the check reads exactly as the opening look did, so the view keeps that look's call and the
+    // request's cached part stays the same bytes (t1170; the user, 2026-12-04: "make sure that llm prompt caching is
+    // actuallly working properly"). A page that reads differently gets the cleared call's own id.
+    const [first, next] = decisions(attempt) as [AutomationStudioLlmTaskRequest, AutomationStudioLlmTaskRequest];
+    expect(topView(next)).toEqual(topView(first));
+    expect(topView(next)).toMatchObject({ callId: "initial.library.look", value: { page: { heading: "Your account" } } });
   });
 
   it("pauses at every fresh check the person clears, however many, and the same round goes on from each (run-mwa19obz-abd5d558)", async () => {
@@ -219,8 +222,11 @@ describe("a check only a person can clear", () => {
     expect(steps).toHaveLength(3);
     expect(attempt.library.calls.filter((call) => call.value.again === true)).toHaveLength(1);
     expect(attempt.library.calls.filter((call) => call.value.node === READ_LOANS)).toHaveLength(1);
-    // The decision after the check reads the page from the look the person cleared, under that look's own call.
-    expect(topView(steps[1]!)).toMatchObject({ callId: "look.checked", value: { page: { heading: "Your account" } } });
+    // The decision after the check reads the page from the look the person cleared. It reads exactly as the opening look
+    // did, so it keeps that look's call and the request's cached part stays the same bytes (t1170; the user, 2026-12-04:
+    // "make sure that llm prompt caching is actuallly working properly").
+    expect(topView(steps[1]!)).toEqual(topView(steps[0]!));
+    expect(topView(steps[1]!)).toMatchObject({ callId: "initial.library.look", value: { page: { heading: "Your account" } } });
   });
 
   it("its Stop ends the task as a person's Stop, with what it had", async () => {

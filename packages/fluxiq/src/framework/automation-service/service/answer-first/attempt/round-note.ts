@@ -103,7 +103,6 @@ function flowRunTold(run: AutomationStudioAnswerFirstAttemptRun): JsonObject | u
     ...(step.ran === "failed" && step.actionId ? { actionId: step.actionId } : {}),
     ...(step.ran === "failed" && step.target ? { target: step.target } : {}),
     ran: step.ran,
-    ...(step.ran === "failed" && outcome.failing?.position === step.position && outcome.failing.code ? { code: outcome.failing.code } : {}),
     ...(step.happened ? { happened: step.happened } : {})
   }));
   if (!outcome.failing) return { steps, happened: WHOLE_NOT_ACCEPTED };
@@ -116,7 +115,6 @@ function flowRunTold(run: AutomationStudioAnswerFirstAttemptRun): JsonObject | u
     ...(failing.label ? { stoppedLabel: failing.label } : {}),
     ...(failing.actionId ? { stoppedActionId: failing.actionId } : {}),
     ...(failing.target ? { stoppedTarget: failing.target } : {}),
-    ...(failing.code ? { stoppedCode: failing.code } : {}),
     happened: `${failing.happened} ${told}`
   };
 }

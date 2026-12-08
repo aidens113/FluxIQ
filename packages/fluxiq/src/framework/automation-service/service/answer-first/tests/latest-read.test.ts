@@ -351,7 +351,8 @@ describe("a read that changes which rows the result holds says so in the model's
       ]
     }, cleanups);
     expect(attempt.answered.status).toBe("answered");
-    expect(resultNoteOn(seen[0]!, "filtered")).toMatch(/^result 2 → 1 row: .*the result is now step \d+'s \(it was step \d+'s\)/u);
+    // A read that replaces the result rather than adding to it is told how to add to it instead (153fc1056).
+    expect(resultNoteOn(seen[0]!, "filtered")).toMatch(/^result 2 → 1 row: .*the result is now step \d+'s \(it was step \d+'s; to combine separate reads into one result, pass recordOutput with the same datasetId and writeMode "append"\)/u);
   });
 
   it("a Flow run of an earlier read step is that step's page, and the result stays the draft's last read step", async () => {

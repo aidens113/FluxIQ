@@ -125,9 +125,10 @@ describe("the environment's evidence runtime", () => {
     // Stale: the client moved on to a screen without Pay before the model was shown it.
     context.client.sendView(receiptScreen());
     expect((await run("kiosk.tap", { target: pay })).resultCode).toBe("environment.node.gone");
-    // Retired: Pay comes back, and the id the model was shown stays retired for the rest of the run.
+    // Back: Pay comes back and Core names it by the id it had (t1180), but the model has not been shown the view it came
+    // back in, so the call is still refused before anything reaches the client.
     context.client.sendView(paymentScreen());
-    expect((await run("kiosk.tap", { target: pay })).resultCode).toBe("environment.node.gone");
+    expect((await run("kiosk.tap", { target: pay })).resultCode).toBe("environment.node.not_shown");
     expect(context.client.commands).toEqual([]);
   });
 

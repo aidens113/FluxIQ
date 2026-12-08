@@ -270,6 +270,16 @@ async function checked(run: AutomationStudioAnswerFirstAttemptRun, result: JsonO
     return { ok: true };
   }
   declaredRefusals.set(run, evidenceKey);
+  // A repeat the check refused before judging anything names its readiness code beside the same-evidence one
+  // (`../completion/check.ts`, `unreadyRefuse`). That is a completion refused again over the same draft, which the
+  // evidence loop's own ladder steers in the same round and lets the model decide on (t1014); this ladder, which ends
+  // the round at its second repeat, is for a judged refusal only. Sent through it, a request whose rows were never read
+  // ended its round after three completions (t1182; user, 2026-11-24: "THERE SHOULDNT BE ANY ARBITRARY FUCKING CALL
+  // LIMIT THAT RANDOMLY JUST RESETS EVERYTHING"). The loop counts it by its own code, as the same refusal again.
+  if (answer.issueCodes.includes(AUTOMATION_STUDIO_ANSWER_FIRST_SAME_EVIDENCE_CODE) && answer.issueCodes.some((code) => code !== AUTOMATION_STUDIO_ANSWER_FIRST_SAME_EVIDENCE_CODE)) {
+    const issueCodes = answer.issueCodes.filter((code) => code !== AUTOMATION_STUDIO_ANSWER_FIRST_SAME_EVIDENCE_CODE);
+    return { ...answer, issueCodes, feedback: { ...answer.feedback, resultHolds: resultHolds(run), [AUTOMATION_STUDIO_LLM_EVIDENCE_COMPLETION_SENT_AGAIN_KEY]: sentAgain(issueCodes) } };
+  }
   const rung = answer.issueCodes.includes(AUTOMATION_STUDIO_ANSWER_FIRST_SAME_EVIDENCE_CODE)
     ? automationStudioAnswerFirstCompletionRefusedAgain({ times: state.refusedAgain, evidence: state.refused?.digest ?? "", iteration: run.decidedAt ?? 0, record: run.tried, caught: run.loopsCaught, say: automationStudioAnswerFirstSay })
     : "steered";

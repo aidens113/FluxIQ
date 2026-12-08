@@ -1,4 +1,5 @@
 import { AutomationStudioAttemptActRecord } from "../../../../../../runtime/answer-first/act-record/index.ts";
+import { bindServerSettings, boundServerSettings } from "../../../../../../platform/server-settings/index.ts";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -76,7 +77,9 @@ describe("an answer-first draft's save", () => {
 
   it("writes the refusal's codes, and each issue's code and step, to the step log as a plain note", async () => {
     const directory = mkdtempSync(path.join(tmpdir(), "fluxiq-draft-refused-"));
-    vi.stubEnv("FLUXIQ_LLM_STEP_LOG_DIR", directory);
+    // The step log's folder is a server setting (settings E8); the old environment variable is not read.
+    const before = boundServerSettings();
+    bindServerSettings({ values: { ...before.values, "server.llmStepLogDir": directory }, from: "draft-save.test" });
     verdictFor.refuse = true;
     try {
       await automationStudioAnswerFirstSaveDraft(runOf(undefined), "Done.");
@@ -88,7 +91,7 @@ describe("an answer-first draft's save", () => {
       expect(notes[0]!.line).not.toContain("cannot be written down");
     } finally {
       verdictFor.refuse = false;
-      vi.unstubAllEnvs();
+      bindServerSettings(before);
       rmSync(directory, { recursive: true, force: true });
     }
   });

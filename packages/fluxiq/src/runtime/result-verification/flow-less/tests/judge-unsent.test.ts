@@ -9,6 +9,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { bindServerSettings, boundServerSettings } from "../../../../platform/server-settings/index.ts";
 import { runAutomationStudioLlmHarness, type AutomationStudioLlmHarnessInput } from "../../../llm/index.ts";
 import { createAutomationStudioAnthropicProvider } from "../../../llm/anthropic/index.ts";
 import type { AutomationStudioResultEvidenceBundle } from "../../result-evidence/index.ts";
@@ -64,7 +65,10 @@ const judged = (provider: ReturnType<typeof scripted>["provider"], run: (input: 
   automationStudioFlowLessJudge({ summary: summary(), provider, run, projectId: "project-1", flowId: "flow-1", runId: "run-1", deniedEvidenceKeys: DENIED });
 
 const environment = { ...process.env };
+// The step log's folder is a server setting (settings E8); the old environment variable is not read.
+const serverSettings = boundServerSettings();
 afterEach(() => {
+  bindServerSettings(serverSettings);
   process.env = { ...environment };
   vi.restoreAllMocks();
 });
@@ -87,7 +91,7 @@ describe("a judge whose result's evidence says nothing of a condition (F22)", ()
 describe("a judge's call that is not sent", () => {
   function logged() {
     const directory = mkdtempSync(join(tmpdir(), "t974-step-log-"));
-    process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+    bindServerSettings({ values: { ...serverSettings.values, "server.llmStepLogDir": directory }, from: "judge-unsent.test" });
     process.env.FLUXIQ_BUILD_PROGRESS_TRACE = "1";
     const lines: string[] = [];
     vi.spyOn(console, "log").mockImplementation((line: unknown) => { lines.push(String(line)); });
