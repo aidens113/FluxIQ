@@ -11,16 +11,21 @@ import type { AutomationStudioFlowDocument } from "../../tests/fixture-contracts
 import type { AutomationStudioGraphExecutionOptions } from "../../index.ts";
 import { runAutomationStudioGraph } from "../../index.ts";
 import { automationStudioLlmStepLogSpans, automationStudioLlmStepLogTool } from "../../../../runtime/llm/step-log/index.ts";
+import { bindServerSettings, boundServerSettings } from "../../../../platform/server-settings/index.ts";
+
+/** The server settings bound before this file turned its step log on, restored after each test. */
+const settingsBefore = boundServerSettings();
 
 let directory: string;
 
 beforeEach(() => {
   directory = mkdtempSync(path.join(tmpdir(), "fluxiq-step-timing-"));
-  vi.stubEnv("FLUXIQ_LLM_STEP_LOG_DIR", directory);
+  bindServerSettings({ values: { ...settingsBefore.values, "server.llmStepLogDir": directory }, from: "step-timing.test" });
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  bindServerSettings(settingsBefore);
   rmSync(directory, { recursive: true, force: true });
 });
 

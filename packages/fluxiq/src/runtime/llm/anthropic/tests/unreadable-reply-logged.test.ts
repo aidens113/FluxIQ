@@ -6,6 +6,10 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAutomationStudioAnthropicProvider } from "../provider.ts";
 import { decisionRequest, streamReply } from "./fixtures.ts";
+import { bindServerSettings, boundServerSettings } from "../../../../platform/server-settings/index.ts";
+
+/** The server settings bound before this file turned its step log on, restored after each test. */
+const settingsBefore = boundServerSettings();
 
 const KEY = ["dummy", "provider", "key"].join("-");
 const MARK = "the-words-the-model-really-sent";
@@ -23,6 +27,7 @@ function logged(root: string): string {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  bindServerSettings(settingsBefore);
   if (directory) rmSync(directory, { recursive: true, force: true });
   directory = undefined;
 });
@@ -30,7 +35,7 @@ afterEach(() => {
 describe("the step log of an unreadable reply", () => {
   function logging(): string {
     directory = mkdtempSync(path.join(tmpdir(), "fluxiq-unreadable-"));
-    vi.stubEnv("FLUXIQ_LLM_STEP_LOG_DIR", directory);
+    bindServerSettings({ values: { ...settingsBefore.values, "server.llmStepLogDir": directory }, from: "unreadable-reply-logged.test" });
     return directory;
   }
 
@@ -45,6 +50,8 @@ describe("the step log of an unreadable reply", () => {
     const root = logging();
     const failure = await provider(JSON.stringify({ result_json: `not an answer: ${MARK} ${KEY}` })).runTask(decisionRequest()).then(() => undefined, (error: unknown) => error as { code: string });
     expect(failure?.code).toBe("llm.provider_output_invalid");
+    // The call was logged, so the two checks below read its step rather than an empty folder.
+    expect(logged(root)).not.toBe("");
     expect(logged(root)).not.toContain(KEY);
     expect(logged(root)).not.toContain(MARK);
   });

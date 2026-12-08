@@ -16,6 +16,7 @@ import type { JsonObject } from "../../../../../core/index.ts";
 import { complete, toolCall } from "../../answer-first/tests/fake-library.ts";
 import { LOANS_OUTPUT } from "../../answer-first/tests/fake-library-engine.ts";
 import { FIND_LOANS, findLoans, findLoansSpec, fluxNodeLane, OWNER } from "./library-lane.ts";
+import { bindServerSettings, boundServerSettings } from "../../../../../platform/server-settings/index.ts";
 
 vi.setConfig({ testTimeout: 180_000 });
 
@@ -48,11 +49,10 @@ async function filesHolding(root: string, text: string): Promise<string[]> {
 /** A step log for this test alone, as the Lab turns one on. */
 async function stepLog(): Promise<string> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "fluxiq-secret-steps-"));
-  const before = process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-  process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+  const before = boundServerSettings();
+  bindServerSettings({ values: { ...before.values, "server.llmStepLogDir": directory }, from: "secret-inputs.test" });
   cleanups.push(async () => {
-    if (before === undefined) delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-    else process.env.FLUXIQ_LLM_STEP_LOG_DIR = before;
+    bindServerSettings(before);
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
   });
   return directory;

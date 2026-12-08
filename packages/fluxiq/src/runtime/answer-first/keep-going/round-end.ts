@@ -5,5 +5,4 @@ import type { AutomationStudioLlmEvidenceLoopResult } from "../../llm/evidence-l
 
 export type AutomationStudioAnswerFirstRoundEnd =
   | { kind: "loop"; result: AutomationStudioLlmEvidenceLoopResult }
-  | { kind: "finish_with_best"; result: AutomationStudioLlmEvidenceLoopResult }
   | { kind: "thrown"; error: unknown };

@@ -54,7 +54,6 @@ export function automationStudioAnswerFirstNext(input: {
     return freshRound("something unexpected went wrong");
   }
   const result = end.result;
-  if (end.kind === "finish_with_best") return { kind: "budget_out", why: "finish_with_best" };
   if (result.ok) return freshRound("it ended without a confirmed result");
   if (result.providerUnavailable?.codes.includes(BALANCE_CODE)) return { kind: "budget_out", why: "empty_balance" };
   if (result.code === "llm_evidence_loop.provider_unavailable") return { kind: "backoff", ...automationStudioAnswerFirstBackoff(input.backoffs) };

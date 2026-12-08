@@ -54,7 +54,6 @@ const STALLED: AutomationStudioAnswerFirstRoundEnd = { kind: "loop", result: { o
 export async function automationStudioAnswerFirstRound(run: AutomationStudioAnswerFirstAttemptRun, round: { ordinal: number; note: JsonObject | undefined }): Promise<AutomationStudioAnswerFirstRoundEnd> {
   const { input } = run;
   run.refusalEndedRound = false;
-  run.finishWithBestEnded = false;
   const options = run.arrived ? input.continuingOptions() : input.harnessOptions;
   run.options = options;
   // The attempt's recall store, shared by every round's binding: what this round's calls get back is remembered as
@@ -179,10 +178,6 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
     const result = await (repairing ? runWithAutomationStudioLlmModelRole("repair", () => runAutomationStudioLlmEvidenceLoop(loopInput)) : runAutomationStudioLlmEvidenceLoop(loopInput));
     run.steps = result.steps.map((step) => automationStudioFlowDraftStepCopy(step));
     automationStudioAnswerFirstAddLoopsCaught(run.loopsCaught, result.trace);
-    if (run.finishWithBestEnded) {
-      run.finishWithBestEnded = false;
-      return { kind: "finish_with_best", result };
-    }
     if (run.refusalEndedRound) {
       run.refusalEndedRound = false;
       return STALLED;
@@ -261,14 +256,10 @@ async function checked(run: AutomationStudioAnswerFirstAttemptRun, result: JsonO
     declaredRefusals.delete(run);
     return answer;
   }
-  if (finishWithBest === true) {
-    run.finishWithBestEnded = true;
-    run.finishWithBestReason = (typeof answer.feedback?.instruction === "string" ? answer.feedback.instruction : undefined)
-      ?? (typeof declared?.feedback?.instruction === "string" ? declared.feedback.instruction : undefined)
-      ?? state.refused?.reason
-      ?? "Ended after finish_with_best with best available evidence.";
-    return { ok: true };
-  }
+  // A `finish_with_best` the check refused is refused like any completion, and the round goes on: the repeat stays refused
+  // and the model works on what the check named, as the decision's own words tell it (`runtime/llm/loop-decision/ask.ts`).
+  // Wave 3 (t1168) ended the task here as `budget_out` with money left (t1182 follow-up; user, 2026-11-03: "it NEEDS to
+  // keep retrying until final result achieved or budget out").
   declaredRefusals.set(run, evidenceKey);
   // A repeat the check refused before judging anything names its readiness code beside the same-evidence one
   // (`../completion/check.ts`, `unreadyRefuse`). That is a completion refused again over the same draft, which the

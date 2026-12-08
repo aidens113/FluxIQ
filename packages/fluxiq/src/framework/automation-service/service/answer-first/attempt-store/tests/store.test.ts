@@ -19,6 +19,14 @@ const attempt = (attemptId: string, status: "achieved" | "working" = "achieved")
 });
 const record = (attemptId: string, status?: "achieved" | "working"): AutomationStudioAnswerFirstAttemptRecord => ({ attempt: attempt(attemptId, status), tried: { version: 1, tried: [], approaches: 0 } });
 
+/**
+ * Writes the store's file as the store writes it, in its storage's version 1 envelope (`ProgramJsonStore`), so a file
+ * handed one bad field is refused for that field and not for its envelope.
+ */
+async function writeAttempts(file: string, attempts: unknown[]): Promise<void> {
+  await writeFile(file, JSON.stringify({ version: 1, data: { kind: "answer_first_attempts", schemaVersion: 1, projectId: "project.1", flowId: "flow.1", attempts } }));
+}
+
 async function onDisk() {
   const dir = await mkdtemp(path.join(os.tmpdir(), "fluxiq-attempts-"));
   cleanups.push(dir);
@@ -63,7 +71,7 @@ describe("the attempt store", () => {
     await expect(again.saveProvenWhole("project.1", "flow.1", "attempt.none", true)).rejects.toThrow("no stored row");
     // A decision that is no yes or no is a file that cannot be read, never a guess.
     const name = (await readdir(dir)).find((each) => each.startsWith("answer-attempts"))!;
-    await writeFile(path.join(dir, name), JSON.stringify({ kind: "answer_first_attempts", schemaVersion: 1, projectId: "project.1", flowId: "flow.1", attempts: [{ ...record("attempt.1"), provenWhole: "yes" }] }));
+    await writeAttempts(path.join(dir, name), [{ ...record("attempt.1"), provenWhole: "yes" }]);
     await expect(again.list("project.1", "flow.1")).rejects.toBeInstanceOf(AutomationStudioAnswerFirstAttemptsUnreadable);
   });
 
@@ -74,15 +82,18 @@ describe("the attempt store", () => {
     const again = new AutomationStudioAnswerFirstAttemptStore({ root: dir }, flows, PROJECTS);
     expect((await again.list("project.1", "flow.1")).map((each) => each.replay)).toEqual([{ stood: true }, { stood: false, deviation: "act_not_done" }]);
     const name = (await readdir(dir)).find((each) => each.startsWith("answer-attempts"))!;
-    await writeFile(path.join(dir, name), JSON.stringify({ kind: "answer_first_attempts", schemaVersion: 1, projectId: "project.1", flowId: "flow.1", attempts: [{ ...record("attempt.1"), replay: { stood: false, deviation: "a word nobody wrote" } }] }));
+    await writeAttempts(path.join(dir, name), [{ ...record("attempt.1"), replay: { stood: false, deviation: "a word nobody wrote" } }]);
     await expect(again.list("project.1", "flow.1")).rejects.toBeInstanceOf(AutomationStudioAnswerFirstAttemptsUnreadable);
   });
 
   it("t1131 finding 16: keeps an attempt that can be carried on however many ended since, and drops ended ones past the newest", async () => {
     const { store, dir, flows } = await onDisk();
     const of = (attemptId: string, taskId: string, status: "achieved" | "working"): AutomationStudioAnswerFirstAttemptRecord => ({ ...record(attemptId), attempt: { ...attempt(attemptId, status), taskId } });
-    await store.save("project.1", "flow.1", of("attempt.waiting", "task.waiting", "working"));
-    for (let at = 0; at < 120; at += 1) await store.save("project.1", "flow.1", of(`attempt.${at}`, "task.repeated", "achieved"));
+    // The file as an attempt that can be carried on and 119 ended ones after it at another task leave it, written at once; the
+    // store keeps its newest at every save over whatever its file holds, so one real save over it is the 120th. Saving all
+    // 120 one by one made 480 disk round trips in a row, which a loaded machine stretched past the test's time (t1182 follow-up).
+    await writeAttempts(path.join(dir, "answer-attempts.json"), [of("attempt.waiting", "task.waiting", "working"), ...Array.from({ length: 119 }, (_, at) => of(`attempt.${at}`, "task.repeated", "achieved"))]);
+    await store.save("project.1", "flow.1", of("attempt.119", "task.repeated", "achieved"));
     const kept = (await new AutomationStudioAnswerFirstAttemptStore({ root: dir }, flows, PROJECTS).list("project.1", "flow.1")).map((each) => each.attempt.attemptId);
     expect(kept).toEqual(["attempt.waiting", ...Array.from({ length: 100 }, (_, at) => `attempt.${at + 20}`)]);
     // Once a later attempt at its task is what the task goes on with, it is ended history too.
@@ -100,7 +111,7 @@ describe("the attempt store", () => {
     const { store, dir } = await onDisk();
     await store.save("project.1", "flow.1", record("attempt.1"));
     const name = (await readdir(dir)).find((each) => each.startsWith("answer-attempts"))!;
-    await writeFile(path.join(dir, name), JSON.stringify({ kind: "answer_first_attempts", schemaVersion: 1, projectId: "project.1", flowId: "flow.1", attempts: [{ attempt: { ...attempt("attempt.1"), status: "failed" }, tried: { version: 1, tried: [], approaches: 0 } }] }));
+    await writeAttempts(path.join(dir, name), [{ attempt: { ...attempt("attempt.1"), status: "failed" }, tried: { version: 1, tried: [], approaches: 0 } }]);
     await expect(store.list("project.1", "flow.1")).rejects.toBeInstanceOf(AutomationStudioAnswerFirstAttemptsUnreadable);
     await store.save("project.1", "flow.1", record("attempt.2"));
     expect(existsSync(path.join(dir, `${name}.unreadable`))).toBe(true);
@@ -114,7 +125,7 @@ describe("the attempt store", () => {
     expect((await again.get("project.1", "flow.1", "attempt.1"))?.fluxNodeRunId).toBe("fnr-link-1");
     await expect(store.save("project.1", "flow.1", { ...record("attempt.2"), fluxNodeRunId: "   " })).rejects.toThrow("Invalid FluxNode run id.");
     const name = (await readdir(dir)).find((each) => each.startsWith("answer-attempts"))!;
-    await writeFile(path.join(dir, name), JSON.stringify({ kind: "answer_first_attempts", schemaVersion: 1, projectId: "project.1", flowId: "flow.1", attempts: [{ ...record("attempt.1"), fluxNodeRunId: 42 }] }));
+    await writeAttempts(path.join(dir, name), [{ ...record("attempt.1"), fluxNodeRunId: 42 }]);
     await expect(again.list("project.1", "flow.1")).rejects.toBeInstanceOf(AutomationStudioAnswerFirstAttemptsUnreadable);
   });
 });

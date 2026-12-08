@@ -502,8 +502,10 @@ describe("what is screened", () => {
     expect(seen[0]?.context.resultSummary).toMatchObject({ withheld: true, totalRecordCount: 900, recordSets: [{ truncated: true, recordCount: 900 }] });
   });
 
-  it("clarifies inclusive clauses and re-asks once then normalizes contradictory empty no to unsure", async () => {
-    expect(AUTOMATION_STUDIO_FLOW_LESS_QUESTION).toContain("items that also offer X count");
+  // Wave 8 also pinned a judge sentence on inclusive eligibility clauses here. It copied one realistic task's wording, so it
+  // was removed (t1182 follow-up; 2026-10-09: model guidance never teaches to the test), and is never asked for again.
+  it("re-asks once then normalizes contradictory empty no to unsure, and holds no task's clause wording", async () => {
+    expect(AUTOMATION_STUDIO_FLOW_LESS_QUESTION).not.toContain("also offer");
     const contradictory = { answersRequest: "no", defects: [], explorationNeeded: false, patchNeeded: false, observed: "Looks right." };
     const retryYes = scriptedThen({ answer: contradictory }, YES);
     expect((await judge(retryYes.provider)).verdict).toBe("yes");

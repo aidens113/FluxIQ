@@ -130,7 +130,7 @@ export * from "./resolver-contract.ts";
 // purse (`flow-execution-limits/`). Numbers only: the purse enforces them.
 export * from "./flow-execution-limits/index.ts";
 // Every model exchange and tool call of a run written as its own folder when
-// `FLUXIQ_LLM_STEP_LOG_DIR` names an absolute directory (`step-log/`). Public
+// `server.llmStepLogDir` names an absolute directory (`step-log/`). Public
 // because the service's test of a stopped build's Flow wraps its tool calls
 // with it, and the build's phases set the round and phase of each step.
 export * from "./step-log/index.ts";
