@@ -3,7 +3,7 @@ import { IAM_USER_ACCESS } from "fluxiq/platform";
 import { describe, expect, it } from "vitest";
 import { appRouteIamContract, authorizeAppRoute, pairedClientRouteActor, panelRouteActor, routeParamId, type AppRouteActor } from "..";
 
-const ADMIN = ["programs.read", "programs.write", "flows.write", "runtime.control", "compute.control", "identity.manage", "data.manage", "secrets.manage"] as AppRouteActor["permissions"];
+const ADMIN = ["programs.read", "programs.write", "flows.write", "runtime.control", "identity.manage", "data.manage", "secrets.manage"] as AppRouteActor["permissions"];
 
 function actor(userId: string, permissions: AppRouteActor["permissions"]): AppRouteActor {
   return { sessionId: `session-${userId}`, userId, roleId: "role", permissions };

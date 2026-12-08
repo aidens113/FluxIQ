@@ -11,7 +11,7 @@ import type { ActivitySource, AuditReader, AuditRouteDeps } from "../types";
 export const WORKSPACE = "ws-a";
 export const OTHER_WORKSPACE = "ws-b";
 
-const ADMIN_PERMISSIONS = ["programs.read", "programs.write", "flows.write", "runtime.control", "compute.control", "identity.manage", "data.manage", "secrets.manage"] as const;
+const ADMIN_PERMISSIONS = ["programs.read", "programs.write", "flows.write", "runtime.control", "identity.manage", "data.manage", "secrets.manage"] as const;
 
 /** A memory audit holding `records` in write order. */
 export function memoryAudit(records: IamAuditRecord[]): AuditReader & { reads: IamAuditQuery[] } {

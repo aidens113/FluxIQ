@@ -81,3 +81,29 @@ describe("generateIamActionCatalog", () => {
     expect(renderIamActionCatalogModule(generateIamActionCatalog(endpoints).catalog)).toContain("IAM_ACTION_CATALOG");
   });
 });
+
+describe("declared actions", () => {
+  const declared = [{ action: "environments:View", accessLevel: "Read" as const, destructive: false, permission: "programs.read" as const, description: "Watches a cloud browser." }];
+  const route = { action: "environments:View", method: "GET" as const, path: "/api/platform/v1/environments/[environmentId]/viewer", accessLevel: "Read" as const, destructive: false, description: "Route text." };
+
+  it("lists a declared action with a declared source, and counts its permission", () => {
+    const { catalog } = generateIamActionCatalog([], [], declared);
+    expect(catalog).toEqual([{ action: "environments:View", accessLevel: "Read", resourceTypes: ["*"], sources: [{ kind: "declared" }], destructive: false, description: "Watches a cloud browser." }]);
+    expect(iamActionsWithPermission([], "programs.read", [], declared)).toEqual(["environments:View"]);
+  });
+
+  it("merges a later route of the same action into the declared entry when level and destructive agree", () => {
+    const { catalog } = generateIamActionCatalog([], [route], declared);
+    expect(catalog).toHaveLength(1);
+    expect(catalog[0]?.sources).toEqual([{ kind: "declared" }, { kind: "route", method: "GET", path: "/api/platform/v1/environments/[environmentId]/viewer" }]);
+    expect(catalog[0]?.description).toBe("Watches a cloud browser.");
+  });
+
+  it("throws when the route disagrees, or when an endpoint, a route or another declaration already names the action", () => {
+    expect(() => generateIamActionCatalog([], [{ ...route, accessLevel: "Write" }], declared)).toThrow(/disagrees/u);
+    expect(() => generateIamActionCatalog([], [{ ...route, destructive: true }], declared)).toThrow(/disagrees/u);
+    expect(() => generateIamActionCatalog([], [], [...declared, ...declared])).toThrow(/already declared/u);
+    expect(() => generateIamActionCatalog([], [route, route])).toThrow(/already declared/u);
+    expect(() => generateIamActionCatalog([reg("identity-access", "start-checkout")], [], [{ ...declared[0]!, action: "iam:StartCheckout" }])).toThrow(/already declared/u);
+  });
+});

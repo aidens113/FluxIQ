@@ -3,7 +3,7 @@
  * segment of every action (`studio:CreateProject`) and the third of every
  * FluxIQ Resource Name (`frn:fluxiq:studio:...`).
  */
-export const IAM_SERVICES = Object.freeze(["studio", "secrets", "gateway", "iam", "ops", "platform"] as const);
+export const IAM_SERVICES = Object.freeze(["studio", "secrets", "gateway", "iam", "ops", "platform", "environments", "commerce", "data", "compute"] as const);
 
 export type IamService = (typeof IAM_SERVICES)[number];
 

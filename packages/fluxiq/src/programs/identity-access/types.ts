@@ -26,7 +26,6 @@ export type Permission =
   | "programs.write"
   | "flows.write"
   | "runtime.control"
-  | "compute.control"
   | "identity.manage"
   | "data.manage"
   | "secrets.manage";

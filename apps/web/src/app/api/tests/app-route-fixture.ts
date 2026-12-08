@@ -13,7 +13,7 @@ import type { GlobalProgramApiRegistry } from "fluxiq";
 import type { ConnectAuthorizeRequest } from "fluxiq/platform/profile";
 import { FLUXIQ_SESSION_COOKIE } from "../../../lib/session-cookie";
 
-const ADMIN_PERMISSIONS = ["programs.read", "programs.write", "flows.write", "runtime.control", "compute.control", "identity.manage", "data.manage", "secrets.manage"];
+const ADMIN_PERMISSIONS = ["programs.read", "programs.write", "flows.write", "runtime.control", "identity.manage", "data.manage", "secrets.manage"];
 
 /** The people: today's admin and viewer, and two hosted users. */
 export const PEOPLE = {

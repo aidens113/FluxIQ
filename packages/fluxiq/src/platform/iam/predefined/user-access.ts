@@ -70,6 +70,10 @@ const OWN_FLUXNODE_RUNS: readonly string[] = [
  *   owner is never reached through this statement. Children (flows, runs,
  *   datasets) carry their project's owner; keys their creator; browsers their
  *   user (plan, Ownership).
+ *   It also grants `data:Read` and `data:Export` on the `data` service's
+ *   resources under the same owner condition, so a person reads and exports
+ *   only data they own; `data:ManageConnections` (the read-only database
+ *   logins) is never granted.
  * - `WorkspaceCreate`: `Create*` of the same services on the workspace FRN,
  *   where a top-level create evaluates (the registry records the creator as
  *   the new resource's owner). A list inside a project evaluates on the
@@ -108,6 +112,10 @@ const OWN_FLUXNODE_RUNS: readonly string[] = [
  *   on the workspace FRN, from any origin: the panel, a paired client and an
  *   API key all reach them. The FluxNode service, not IAM, keeps each person
  *   to the runs they started, so another person's run answers as unknown.
+ * - `OwnCloudBrowsers`: watching a cloud browser and taking control of it
+ *   (`environments:View`, `environments:TakeControl`), on the workspace FRN and
+ *   the workspace's `environment/*` resources. Creating, starting, stopping and
+ *   deleting one are `iam:*Environment` route actions and are not granted here.
  * - `OwnModelKey`: saving, replacing and removing the key the person's own
  *   chats use (`IAM_OWN_MODEL_KEY_ACTIONS`), on `user/${fluxiq:PrincipalId}`,
  *   which each of those endpoints declares as its only resource, from any
@@ -122,8 +130,13 @@ export const IAM_USER_ACCESS = defineIamPredefinedPolicy("FluxIQUserAccess", "v1
   {
     Sid: "OwnData",
     Effect: "Allow",
-    Action: ["studio:*", "secrets:*", "gateway:*"],
-    Resource: ["frn:fluxiq:studio:${fluxiq:WorkspaceId}:*", "frn:fluxiq:secrets:${fluxiq:WorkspaceId}:*", "frn:fluxiq:gateway:${fluxiq:WorkspaceId}:*"],
+    Action: ["studio:*", "secrets:*", "gateway:*", "data:Read", "data:Export"],
+    Resource: [
+      "frn:fluxiq:studio:${fluxiq:WorkspaceId}:*",
+      "frn:fluxiq:secrets:${fluxiq:WorkspaceId}:*",
+      "frn:fluxiq:gateway:${fluxiq:WorkspaceId}:*",
+      "frn:fluxiq:data:${fluxiq:WorkspaceId}:*"
+    ],
     Condition: { StringEquals: { "fluxiq:ResourceOwner": "${fluxiq:PrincipalId}" } }
   },
   {
@@ -177,6 +190,12 @@ export const IAM_USER_ACCESS = defineIamPredefinedPolicy("FluxIQUserAccess", "v1
     Effect: "Allow",
     Action: [...OWN_FLUXNODE_RUNS],
     Resource: IAM_WORKSPACE_PATTERNS.workspace
+  },
+  {
+    Sid: "OwnCloudBrowsers",
+    Effect: "Allow",
+    Action: ["environments:View", "environments:TakeControl"],
+    Resource: [IAM_WORKSPACE_PATTERNS.workspace, "frn:fluxiq:environments:${fluxiq:WorkspaceId}:environment/*"]
   },
   {
     Sid: "OwnModelKey",
