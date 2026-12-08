@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { cpus, platform, release, totalmem } from "node:os";
 import type { Locator, Page, Request, TestInfo } from "@playwright/test";
-import type { UiRequestPerformanceMetric } from "../../src/features/programs/ui-performance-budgets";
+import type { UiRequestPerformanceMetric } from "../../src/features/engine-requests/performance";
 
 export type UiPerformanceSnapshot = {
   navigation: Record<string, number>;
