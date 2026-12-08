@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AutomationStudioLlmTaskRequest } from "../../harness/index.ts";
 import { createAutomationStudioAnthropicProvider } from "../provider.ts";
 import { decisionCall, decisionRequest, request, streamReply, toolUseStreamReply } from "./fixtures.ts";
+import { bindServerSettings, boundServerSettings } from "../../../../platform/server-settings/index.ts";
 
 /** Where set, the decider's request goes out without the check's answer tool, as one built before t1065 did. */
 const strip = vi.hoisted(() => ({ answerTool: false }));
@@ -75,14 +76,13 @@ function judgeMessage(wire: Wire): { context: { resultSummary: Record<string, un
 /** What each judge call's step meta says of its continuation, in the order made (t967). */
 async function continuations(run: () => Promise<void>): Promise<unknown[]> {
   const directory = mkdtempSync(join(tmpdir(), "t1089-step-log-"));
-  const before = process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-  process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+  const before = boundServerSettings();
+  bindServerSettings({ values: { ...before.values, "server.llmStepLogDir": directory }, from: "judge-own-request-pages.test" });
   try {
     await run();
     return readdirSync(directory).filter((folder) => folder.endsWith("-judge")).sort().map((folder) => (JSON.parse(readFileSync(join(directory, folder, "meta.json"), "utf8")) as { continuation?: unknown }).continuation);
   } finally {
-    if (before === undefined) delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-    else process.env.FLUXIQ_LLM_STEP_LOG_DIR = before;
+    bindServerSettings(before);
     rmSync(directory, { recursive: true, force: true });
   }
 }

@@ -12,6 +12,7 @@ import { AUTOMATION_STUDIO_ANTHROPIC_STRICT_FITS } from "../../../models/provide
 import { automationStudioLlmProviderRefusalWords, normalizedAutomationStudioLlmProviderFailure, type AutomationStudioLlmProviderError } from "../../../models/failures/index.ts";
 import { createAutomationStudioAnthropicProvider } from "../provider.ts";
 import { decisionCall, jsonReply, request, toolUseStreamReply } from "./fixtures.ts";
+import { bindServerSettings, boundServerSettings } from "../../../../platform/server-settings/index.ts";
 
 type Wire = { tools?: Array<{ name: string; strict?: boolean; input_schema: unknown }> };
 
@@ -118,8 +119,8 @@ describe("a request refused for its strict tools' compiled grammar", () => {
 
   it("writes what the API said into each refused call's step, never the raw body", async () => {
     const directory = mkdtempSync(join(tmpdir(), "t1093-step-log-"));
-    const before = process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-    process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+    const before = boundServerSettings();
+    bindServerSettings({ values: { ...before.values, "server.llmStepLogDir": directory }, from: "strict-grammar-refusal.test" });
     try {
       const { provider } = adapter((wire) => strictNames(wire).length > 2 ? refusal()() : toolUseStreamReply([decisionCall(READ, strictDecision())]));
       await provider.runTask(strictDecision());
@@ -130,8 +131,7 @@ describe("a request refused for its strict tools' compiled grammar", () => {
       expect(JSON.parse(readFileSync(join(directory, steps[0]!, "meta.json"), "utf8"))).toMatchObject({ status: "error", httpStatus: 400 });
       expect(JSON.parse(readFileSync(join(directory, steps[1]!, "meta.json"), "utf8"))).toMatchObject({ status: "ok" });
     } finally {
-      if (before === undefined) delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-      else process.env.FLUXIQ_LLM_STEP_LOG_DIR = before;
+      bindServerSettings(before);
       rmSync(directory, { recursive: true, force: true });
     }
   });

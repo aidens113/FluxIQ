@@ -161,7 +161,44 @@ describe("the offline engine for an environment, inside FluxNode runs", () => {
     expect(second.asked).toHaveLength(second.decisions.length + second.judgeCalls.length);
   });
 
-  it("does not end achieved when its final offline proof fails (Wave 6 MDN)", async () => {
+  // The user, 2026-11-30: "if it just did exploration, tries offline engine runs, and cant then that IS a failure". With
+  // money left and no repair that fixes the Flow, the run fails named for that check, never `budget_out`, and the attempt
+  // keeps the result it got (t1182 follow-up; wave 6 ended it `budget_out`).
+  it("fails named for its offline check, with money left, when no repair makes the Flow pass it", async () => {
+    const lane = await kioskLane(cleanups, redesigned());
+    await lane.run({ spec: kioskSpec() }, { script: BUY_FERRY });
+
+    const told: Checked[] = [];
+    const unfixed = await lane.run({ name: "kiosk.night-ferry", options: { mode: "explore" } }, { script: [
+      NO_DATA,
+      (request) => kioskAction("open-ferry-2", "tap", { target: shownId(request, "Night ferry") }),
+      (request) => kioskAction("continue-2", "tap", { target: shownId(request, "Continue") }),
+      (request) => kioskAction("pay-2", "pay", { target: shownId(request, "Pay"), amount: 18 }, ["move_money"]),
+      (request) => kioskAction("done-2", "tap", { target: shownId(request, "Done") }),
+      kioskComplete("Bought one Night ferry ticket."),
+      // The repair turn fixes the current recording, as above; the older one still fails, and the model has no fix for it.
+      (request) => {
+        told.push(offlineChecked(request));
+        return { kind: "amend_draft", amendments: draftLines(request).filter((line) => line.disposition === "kept" && line.actionId.startsWith("kiosk.") && !line.callId.endsWith("-2")).map((line) => ({ step: line.step, change: "drop" })) };
+      },
+      ...Array.from({ length: 20 }, () => kioskComplete("Bought one Night ferry ticket."))
+    ] });
+
+    expect(told).toHaveLength(1);
+    expect(unfixed.result.offline).toMatchObject({ ran: true, verdict: "failed", passed: 1, failed: 1 });
+    expect(unfixed.result).toMatchObject({
+      status: "failed",
+      endingCode: "offline_engine_failed",
+      endingCause: "The Flow failed its offline check on 1 of the 2 recordings kept for it, and it could not be repaired in this run, so the run failed. The result it found is kept with it, but the Flow cannot be trusted to run on its own until it passes."
+    });
+    expect(unfixed.result.cost.usd).toBeLessThan(0.25);
+  });
+
+  // A failed offline proof with money left is a failed run named for that check (`../../../automation-service/service/answer-first/
+  // attempt/run-attempt.ts`). Here the purse is spent before the result is confirmed (the judge's verdict is unverified), so
+  // the task ends `budget_out`, the one ending a spent purse gives (user, 2026-11-03: "keep retrying until final result
+  // achieved or budget out"), never `achieved`; the failed check is kept on its offline block (t1182 follow-up).
+  it("ends budget_out, never achieved, when the purse is spent and its final offline proof failed (Wave 6 MDN)", async () => {
     const lane = await kioskLane(cleanups, redesigned());
     await lane.run({ spec: kioskSpec() }, { script: BUY_FERRY });
 
@@ -177,7 +214,6 @@ describe("the offline engine for an environment, inside FluxNode runs", () => {
 
     expect(unfixed.result.offline).toMatchObject({ ran: true, verdict: "failed", passed: 0, failed: 1 });
     expect(unfixed.result.status).toBe("budget_out");
-    expect(unfixed.result.status).not.toBe("achieved");
     expect(unfixed.result.verdict).toEqual({ label: "unverified" });
   });
 

@@ -53,7 +53,9 @@
 // repaired have ended, the draft runs against every recording of its Flow, and failures are repaired by fresh rounds until
 // they pass or the purse, a Stop or loop detection ends it. A saved Flow that ran to its end explored nothing and skips it.
 // Where the Flow has recordings and the engine cannot run it on them, the attempt fails with the cause, once its answer
-// is stored, so nothing it found is lost.
+// is stored, so nothing it found is lost. So does a Flow that ran on them and still failed its offline check when nothing was
+// left to repair it (user, 2026-11-30: "if it just did exploration, tries offline engine runs, and cant then that IS a
+// failure"): a failure named for that check (`answer_first.offline_proof_failed`), never `budget_out`, with the result kept.
 //
 // **A caller that drives it from code** (`input.caller`, a FluxNode; `../caller/`) may bring its
 // own task key (`./opening.ts`), check and judge mode (`../completion/check.ts`), person port and
@@ -106,7 +108,7 @@ import { automationStudioAnswerFirstAttemptAs, automationStudioAnswerFirstKeep, 
 import { automationStudioAnswerFirstRecordOpening } from "./opening-row.ts";
 import { automationStudioAnswerFirstOpening } from "./opening.ts";
 import { automationStudioAnswerFirstOpenRunControl, automationStudioAnswerFirstRunControlGate } from "../run-control/index.ts";
-import { AutomationStudioAnswerFirstOfflineEngineFailed, automationStudioAnswerFirstOfflineAfterDraft, automationStudioAnswerFirstOfflineCheck, type AutomationStudioAnswerFirstOfflineStageResult } from "../offline-engine/index.ts";
+import { AutomationStudioAnswerFirstOfflineEngineFailed, AutomationStudioAnswerFirstOfflineProofFailed, automationStudioAnswerFirstOfflineActivity, automationStudioAnswerFirstOfflineAfterDraft, automationStudioAnswerFirstOfflineCheck, type AutomationStudioAnswerFirstOfflineStageResult } from "../offline-engine/index.ts";
 import { automationStudioAnswerFirstUnboundedPort } from "../person-waits/index.ts";
 import { automationStudioAnswerFirstAttemptPorts } from "./ports.ts";
 import { automationStudioAnswerFirstEndsWithoutModel } from "../setup/index.ts";
@@ -215,33 +217,40 @@ async function workedOn(run: AutomationStudioAnswerFirstAttemptRun, hold: Automa
   const offline = await automationStudioLlmStepLogScope.within({ part: "creation" }, () => offlineAfterDraft(run, ending, explored));
   run.simulation = offline.simulation;
   stopIfClosing(run);
-  // An attempt whose final offline check failed on the Flow or refused its own recording did not finish with a proven draft, so never end achieved.
-  const offlineProofFailed = ((offline.failure === undefined && offline.simulation?.verdict === "failed") || offline.refusedRecording === true) && !stoppedByStop(run);
-  const endingAfterOffline = stoppedByStop(run)
-    ? "stopped_by_person"
-    : offlineProofFailed && (ending === "achieved" || ending === "taken_unverified")
-      ? markOfflineProofFailed(run)
-      : ending;
+  // A result whose Flow then failed its offline check, with nothing left to repair it: the attempt keeps that result and the
+  // run fails with the check as its cause once the answer is stored (header), never as a spent purse (t1182 follow-up).
+  const proofFailed = offline.failure === undefined && offline.simulation?.verdict === "failed" && !stoppedByStop(run) && (ending === "achieved" || ending === "taken_unverified")
+    ? offlineProofFailedWords(offline)
+    : undefined;
   // A Stop heard while the offline engine or a repair ran (header).
-  const answer = await automationStudioAnswerFirstFinish(run, endingAfterOffline);
-  // How it ended, for its recording should it throw from here.
-  input.recording?.identify(() => answer.attempt);
+  const answer = await automationStudioAnswerFirstFinish(run, stoppedByStop(run) ? "stopped_by_person" : ending);
+  // How it ended, for its recording should it throw from here. A recording of the Flow's own that the engine refused
+  // (`offline.refusedRecording`) is kept as it stood while the attempt ran, a part and never a whole way, because the
+  // offline engine cannot run on it (Wave 7); the attempt itself keeps the result it got (t1182 follow-up).
+  input.recording?.identify(() => offline.refusedRecording === true ? { ...answer.attempt, status: "working" } : answer.attempt);
   automationStudioAnswerFirstHoldAnswer(input.request, answer);
   // Its answer is stored: the run fails with the cause now (header), as a check after the model's work that failed, with what it spent.
   if (offline.failure !== undefined) throw flowBootstrapPhaseFailure("post_provider_validation", automationStudioAnswerFirstAccounting(run), "flow_bootstrap.offline_engine_failed", new AutomationStudioAnswerFirstOfflineEngineFailed(offline.failure));
+  if (proofFailed !== undefined) {
+    // Said last, so it is the run's note of why it failed (`../../fluxnode/offline/offline-rows.ts`).
+    automationStudioAnswerFirstOfflineActivity({ phase: "ended", scope: "after_draft", note: proofFailed, failed: true, title: "The Flow failed its offline check" });
+    throw flowBootstrapPhaseFailure("post_provider_validation", automationStudioAnswerFirstAccounting(run), "flow_bootstrap.offline_engine_failed", new AutomationStudioAnswerFirstOfflineProofFailed(proofFailed));
+  }
   return answer;
 }
 
 /** What stops a saved Flow's run at its permission question when nobody answered it; never shown. */
 const PERMISSION_UNANSWERED = "answer_first.permission_unanswered";
 
-/** Marks an attempt whose final offline check ran and failed as budget_out with unconfirmed result rather than achieved. */
-function markOfflineProofFailed(run: AutomationStudioAnswerFirstAttemptRun): "budget_out" {
-  run.completion.state.achieved = false;
-  run.completion.state.confirmedBy = undefined;
-  run.completion.state.takenUnverified = undefined;
-  run.finishWithBestReason ??= "The Flow failed its offline check after this result, so the task did not end achieved.";
-  return "budget_out";
+/** Why the run fails when its Flow failed the offline check, in plain words for the person. */
+function offlineProofFailedWords(offline: AutomationStudioAnswerFirstOfflineStageResult): string {
+  const report = offline.report;
+  const kept = report?.recordings.length ?? 0;
+  const counted = report === undefined || kept === 0 ? ""
+    : kept === 1 ? " on the one recording kept for it"
+    : report.failed === kept ? ` on all ${kept} recordings kept for it`
+    : ` on ${report.failed} of the ${kept} recordings kept for it`;
+  return `The Flow failed its offline check${counted}, and it could not be repaired in this run, so the run failed. The result it found is kept with it, but the Flow cannot be trusted to run on its own until it passes.`;
 }
 
 /** A Stop, and not a closing service (header). */
@@ -326,8 +335,11 @@ async function offlineAfterDraft(run: AutomationStudioAnswerFirstAttemptRun, end
       try {
         run.result.clearRowHandles?.();
         const ending = await automationStudioAnswerFirstRounds(run, automationStudioAnswerFirstRoundNote(run, note));
-        const unchangedSignature = run.offlineFailedDraft?.signature ?? draftBefore;
-        if (automationStudioFlowDraftFlowSignature(run.steps) === unchangedSignature) {
+        // A recording replaced in the turn, or a passing check of the turn's own, clears what failed (`../offline-engine/tool-call.ts`):
+        // what the check runs on changed, so it runs again even where the draft did not (t1182 follow-up: falling back to the
+        // draft before the turn stopped a repair whose replace was its whole fix, on the verdict from before it).
+        const failedDraft = run.offlineFailedDraft;
+        if (failedDraft !== undefined && automationStudioFlowDraftFlowSignature(run.steps) === failedDraft.signature) {
           run.repairEnded = true;
           return { unchangedStop: true };
         }

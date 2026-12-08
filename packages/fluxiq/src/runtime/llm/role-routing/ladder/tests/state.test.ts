@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import type { ClientGatewayActivity } from "@fluxiq/contracts/client-gateway";
 import { automationStudioActivityHub, runWithAutomationStudioActivity } from "../../../../activity/index.ts";
 import { AUTOMATION_STUDIO_LLM_MODEL_LADDER, automationStudioLlmModelLadder, automationStudioLlmModelLadderClimb, automationStudioLlmModelLadderRung } from "../index.ts";
+import { bindServerSettings, boundServerSettings } from "../../../../../platform/server-settings/index.ts";
+import { automationStudioLlmStepLogDirectory } from "../../../step-log/index.ts";
 
 const MODELS = [...AUTOMATION_STUDIO_LLM_MODEL_LADDER];
 
@@ -38,13 +40,18 @@ describe("inert historical model ladders", () => {
     const directory = mkdtempSync(join(tmpdir(), "fixed-model-"));
     const seen: ClientGatewayActivity[] = [];
     const stop = automationStudioActivityHub.subscribe((event) => seen.push(event));
+    const settingsBefore = boundServerSettings();
+    bindServerSettings({ values: { ...settingsBefore.values, "server.llmStepLogDir": directory }, from: "ladder-state.test" });
     try {
+      // The step log is on, so an empty folder means the climb wrote nothing.
+      expect(automationStudioLlmStepLogDirectory()).toBe(directory);
       const ladder = automationStudioLlmModelLadder();
       const escalate = () => { throw new Error("retired escalation must never be invoked"); };
-      runWithAutomationStudioActivity({ kind: "build", id: "b1", projectId: "p1" }, () => automationStudioLlmModelLadderClimb({ ...ladder, escalate }, { reason: "loop_persisted" }, 1, { FLUXIQ_LLM_STEP_LOG_DIR: directory }));
+      runWithAutomationStudioActivity({ kind: "build", id: "b1", projectId: "p1" }, () => automationStudioLlmModelLadderClimb({ ...ladder, escalate }, { reason: "loop_persisted" }, 1));
       expect(readdirSync(directory)).toEqual([]);
       expect(seen).toEqual([]);
     } finally {
+      bindServerSettings(settingsBefore);
       stop();
       rmSync(directory, { recursive: true, force: true });
     }

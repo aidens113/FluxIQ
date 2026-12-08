@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { JsonObject } from "../../../../core/index.ts";
 import { AutomationStudioAttemptActRecord, type AutomationStudioAttemptActCall } from "../index.ts";
+import { bindServerSettings, boundServerSettings, type ServerSettingsLayer } from "../../../../platform/server-settings/index.ts";
 
 const person = (name: string, action = "Accept"): JsonObject => ({ name, action });
 const LIST = [person("Ada Lind"), person("Ben Okoro"), person("Cyd Marsh")];
@@ -14,17 +15,16 @@ const press = (over: Partial<AutomationStudioAttemptActCall> = {}): AutomationSt
 const WORDS = { what: "Accepted", where: "On a list" };
 
 let directory: string;
-let before: string | undefined;
+let before: ServerSettingsLayer;
 
 beforeEach(() => {
   directory = mkdtempSync(path.join(tmpdir(), "fluxiq-no-row-"));
-  before = process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-  process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+  before = boundServerSettings();
+  bindServerSettings({ values: { ...before.values, "server.llmStepLogDir": directory }, from: "acts-with-no-row.test" });
 });
 
 afterEach(() => {
-  if (before === undefined) delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-  else process.env.FLUXIQ_LLM_STEP_LOG_DIR = before;
+  bindServerSettings(before);
   rmSync(directory, { recursive: true, force: true });
 });
 

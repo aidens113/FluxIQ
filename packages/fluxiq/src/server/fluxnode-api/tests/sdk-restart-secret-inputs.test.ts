@@ -17,6 +17,7 @@ import { FLUXNODE_SECRETS_NEEDED } from "../../../framework/automation-service/s
 import { secretRunCoreWentDownUnder } from "../../../framework/automation-service/service/fluxnode/tests/restart/tests/secret-lane.ts";
 import { fluxNodeApiHandler } from "../api-handler.ts";
 import { callApi } from "./call-api.ts";
+import { bindServerSettings, boundServerSettings } from "../../../platform/server-settings/index.ts";
 
 vi.setConfig({ testTimeout: 180_000 });
 
@@ -58,11 +59,10 @@ async function filesHolding(root: string, text: string): Promise<string[]> {
 /** Where the run's step files are written. */
 async function stepLog(): Promise<string> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "fluxiq-secret-steps-"));
-  const before = process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-  process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+  const before = boundServerSettings();
+  bindServerSettings({ values: { ...before.values, "server.llmStepLogDir": directory }, from: "sdk-restart-secret-inputs.test" });
   cleanups.push(async () => {
-    if (before === undefined) delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-    else process.env.FLUXIQ_LLM_STEP_LOG_DIR = before;
+    bindServerSettings(before);
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
   });
   return directory;

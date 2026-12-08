@@ -4,7 +4,9 @@ import { AutomationStudioAttemptActRecord } from "../../../../../../runtime/answ
 import { environmentDataAnswer, environmentRowsRange, EnvironmentRunData } from "../../../../../environments/data/index.ts";
 import { ticketData, ticketResult } from "../../../../../environments/data/tests/ticket-data.ts";
 import { kioskEnvironment } from "../../../../../environments/tests/made-up-environment.ts";
-import { READ_LOANS, runNode, scriptedAttempt } from "../../tests/fake-library.ts";
+import type { AutomationStudioLlmTaskRequest } from "../../../../../../runtime/llm/index.ts";
+import { judgedNo } from "../../tests/endings/support.ts";
+import { fakeLibrary, READ_LOANS, runNode, scriptedAttempt } from "../../tests/fake-library.ts";
 import { automationStudioAnswerFirstRoundNote } from "../round-note.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "../state.ts";
 
@@ -37,6 +39,47 @@ describe("Wave 3 loop recovery: finish_with_best, change_approach, and row handl
     expect(out.hung).toBe(false);
     expect(out.requests.filter((request) => request.taskKind === "evidence_tool_decision")).toHaveLength(2);
     expect(out.answered).toBeDefined();
+  });
+
+  // t1182 follow-up (user, 2026-11-03: "it NEEDS to keep retrying until final result achieved or budget out"): wave 3 ended
+  // the task as `budget_out` when the check refused a `finish_with_best`, with money left. The refusal is a completion
+  // refused like any other: the round goes on, the model is told why, finds what was missing, and its next completion reaches the result.
+  it("goes on in the same round when the check refuses a finish_with_best, and reaches the result, never budget_out", async () => {
+    const told: string[] = [];
+    const library = fakeLibrary();
+    const out = await scriptedAttempt(
+      {
+        instruction: "List every loan on my library account.",
+        library,
+        taskProcessing: { process: {} },
+        judge: [judgedNo("Not every loan is there yet.")],
+        script: [
+          runNode("read.1", READ_LOANS, {}, [], { add: true }),
+          { kind: "tool_call", callId: "best.1", toolId: "core.loop_decision", input: { decision: "finish_with_best", result: { summary: "The loans so far." } } },
+          (request: AutomationStudioLlmTaskRequest) => {
+            told.push(JSON.stringify(request.context.evidenceLoop?.evidence ?? []));
+            // What the check said was missing is on the list's next part: reading it gives the next completion something new. The
+            // same read again would be refused unrun as a repeat that changed nothing.
+            library.loans.push({ title: "Dune", due: "2030-01-04" });
+            return runNode("read.2", READ_LOANS, { page: 2 }, [], { add: true });
+          },
+          { kind: "complete", result: { summary: "Listed every loan." } }
+        ]
+      },
+      cleanups
+    );
+
+    expect(out.scriptRanOut).toBe(false);
+    expect(out.hung).toBe(false);
+    if (out.answered.status !== "answered") throw new Error(`expected an answer, got ${out.answered.status}`);
+    expect(out.answered.attempt.status).toBe("achieved");
+    expect(out.answered.result).toMatchObject({ kind: "rows", label: "confirmed" });
+    // Both completions were judged: the refused best, then the one after it.
+    expect(out.requests.filter((request) => request.taskKind === "loop_verification")).toHaveLength(2);
+    // The decision after the refusal came in the same round, with the check's no in front of it.
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain("Not every loan is there yet.");
+    expect(out.said.map((line) => line.split(" | ")[0])).not.toContain("Carrying on");
   });
 
   it("clears stale set_result_processing repeat locks after change_approach so a fresh processing call succeeds", async () => {

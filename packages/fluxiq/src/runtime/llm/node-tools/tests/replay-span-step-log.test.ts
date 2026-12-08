@@ -16,6 +16,10 @@ import { automationStudioLlmStepLogTool, replayAutomationStudioFlowDraft, type A
 import type { AutomationStudioFlowDraftStep } from "../../../flow-authoring/draft/index.ts";
 import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import type { AutomationStudioFlowDraftReplayNode } from "../replay/index.ts";
+import { bindServerSettings, boundServerSettings } from "../../../../platform/server-settings/index.ts";
+
+/** The server settings bound before this file turned its step log on, restored after each test. */
+const settingsBefore = boundServerSettings();
 
 const NODES: Record<string, AutomationStudioFlowDraftReplayNode> = {
   "node.list": { inputs: [], outputs: [{ id: "records", type: "array" }] },
@@ -59,11 +63,12 @@ let directory: string;
 
 beforeEach(() => {
   directory = mkdtempSync(path.join(tmpdir(), "fluxiq-pass-row-"));
-  vi.stubEnv("FLUXIQ_LLM_STEP_LOG_DIR", directory);
+  bindServerSettings({ values: { ...settingsBefore.values, "server.llmStepLogDir": directory }, from: "replay-span-step-log.test" });
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  bindServerSettings(settingsBefore);
   rmSync(directory, { recursive: true, force: true });
 });
 

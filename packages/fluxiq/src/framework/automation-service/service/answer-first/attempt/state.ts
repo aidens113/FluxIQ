@@ -113,10 +113,6 @@ export type AutomationStudioAnswerFirstAttemptRun = {
   decidedAt?: number | undefined;
   /** A completion refused again ended this round (`./round.ts`): it reads as a round that kept repeating itself. */
   refusalEndedRound?: boolean | undefined;
-  /** `finish_with_best` requested terminal completion with best gathered evidence/answer (`./round.ts`). */
-  finishWithBestEnded?: boolean | undefined;
-  /** Best-effort summary/reason kept when `finish_with_best` ended without judge confirmation. */
-  finishWithBestReason?: string | undefined;
   /** Set by a round whose person-only check ended it. */
   personEnded?: "stopped" | "timed_out" | "unreachable" | "cancelled" | undefined;
   /** The refusal the rounds ended on where no model call was ever made: thrown on, to become a setup step (`../setup/`). */

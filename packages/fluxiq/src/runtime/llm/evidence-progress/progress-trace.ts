@@ -27,7 +27,7 @@
 //
 // The same wrapper feeds the full decision dump (`./decision-dump.ts`) when
 // `FLUXIQ_BUILD_DECISION_DUMP` is set, and the step log (`../step-log/`) when
-// `FLUXIQ_LLM_STEP_LOG_DIR` is: each tool call the loop makes, an in-loop dry
+// `server.llmStepLogDir` is: each tool call the loop makes, an in-loop dry
 // run's replays included, becomes a step folder. Any one switch turns the
 // wrapper on.
 import { automationStudioLlmStepLogDirectory, automationStudioLlmStepLogTool, type AutomationStudioLlmStepLogPageReader } from "../step-log/index.ts";

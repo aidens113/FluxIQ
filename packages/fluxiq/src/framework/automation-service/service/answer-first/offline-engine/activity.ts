@@ -9,15 +9,15 @@ import type { AutomationStudioAnswerFirstOfflineReport } from "./contracts.ts";
 
 type Scope = NonNullable<ClientGatewayActivityOffline["scope"]>;
 
-/** One row: the engine started, ended with a report, or did not run (`note`, Core's sentence of why). */
-export function automationStudioAnswerFirstOfflineActivity(row: { phase: "started"; scope: Scope } | { phase: "ended"; scope: Scope; report: AutomationStudioAnswerFirstOfflineReport } | { phase: "ended"; scope: Scope; note: string; failed?: boolean }): void {
+/** One row: the engine started, ended with a report, or did not run (`note`, Core's sentence of why, under its own `title` where it has one). */
+export function automationStudioAnswerFirstOfflineActivity(row: { phase: "started"; scope: Scope } | { phase: "ended"; scope: Scope; report: AutomationStudioAnswerFirstOfflineReport } | { phase: "ended"; scope: Scope; note: string; failed?: boolean; title?: string }): void {
   if (row.phase === "started") {
     const title = "Checking the Flow offline";
     emitAutomationStudioActivity({ phase: "building", label: title, detail: { kind: "offline", title, text: "FluxIQ is running the Flow against its recordings in the offline engine. Nothing is done for real.", status: "started", offline: { phase: "started", scope: row.scope } } });
     return;
   }
   if ("note" in row) {
-    const title = row.failed ? "The offline check could not run" : "Offline check not run";
+    const title = row.title ?? (row.failed ? "The offline check could not run" : "Offline check not run");
     emitAutomationStudioActivity({ phase: "building", label: title, detail: { kind: "offline", title, text: row.note, status: row.failed ? "failed" : "succeeded", offline: { phase: "ended", scope: row.scope, note: row.note } } });
     return;
   }

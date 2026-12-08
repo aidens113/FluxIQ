@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AutomationStudioLlmTaskRequest } from "../../harness/index.ts";
 import { createAutomationStudioAnthropicProvider } from "../provider.ts";
 import { decisionRequest, request, streamReply } from "./fixtures.ts";
+import { bindServerSettings, boundServerSettings } from "../../../../platform/server-settings/index.ts";
 
 type Block = { type: "text"; text: string; cache_control?: unknown };
 type Wire = { model: string; max_tokens: number; system: Block[]; messages: { role: string; content: string | Block[] }[]; output_config: unknown; thinking?: unknown };
@@ -104,8 +105,8 @@ describe("a judge continuing the decider's conversation", () => {
   // t967: run-mwohvt8n-a57cad8a's judges fell back and nothing said why. Each judge's step meta now says.
   it("says in its step meta whether it continued the decider, and why not where it did not", async () => {
     const directory = mkdtempSync(join(tmpdir(), "t967-step-log-"));
-    const before = process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-    process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+    const before = boundServerSettings();
+    bindServerSettings({ values: { ...before.values, "server.llmStepLogDir": directory }, from: "judge-continuation.test" });
     try {
       const { provider } = adapter();
       await provider.runTask(decider());
@@ -123,8 +124,7 @@ describe("a judge continuing the decider's conversation", () => {
         { used: false, reason: "standalone_after_unreadable" }
       ]);
     } finally {
-      if (before === undefined) delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-      else process.env.FLUXIQ_LLM_STEP_LOG_DIR = before;
+      bindServerSettings(before);
       rmSync(directory, { recursive: true, force: true });
     }
   });

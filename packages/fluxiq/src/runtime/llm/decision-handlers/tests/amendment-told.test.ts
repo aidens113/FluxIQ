@@ -10,20 +10,20 @@ import { runAutomationStudioLlmEvidenceLoop } from "../../index.ts";
 import type { AutomationStudioFlowDraftAmendment, AutomationStudioFlowDraftStep } from "../../../flow-authoring/draft/index.ts";
 import { automationStudioLlmEvidenceHandleAmendment } from "../amendment.ts";
 import type { AutomationStudioLlmEvidenceDecisionHandlerContext } from "../types.ts";
+import { bindServerSettings, boundServerSettings, type ServerSettingsLayer } from "../../../../platform/server-settings/index.ts";
 
 const press = { toolId: "press", description: "Press.", inputSchema: { type: "object" }, effect: "mutate" as const };
 const worked = { kind: "llm_evidence_tool_execution", evidence: { ok: true }, effectApplied: true, draft: { actionId: "web.dom.click" } };
 
 let directory: string;
-let saved: string | undefined;
+let saved: ServerSettingsLayer;
 beforeEach(() => {
   directory = mkdtempSync(path.join(tmpdir(), "fluxiq-amendment-told-"));
-  saved = process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-  process.env.FLUXIQ_LLM_STEP_LOG_DIR = directory;
+  saved = boundServerSettings();
+  bindServerSettings({ values: { ...saved.values, "server.llmStepLogDir": directory }, from: "amendment-told.test" });
 });
 afterEach(() => {
-  if (saved === undefined) delete process.env.FLUXIQ_LLM_STEP_LOG_DIR;
-  else process.env.FLUXIQ_LLM_STEP_LOG_DIR = saved;
+  bindServerSettings(saved);
   rmSync(directory, { recursive: true, force: true });
 });
 
