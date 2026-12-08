@@ -17,7 +17,7 @@ const ACTORS: Readonly<Record<string, ProgramApiActor>> = {
   pairedAdmin: actor("admin.one", "admin", ADMIN_PERMISSIONS.filter((permission) => PAIRED_PERMISSIONS.includes(permission)), "paired-client"),
   pairedViewer: actor("viewer.one", "viewer", VIEWER_PERMISSIONS, "paired-client"),
   editedViewer: actor("viewer.two", "viewer", ["programs.read", "programs.write", "flows.write"]),
-  unmappedRole: actor("custom.one", "operator", ["programs.read", "runtime.control", "compute.control"]),
+  unmappedRole: actor("custom.one", "operator", ["programs.read", "runtime.control"]),
   userRole: actor("user.one", "user", ["programs.read", "programs.write"])
 };
 

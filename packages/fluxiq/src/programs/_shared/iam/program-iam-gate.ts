@@ -45,7 +45,6 @@ const PERMISSIONS: Readonly<Record<Permission, true>> = {
   "programs.write": true,
   "flows.write": true,
   "runtime.control": true,
-  "compute.control": true,
   "identity.manage": true,
   "data.manage": true,
   "secrets.manage": true

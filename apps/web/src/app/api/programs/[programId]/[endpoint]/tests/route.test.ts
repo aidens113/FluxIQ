@@ -201,7 +201,7 @@ describe("a paired client's bearer token", () => {
       roles: [
         {
           id: "role:admin",
-          permissions: ["programs.read", "programs.write", "flows.write", "runtime.control", "compute.control", "identity.manage", "data.manage"],
+          permissions: ["programs.read", "programs.write", "flows.write", "runtime.control", "identity.manage", "data.manage"],
         },
       ],
     });

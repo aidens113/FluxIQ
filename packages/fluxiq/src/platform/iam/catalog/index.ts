@@ -6,6 +6,8 @@ export * from "./app-route-actions.ts";
 export * from "./actions-with-permission.ts";
 export * from "./catalog-generation.ts";
 export * from "./catalog-source-limit-error.ts";
+export * from "./declared-action.ts";
+export * from "./declared-actions.ts";
 export * from "./destructive-actions.ts";
 export * from "./endpoint-access-level.ts";
 export * from "./endpoint-registration.ts";

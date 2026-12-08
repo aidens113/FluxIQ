@@ -1,4 +1,5 @@
 import { defineIamPredefinedPolicy } from "./define-predefined-policy.ts";
+import { IAM_INSTALL_COMPUTE_PATTERN } from "./install-compute-pattern.ts";
 
 /**
  * The Identity Access endpoints that administer a workspace instance's own
@@ -33,6 +34,10 @@ const LOCAL_IDENTITY_ADMINISTRATION_ACTIONS = Object.freeze([
  *   the actions above, which would only make or
  *   change tenant-local people who can never sign in. Local and self-hosted
  *   installs (one workspace, no guardrail) keep them.
+ * - `DenyInstallCompute` (v3): `compute:*` on the install's own compute
+ *   (`frn:fluxiq:compute::...`). FluxIQ Cloud's pools and hosts are the
+ *   operator's, set in the server file, never a tenant administrator's; a
+ *   workspace's own bring-your-own compute stays its administrator's.
  * - Not yet denied, because no action exists: custom-node registration (no
  *   endpoint registers a custom node; Studio only lists native node
  *   definitions). Framework setup is the operator's `fluxiq storage`
@@ -40,8 +45,9 @@ const LOCAL_IDENTITY_ADMINISTRATION_ACTIONS = Object.freeze([
  * - `studio:MigrateFlows` and `studio:MigrateLegacyFlowRepresentation` are a
  *   user's own Flow migrations, not the framework's, and stay allowed.
  */
-export const IAM_SERVICE_GUARDRAIL = defineIamPredefinedPolicy("FluxIQServiceGuardrail", "v2", [
+export const IAM_SERVICE_GUARDRAIL = defineIamPredefinedPolicy("FluxIQServiceGuardrail", "v3", [
   { Sid: "DenyOperatorPrograms", Effect: "Deny", Action: "ops:*", Resource: "*" },
   { Sid: "DenyPlatform", Effect: "Deny", Action: "platform:*", Resource: "*" },
-  { Sid: "DenyLocalIdentityAdministration", Effect: "Deny", Action: [...LOCAL_IDENTITY_ADMINISTRATION_ACTIONS], Resource: "*" }
+  { Sid: "DenyLocalIdentityAdministration", Effect: "Deny", Action: [...LOCAL_IDENTITY_ADMINISTRATION_ACTIONS], Resource: "*" },
+  { Sid: "DenyInstallCompute", Effect: "Deny", Action: "compute:*", Resource: IAM_INSTALL_COMPUTE_PATTERN }
 ]);

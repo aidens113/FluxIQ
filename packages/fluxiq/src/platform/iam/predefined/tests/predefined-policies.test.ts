@@ -16,7 +16,7 @@ function actionsOf(statement: { Action?: string | string[] | undefined }): strin
 }
 
 describe("predefined policies", () => {
-  it("are exactly the contract's seven, by name, kind and order", () => {
+  it("are exactly the contract's eight, by name, kind and order", () => {
     expect(IAM_PREDEFINED_POLICY_DEFINITIONS.map((policy) => [policy.name, policy.kind])).toEqual(IAM_PREDEFINED_POLICIES.map((policy) => [policy.name, policy.kind]));
   });
 
@@ -27,8 +27,8 @@ describe("predefined policies", () => {
       expect(policy.version).toMatch(/^v[1-9]\d*$/u);
       expect(policy.document.Id).toBe(`${policy.name}.${policy.version}`);
     }
-    // v2 added DenyLocalIdentityAdministration: accounts come only from provisioning.
-    expect(IAM_PREDEFINED_POLICY_DEFINITIONS.find((policy) => policy.name === "FluxIQServiceGuardrail")?.version).toBe("v2");
+    // v2 added DenyLocalIdentityAdministration (accounts come only from provisioning); v3 DenyInstallCompute.
+    expect(IAM_PREDEFINED_POLICY_DEFINITIONS.find((policy) => policy.name === "FluxIQServiceGuardrail")?.version).toBe("v3");
   });
 
   it("are frozen to the leaves", () => {
