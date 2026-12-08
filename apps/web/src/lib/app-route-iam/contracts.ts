@@ -1,3 +1,4 @@
+import { COMPUTE_ROUTE_IAM_CONTRACTS } from "./compute-contracts";
 import type { AppRouteIamContract, AppRouteResource, AppRouteResourceInput } from "./types";
 
 // The one table of authenticated app routes outside the program route (lane
@@ -193,5 +194,6 @@ export const APP_ROUTE_IAM_CONTRACTS: readonly AppRouteIamContract[] = Object.fr
   { path: "/api/panel/settings", method: "PUT", variant: "behaviour-workspace", action: "studio:SetWorkspaceSettings", callers: { panel: "programs.write" }, resource: workspace },
   { path: "/api/panel/settings", method: "PUT", variant: "behaviour-project", action: "studio:SetProjectSettings", callers: { panel: "flows.write" }, resource: project },
   { path: "/api/panel/settings", method: "PUT", variant: "access-workspace", action: "iam:SetWorkspaceAccessSettings", callers: { panel: "identity.manage" }, resource: workspace },
-  { path: "/api/panel/settings", method: "PUT", variant: "access-project", action: "iam:SetProjectAccessSettings", callers: { panel: "identity.manage" }, resource: project }
+  { path: "/api/panel/settings", method: "PUT", variant: "access-project", action: "iam:SetProjectAccessSettings", callers: { panel: "identity.manage" }, resource: project },
+  ...COMPUTE_ROUTE_IAM_CONTRACTS
 ] satisfies AppRouteIamContract[]);

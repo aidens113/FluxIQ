@@ -35,6 +35,8 @@ export async function runCli(argv: string[], io: CliIo, engine: CliEngine = dele
         return await engine.dev(args, io);
       case "storage":
         return await engine.storage(args, io);
+      case "compute":
+        return await (engine.compute ?? delegatedEngine.compute!)(args, io);
       case "runs":
         return await runsCommand(args, io);
       case "inspect":

@@ -1,10 +1,10 @@
 /**
  * Where a dedicated environment's resources live. `fake` is in-memory for
  * tests; `local-process` is a process on the engine's machine; `docker` is one
- * container per customer (the local simulation of production); `vm` is one
- * isolated virtual machine per customer (production).
+ * container per customer (the library a compute host's executor runs);
+ * `compute` places each environment on a compute host (production).
  */
-export type EnvironmentDriverKind = "fake" | "local-process" | "docker" | "vm";
+export type EnvironmentDriverKind = "fake" | "local-process" | "docker" | "compute";
 
 /** What the latest accepted operation asked for. */
 export type EnvironmentDesiredState = "running" | "stopped" | "deleted";

@@ -3,6 +3,7 @@ import { activeServerSettings, isServerSettingsLayer, serverSetting, type Server
 import { DockerEnvironmentDriver, FakeEnvironmentDriver, nodeDockerCommandRunner } from "fluxiq/platform";
 import type { EnvironmentDriver } from "fluxiq/platform";
 import { resolveFluxIQDeploymentSettings } from "fluxiq/platform/profile";
+import { computeEnvironmentDriver } from "../../compute";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -18,6 +19,8 @@ type Env = Readonly<Record<string, string | undefined>>;
  *   `server.environments.runner.authorityFile`.
  * - `fake`: in memory, for tests and local runs; the composition refuses it
  *   on the `service` profile.
+ * - `compute`: environments on compute hosts, placed by this process's
+ *   compute composition (`server/compute`), which the first call starts.
  *
  * Unset, unknown or incomplete throws, naming the setting: a controller never
  * runs on a guessed driver.
@@ -31,7 +34,8 @@ export function environmentDriverFromEnv(
   const name = serverSetting<string>("server.environments.driver", server)?.trim();
   if (name === "fake") return new FakeEnvironmentDriver();
   if (name === "docker") return dockerDriver(env, server);
-  throw new Error(name ? `environments.driver_unknown: server.environments.driver names "${name}"; only "docker" and "fake" can be built from configuration.` : "environments.driver_unset: server.environments.driver names no environment driver.");
+  if (name === "compute") return computeEnvironmentDriver();
+  throw new Error(name ? `environments.driver_unknown: server.environments.driver names "${name}"; only "compute", "docker" and "fake" can be built from configuration.` : "environments.driver_unset: server.environments.driver names no environment driver.");
 }
 
 function dockerDriver(env: Env, server: ServerSettingsLayer): EnvironmentDriver {

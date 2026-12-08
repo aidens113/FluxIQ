@@ -4,3 +4,4 @@ export { SERVER_SETTINGS_REGISTRY } from "./server-registry.ts";
 export { SERVER_FILE_REGISTRY } from "./file-registry.ts";
 export { SERVER_FILE_SETTINGS } from "./file-settings.ts";
 export * from "./entries/index.ts";
+export type { ServerComputePool, ServerComputeReserve } from "./schemas/index.ts";

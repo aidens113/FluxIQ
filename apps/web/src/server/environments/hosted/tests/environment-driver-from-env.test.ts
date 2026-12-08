@@ -27,6 +27,10 @@ describe("environmentDriverFromEnv", () => {
     expect(() => environmentDriverFromEnv({ values: { "server.environments.driver": "vm" } })).toThrow(/environments\.driver_unknown/u);
   });
 
+  it("builds the compute driver, which reaches this process's compute composition only when it is used", () => {
+    expect(environmentDriverFromEnv(serverLayer({ environments: { driver: "compute" } })).kind).toBe("compute");
+  });
+
   it("reads the driver from FLUXIQ_SETTINGS_FILE over default", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "fluxiq-env-driver-"));
     roots.push(dir);

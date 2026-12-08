@@ -1,11 +1,13 @@
 import { runCli, type CliEngine } from "@fluxiq/sdk/cli";
+import { nodeComputeCommandIo, runComputeCommand } from "../../platform/compute/index.ts";
 import { runDevCommand } from "./dev-command.ts";
 import { runStorageCommand } from "./storage/index.ts";
 
 /** `dev` and `storage` in this process: the engine's half of the one `fluxiq` command. */
 const ENGINE: CliEngine = {
   dev: (args) => runDevCommand(args),
-  storage: (args, io) => runStorageCommand(args, { stdout: io.out, stderr: io.err })
+  storage: (args, io) => runStorageCommand(args, { stdout: io.out, stderr: io.err }),
+  compute: (args, io) => runComputeCommand(args, nodeComputeCommandIo(io))
 };
 
 /**

@@ -1,0 +1,8 @@
+/* Layout of the Compute page's own content; colours and type come from the kit and the tokens. */
+.compute-toolbar { display: flex; flex-wrap: wrap; gap: var(--space-md); align-items: end; margin-bottom: var(--space-md); }
+.compute-toolbar .field { min-width: 12rem; }
+.compute-row-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-xs); }
+.compute-command { margin: 0 0 var(--space-xs); padding: var(--space-sm) var(--space-md); border: var(--border-width) solid var(--divider); border-radius: var(--radius-panel); background: var(--surface-raised); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono, monospace); }
+.compute-activity { display: grid; gap: var(--space-xs); margin: 0 0 var(--space-md); padding: 0; list-style: none; max-height: 18rem; overflow-y: auto; }
+.compute-activity li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+.compute-activity small { color: var(--muted); }

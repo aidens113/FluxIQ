@@ -1,4 +1,5 @@
 // Barrel for the server's own settings, grouped by server area.
+export { SERVER_COMPUTE_SETTINGS } from "./compute.ts";
 export { SERVER_DEPLOYMENT_SETTINGS } from "./deployment.ts";
 export { SERVER_EMAIL_SETTINGS } from "./email.ts";
 export { SERVER_ENVIRONMENT_SETTINGS } from "./environments.ts";

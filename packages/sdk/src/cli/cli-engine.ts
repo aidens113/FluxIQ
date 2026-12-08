@@ -8,4 +8,6 @@ export type CliEngine = {
   dev(args: string[], io: CliIo): Promise<number>;
   /** `fluxiq storage <step> [flags]`: one offline storage step. Resolves with the exit code. */
   storage(args: string[], io: CliIo): Promise<number>;
+  /** `fluxiq compute join <address>`: joins this machine as a compute host; the engine package's own when left out. */
+  compute?(args: string[], io: CliIo): Promise<number>;
 };

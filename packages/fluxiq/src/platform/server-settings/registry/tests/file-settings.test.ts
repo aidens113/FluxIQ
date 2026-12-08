@@ -31,7 +31,16 @@ const VALUES: Record<string, unknown> = {
   "server.environments.driver": "docker", "server.environments.clientDomain": "custom-domain",
   "server.environments.docker.project": "fluxiq-prod", "server.environments.docker.image": "fluxiq/runner:1.0.0", "server.environments.docker.network": "fluxiq_runners",
   "server.environments.runner.authorityFile": "/run/certs/runner-ca.pem", "server.environments.runner.resolveTo": "127.0.0.1",
-  "server.environments.runner.memory": "2g", "server.environments.runner.cpus": "2", "server.environments.runner.pids": 256, "server.environments.runner.stopSeconds": 30
+  "server.environments.runner.memory": "2g", "server.environments.runner.cpus": "2", "server.environments.runner.pids": 256, "server.environments.runner.stopSeconds": 30,
+  "server.compute.channel.port": 4790,
+  "server.compute.environment.memoryBytes": 2_147_483_648, "server.compute.environment.cpus": 2, "server.compute.environment.diskBytes": 4_294_967_296,
+  "server.compute.release.manifestFile": "/etc/fluxiq/compute-release.json",
+  "server.compute.pools": [
+    { kind: "enrolled", poolId: "in-house", name: "In-house servers", tenancy: "shared", hostReserve: { memoryBytes: 1024, cpus: 0.5, diskBytes: 0 }, allowPrivateRanges: [] },
+    { kind: "provisioned", poolId: "cloud", name: "Cloud", tenancy: "one-workspace-per-host", hostReserve: { memoryBytes: 1024, cpus: 1, diskBytes: 0 }, allowPrivateRanges: ["10.0.0.0/8"], min: 0, max: 4, headroom: 1, quietPeriodMinutes: 10, machines: { provider: "aws", cloudAccountId: "account-1", region: "us-east-1", machineType: "m7i.large", diskBytes: 1024, whenUnneeded: "stop" } }
+  ],
+  "compute.enrolmentTokenMinutes": 30, "compute.hostCredentialMinutes": 10, "compute.offlineAfterSeconds": 45,
+  "compute.defaultHostReserve": { memoryBytes: 2048, cpus: 1 }, "compute.defaultHeadroom": 2, "compute.defaultQuietPeriodMinutes": 20
 };
 
 describe("the settings a settings file may hold", () => {

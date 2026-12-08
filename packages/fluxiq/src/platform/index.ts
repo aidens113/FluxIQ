@@ -11,3 +11,4 @@ export * from "./browser-trust/index.ts";
 export * from "./connect/index.ts";
 export * from "./apps/index.ts";
 export * from "./environments/index.ts";
+export * from "./compute/index.ts";

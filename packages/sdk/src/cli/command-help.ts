@@ -1,5 +1,6 @@
 // What `fluxiq <command> --help` prints: each command's own part of the help.
 
+import { COMPUTE_USAGE } from "./compute-usage.ts";
 import { DEV_USAGE } from "./dev-usage.ts";
 import { STORAGE_USAGE } from "./storage-usage.ts";
 
@@ -15,6 +16,7 @@ export const COMMAND_HELP: Readonly<Record<string, string>> = {
   ].join("\n"),
   dev: `${DEV_USAGE}\n${ENGINE_NOTE}`,
   storage: `${STORAGE_USAGE}\n${ENGINE_NOTE}`,
+  compute: `${COMPUTE_USAGE}\n${ENGINE_NOTE}`,
   runs: ["Usage: fluxiq runs [--name <fluxnode>] [--state <state>] [--limit <n>] [--cursor <cursor>]", "", "Lists runs, newest first.", SERVER_FLAGS].join("\n"),
   inspect: ["Usage: fluxiq inspect <runId> [--events]", "", "Shows one run: its state and result, and with --events its events.", SERVER_FLAGS].join("\n"),
   pin: [

@@ -1,3 +1,4 @@
+import { COMPUTE_ROUTE_ACTIONS } from "./compute-route-actions.ts";
 import type { IamRouteRegistration } from "./route-registration.ts";
 
 const FLUXNODE_PATH = "/api/fluxnode/v1/[...path]";
@@ -38,6 +39,7 @@ const FLUXNODE_ROUTE_ACTIONS: readonly IamRouteRegistration[] = [
  */
 export const IAM_APP_ROUTE_ACTIONS: readonly IamRouteRegistration[] = Object.freeze([
   ...FLUXNODE_ROUTE_ACTIONS,
+  ...COMPUTE_ROUTE_ACTIONS,
   {
     action: "iam:GetBillingStatus",
     method: "GET",

@@ -8,10 +8,10 @@ export const SERVER_ENVIRONMENT_SETTINGS: readonly SettingDefinition<unknown>[] 
   {
     ...SERVER,
     key: "server.environments.driver",
-    schema: serverEnumSchema(["docker", "fake"]),
+    schema: serverEnumSchema(["compute", "docker", "fake"]),
     default: undefined,
     derivedDefault: "none (unset refuses hosted environment allocation).",
-    description: "Driver used to allocate hosted environments: docker or fake."
+    description: "Driver used to allocate hosted environments: compute (on compute hosts, which also starts the compute channel), docker or fake."
   },
   {
     ...SERVER,

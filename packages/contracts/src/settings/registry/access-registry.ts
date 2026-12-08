@@ -3,6 +3,13 @@
 
 import type { SettingsRegistry } from "../definition.ts";
 import {
+  computeDefaultHeadroomSetting,
+  computeDefaultHostReserveSetting,
+  computeDefaultQuietPeriodMinutesSetting,
+  computeEnrolmentTokenMinutesSetting,
+  computeHostCredentialMinutesSetting,
+  computeOfflineAfterSecondsSetting,
+  computePoolsSetting,
   iamPoliciesSetting,
   modelsKeyChoiceSetting,
   modelsKeysSetting,
@@ -22,5 +29,12 @@ export const SETTINGS_ACCESS_REGISTRY: SettingsRegistry = Object.freeze([
   tenancyIsolationSetting,
   serverSignupSetting,
   serverProfileSetting,
-  serverModelProvidersEnabledSetting
+  serverModelProvidersEnabledSetting,
+  computePoolsSetting,
+  computeEnrolmentTokenMinutesSetting,
+  computeHostCredentialMinutesSetting,
+  computeOfflineAfterSecondsSetting,
+  computeDefaultHostReserveSetting,
+  computeDefaultHeadroomSetting,
+  computeDefaultQuietPeriodMinutesSetting
 ]);

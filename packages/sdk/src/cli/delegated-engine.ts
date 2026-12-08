@@ -37,7 +37,7 @@ function findEngineBin(cwd: string): string | undefined {
   return existsSync(script) ? script : undefined;
 }
 
-function delegate(command: "dev" | "storage", args: string[], io: CliIo): Promise<number> {
+function delegate(command: "dev" | "storage" | "compute", args: string[], io: CliIo): Promise<number> {
   const script = findEngineBin(io.cwd);
   if (script === undefined) {
     io.err(`${NOT_INSTALLED(command)}\n`);
@@ -57,5 +57,6 @@ function delegate(command: "dev" | "storage", args: string[], io: CliIo): Promis
 /** `dev` and `storage` run by the engine package found in the project, with its exit code passed back. */
 export const delegatedEngine: CliEngine = {
   dev: (args, io) => delegate("dev", args, io),
-  storage: (args, io) => delegate("storage", args, io)
+  storage: (args, io) => delegate("storage", args, io),
+  compute: (args, io) => delegate("compute", args, io)
 };

@@ -72,6 +72,22 @@
         "reason": "How often the change stream sends an empty line so proxies keep the connection open; it carries no data and ends nothing."
       }
     },
+    "apps/web/src/app/api/platform/v1/compute/server/hosts/host-activity.ts": {
+      "ACTIVITY_PAGE_SIZE": {
+        "class": "ui",
+        "reason": "One page of a compute host's activity is 50 rows, newest first; the page's Show older asks for the next page with a before-time, so no activity is hidden or dropped."
+      },
+      "limit": {
+        "class": "ui",
+        "reason": "The page size plus one row, which only tells the route whether an older page exists; the extra row is never shown or stored."
+      }
+    },
+    "apps/web/src/app/api/platform/v1/compute/server/read-json-body.ts": {
+      "MAX_BODY_BYTES": {
+        "class": "wire",
+        "reason": "The largest JSON body a compute management route reads; a bigger one is refused with an error before it is parsed, so nothing is truncated."
+      }
+    },
     "apps/web/src/app/api/security/server/audit-read/assemble.ts": {
       "PAGE_SIZE": {
         "class": "ui",
@@ -1690,6 +1706,12 @@
       "runOneShot:slice:-3": {
         "class": "ui",
         "reason": "The failure text of a one-shot container shows the last three lines of its error output, for the operator reading the smoke check; the check has already failed at its exit code, and the container's full output stays in its own log."
+      }
+    },
+    "packages/compute-host/src/main.ts": {
+      "<module>:slice:from:2": {
+        "class": "numeric",
+        "reason": "Skips node and the script's own path in process.argv to reach the agent's arguments; an offset, not a limit."
       }
     },
     "packages/contracts/src/apps/validation/unique.ts": {
@@ -4298,6 +4320,16 @@
       "limit": {
         "class": "numeric",
         "reason": "a local counter initialised to 0, not a bound"
+      }
+    },
+    "packages/fluxiq/src/platform/compute/protocol/constants.ts": {
+      "COMPUTE_MAX_CONTROL_FRAME_BYTES": {
+        "class": "wire",
+        "reason": "The largest control frame either side of the compute host channel reads; a bigger one is refused before it is buffered, so a peer cannot exhaust memory. Byte streams travel on data connections in chunks and carry no such limit."
+      },
+      "COMPUTE_MIN_DOCKER_MAJOR": {
+        "class": "rule",
+        "reason": "The oldest Docker Engine major a compute host's executor runs on; older engines had copy bugs that reached the host (fleet design L4)."
       }
     },
     "packages/fluxiq/src/platform/custody/keyring/windows-protection.ts": {

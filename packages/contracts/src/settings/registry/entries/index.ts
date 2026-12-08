@@ -2,6 +2,7 @@
 export * from "./assistant-allowance-usd.ts";
 export * from "./budget-ceiling-usd.ts";
 export * from "./budget-usd.ts";
+export * from "./compute/index.ts";
 export * from "./deadlines/index.ts";
 export * from "./humanness.ts";
 export * from "./iam-policies.ts";

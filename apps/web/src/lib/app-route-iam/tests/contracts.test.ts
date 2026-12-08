@@ -12,7 +12,9 @@ const UNAUTHENTICATED = ["auth", "discovery"];
 // These exact endpoints authenticate their own proof, never a panel cookie or submitted actor.
 // Self-forget only reduces credential authority; it does not require a live content/IAM session.
 // The payment provider's webhook proves itself by the provider's signature over the raw body.
-const PUBLIC_PROOF_ROUTES = new Set(["POST /api/keys/session", "POST /api/connect/token", "POST /api/connect/revoke", "POST /api/client-gateway/forget-pairing", "POST /api/platform/v1/commerce/webhook"]);
+const PUBLIC_PROOF_ROUTES = new Set(["POST /api/keys/session", "POST /api/connect/token", "POST /api/connect/revoke", "POST /api/client-gateway/forget-pairing", "POST /api/platform/v1/commerce/webhook",
+  // The compute host agent's routes prove themselves by an enrolment token or a signature of the host's key, never by a person.
+  "GET /api/platform/v1/compute/challenge", "GET /api/platform/v1/compute/agent-image", "POST /api/platform/v1/compute/enrol", "POST /api/platform/v1/compute/hosts/[hostId]/credential"]);
 const PERMISSIONS = new Set(["programs.read", "programs.write", "flows.write", "runtime.control", "compute.control", "identity.manage", "data.manage", "secrets.manage", "none"]);
 
 function routeFiles(directory: string, found: string[] = []): string[] {
@@ -97,8 +99,9 @@ describe("the app route IAM table", () => {
     }
     for (const operation of PUBLIC_PROOF_ROUTES) {
       const [method, path] = operation.split(" ");
-      expect(method).toBe("POST");
-      expect(["/api/keys/session", "/api/connect/token", "/api/connect/revoke", "/api/client-gateway/forget-pairing", "/api/platform/v1/commerce/webhook"]).toContain(path);
+      const agentRoute = path!.startsWith("/api/platform/v1/compute/");
+      expect(agentRoute ? ["GET", "POST"] : ["POST"]).toContain(method);
+      expect(["/api/keys/session", "/api/connect/token", "/api/connect/revoke", "/api/client-gateway/forget-pairing", "/api/platform/v1/commerce/webhook", "/api/platform/v1/compute/challenge", "/api/platform/v1/compute/agent-image", "/api/platform/v1/compute/enrol", "/api/platform/v1/compute/hosts/[hostId]/credential"]).toContain(path);
     }
   });
 
@@ -173,6 +176,19 @@ describe("the app route IAM table", () => {
     expect(appRouteIamContract("PUT", "/api/panel/settings", "access-workspace")).toMatchObject({ callers: { panel: "identity.manage" }, action: "iam:SetWorkspaceAccessSettings" });
     const accessProject = appRouteIamContract("PUT", "/api/panel/settings", "access-project");
     expect([accessProject.callers, accessProject.resource.of({ projectId: "p" })]).toEqual([{ panel: "identity.manage" }, { kind: "project", projectId: "p" }]);
+  });
+
+  it("decides the compute management routes under platform for a signed-in panel caller only, never an API key, on the workspace", () => {
+    const compute = APP_ROUTE_IAM_CONTRACTS.filter((contract) => contract.path.startsWith("/api/platform/v1/compute/"));
+    expect(compute).toHaveLength(20);
+    for (const contract of compute) {
+      expect([contract.path, contract.action.startsWith("platform:"), contract.callers]).toEqual([contract.path, true, { panel: "none" }]);
+      expect(contract.resource.of({ workspaceId: "forged", hostId: "h" })).toEqual({ kind: "workspace" });
+    }
+    // A pool is decided as enrolled or provisioned: the first by managing hosts, the second by managing cloud accounts.
+    expect(appRouteIamContract("PUT", "/api/platform/v1/compute/pools", "enrolled").action).toBe("platform:SaveEnrolledComputePool");
+    expect(appRouteIamContract("PUT", "/api/platform/v1/compute/pools", "provisioned").action).toBe("platform:SaveProvisionedComputePool");
+    expect(() => appRouteIamContract("PUT", "/api/platform/v1/compute/pools")).toThrow(/Unclassified app route/u);
   });
 
   it("decides each app route the IAM catalog registers by the action the catalog names for it, variant and all", () => {

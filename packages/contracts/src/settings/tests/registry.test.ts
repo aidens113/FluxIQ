@@ -85,7 +85,7 @@ describe("the settings registry", () => {
 
   it("keeps pointer entries as access records that no request carries and no value satisfies", () => {
     const pointers = SETTINGS_REGISTRY.filter((entry) => entry.record !== undefined);
-    expect(pointers.map((entry) => entry.key).sort()).toEqual(["iam.policies", "models.keyChoice", "models.keys", "tenancy.isolation"]);
+    expect(pointers.map((entry) => entry.key).sort()).toEqual(["compute.pools", "iam.policies", "models.keyChoice", "models.keys", "tenancy.isolation"]);
     for (const definition of pointers) {
       expect(definition.kind, definition.key).toBe("access");
       expect(definition.carrier, definition.key).toBe("none");
@@ -111,6 +111,12 @@ describe("the settings registry", () => {
     expect(value("server.signup")).toBe("off");
     expect(value("server.profile")).toBe("local");
     expect(value("server.modelProvidersEnabled")).toBe(true);
+    expect(value("compute.enrolmentTokenMinutes")).toBe(60);
+    expect(value("compute.hostCredentialMinutes")).toBe(15);
+    expect(value("compute.offlineAfterSeconds")).toBe(30);
+    expect(value("compute.defaultHostReserve")).toEqual({ memoryBytes: 1024 ** 3, cpus: 0.5 });
+    expect(value("compute.defaultHeadroom")).toBe(1);
+    expect(value("compute.defaultQuietPeriodMinutes")).toBe(15);
     for (const key of ["model", "timeoutMs", "humanness", "budgetCeilingUsd", "deadlines.judgeMs", "retryWaits.perNodeMs", "retryWaits.perRunMs", "pace.minStepGapMs"]) expect(value(key), key).toBeUndefined();
   });
 });

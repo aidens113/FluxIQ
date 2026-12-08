@@ -1,0 +1,22 @@
+{
+  "name": "@fluxiq/compute-host",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The FluxIQ compute host: the agent process (no Docker socket) and the executor process (the socket, no network) a machine runs to host environments for a FluxIQ server.",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "fluxiq-compute-host": "./dist/main.js" },
+  "scripts": {
+    "build": "node --max-old-space-size=4096 node_modules/typescript/bin/tsc -p tsconfig.build.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "fluxiq": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0"
+  }
+}
