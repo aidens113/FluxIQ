@@ -52,7 +52,12 @@ answerControl({
     going?.abort();
     return going !== undefined;
   },
-  runs: async () => Promise.all((await fluxiq.listRuns()).runs.map((run) => fluxiq.getRun(run.runId)))
+  runs: async () => Promise.all((await fluxiq.listRuns()).runs.map((run) => fluxiq.getRun(run.runId))),
+  startRecording: ({ description, home, clientId, sessionId, domainId }) => fluxiq.startRecording({ description, home, clientId, sessionId, domainId }),
+  stopRecording: ({ sessionId, clientId, recordingId, home }) => fluxiq.stopRecording({ sessionId, clientId, recordingId, home }),
+  describeRecording: ({ recordingId, description, name, archived, home }) => fluxiq.describeRecording(recordingId, { description, name, archived, home }),
+  listRecordings: ({ home, limit, offset }) => fluxiq.listRecordings({ home, limit, offset }),
+  deleteRecordings: ({ recordingIds, home }) => fluxiq.deleteRecordings({ recordingIds, home })
 }, () => process.exit(0));
 
 tell("program.started");

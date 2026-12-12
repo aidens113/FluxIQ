@@ -64,6 +64,11 @@ export default defineEnvironment({
     }
   },
 
+  recording: {
+    "log.more": (event) => (event.payload?.node ? { action: "more", params: { target: event.payload.node } } : null),
+    "reading.corrected": (event) => (event.payload?.node && typeof event.payload.offset === "number" ? { action: "correct", params: { target: event.payload.node, offset: event.payload.offset } } : null)
+  },
+
   guidance: {
     instructions: "You are using a lab instrument. A stage carries a tray of wells under a nozzle. Each line is one thing the instrument shows: a value with its unit, a well with where it stands and what it holds, a reading of the log, or a control. Lengths are in millimetres (mm), volumes in microlitres (µL), absorbance in AU and temperatures in degrees Celsius (°C). The log shows its newest readings; older ones are shown six at a time."
   }

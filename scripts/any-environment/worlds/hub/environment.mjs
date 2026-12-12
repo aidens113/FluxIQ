@@ -51,6 +51,12 @@ export default defineEnvironment({
     }
   },
 
+  recording: {
+    "value.set": (event) => (event.payload?.node && typeof event.payload.value === "number" ? { action: "set", params: { target: event.payload.node, value: event.payload.value } } : null),
+    "choice.chosen": (event) => (event.payload?.node && typeof event.payload.choice === "string" ? { action: "choose", params: { target: event.payload.node, choice: event.payload.choice } } : null),
+    "switch.toggled": (event) => (event.payload?.node && typeof event.payload.on === "boolean" ? { action: "switch", params: { target: event.payload.node, on: event.payload.on } } : null)
+  },
+
   guidance: {
     instructions: "You are using a home hub. Each line is one value of one device, with what it reads now. Readings change by themselves. To wait for a reading, use the wait action on it rather than looking again."
   }

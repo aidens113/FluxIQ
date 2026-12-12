@@ -90,6 +90,11 @@ export default defineEnvironment({
   // A press lasts only on the button that signs the day off.
   lastingAct: (call) => (call.action === "press" && call.nodes.target?.name === SIGN_OFF ? "change" : undefined),
 
+  recording: {
+    "order.receipt": (event) => (event.payload?.node ? { action: "receipt", params: { target: event.payload.node } } : null),
+    "order.refunded": (event) => (event.payload?.node && typeof event.payload.amount === "number" ? { action: "refund", params: { target: event.payload.node, amount: event.payload.amount } } : null)
+  },
+
   guidance: {
     instructions: "You are working an order desk. Each line is one thing on the desk: an order with its packing slip under it, a field, a button, a notice or a reading. Orders are told apart by their number. While a notice shows, the desk does nothing to an order until the notice is dismissed. The printer and the scale are sometimes not ready: an act that says nothing was done can be made again."
   }

@@ -66,6 +66,11 @@ export default defineEnvironment({
   // Entering a number is lasting only where the number is kept in a record: the open record's credit limit.
   lastingAct: (call) => (call.action === "enter" && call.nodes.target?.label === "Credit limit" ? "change" : undefined),
 
+  recording: {
+    "field.typed": (event) => (event.payload?.node && typeof event.payload.text === "string" ? { action: "type", params: { target: event.payload.node, text: event.payload.text } } : null),
+    "row.paused": (event) => (event.payload?.node && typeof event.payload.paused === "boolean" ? { action: "pause", params: { target: event.payload.node, paused: event.payload.paused } } : null)
+  },
+
   guidance: {
     instructions: "You are using a records program. The list shows 40 lines at a time; the fields above it narrow the list to the lines that fit, and the buttons under it move between its parts. A line is one entry of a record. The same record can be entered on two lines. The pane holds the one record that was gone to by its account."
   }
