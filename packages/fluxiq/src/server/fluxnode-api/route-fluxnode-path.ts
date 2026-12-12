@@ -1,7 +1,7 @@
 import { FLUXNODE_API_BASE_PATH, type FluxNodeApiEndpoint } from "@fluxiq/contracts/fluxnode";
 
 /** Which endpoint a path is, with its parameters decoded; `malformed` when a segment is not valid percent-encoding. */
-export type FluxNodeRoute = { endpoint: FluxNodeApiEndpoint; runId?: string; name?: string } | { endpoint: "malformed" } | { endpoint: "unknown" };
+export type FluxNodeRoute = { endpoint: FluxNodeApiEndpoint; runId?: string; name?: string; recordingId?: string } | { endpoint: "malformed" } | { endpoint: "unknown" };
 
 /** Matches a path under `FLUXNODE_API_BASE_PATH` to an endpoint of the contracts. */
 export function routeFluxNodePath(pathname: string): FluxNodeRoute {
@@ -30,6 +30,13 @@ export function routeFluxNodePath(pathname: string): FluxNodeRoute {
   }
   if (parts.length === 2 && first === "flows" && second === "import") return { endpoint: "flowImport" };
   if (parts.length === 2 && first === "flows" && second === "export") return { endpoint: "flowExport" };
+  if (parts.length === 1 && first === "recordings") return { endpoint: "recordings" };
+  if (first === "recordings" && second !== undefined) {
+    if (parts.length === 2 && second === "start") return { endpoint: "recordingsStart" };
+    if (parts.length === 2 && second === "stop") return { endpoint: "recordingsStop" };
+    if (parts.length === 2 && second === "delete") return { endpoint: "recordingsDelete" };
+    if (parts.length === 3 && third === "describe") return { endpoint: "recordingDescribe", recordingId: second };
+  }
   if (parts.length === 3 && first === "fluxnodes" && second !== undefined && third === "export") return { endpoint: "fluxNodeExport", name: second };
   return { endpoint: "unknown" };
 }

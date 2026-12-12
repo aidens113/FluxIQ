@@ -92,6 +92,7 @@ export const IAM_READ_ONLY_ACTIONS: readonly string[] = Object.freeze([
   "studio:ListFlowSubflows",
   "studio:ListFlowSummaries",
   "studio:ListFlows",
+  "studio:ListFluxNodeRecordings",
   "studio:ListFluxNodeRuns",
   "studio:ListGraphRevisions",
   "studio:ListLegacyRetirementAudit",

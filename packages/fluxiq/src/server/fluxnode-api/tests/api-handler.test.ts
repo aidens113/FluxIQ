@@ -162,6 +162,57 @@ describe("endpoints", () => {
     expectError(await callApi({ port, path: `${BASE}/flows/import` }), 405, "invalid_request");
   });
 
+  it("POST recordings/start starts a recording as the open-mode owner and refuses invalid requests", async () => {
+    const reply = await post("/recordings/start", { description: "Checkout flow", home: { projectId: "p_1" }, clientId: "client_1" });
+    expect(reply.status).toBe(200);
+    expect(reply.json()).toMatchObject({ recordingId: "rec_1", projectId: "p_1", status: "recording" });
+    expect(service.calls.at(-1)).toMatchObject({ method: "startRecording", caller: OWNER, args: [{ description: "Checkout flow", home: { projectId: "p_1" }, clientId: "client_1" }] });
+    expectError(await post("/recordings/start", { description: "Missing client", clientId: "client_missing" }), 400, "invalid_request");
+    expectError(await post("/recordings/start", {}), 400, "invalid_request");
+    expectError(await callApi({ port, path: `${BASE}/recordings/start` }), 405, "invalid_request");
+  });
+
+  it("POST recordings/stop reads an empty body as {} and forwards stop filters", async () => {
+    const empty = await callApi({ port, method: "POST", path: `${BASE}/recordings/stop` });
+    expect(empty.status).toBe(200);
+    expect(service.calls.at(-1)).toMatchObject({ method: "stopRecording", caller: OWNER, args: [{}] });
+    const targeted = await post("/recordings/stop", { recordingId: "rec_1", home: { projectId: "p_1" } });
+    expect(targeted.status).toBe(200);
+    expect(targeted.json()).toMatchObject({ recordingId: "rec_1", status: "completed" });
+    expectError(await post("/recordings/stop", { recordingId: "rec_missing" }), 400, "invalid_request");
+    expectError(await callApi({ port, path: `${BASE}/recordings/stop` }), 405, "invalid_request");
+  });
+
+  it("POST recordings/{recordingId}/describe updates metadata and refuses invalid ids or bodies", async () => {
+    const reply = await post("/recordings/rec_1/describe", { name: "Checkout", description: "Updated", archived: true, home: { projectId: "p_1" } });
+    expect(reply.status).toBe(200);
+    expect(reply.json()).toMatchObject({ recordingId: "rec_1", name: "Checkout", description: "Updated", archived: true });
+    expect(service.calls.at(-1)).toMatchObject({ method: "describeRecording", caller: OWNER, args: ["rec_1", { name: "Checkout", description: "Updated", archived: true, home: { projectId: "p_1" } }] });
+    expectError(await post("/recordings/bad%20id/describe", { name: "x" }), 400, "invalid_request");
+    expectError(await post("/recordings/rec_missing/describe", { name: "x" }), 400, "invalid_request");
+    expectError(await post("/recordings/rec_1/describe", { extra: true }), 400, "invalid_request");
+    expectError(await callApi({ port, path: `${BASE}/recordings/rec_1/describe` }), 405, "invalid_request");
+  });
+
+  it("GET recordings parses query parameters and refuses bad queries or methods", async () => {
+    const reply = await callApi({ port, path: `${BASE}/recordings?home=p_1&limit=10&offset=5` });
+    expect(reply.status).toBe(200);
+    expect(reply.json()).toMatchObject({ total: 1, limit: 10, offset: 5 });
+    expect(service.calls.at(-1)).toMatchObject({ method: "listRecordings", caller: OWNER, args: [{ home: "p_1", limit: 10, offset: 5 }] });
+    expectError(await callApi({ port, path: `${BASE}/recordings?limit=999` }), 400, "invalid_request");
+    expectError(await post("/recordings", {}), 405, "invalid_request");
+  });
+
+  it("POST recordings/delete deletes recordings and refuses invalid payloads or methods", async () => {
+    const reply = await post("/recordings/delete", { recordingIds: ["rec_1", "rec_2"], home: { projectId: "p_1" } });
+    expect(reply.status).toBe(200);
+    expect(reply.json()).toEqual({ deletedRecordingIds: ["rec_1", "rec_2"], deletedProposalIds: [] });
+    expect(service.calls.at(-1)).toMatchObject({ method: "deleteRecordings", caller: OWNER, args: [{ recordingIds: ["rec_1", "rec_2"], home: { projectId: "p_1" } }] });
+    expectError(await post("/recordings/delete", { recordingIds: ["rec_elsewhere"] }), 400, "invalid_request");
+    expectError(await post("/recordings/delete", { recordingIds: [] }), 400, "invalid_request");
+    expectError(await callApi({ port, path: `${BASE}/recordings/delete` }), 405, "invalid_request");
+  });
+
   it("refuses a body over the limit and a body that is not JSON", async () => {
     expectError(await callApi({ port, method: "POST", path: `${BASE}/runs`, body: JSON.stringify({ name: "notes.today", correlationId: "x".repeat(4000) }) }), 400, "invalid_request");
     expectError(await callApi({ port, method: "POST", path: `${BASE}/runs`, body: "{nope" }), 400, "invalid_request");

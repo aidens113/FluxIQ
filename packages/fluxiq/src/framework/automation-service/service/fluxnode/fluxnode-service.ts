@@ -5,6 +5,9 @@
 
 import type {
   FluxNodeAnswerEventResponse,
+  FluxNodeDeleteRecordingsRequest,
+  FluxNodeDeleteRecordingsResponse,
+  FluxNodeDescribeRecordingRequest,
   FluxNodeErrorCode,
   FluxNodeEventAnswer,
   FluxNodeExportFlowByIdRequest,
@@ -13,8 +16,11 @@ import type {
   FluxNodeImportFlowRequest,
   FluxNodeImportFlowResponse,
   FluxNodeIssue,
+  FluxNodeListRecordingsQuery,
+  FluxNodeListRecordingsResponse,
   FluxNodeListRunsQuery,
   FluxNodeListRunsResponse,
+  FluxNodeRecording,
   FluxNodeRegisterSpecRequest,
   FluxNodeRegisterSpecResponse,
   FluxNodeRunControl,
@@ -22,6 +28,8 @@ import type {
   FluxNodeRunEvidence,
   FluxNodeRunRequest,
   FluxNodeRunStateBody,
+  FluxNodeStartRecordingRequest,
+  FluxNodeStopRecordingRequest,
   FluxNodeStopRunRequest
 } from "@fluxiq/contracts/fluxnode";
 
@@ -76,6 +84,11 @@ export type FluxNodeServiceOutcome<T> = { ok: true; value: T } | { ok: false; re
  *   (`./by-flow/`).
  * - `importFlow`: POST flows/import. An export taken into a project under a FluxNode name, so its next run replays
  *   it (`./flow-import/`).
+ * - `startRecording`: POST recordings/start. Starts a recording on an authorized connected client (`./recordings/`).
+ * - `stopRecording`: POST recordings/stop. Stops an active recording on an authorized connected client (`./recordings/`).
+ * - `describeRecording`: POST recordings/{recordingId}/describe. Renames, annotates or archives a recording (`./recordings/`).
+ * - `listRecordings`: GET recordings. Lists recordings in projects the caller may use, newest first (`./recordings/`).
+ * - `deleteRecordings`: POST recordings/delete. Deletes recordings in projects the caller may use (`./recordings/`).
  */
 export type FluxNodeService = {
   /** In-process lifecycle only: refuse new work, stop admitted runs and await their finalization. Not an HTTP endpoint. */
@@ -98,4 +111,9 @@ export type FluxNodeService = {
   exportFlow(caller: FluxNodeCaller, name: string, request: FluxNodeExportFlowRequest): Promise<FluxNodeServiceOutcome<FluxNodeFlowExport>>;
   exportFlowById(caller: FluxNodeCaller, request: FluxNodeExportFlowByIdRequest): Promise<FluxNodeServiceOutcome<FluxNodeFlowExport>>;
   importFlow(caller: FluxNodeCaller, request: FluxNodeImportFlowRequest): Promise<FluxNodeServiceOutcome<FluxNodeImportFlowResponse>>;
+  startRecording(caller: FluxNodeCaller, request: FluxNodeStartRecordingRequest): Promise<FluxNodeServiceOutcome<FluxNodeRecording>>;
+  stopRecording(caller: FluxNodeCaller, request: FluxNodeStopRecordingRequest): Promise<FluxNodeServiceOutcome<FluxNodeRecording>>;
+  describeRecording(caller: FluxNodeCaller, recordingId: string, request: FluxNodeDescribeRecordingRequest): Promise<FluxNodeServiceOutcome<FluxNodeRecording>>;
+  listRecordings(caller: FluxNodeCaller, query: FluxNodeListRecordingsQuery): Promise<FluxNodeServiceOutcome<FluxNodeListRecordingsResponse>>;
+  deleteRecordings(caller: FluxNodeCaller, request: FluxNodeDeleteRecordingsRequest): Promise<FluxNodeServiceOutcome<FluxNodeDeleteRecordingsResponse>>;
 };

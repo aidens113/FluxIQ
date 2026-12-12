@@ -9,28 +9,47 @@ import {
   FLUXNODE_API_PATHS,
   fluxNodeAnswerEventResponseSchema,
   fluxNodeApiPath,
+  fluxNodeDeleteRecordingsResponseSchema,
+  fluxNodeDescribeRecordingResponseSchema,
   fluxNodeFlowExportSchema,
   fluxNodeImportFlowResponseSchema,
+  fluxNodeListRecordingsResponseSchema,
   fluxNodeListRunsResponseSchema,
   fluxNodeRegisterSpecResponseSchema,
   fluxNodeRunEvidenceSchema,
   fluxNodeRunStateSchema,
+  fluxNodeStartRecordingResponseSchema,
   fluxNodeStartRunResponseSchema,
+  fluxNodeStopRecordingResponseSchema,
   fluxNodeStopRunResponseSchema,
   parseFluxNodeEventAnswer,
   parseFluxNodeRunControl,
+  type FluxNodeDeleteRecordingsRequest,
+  type FluxNodeDeleteRecordingsResponse,
+  type FluxNodeDescribeRecordingRequest,
   type FluxNodeEventAnswer,
   type FluxNodeFlowExport,
   type FluxNodeImportFlowResponse,
+  type FluxNodeListRecordingsResponse,
   type FluxNodeListRunsQuery,
   type FluxNodeListRunsResponse,
+  type FluxNodeRecording,
   type FluxNodeRegisterSpecResponse,
   type FluxNodeRunControl,
   type FluxNodeRunEvent,
   type FluxNodeRunEvidence,
   type FluxNodeRunRequestInput,
-  type FluxNodeRunStateBody
+  type FluxNodeRunStateBody,
+  type FluxNodeStartRecordingRequest,
+  type FluxNodeStopRecordingRequest
 } from "@fluxiq/contracts/fluxnode";
+import type {
+  DeleteRecordingsOptions,
+  DescribeRecordingOptions,
+  ListRecordingsOptions,
+  StartRecordingOptions,
+  StopRecordingOptions
+} from "./recording-types.ts";
 import type { JsonObject } from "@fluxiq/contracts/core";
 import { z } from "zod";
 import { linkToServer, type FluxIQConnectOptions, type ServerLink } from "../connection/index.ts";
@@ -213,10 +232,7 @@ export class FluxIQ {
 
   /** A page of runs, newest first. */
   listRuns(query: Partial<FluxNodeListRunsQuery> = {}): Promise<FluxNodeListRunsResponse> {
-    const parameters = new URLSearchParams();
-    for (const [key, value] of Object.entries(query)) if (value !== undefined) parameters.set(key, String(value));
-    const text = parameters.toString();
-    return this.#transport.json({ method: "GET", path: text === "" ? FLUXNODE_API_PATHS.runs : `${FLUXNODE_API_PATHS.runs}?${text}`, answer: fluxNodeListRunsResponseSchema });
+    return this.#transport.json({ method: "GET", path: withQueryParams(FLUXNODE_API_PATHS.runs, query), answer: fluxNodeListRunsResponseSchema });
   }
 
   /** Stops a run; it ends `stopped` with what it has. */
@@ -261,6 +277,54 @@ export class FluxIQ {
     return this.#transport.json({ method: "POST", path: FLUXNODE_API_PATHS.flowImport, body, answer: fluxNodeImportFlowResponseSchema });
   }
 
+  /** Starts a remote recording on an authorized connected client (`POST /recordings/start`). */
+  startRecording(options: StartRecordingOptions): Promise<FluxNodeRecording> {
+    const body: FluxNodeStartRecordingRequest = {
+      description: options.description,
+      ...optionalHome(options.home),
+      ...(options.clientId === undefined ? {} : { clientId: options.clientId }),
+      ...(options.sessionId === undefined ? {} : { sessionId: options.sessionId }),
+      ...(options.domainId === undefined ? {} : { domainId: options.domainId })
+    };
+    return this.#transport.json({ method: "POST", path: FLUXNODE_API_PATHS.recordingsStart, body, answer: fluxNodeStartRecordingResponseSchema });
+  }
+
+  /** Stops an active remote recording (`POST /recordings/stop`). */
+  stopRecording(options: StopRecordingOptions = {}): Promise<FluxNodeRecording> {
+    const body: FluxNodeStopRecordingRequest = {
+      ...(options.sessionId === undefined ? {} : { sessionId: options.sessionId }),
+      ...(options.clientId === undefined ? {} : { clientId: options.clientId }),
+      ...(options.recordingId === undefined ? {} : { recordingId: options.recordingId }),
+      ...optionalHome(options.home)
+    };
+    return this.#transport.json({ method: "POST", path: FLUXNODE_API_PATHS.recordingsStop, body, answer: fluxNodeStopRecordingResponseSchema });
+  }
+
+  /** Updates a recording's name, description or archive state (`POST /recordings/{recordingId}/describe`). */
+  describeRecording(recordingId: string, options: DescribeRecordingOptions = {}): Promise<FluxNodeRecording> {
+    const body: FluxNodeDescribeRecordingRequest = {
+      ...(options.description === undefined ? {} : { description: options.description }),
+      ...(options.name === undefined ? {} : { name: options.name }),
+      ...(options.archived === undefined ? {} : { archived: options.archived }),
+      ...optionalHome(options.home)
+    };
+    return this.#transport.json({ method: "POST", path: fluxNodeApiPath("recordingDescribe", { recordingId }), body, answer: fluxNodeDescribeRecordingResponseSchema });
+  }
+
+  /** Lists recordings in authorized projects, newest first (`GET /recordings`). */
+  listRecordings(options: ListRecordingsOptions = {}): Promise<FluxNodeListRecordingsResponse> {
+    return this.#transport.json({ method: "GET", path: withQueryParams(FLUXNODE_API_PATHS.recordings, options), answer: fluxNodeListRecordingsResponseSchema });
+  }
+
+  /** Deletes recordings in authorized projects (`POST /recordings/delete`). */
+  deleteRecordings(options: DeleteRecordingsOptions): Promise<FluxNodeDeleteRecordingsResponse> {
+    const body: FluxNodeDeleteRecordingsRequest = {
+      recordingIds: options.recordingIds,
+      ...optionalHome(options.home)
+    };
+    return this.#transport.json({ method: "POST", path: FLUXNODE_API_PATHS.recordingsDelete, body, answer: fluxNodeDeleteRecordingsResponseSchema });
+  }
+
   /**
    * Follows a run's events (server-sent events) from its first event, or after `after`, until `ended` or `signal` aborts,
    * which stops following and never the run, and ends an answer this process was working out or sending. Given handlers (`FollowOptions`: a `node` whose check answers `check_needed`,
@@ -273,5 +337,16 @@ export class FluxIQ {
     const events = followRun(this.#transport, fluxNodeApiPath("runEvents", { runId }), { after: options.after ?? 0, onUnreachable: options.onUnreachable, ...(options.signal === undefined ? {} : { signal: options.signal }) });
     return answeringEvents(this.#transport, runId, events, { answer: followAnswer(options), onEvent: options.onEvent, signal: options.signal });
   }
+}
+
+function optionalHome(home: string | undefined): { home?: { projectId: string } } {
+  return home === undefined ? {} : { home: { projectId: home } };
+}
+
+function withQueryParams(basePath: string, query: Record<string, string | number | boolean | undefined>): string {
+  const parameters = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) if (value !== undefined) parameters.set(key, String(value));
+  const text = parameters.toString();
+  return text === "" ? basePath : `${basePath}?${text}`;
 }
 

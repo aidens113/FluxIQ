@@ -2,15 +2,20 @@ import {
   FLUXNODE_API_METHODS,
   FLUXNODE_EVENT_STREAM,
   fluxNodeAnswerEventRequestSchema,
+  fluxNodeDeleteRecordingsRequestSchema,
+  fluxNodeDescribeRecordingRequestSchema,
   fluxNodeExportFlowByIdRequestSchema,
   fluxNodeExportFlowRequestSchema,
   fluxNodeFieldSchemas,
   fluxNodeImportFlowRequestSchema,
+  fluxNodeListRecordingsQuerySchema,
   fluxNodeListRunsQuerySchema,
   fluxNodeNameSchema,
   fluxNodeRegisterSpecRequestSchema,
   fluxNodeRunControlSchema,
+  fluxNodeStartRecordingRequestSchema,
   fluxNodeStartRunRequestSchema,
+  fluxNodeStopRecordingRequestSchema,
   fluxNodeStopRunRequestSchema,
   type FluxNodeApiEndpoint
 } from "@fluxiq/contracts/fluxnode";
@@ -42,10 +47,12 @@ async function dispatch(context: Context, endpoint: FluxNodeApiEndpoint, route: 
   const { service, caller } = context;
   const runId = "runId" in route ? route.runId : undefined;
   const name = "name" in route ? route.name : undefined;
+  const recordingId = "recordingId" in route ? route.recordingId : undefined;
   if (runId !== undefined && !fluxNodeFieldSchemas.id.safeParse(runId).success) return refusal({ code: "unknown_run", message: "There is no such run." });
+  if (recordingId !== undefined && !fluxNodeFieldSchemas.id.safeParse(recordingId).success) return refusal({ code: "invalid_request", message: "No recording has that id." });
   if (endpoint === "specs") return withBody(context, fluxNodeRegisterSpecRequestSchema, false, (body) => service.register(caller, body));
   if (endpoint === "runs") {
-    if (context.call.method === "GET") return listRuns(context);
+    if (context.call.method === "GET") return withQuery(context, fluxNodeListRunsQuerySchema, (query) => service.list(caller, query));
     return withBody(context, fluxNodeStartRunRequestSchema, false, (body) => service.start(caller, body));
   }
   if (endpoint === "run") return outcome(await service.get(caller, runId!));
@@ -56,17 +63,22 @@ async function dispatch(context: Context, endpoint: FluxNodeApiEndpoint, route: 
   if (endpoint === "runEvidence") return outcome(await service.evidence(caller, runId!));
   if (endpoint === "flowImport") return withBody(context, fluxNodeImportFlowRequestSchema, false, (body) => service.importFlow(caller, body));
   if (endpoint === "flowExport") return withBody(context, fluxNodeExportFlowByIdRequestSchema, false, (body) => service.exportFlowById(caller, body));
+  if (endpoint === "recordings") return withQuery(context, fluxNodeListRecordingsQuerySchema, (query) => service.listRecordings(caller, query));
+  if (endpoint === "recordingsStart") return withBody(context, fluxNodeStartRecordingRequestSchema, false, (body) => service.startRecording(caller, body));
+  if (endpoint === "recordingsStop") return withBody(context, fluxNodeStopRecordingRequestSchema, true, (body) => service.stopRecording(caller, body));
+  if (endpoint === "recordingDescribe") return withBody(context, fluxNodeDescribeRecordingRequestSchema, false, (body) => service.describeRecording(caller, recordingId!, body));
+  if (endpoint === "recordingsDelete") return withBody(context, fluxNodeDeleteRecordingsRequestSchema, false, (body) => service.deleteRecordings(caller, body));
   const nameCheck = fluxNodeNameSchema.safeParse(name);
   if (!nameCheck.success) return refusal({ code: "unknown_fluxnode", message: "There is no such FluxNode." });
   return withBody(context, fluxNodeExportFlowRequestSchema, true, (body) => service.exportFlow(caller, nameCheck.data, body));
 }
 
-async function listRuns(context: Context): Promise<FluxNodeReply> {
+async function withQuery<T, R>(context: Context, schema: FluxNodeBodySchema<T>, use: (query: T) => Promise<FluxNodeServiceOutcome<R>>): Promise<FluxNodeReply> {
   const query: Record<string, string> = {};
   for (const [key, value] of context.call.url.searchParams) query[key] = value;
-  const parsed = parseFluxNodeBody(fluxNodeListRunsQuerySchema, query);
+  const parsed = parseFluxNodeBody(schema, query);
   if (!parsed.ok) return refusal({ code: "invalid_request", message: "The query was not valid.", issues: parsed.issues });
-  return outcome(await context.service.list(context.caller, parsed.value));
+  return outcome(await use(parsed.value));
 }
 
 async function events(context: Context, runId: string): Promise<FluxNodeReply> {

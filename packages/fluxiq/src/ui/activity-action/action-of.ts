@@ -146,8 +146,8 @@ const NOUNS = ACTIVITY_ACTION_CONTROL_NOUNS.map((noun) => noun.replace(/[.*+?^${
 const BY_KIND = new RegExp(`^\\S+(?: into| an option in| a file to)? (${NOUNS})$`, "u");
 /** A look at the details of a control named by what it is ("Reading the details of a button"). */
 const DETAILS_OF_KIND = new RegExp(`^Reading the details of (${NOUNS})$`, "u");
-/** A list read named by the field it reads of each row ("Reading the links", t753); "Reading the list" names nothing. */
-const FIELDS_READ = /^Reading the (?!list$)([a-z][a-z ]{0,60})$/u;
+/** A list read named by the field it reads of each row ("Reading the links", t753); "Reading the list" and "Reading the lists" name nothing. */
+const FIELDS_READ = /^Reading the (?!lists?$)([a-z][a-z ]{0,60})$/u;
 /** A call that undoes one of the build's own acts (`runtime/activity/wording/tool-call.ts`): it read as an ordinary press (t753). */
 const PUTTING_BACK = /^Putting the site back\b/u;
 const PUT_BACK_NAME = "Put back";

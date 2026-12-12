@@ -35,6 +35,10 @@ type Entry = {
   timers: ClientGatewayTimerSource | undefined;
   /** The channel scope the command was dispatched in, read once at dispatch with its timers; undefined: live. Its session is admitted against this scope again just before sending. */
   scope: string | undefined;
+  /** Answer wait window in milliseconds, used both on initial arm and on active-stream liveness refreshes. */
+  waitMs: number;
+  /** True once the answer wait ran out and reconcile started, so a late refresh never arms a second reconcile timer. */
+  reconciling: boolean;
 };
 type Ports = { config: ClientGatewayConfig; sessions: ClientGatewaySessionRegistry; transport: ClientGatewayTransport; events: ClientGatewayEventBus; resolve?: (context: ClientGatewayCommandContext) => Promise<ClientGatewayCommandLedgerLease>; reconcile?: (commandId: string, timers: ClientGatewayTimerSource | undefined) => Promise<ClientGatewayReconcileAnswer | undefined>; hostLease?: ClientGatewayServiceOptions["hostLease"]; hostLeaseTarget?: (session: InternalSession) => ClientGatewayHostLeaseTarget; channelScope?: ClientGatewayChannelScopeSource | undefined; trace: ClientGatewayTraceTap; captures?: ClientGatewayDatasetCaptureHandler };
 /** Explicit trusted gateway dispatch only; existing Flow/domain callers remain on the legacy path. */
@@ -79,7 +83,7 @@ export class ClientGatewayDurableDispatch {
       reject = (error) => no(error ?? new Error("durable_command.outcome_unknown")); });
     void answer.catch(/* best-effort: preadmission cancellation is reported by public completion */ () => undefined);
     const observer = ClientGatewayCommandOutcome.observer(options.context);
-    const entry: Entry = { sessionId, clientId: session.clientId, claim, target, sent: false, context: options.context, ...(observer ? { observer } : {}), phase: "preparing", abort: new AbortController(), detach: () => undefined, resolve, reject, answer, completion: Promise.resolve({ status: "outcome_unknown" }), timers: this.ports.channelScope?.timers?.(), scope: this.ports.channelScope?.current() };
+    const entry: Entry = { sessionId, clientId: session.clientId, claim, target, sent: false, context: options.context, ...(observer ? { observer } : {}), phase: "preparing", abort: new AbortController(), detach: () => undefined, resolve, reject, answer, completion: Promise.resolve({ status: "outcome_unknown" }), timers: this.ports.channelScope?.timers?.(), scope: this.ports.channelScope?.current(), waitMs: this.answerWaitMs(command), reconciling: false };
     const abort = () => { if (!entry.sent) entry.abort.abort(options.signal?.reason); else this.uncertain(entry); };
     options.signal?.addEventListener("abort", abort, { once: true });
     entry.detach = () => options.signal?.removeEventListener("abort", abort);
@@ -96,6 +100,16 @@ export class ClientGatewayDurableDispatch {
   awaitsAnswerFrom(commandId: string, sessionId: string): boolean {
     const entry = this.pending.get(commandId);
     return entry !== undefined && entry.sessionId === sessionId && entry.phase === "waiting";
+  }
+  /** Re-arms the idle answer wait while `sessionId` is actively streaming authorized data for `commandId`. */
+  refreshAnswerWait(commandId: string, sessionId: string): boolean {
+    const entry = this.pending.get(commandId);
+    if (!entry || entry.sessionId !== sessionId || entry.phase !== "waiting" || entry.reconciling || entry.abort.signal.aborted || this.closed) return false;
+    entry.timer?.cancel();
+    entry.timer = this.startTimer(entry)({ kind: "answer", commandId }, entry.waitMs, () => {
+      this.answerNeverCameOrUnknown(entry, entry.waitMs);
+    });
+    return true;
   }
   /** `delivered` hears the result handed to the waiting caller, once it is committed as the command's outcome. */
   async settle(sessionId: string, input: ClientGatewayActionResult, delivered?: (result: ClientGatewayActionResult) => void): Promise<"settled" | "wrong_session" | "suppressed" | "unknown_command"> {
@@ -167,14 +181,13 @@ export class ClientGatewayDurableDispatch {
       this.admit(entry, command);
       if (!lease.ledger.refuseUnsent) throw Unsent.create(entry.claim, "settlement_unsupported", this.ports.config.now());
       const outcome = await new Controller(lease.ledger).dispatch(entry.claim, async () => {
-        const waitMs = this.answerWaitMs(command);
         // Account for send rejection without awaiting a transport's possibly stalled flush before the answer deadline.
         void this.ports.transport.sendChecked(entry.sessionId, entry.clientId, message, {
           admit: (current) => this.admit(entry, command, current),
-          prepare: () => { entry.timer = this.startTimer(entry)({ kind: "answer", commandId: entry.claim.binding.commandId }, waitMs, () => {
+          prepare: () => { entry.timer = this.startTimer(entry)({ kind: "answer", commandId: entry.claim.binding.commandId }, entry.waitMs, () => {
             if (!entry.sent) { entry.beforeSendCode = "timeout_before_send";
               entry.abort.abort(); }
-            else this.answerNeverCameOrUnknown(entry, waitMs);
+            else this.answerNeverCameOrUnknown(entry, entry.waitMs);
           }); },
           invoking: () => { entry.sent = true;
             entry.phase = "waiting"; },
@@ -250,10 +263,12 @@ export class ClientGatewayDurableDispatch {
   // whether its act can last or not. The command stays waiting meanwhile, so its own answer still wins.
   // A result that only arrives after this is late and is never committed.
   private async answerNeverCame(entry: Entry, waitMs: number): Promise<void> {
-    if (entry.phase !== "waiting" || !this.ports.reconcile) {
+    if (entry.phase !== "waiting" || entry.reconciling) return;
+    if (!this.ports.reconcile) {
       this.uncertain(entry);
       return;
     }
+    entry.reconciling = true;
     const commandId = entry.claim.binding.commandId;
     const answer = await this.ports.reconcile(commandId, entry.timers);
     if (entry.phase !== "waiting") return;

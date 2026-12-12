@@ -158,8 +158,14 @@ describe("t753: plain words for what a call acts on", () => {
     expect(read("productTitle")).toBe("Reading the product titles");
     expect(read("category")).toBe("Reading the categories");
     expect(read("address")).toBe("Reading the addresses");
+    expect(read("list")).toBe("Reading the list");
+    expect(read("lists")).toBe("Reading the list");
+    expect(read("List")).toBe("Reading the list");
+    expect(read("Lists")).toBe("Reading the list");
     expect(read("name, price and 4 more")).toBe("Reading the list of “name, price and 4 more”");
     expect(card("Reading the links", "core.run_node")).toMatchObject({ kind: "read", target: "links" });
+    expect(card("Reading the list", "core.run_node")).toMatchObject({ kind: "read", target: null });
+    expect(card("Reading the lists", "core.run_node")).toMatchObject({ kind: "read", target: null });
   });
 
   it("never names a page after its address path", () => {

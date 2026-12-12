@@ -99,6 +99,11 @@ const TODAY: Readonly<Record<string, Row>> = {
   "GET /api/fluxnode/v1/[...path] (runEvidence)": ["allowed", "allowed", "allowed", "allowed"],
   "POST /api/fluxnode/v1/[...path] (flowImport)": fluxNodeNeeds("flows.write"),
   "POST /api/fluxnode/v1/[...path] (flowExport)": fluxNodeNeeds("flows.write"),
+  "GET /api/fluxnode/v1/[...path] (recordings)": ["allowed", "allowed", "allowed", "allowed"],
+  "POST /api/fluxnode/v1/[...path] (recordingsStart)": fluxNodeNeeds("runtime.control"),
+  "POST /api/fluxnode/v1/[...path] (recordingsStop)": fluxNodeNeeds("runtime.control"),
+  "POST /api/fluxnode/v1/[...path] (recordingDescribe)": fluxNodeNeeds("runtime.control"),
+  "POST /api/fluxnode/v1/[...path] (recordingsDelete)": fluxNodeNeeds("runtime.control"),
   // Panel unified settings (settings plan, E7): configuration belongs to the panel caller only, with separate behaviour & access actions.
   "GET /api/panel/settings (behaviour)": SELECTED_PANEL_READ,
   "GET /api/panel/settings (access)": selectedNeeds("identity.manage"),

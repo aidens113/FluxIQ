@@ -42,6 +42,21 @@ describe("paths", () => {
     expect(fluxNodeApiPath("runControl", { runId: "run_1" })).toBe("/api/fluxnode/v1/runs/run_1/control");
   });
 
+  it("fill and encode the recording lifecycle paths", () => {
+    expect(FLUXNODE_API_PATHS.recordings).toBe("/api/fluxnode/v1/recordings");
+    expect(FLUXNODE_API_PATHS.recordingsStart).toBe("/api/fluxnode/v1/recordings/start");
+    expect(FLUXNODE_API_PATHS.recordingsStop).toBe("/api/fluxnode/v1/recordings/stop");
+    expect(FLUXNODE_API_PATHS.recordingDescribe).toBe("/api/fluxnode/v1/recordings/{recordingId}/describe");
+    expect(FLUXNODE_API_PATHS.recordingsDelete).toBe("/api/fluxnode/v1/recordings/delete");
+    expect(FLUXNODE_API_METHODS.recordings).toEqual(["GET"]);
+    expect(FLUXNODE_API_METHODS.recordingsStart).toEqual(["POST"]);
+    expect(FLUXNODE_API_METHODS.recordingsStop).toEqual(["POST"]);
+    expect(FLUXNODE_API_METHODS.recordingDescribe).toEqual(["POST"]);
+    expect(FLUXNODE_API_METHODS.recordingsDelete).toEqual(["POST"]);
+    expect(fluxNodeApiPath("recordingDescribe", { recordingId: "rec 1/2" })).toBe("/api/fluxnode/v1/recordings/rec%201%2F2/describe");
+    expect(() => fluxNodeApiPath("recordingDescribe")).toThrow(TypeError);
+  });
+
   it("parse a run control, and refuse any other action or key", () => {
     expect(parseFluxNodeRunControl({ action: "take_over" }).ok).toBe(true);
     expect(parseFluxNodeRunControl({ action: "hand_back" }).ok).toBe(true);

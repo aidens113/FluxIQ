@@ -2,6 +2,7 @@ import type {
   ClientGatewayActionCommand,
   ClientGatewayActionResponse,
   ClientGatewayActionResult,
+  ClientGatewayDatasetCaptureAck,
   ClientGatewayOutstandingCommand,
   ClientGatewayReconcileAnswer,
   ClientGatewaySession
@@ -56,12 +57,15 @@ type CommandCollaborators = {
   datasetCaptures?: ClientGatewayServiceOptions["datasetCaptures"];
 };
 
+/** A non-durable pending command with an idle answer wait that active streaming may re-arm. */
+type LivePendingCommand = PendingCommand & { refresh(): boolean; markReconciling(): boolean };
+
 /**
  * Everything the server asks a paired client to do, plus the pending-command
  * table that matches an action result back to the caller waiting on it.
  */
 export class ClientGatewayCommands {
-  private readonly pending = new Map<string, PendingCommand>();
+  private readonly pending = new Map<string, LivePendingCommand>();
   private readonly sent = new Set<string>();
   readonly captures: ClientGatewayDatasetCaptureHandler;
   private readonly captureCleanupErrors: unknown[] = [];
@@ -169,16 +173,34 @@ export class ClientGatewayCommands {
     // A command sent inside a scope with its own timers waits on them, as does its reconcile question (`./channel-scope/source.ts`).
     const timers = this.scopeTimers();
     const startTimer = timers ?? this.config.startTimer;
-    let invoked = false, expired = false;
+    let invoked = false, expired = false, reconciling = false;
     let timeout: ReturnType<ClientGatewayTimerSource> | undefined;
-    const result = new Promise<ClientGatewayActionResult>((resolve) => {
-      this.pending.set(commandId, { sessionId, resolve, timeout: { cancel: () => timeout?.cancel() } });
-    });
-    void this.transport.send(sessionId, message, {
-      prepare: () => { timeout = startTimer({ kind: "answer", commandId }, waitMs, () => {
+    const arm = () => {
+      timeout?.cancel();
+      timeout = startTimer({ kind: "answer", commandId }, waitMs, () => {
         if (!invoked) expired = true;
         else void this.answerNeverCame(commandId, waitMs, timers);
-      }); },
+      });
+    };
+    const result = new Promise<ClientGatewayActionResult>((resolve) => {
+      this.pending.set(commandId, {
+        sessionId,
+        resolve,
+        timeout: { cancel: () => timeout?.cancel() },
+        refresh: () => {
+          if (!invoked || reconciling || this.closed) return false;
+          arm();
+          return true;
+        },
+        markReconciling: () => {
+          if (reconciling) return false;
+          reconciling = true;
+          return true;
+        }
+      });
+    });
+    void this.transport.send(sessionId, message, {
+      prepare: arm,
       admit: (current) => {
         if (!current) throw new AdmissionRefusal("session_unavailable");
         if (expired) throw new AdmissionRefusal("timeout_before_send");
@@ -361,6 +383,23 @@ export class ClientGatewayCommands {
     return "progress_relayed";
   }
 
+  /** Handles an authorized `client.dataset_capture` request and refreshes the owning command's idle answer wait when accepted. */
+  async handleDatasetCapture(sessionId: string, clientId: string, payload: unknown): Promise<ClientGatewayDatasetCaptureAck> {
+    const ack = await this.captures.handle(sessionId, clientId, payload);
+    if (ack.ok) this.refreshAnswerWait(ack.commandId, sessionId);
+    return ack;
+  }
+
+  /** Re-arms the idle answer wait of a sent command still awaiting its answer from `sessionId`. */
+  refreshAnswerWait(commandId: string, sessionId: string): boolean {
+    if (this.closed) return false;
+    if (this.durable.has(commandId)) return this.durable.refreshAnswerWait(commandId, sessionId);
+    if (!this.sent.has(commandId)) return false;
+    const pending = this.pending.get(commandId);
+    if (!pending || pending.sessionId !== sessionId) return false;
+    return pending.refresh();
+  }
+
   /** Whether `commandId` was sent to `sessionId` and still waits for its answer. */
   awaitsAnswerFrom(commandId: string, sessionId: string): boolean {
     return this.durable.has(commandId) ? this.durable.awaitsAnswerFrom(commandId, sessionId) : this.pending.get(commandId)?.sessionId === sessionId;
@@ -401,9 +440,10 @@ export class ClientGatewayCommands {
    */
   private async answerNeverCame(commandId: string, waitMs: number, timers: ClientGatewayTimerSource | undefined): Promise<void> {
     const pending = this.pending.get(commandId);
-    if (!pending) return;
+    if (!pending || !pending.markReconciling()) return;
     const answer = await this.reconcileWith(commandId, timers);
     if (this.pending.get(commandId) !== pending) return;
+    pending.timeout.cancel();
     this.pending.delete(commandId);
     this.sent.delete(commandId);
     await this.captures.releaseGrants(commandId);

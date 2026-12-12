@@ -77,7 +77,7 @@ const PHRASES: readonly Phrase[] = [
   // card say one name (`./list-name.ts`, R2-U-8).
   // A list of one field read "Reading the list of “link”" (t753): it reads
   // that field of each row, "Reading the links" (`fieldsRead`).
-  { verb: "read", plain: "Reading from the page", also: { word: /^(list|rows|records|items)$/u, plain: "Reading the list", named: (name) => fieldsRead(name) ?? `Reading the list of ${quoted(automationStudioActivityListName(name))}`, byWords: true } },
+  { verb: "read", plain: "Reading from the page", also: { word: /^(list|rows|records|items)$/u, plain: "Reading the list", named: (name) => GENERIC_LIST.test(name.trim()) ? "Reading the list" : fieldsRead(name) ?? `Reading the list of ${quoted(automationStudioActivityListName(name))}`, byWords: true } },
   { verb: "describe", plain: "Reading the details of a control", named: (name) => `Reading the details of ${quoted(name)}`, kinded: (noun) => `Reading the details of ${noun}` },
   {
     verb: "detect",
@@ -131,6 +131,8 @@ const CHOICE: Phrase = { verb: "select", plain: "Choosing an option", named: (na
 
 /** The most words a one-field list's field is said in. */
 const MAX_FIELD_WORDS = 3;
+/** A generic target name that adds nothing to "Reading the list". */
+const GENERIC_LIST = /^lists?$/iu;
 
 /** A word as more than one of it: "link" is "links", "address" "addresses", "category" "categories"; a word already ending in one s is kept. */
 function plural(word: string): string {
@@ -146,7 +148,7 @@ function plural(word: string): string {
  * 4 more"), or one that is no plain words, which keeps the list's name.
  */
 function fieldsRead(name: string): string | undefined {
-  if (!/^[A-Za-z]+(?:[ _-][A-Za-z]+)*$/u.test(name) || / and /u.test(name)) return undefined;
+  if (GENERIC_LIST.test(name.trim()) || !/^[A-Za-z]+(?:[ _-][A-Za-z]+)*$/u.test(name) || / and /u.test(name)) return undefined;
   const words = name.replace(/([a-z])([A-Z])/gu, "$1 $2").toLowerCase().split(/[ _-]+/u);
   if (words.length > MAX_FIELD_WORDS) return undefined;
   return `Reading the ${[...words.slice(0, -1), plural(words.at(-1)!)].join(" ")}`;

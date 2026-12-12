@@ -12,6 +12,7 @@ export * from "./export-flow-by-id.ts";
 export * from "./import-flow.ts";
 export * from "./list-runs.ts";
 export * from "./paths.ts";
+export * from "./recordings.ts";
 export * from "./register-spec.ts";
 export * from "./run-evidence.ts";
 export * from "./run-state.ts";

@@ -28,7 +28,12 @@ const FLUXNODE_ROUTE_ACTIONS: readonly IamRouteRegistration[] = [
   fluxNodeRoute("POST", "runControl", "studio:ControlFluxNodeRun", "runtime.control", "Takes over, or hands back, one FluxNode run the person calling started."),
   fluxNodeRoute("POST", "fluxNodeExport", "studio:ExportFluxNodeFlow", "flows.write", "Exports the Flow a FluxNode learned, and pins it when asked."),
   fluxNodeRoute("POST", "flowExport", "studio:ExportFluxNodeFlowById", "flows.write", "Exports an existing Flow of a home project by its id, whether or not any FluxNode runs it yet."),
-  fluxNodeRoute("POST", "flowImport", "studio:ImportFluxNodeFlow", "flows.write", "Imports an exported Flow under a FluxNode name, so that FluxNode's next run replays it.")
+  fluxNodeRoute("POST", "flowImport", "studio:ImportFluxNodeFlow", "flows.write", "Imports an exported Flow under a FluxNode name, so that FluxNode's next run replays it."),
+  fluxNodeRoute("GET", "recordings", "studio:ListFluxNodeRecordings", "programs.read", "Lists recordings visible to the caller across authorized projects."),
+  fluxNodeRoute("POST", "recordingsStart", "studio:StartFluxNodeRecording", "runtime.control", "Starts a recording on an authorized connected client session."),
+  fluxNodeRoute("POST", "recordingsStop", "studio:StopFluxNodeRecording", "runtime.control", "Stops an active recording on an authorized connected client session."),
+  fluxNodeRoute("POST", "recordingDescribe", "studio:DescribeFluxNodeRecording", "runtime.control", "Updates a recording's name, description, or archive state."),
+  fluxNodeRoute("POST", "recordingsDelete", "studio:DeleteFluxNodeRecordings", "runtime.control", "Deletes recordings owned by authorized projects.")
 ];
 
 /**

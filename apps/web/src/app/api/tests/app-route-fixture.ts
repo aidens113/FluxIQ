@@ -120,7 +120,12 @@ const fluxiq = {
       evidence: async () => ({ ok: true, value: { runId: "run_1", events: [] } }),
       exportFlow: async () => ({ ok: true, value: { format: "fluxiq.fluxnode-flow", formatVersion: 1, name: "notes.today", specHash: SHA, flowId: "flow-1", flowPath: "notes/today", flowVersion: 1, pinned: false, exportedAt: 1, flow: {} } }),
       exportFlowById: async () => ({ ok: true, value: { format: "fluxiq.fluxnode-flow", formatVersion: 1, name: "notes.today", specHash: SHA, flowId: "flow-1", flowPath: "notes/today", flowVersion: 1, pinned: false, exportedAt: 1, flow: {} } }),
-      importFlow: async () => ({ ok: true, value: { name: "notes.today", specHash: SHA, projectId: "project-1", flowId: "flow-1", flowPath: "notes/today", stepsDigest: SHA, created: true } })
+      importFlow: async () => ({ ok: true, value: { name: "notes.today", specHash: SHA, projectId: "project-1", flowId: "flow-1", flowPath: "notes/today", stepsDigest: SHA, created: true } }),
+      startRecording: async () => ({ ok: true, value: { recordingId: "rec-1", projectId: "project-1", description: "Step 1", status: "recording", clientId: "client-1", sessionId: "session-1", startedAt: 1, updatedAt: 1, eventCount: 0, noteCount: 0 } }),
+      stopRecording: async () => ({ ok: true, value: { recordingId: "rec-1", projectId: "project-1", status: "completed", clientId: "client-1", sessionId: "session-1", startedAt: 1, endedAt: 2, updatedAt: 2, eventCount: 0, noteCount: 0 } }),
+      describeRecording: async () => ({ ok: true, value: { recordingId: "rec-1", projectId: "project-1", name: "Checkout", description: "Updated", status: "completed", startedAt: 1, endedAt: 2, updatedAt: 3, eventCount: 0, noteCount: 0 } }),
+      listRecordings: async () => ({ ok: true, value: { recordings: [], total: 0, limit: 50, offset: 0 } }),
+      deleteRecordings: async () => ({ ok: true, value: { deletedRecordingIds: ["rec-1"], deletedProposalIds: [] } })
     },
     offlineSettings: {
       workspace: async () => ({}),
