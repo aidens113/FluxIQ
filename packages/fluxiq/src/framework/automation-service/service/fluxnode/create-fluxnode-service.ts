@@ -36,8 +36,10 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { checkFluxNodeRunInputs, fillFluxNodeGoal, fluxNodeApiPath, resolveFluxNodeOptions, type FluxNodeIssue, type FluxNodeRunResult, type FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
+import type { ClientGatewayService } from "../../../../client-gateway/index.ts";
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioLlmModelCaller } from "../../../../runtime/llm/index.ts";
+import type { AutomationStudioClientGatewayBridge } from "../../../../runtime/recording/client-gateway/index.ts";
 import type { AutomationStudioService } from "../../service.ts";
 import { FluxNodeIdempotencyKeys, fluxNodeActScope, fluxNodeChildActScope, fluxNodeExecutionOwner, fluxNodeRequestIdentity, fluxNodeRunSecrets, fluxNodeSecretBindings, fluxNodeScopedMemoryProblem, fluxNodeExecutionTask, fluxNodeExecutionTargets } from "./act-scope/index.ts";
 import { fluxNodeCallerOwnsRun, fluxNodeKeySlot, fluxNodeModelCaller, fluxNodeRunOwner, type FluxNodeRunOwner } from "./callers/index.ts";
@@ -54,6 +56,7 @@ import { FluxNodeHomes, fluxNodeHomeRefusal, type FluxNodeProjectAccess } from "
 import { FluxNodeOwnerFlows } from "./owner-flows.ts";
 import { FluxNodePins } from "./pin/index.ts";
 import { createPipelineDatasets, fluxNodePipelineResult, isRegisteredPipeline, pipelineInputIssues, runFluxNodePipeline, type FluxNodePipelineContext, type FluxNodeRegistered } from "./pipeline/index.ts";
+import { fluxNodeDeleteRecordings, fluxNodeDescribeRecording, fluxNodeListRecordings, fluxNodeStartRecording, fluxNodeStopRecording, type FluxNodeRecordingsSource } from "./recordings/index.ts";
 import { fluxNodeResultOf } from "./result-of.ts";
 import { fluxNodeContextRefusal } from "./run-context/index.ts";
 import { fluxNodeRecordRunControl, fluxNodeRunControl } from "./run-control/index.ts";
@@ -112,6 +115,10 @@ export type FluxNodeServiceSource = {
   pipelineFetch?: PipelineFetch | undefined;
   /** A pipeline file sink's writer, confined to the host's directory (`createDirectoryFileWriter`). Defaults to none: file sinks cannot run. */
   pipelineWriteFile?: PipelineFileWriter | undefined;
+  /** The workspace's client gateway, used to authorize and target connected client sessions for remote recording control. */
+  clientGateway?: ClientGatewayService | undefined;
+  /** The client-gateway recording bridge, used to start and stop recordings on connected clients. */
+  clientGatewayBridge?: AutomationStudioClientGatewayBridge | undefined;
 };
 
 /** Who a run is for, beside what it runs: whose it is, whose key pays, and its home project. */
@@ -465,8 +472,43 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
     async importFlow(caller, request) {
       if (!runs.accepting) return refuse(CLOSING);
       return await runs.track(async () => await fluxNodeImportFlow({ ...homeAccess, service: source.service, homes, pins, now }, caller, request));
+    },
+
+    async startRecording(caller, request) {
+      if (!runs.accepting) return refuse(CLOSING);
+      return await runs.track(async () => await fluxNodeStartRecording(recordingsSource(), caller, request));
+    },
+
+    async stopRecording(caller, request) {
+      if (!runs.accepting) return refuse(CLOSING);
+      return await runs.track(async () => await fluxNodeStopRecording(recordingsSource(), caller, request));
+    },
+
+    async describeRecording(caller, recordingId, request) {
+      if (!runs.accepting) return refuse(CLOSING);
+      return await runs.track(async () => await fluxNodeDescribeRecording(recordingsSource(), caller, recordingId, request));
+    },
+
+    async listRecordings(caller, query) {
+      return await fluxNodeListRecordings(recordingsSource(), caller, query);
+    },
+
+    async deleteRecordings(caller, request) {
+      if (!runs.accepting) return refuse(CLOSING);
+      return await runs.track(async () => await fluxNodeDeleteRecordings(recordingsSource(), caller, request));
     }
   };
+
+  function recordingsSource(): FluxNodeRecordingsSource {
+    return {
+      ...homeAccess,
+      service: source.service,
+      clientGateway: source.clientGateway,
+      clientGatewayBridge: source.clientGatewayBridge,
+      ownerProjectId: () => flows.ownerProjectId(),
+      now
+    };
+  }
 }
 
 function inputIssuesOf(registered: FluxNodeRegistered, inputs: JsonObject): FluxNodeIssue[] {

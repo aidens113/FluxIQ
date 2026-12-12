@@ -626,6 +626,8 @@ describe("activityActionOf: t753 plain cards", () => {
     expect(activityActionOf(tool("Reading the details of a link", undefined, "succeeded", "web.describe_element"))).toMatchObject({ kind: "look", target: "a link's details" });
     expect(activityActionOf(tool("Reading the links", "Result: web.action.succeeded · Rows: 4 · Node: web.output.dom-extract_list"))).toMatchObject({ kind: "read", target: "links", result: "4 rows" });
     expect(activityActionOf(tool("Reading the list", "Node: web.output.dom-extract_list"))?.target).toBeNull();
+    expect(activityActionOf(tool("Reading the lists", "Node: web.output.dom-extract_list"))?.target).toBeNull();
+    expect(activityActionOf(tool("Reading the listings", "Node: web.output.dom-extract_list"))?.target).toBe("listings");
     expect(activityActionOf(tool("Opening another page", "Node: web.output.browser-navigate"))?.target).toBe("another page");
   });
 

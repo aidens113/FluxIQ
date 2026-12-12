@@ -169,15 +169,37 @@ function waitsOnPerson(card: Pick<ActionCard, "kind" | "outcome">): boolean {
   return card.kind === "person_check" && card.outcome === "waiting";
 }
 
+/** Tools that execute a multi-step Flow and therefore emit distinct inner `step` cards of their own. */
+const MULTI_STEP_TOOLS: ReadonlySet<string> = new Set([
+  "tool:core.dry_run",
+  "tool:core.dry_run.page",
+  "tool:core.test_candidate",
+  "tool:core.test_subflow"
+]);
+
+/** Whether `unit` currently has an open single-action tool card that already represents the act under way. */
+function hasOpenActionTool(unit: Unit): boolean {
+  for (const identity of unit.open.keys()) {
+    if (identity.startsWith("tool:") && !MULTI_STEP_TOOLS.has(identity)) return true;
+  }
+  return false;
+}
+
 /**
  * Whether `event`, the row after a run step Core started, says that step
  * failed: the run's recovery from a failed step names the node it recovers
- * (`ref`, `executor/graph-run.ts` in Core), and a run that fails ends on its
- * final `failed` row.
+ * (`ref`, `executor/graph-run.ts` in Core), a run that fails ends on its
+ * final `failed` row, and an enclosing multi-step tool ending with a failure
+ * fails the step that was still running inside it.
  */
-function stepFailedBy(event: ClientGatewayActivity, node: string | undefined): boolean {
+function stepFailedBy(event: ClientGatewayActivity, node: string | undefined, unit: Unit, cardOf: (event: ClientGatewayActivity, key: string) => ActionCard | null): boolean {
   if (event.phase === "failed") return true;
-  return event.phase === "repairing" && node !== undefined && event.detail?.ref === node;
+  if (event.phase === "repairing" && node !== undefined && event.detail?.ref === node) return true;
+  if (event.detail?.kind === "tool") {
+    const identity = activityActionKey(event) ?? `tool:${event.detail.title}`;
+    if (unit.open.has(identity) && cardOf(event, "")?.outcome === "failed") return true;
+  }
+  return false;
 }
 
 /**
@@ -286,11 +308,11 @@ export function stepMessages(events: readonly ClientGatewayActivity[], limit?: n
       // the step failing: a press that did not work read "Done" just above
       // "Run failed" (U-A1, `run-muq6lqnw-fdfa7aac`). Anything else is the run
       // moving on past a step that worked.
-      const outcome = stepFailedBy(event, unit.stepNode) ? "failed" : "done";
+      const outcome = stepFailedBy(event, unit.stepNode, unit, cardOf) ? "failed" : "done";
       // The row that settles it says why it failed, from the failure's code:
       // "Click · Get coupons" read "Didn't work" with no reason when the page
       // had said it was busy (D8, `run-murwd8le-79e735a8`).
-      const why = outcome === "failed" && settlesStep(event) ? actionCard(event, "")?.why ?? null : null;
+      const why = outcome === "failed" && (settlesStep(event) || event.detail?.kind === "tool") ? cardOf(event, "")?.why ?? null : null;
       // A step Core passed over once it was announced -- what it acts on was
       // not shown, or the page was already at another step -- is skipped, not
       // done: its card read "Done" while the status line said "Skipped ...: it
@@ -424,9 +446,16 @@ export function stepMessages(events: readonly ClientGatewayActivity[], limit?: n
       continue;
     }
 
-    unit.decision = undefined;
     if (detail.kind === "step") {
       const marker = event.step === undefined;
+      const label = event.step?.label?.trim();
+      if (!marker && detail.ref !== undefined && label) unit.labels.set(detail.ref, label);
+      // An open single-action tool (such as `core.run_node`) already has its
+      // own card: the executor's inner step announcement for that same act must
+      // not spawn a companion step card that would auto-close as Done when the
+      // tool ends (including on failure or timeout).
+      if (!marker && hasOpenActionTool(unit)) continue;
+      unit.decision = undefined;
       // A build's start and finish say nothing the live line and the answer do
       // not. Nor does a failed finish when the build was started from a chat:
       // the chat's command writes how the build ended, and how far it got, into
@@ -440,14 +469,13 @@ export function stepMessages(events: readonly ClientGatewayActivity[], limit?: n
       // announces it (t174-w88); one that still does is not shown either.
       if (card?.kind === "join") continue;
       const placed = add(event, detail, "step", at, card);
-      const label = event.step?.label?.trim();
-      if (!marker && detail.ref !== undefined && label) unit.labels.set(detail.ref, label);
       if (!marker && status === "started") {
         unit.step = placed;
         unit.stepNode = detail.ref;
       }
       continue;
     }
+    unit.decision = undefined;
     if (detail.kind === "note" && words.text === undefined) continue;
     // The offline engine's row is a note: its verdict, in words.
     add(event, detail, detail.kind === "offline" ? "note" : detail.kind, at, null);

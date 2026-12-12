@@ -126,6 +126,30 @@ export function createFakeFluxNodeService(stored: FluxNodeRunEvent[] = []): Fake
       record("importFlow", caller, request);
       if (request.name === "taken.name") return { ok: false, refusal: { code: "invalid_request", message: "That name is already a FluxNode here with another spec." } };
       return { ok: true, value: { name: request.name ?? request.flow.name, specHash: request.flow.specHash, projectId: request.home?.projectId ?? "p_owner", flowId: "flow_new", flowPath: "nodes/notes/today", stepsDigest: "c".repeat(64), created: true } };
+    },
+    async startRecording(caller, request) {
+      record("startRecording", caller, request);
+      if (request.clientId === "client_missing") return { ok: false, refusal: { code: "invalid_request", message: "No connected client session matches that request." } };
+      return { ok: true, value: { recordingId: "rec_1", projectId: request.home?.projectId ?? "p_owner", description: request.description, status: "recording", clientId: request.clientId ?? "client_1", sessionId: request.sessionId ?? "sess_1", startedAt: 10, updatedAt: 10, eventCount: 0, noteCount: 0 } };
+    },
+    async stopRecording(caller, request) {
+      record("stopRecording", caller, request);
+      if (request.recordingId === "rec_missing") return { ok: false, refusal: { code: "invalid_request", message: "No active recording matches that request." } };
+      return { ok: true, value: { recordingId: request.recordingId ?? "rec_1", projectId: request.home?.projectId ?? "p_owner", status: "completed", clientId: request.clientId ?? "client_1", sessionId: request.sessionId ?? "sess_1", startedAt: 10, endedAt: 20, updatedAt: 20, eventCount: 2, noteCount: 0 } };
+    },
+    async describeRecording(caller, recordingId, request) {
+      record("describeRecording", caller, recordingId, request);
+      if (recordingId === "rec_missing") return { ok: false, refusal: { code: "invalid_request", message: "No recording has that id." } };
+      return { ok: true, value: { recordingId, ...(request.home ? { projectId: request.home.projectId } : { projectId: "p_owner" }), ...(request.name !== undefined ? { name: request.name } : {}), ...(request.description !== undefined ? { description: request.description } : {}), ...(request.archived !== undefined ? { archived: request.archived } : {}), status: "completed", startedAt: 10, endedAt: 20, updatedAt: 30, eventCount: 2, noteCount: 1 } };
+    },
+    async listRecordings(caller, query) {
+      record("listRecordings", caller, query);
+      return { ok: true, value: { recordings: [{ recordingId: "rec_1", projectId: query.home ?? "p_owner", status: "completed", startedAt: 10, endedAt: 20, updatedAt: 20, eventCount: 2, noteCount: 0 }], total: 1, limit: query.limit, offset: query.offset } };
+    },
+    async deleteRecordings(caller, request) {
+      record("deleteRecordings", caller, request);
+      if (request.recordingIds.includes("rec_elsewhere")) return { ok: false, refusal: { code: "invalid_request", message: "One or more recordings were not found in an authorized project." } };
+      return { ok: true, value: { deletedRecordingIds: [...request.recordingIds], deletedProposalIds: [] } };
     }
   };
 }

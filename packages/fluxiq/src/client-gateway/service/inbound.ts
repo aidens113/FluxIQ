@@ -165,7 +165,7 @@ export class ClientGatewayInbound {
       return "accepted";
     }
     if (message.type === "client.dataset_capture") {
-      const ack = await this.commands.captures.handle(sessionId, session.clientId, message.payload);
+      const ack = await this.commands.handleDatasetCapture(sessionId, session.clientId, message.payload);
       await this.transport.send(sessionId, this.transport.message("server.dataset_capture_ack", ack, session));
       return ack.ok ? "capture_acknowledged" : "capture_refused";
     }

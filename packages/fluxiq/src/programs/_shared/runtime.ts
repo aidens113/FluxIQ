@@ -456,6 +456,8 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     domainId: paths?.domainId ?? null,
     // A person names as a run's or a Flow's home only a project the panel's own decision lets them read.
     projectAccess: fluxNodeProjectAccess({ api, identity: options.secretKeyIdentityAuthority ?? (async () => identityAccess) }),
+    clientGateway,
+    clientGatewayBridge: automationStudioClientGateway,
     ...(fluxNodeHosts ? { hosts: fluxNodeHosts } : {}),
     // A server several people share takes its place back from a run held past its allowance, and the run parks (t1131 H-3).
     // A local one keeps holding: the browser is the person's own, and nobody else waits for the place.
