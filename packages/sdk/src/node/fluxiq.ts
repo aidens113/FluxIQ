@@ -4,9 +4,11 @@
 
 import { FluxIQ as FluxIQClient } from "../client/index.ts";
 import type { ConnectOptions } from "./connect-options.ts";
+import { createLocalConnection } from "./local-client.ts";
+import type { LocalFluxIQ, LocalFluxIQOptions } from "./local-types.ts";
 import { nodeLink } from "./node-link.ts";
 
-/** A connection to a FluxIQ server from Node. Make one with `FluxIQ.connect()`. */
+/** A connection to a FluxIQ server from Node. Make one with `FluxIQ.connect()` or `FluxIQ.local()`. */
 export class FluxIQ extends FluxIQClient {
   /**
    * Finds the server and the credential and proves a signing key once, so a broken key or an unreachable server
@@ -16,5 +18,10 @@ export class FluxIQ extends FluxIQClient {
    */
   static override async connect(options: ConnectOptions = {}): Promise<FluxIQ> {
     return new FluxIQ(await nodeLink(options));
+  }
+
+  /** Starts an embedded local FluxIQ engine in-process with zero panel or daemon, connected over loopback HTTP. */
+  static async local(options?: LocalFluxIQOptions): Promise<LocalFluxIQ> {
+    return await createLocalConnection(options);
   }
 }

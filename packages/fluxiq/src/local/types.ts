@@ -1,0 +1,51 @@
+// Public types for embedded zero-panel, zero-daemon local FluxIQ runs (`fluxiq/local`).
+
+import type { ClientGatewayActionResultStatus } from "@fluxiq/contracts/client-gateway";
+import type { FluxIQClientSettings } from "@fluxiq/contracts/connection";
+import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
+import type { Environment, EnvironmentRecordingEvent, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import type { FluxIQ } from "@fluxiq/sdk";
+import type { AutomationStudioLlmProvider } from "../runtime/llm/index.ts";
+
+/** Outcome returned by an embedded local environment's `perform` callback. */
+export type LocalActionOutcome = {
+  status?: ClientGatewayActionResultStatus;
+  acted?: false;
+  view?: EnvironmentView;
+  data?: JsonValue;
+  facts?: JsonObject;
+  message?: string;
+  error?: string;
+};
+
+/** In-process environment binding wired to Core's client gateway and runtime. */
+export type LocalEnvironmentBinding = {
+  environment: Environment;
+  capture(): EnvironmentView | Promise<EnvironmentView>;
+  perform(action: string, refs: Record<string, string>, params: JsonObject): LocalActionOutcome | Promise<LocalActionOutcome>;
+  clientId?: string;
+  name?: string;
+  onRecording?: (recording: { recordingId: string; description?: string } | undefined) => void;
+};
+
+/** Model configuration for `createLocalFluxIQ`: either a keyed catalog provider or a custom provider. */
+export type LocalModelConfig =
+  | { provider: "anthropic" | "deepseek"; apiKey: string; model?: string }
+  | { provider: AutomationStudioLlmProvider };
+
+/** Options accepted by `createLocalFluxIQ` and `FluxIQ.local()`. */
+export type LocalFluxIQOptions = {
+  dataDir?: string;
+  model?: LocalModelConfig;
+  environments?: readonly LocalEnvironmentBinding[];
+  settings?: FluxIQClientSettings;
+};
+
+/** Embedded local `FluxIQ` SDK handle owning an in-process runtime and loopback API listener. */
+export type LocalFluxIQ = FluxIQ & {
+  readonly dataDir: string;
+  record(environmentId: string, event: EnvironmentRecordingEvent): Promise<void>;
+  refresh(environmentId: string): Promise<void>;
+  close(): Promise<void>;
+  [Symbol.asyncDispose](): Promise<void>;
+};

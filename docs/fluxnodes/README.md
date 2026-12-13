@@ -26,8 +26,25 @@ learns the task once and replays it.
 
 ## Quick start
 
-The [quick start](../../README.md#quick-start) builds all of it, with a very small online shop that lives in memory: the
-environment, its client, a FluxNode, the first run and the replay. Its files are in [quick-start/](quick-start):
+There are two ways to run the same small in-memory online shop:
+
+- **One file, embedded (`FluxIQ.local()`):** Fastest for scripts, tests, and smaller projects. Runs the engine and your
+  environments in one Node process with no panel, no separate daemon, and no WebSocket pairing. Import everything from
+  `@fluxiq/sdk` (with `fluxiq` installed alongside it) or directly from `fluxiq/local`:
+  - `dataDir` (optional): local SQLite folder for learned Flows and recordings; when omitted, FluxIQ uses a temporary
+    directory and deletes it on `close()`.
+  - `model` (optional): `{ provider: "anthropic" | "deepseek", apiKey, model? }`, kept in memory only and never written
+    to disk. Omit it for zero-call replays of already-learned Flows.
+  - `environments`: `[{ environment, capture, perform, clientId?, name?, onRecording? }]`, running in-process.
+  - `settings` (optional): client behaviour settings such as `{ budgetUsd, recordings, offlineEngine }`.
+  - Returns a `LocalFluxIQ` (`FluxIQ` with `dataDir`, `record(environmentId, event)`, `refresh(environmentId)`,
+    `close()`, and `await using` support).
+  - See the full one-file shop walkthrough in the [one-file quick start](../../README.md#one-file-quick-start-fluxiqlocal)
+    and [embedded local mode](examples/connecting-to-servers.md#embedded-local-mode-no-server).
+- **Multi-process (`fluxiq dev` and the panel):** Best when clients run in separate processes or on other machines, or
+  when a team shares a panel. The [quick start](../../README.md#quick-start) builds all of it, with the same small
+  online shop: the environment, its client, a FluxNode, the first run and the replay. Its files are in
+  [quick-start/](quick-start):
 
 | File | What it is |
 | --- | --- |
@@ -37,37 +54,44 @@ environment, its client, a FluxNode, the first run and the replay. Its files are
 | [run.mjs](quick-start/run.mjs) | Runs it. The first run prints `achieved explored`, the next `achieved replayed 0`. |
 | [check-shop.mjs](quick-start/check-shop.mjs) | Tests the environment with no device and no model. |
 
-For every field of an environment, read [defining an environment](guides/defining-an-environment.md).
+Switching one line from `FluxIQ.local(...)` to `FluxIQ.connect({ url, credential })` moves the exact same environment
+and FluxNodes onto `fluxiq dev`, a self-hosted server, or a hosted cloud server. For every field of an environment, read
+[defining an environment](guides/defining-an-environment.md).
 
 ### The model key
 
 The first run of a FluxNode explores, and exploring calls a model.
 
-- **Where the key lives.** A person adds it in the panel, under Settings > AI keys, for Anthropic (Claude) or
-  DeepSeek. The engine reads no model key from an environment variable or a file, and `fluxiq dev` has no flag for
-  one. For the local engine, run the panel on the engine's data directory (`FLUXIQ_ROOT=<data directory>`, by default
-  `~/.fluxiq/data`) while `fluxiq dev` is stopped. Then stop the panel and start `fluxiq dev` again. The key is sealed
-  in the data directory under a per-key data key, which the host's own protection key wraps. A connected client uses
-  the configured key straight away: there is no unlock step, and revoking the client or removing its access (IAM) is
-  what stops it.
+- **In embedded local mode (`FluxIQ.local()`).** Pass `model: { provider: "anthropic" | "deepseek", apiKey, model? }`
+  with the key read from an environment variable (such as `process.env.ANTHROPIC_API_KEY`) or a secrets store. FluxIQ
+  holds the key in memory only and never writes it to disk. Omit `model` when replaying already-learned Flows with zero
+  model calls.
+- **With `fluxiq dev` or a panel server.** A person adds the key in the panel, under Settings > AI keys, for Anthropic
+  (Claude) or DeepSeek. The daemon reads no model key from an environment variable or a file, and `fluxiq dev` has no
+  flag for one. For the local engine, run the panel on the engine's data directory (`FLUXIQ_ROOT=<data directory>`, by
+  default `~/.fluxiq/data`) while `fluxiq dev` is stopped. Then stop the panel and start `fluxiq dev` again. The key is
+  sealed in the data directory under a per-key data key, which the host's own protection key wraps. A connected client
+  uses the configured key straight away: there is no unlock step, and revoking the client or removing its access (IAM)
+  is what stops it.
 - **Which model.** Set `settings.model` in `fluxiq.settings.json` (passed with `--settings` or `FLUXIQ_SETTINGS_FILE`)
   or in the panel to change the default model for either provider; see [settings](guides/settings.md). It is a model
-  name, never a key. Without it the engine uses the key's provider default. A client, FluxNode (`options.model`) or run
-  can also override it.
+  name, never a key. Without it the engine uses the key's provider default. In embedded mode you can also set
+  `model.model`, and a client, FluxNode (`options.model`) or run can override it.
 - **If it is missing.** A missing key is a setup step, never a lock. The run ends `waiting_for_person` with
   `waitingReason: "setup"`, says in `waitingFor` "No model is available for this. Add a model key in FluxIQ's settings,
   then ask again.", and its resume handle carries it on once the key is added. A key stored before host protection (a
   legacy key) needs its owner to sign in to the panel once to finish upgrading it, and a legacy key with no owner has
   to be added again. A run that replays a learned Flow makes no model call and needs no key.
 
-Never put a key value in your program, your FluxNode, or this repository.
+Never hard-code a key value in your program, your FluxNode, or this repository.
 
 ### One server for each data directory
 
-Only one process serves a data directory at a time: the panel, `fluxiq dev`, or offline `fluxiq accounts` while its
-command runs. Each keeps a live view of the data in memory, so a second process writing the same directory would leave
-the first serving stale chats, permissions and pairings. A second server started on a directory in use refuses, and
-names the one that holds it. Give it its own `--data-dir`, or stop the first.
+Only one process serves a data directory at a time: an open `FluxIQ.local({ dataDir })` instance, the panel,
+`fluxiq dev`, or offline `fluxiq accounts` while its command runs. Each keeps a live view of the data in memory, so a
+second process writing the same directory would leave the first serving stale chats, permissions and pairings. A second
+server started on a directory in use refuses, and names the one that holds it. Give it its own `--data-dir` (or omit
+`dataDir` in `FluxIQ.local()` for an isolated temporary folder deleted on `close()`), or stop the first.
 
 The claim is the file `.fluxiq.owner` in the data directory, which the server renews every few seconds. A server that
 exits removes it. One that crashed or was killed leaves it for the next server, which takes it over once it has checked
@@ -128,8 +152,10 @@ program. See [judging results](guides/judging-results.md).
 
 ## Connecting to a server
 
-`FluxIQ.connect` reaches the local engine, a hosted service, a self-hosted server or a cloud server. Only the address
-and the credential change. See [connecting to servers](examples/connecting-to-servers.md), and
+For scripts, tests, and single-process projects, `FluxIQ.local()` runs FluxIQ embedded inside your Node process with no
+server, panel, or WebSocket pairing. When you need a separate daemon or a shared server, swap that one line for
+`FluxIQ.connect`, which reaches the local engine (`fluxiq dev`), a hosted service, a self-hosted server, or a cloud
+server — only the address and the credential change. See [connecting to servers](examples/connecting-to-servers.md), and
 [keys and access](guides/keys-and-access.md) for how to get each credential.
 
 ## The command line
@@ -178,7 +204,7 @@ Guides
 
 Examples
 
-- [Connecting to servers](examples/connecting-to-servers.md): the local engine, a hosted panel, a self-hosted server and the cloud, with each credential.
+- [Connecting to servers](examples/connecting-to-servers.md): embedded local mode (`FluxIQ.local()`), the local engine, a hosted panel, a self-hosted server and the cloud, with each credential.
 - [An Android environment](examples/android-environment.md) (an example: no Android host is built)
 - [Reading a list, with a check](examples/scraping-with-check.md) (a website example)
 - [A node with custom prompts and criteria](examples/custom-prompts-and-criteria.md)

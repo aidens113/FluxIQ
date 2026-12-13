@@ -16,3 +16,28 @@ export * from "./schema/index.ts";
 export * from "./session/index.ts";
 export { FLUXNODE_CORE_TOOL_POLICIES, FLUXNODE_PROMPT_SECTIONS } from "@fluxiq/contracts/fluxnode";
 export type { FluxNodeOptions, FluxNodeOverrides, FluxNodePromptSectionId, FluxNodeTextOverride } from "@fluxiq/contracts/fluxnode";
+export { defineEnvironment, environmentNodeId } from "@fluxiq/contracts/environment-nodes";
+export type {
+  Environment,
+  EnvironmentAction,
+  EnvironmentActionCall,
+  EnvironmentActionReply,
+  EnvironmentActionResult,
+  EnvironmentActions,
+  EnvironmentDefinition,
+  EnvironmentNode,
+  EnvironmentNodeAttributeDeclaration,
+  EnvironmentNodeAttributeMap,
+  EnvironmentNodeAttributeValue,
+  EnvironmentNodeAttributes,
+  EnvironmentNodeBounds,
+  EnvironmentNodeCompare,
+  EnvironmentNodeIdentity,
+  EnvironmentNodeModelFormat,
+  EnvironmentRecordingEvent,
+  EnvironmentRecordingMapper,
+  EnvironmentScope,
+  EnvironmentTrace,
+  EnvironmentView,
+  EnvironmentWords
+} from "@fluxiq/contracts/environment-nodes";

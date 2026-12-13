@@ -2,5 +2,12 @@
 // finds the server. Reads the environment, files and `~/.fluxiq`; never browser-safe.
 export type { ConnectOptions } from "./connect-options.ts";
 export { FluxIQ } from "./fluxiq.ts";
+export type {
+  LocalActionOutcome,
+  LocalEnvironmentBinding,
+  LocalFluxIQ,
+  LocalFluxIQOptions,
+  LocalLlmProvider
+} from "./local-types.ts";
 export { nodeLink } from "./node-link.ts";
 export { resolveEndpoint } from "./resolve-endpoint.ts";
