@@ -1,6 +1,6 @@
 {
   "name": "fluxiq",
-  "version": "0.93.0",
+  "version": "0.94.0",
   "description": "Domain-neutral FluxIQ framework runtime for Node.js.",
   "license": "SEE LICENSE IN LICENSE.md",
   "type": "module",
@@ -154,6 +154,10 @@
     "./io": {
       "types": "./dist/io/index.d.ts",
       "import": "./dist/io/index.js"
+    },
+    "./local": {
+      "types": "./dist/local/index.d.ts",
+      "import": "./dist/local/index.js"
     },
     "./production-runner": {
       "types": "./dist/programs/production-runner/index.d.ts",

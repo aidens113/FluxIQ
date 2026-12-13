@@ -1,23 +1,129 @@
 # Connecting to servers
 
-FluxNodes are the only way into FluxIQ, and `FluxIQ.connect` is how a program reaches them. It
-works the same for every kind of server. Only the address and the credential change.
+FluxNodes are the only way into FluxIQ. Run them embedded in your own Node process with `FluxIQ.local()` (no panel,
+no separate daemon, and no WebSocket pairing), or connect to any server with `FluxIQ.connect()`. Switching one line
+moves the exact same environment and FluxNodes from embedded mode onto a local `fluxiq dev` daemon, a self-hosted
+server, or a hosted cloud server.
 
-| Server | Address | Typical credential |
+| Mode / Server | Address | Typical credential |
 | --- | --- | --- |
+| Embedded local (`FluxIQ.local()`) | none (in-process) | none (optional in-memory `model` key) |
 | Local engine (`fluxiq dev`) | none, or `http://127.0.0.1:3000` | none, or your own key |
 | Hosted panel | `https://` | `paired-client` token or `api-key` |
 | Self-hosted server | `https://` | `paired-client` token or `api-key` |
 | Cloud server | `https://` | `api-key`, or `panel-session` from code the panel serves |
 
-There are two entries:
+There are three entries:
 
-- `@fluxiq/sdk/client` is for programs that run outside Node. It reads no environment variable and no file.
-- `@fluxiq/sdk` is for Node 22 or newer. It adds the key chain, profiles, signing keys and the
-  `fluxiq` command line.
+- `@fluxiq/sdk` is for Node 22 or newer. It provides `FluxIQ.connect()` (with the key chain, profiles, signing keys
+  and the `fluxiq` command line) and `FluxIQ.local()` (requires `fluxiq` installed alongside `@fluxiq/sdk`).
+- `fluxiq/local` exports the same embedded local API (`FluxIQ`, `defineEnvironment`, `defineFluxNode`,
+  `environmentNodeId`, `z`) directly from the `fluxiq` package if you want a single-package embedded import.
+- `@fluxiq/sdk/client` is for programs that run outside Node. It connects to servers via `FluxIQ.connect()` and reads
+  no environment variable and no file.
 
 The addresses below use `example` names. Use your own server's address. The reference for every
 option is [connecting the SDK](../reference/sdk-connect.md).
+
+## Embedded local mode (no server)
+
+Use `FluxIQ.local()` when you want everything in one file — scripts, tests, and smaller projects that need no panel, no
+separate `fluxiq dev` daemon, and no WebSocket pairing. Your environment runs in-process, and learned Flows and
+recordings are stored in a local SQLite directory.
+
+This example uses the same small in-memory shop as the [one-file quick start](../../../README.md#one-file-quick-start-fluxiqlocal):
+a home page with two links, product pages with a Buy button, and an order-placed page with a link back.
+
+```ts
+import { FluxIQ, defineEnvironment, defineFluxNode, environmentNodeId, z } from "@fluxiq/sdk";
+
+// Describe the environment once: what each node looks like and what actions exist.
+const shop = defineEnvironment({
+  id: "shop",
+  runtime: "shop",
+  title: "Small shop",
+  attributes: {
+    type: { weight: 10 },
+    text: { weight: 60 },
+    name: { weight: 30, showToModel: false }
+  },
+  identity: { idFrom: ["type", "name"] },
+  actions: {
+    click: { description: "Click a link.", params: z.object({ target: environmentNodeId() }) },
+    buy: { description: "Click a Buy button. It pays with the saved card.", params: z.object({ target: environmentNodeId() }), lasting: "money" }
+  },
+  guidance: { instructions: "You are using a small online shop. Each line is one link or button on the page." }
+});
+
+// Pretend shop pages in memory. `ref` is your own handle; FluxIQ never shows it to the model.
+const pages = new Map([
+  ["home", [
+    { ref: "mug-link", attributes: { type: "link", text: "Coffee mug, 12.50", name: "mug" }, actions: ["click"] },
+    { ref: "notebook-link", attributes: { type: "link", text: "Notebook, 4.00", name: "notebook" }, actions: ["click"] }
+  ]],
+  ["mug", [{ ref: "buy-button", attributes: { type: "button", text: "Buy for 12.50", name: "buy" }, actions: ["buy"] }]],
+  ["notebook", [{ ref: "buy-button", attributes: { type: "button", text: "Buy for 4.00", name: "buy" }, actions: ["buy"] }]],
+  ["order-placed", [{ ref: "home-link", attributes: { type: "link", text: "Order placed. Back to the shop", name: "home" }, actions: ["click"] }]]
+]);
+const leadsTo = new Map([["mug-link", "mug"], ["notebook-link", "notebook"], ["buy-button", "order-placed"], ["home-link", "home"]]);
+let page = "home";
+
+const capture = () => ({ settled: true, nodes: pages.get(page) ?? [] });
+const perform = (action: string, refs: Record<string, string | undefined>) => {
+  page = leadsTo.get(refs.target ?? "") ?? page;
+  return {};
+};
+
+const buyMug = defineFluxNode({
+  name: "shop.buy-mug",
+  runtime: shop.runtime,
+  goal: "Buy one Coffee mug, then go back to the shop's home page.",
+  start: "home",
+  scope: { acts: ["money"] },
+  outputs: z.any(),
+  check: ({ outputs }) => outputs.acts?.length === 1 || "there should be exactly one purchase"
+});
+
+// `await using` closes the local store automatically when the block exits (or call `await fluxiq.close()`).
+const apiKey = process.env.ANTHROPIC_API_KEY;
+await using fluxiq = await FluxIQ.local({
+  dataDir: "./.fluxiq",
+  model: apiKey ? { provider: "anthropic", apiKey } : undefined,
+  environments: [{ environment: shop, capture, perform }],
+  settings: { budgetUsd: 0.5, recordings: true, offlineEngine: true }
+});
+
+const run = await fluxiq.run(buyMug, {});
+console.log(run.status, run.path, run.cost.calls);
+```
+
+What `FluxIQ.local(options)` takes and returns:
+
+- `dataDir` (optional): local SQLite folder for learned Flows and recordings. When omitted, FluxIQ creates a temporary
+  directory and deletes it on `close()`.
+- `model` (optional): `{ provider: "anthropic" | "deepseek", apiKey, model? }`. Kept in memory only and never written to
+  disk. Omit it when replaying already-learned Flows with zero model calls.
+- `environments`: `[{ environment, capture, perform, clientId?, name?, onRecording? }]`. Each environment runs in-process
+  with no WebSocket server or pairing code.
+- `settings` (optional): client behaviour settings such as `{ budgetUsd, recordings, offlineEngine }`.
+- Returns a `LocalFluxIQ`: the full `FluxIQ` client plus `dataDir`, `record(environmentId, event)` to record live events,
+  `refresh(environmentId)` to push a fresh snapshot, `close()`, and `await using` support.
+
+**Moving to a server later:** Switch that one `FluxIQ.local(...)` line to `FluxIQ.connect(...)` to run the exact same
+FluxNodes against a local `fluxiq dev` daemon, a self-hosted server, or a hosted cloud server (with your environment
+attached via [`createEnvironmentClient`](#the-environment-client-and-plain-addresses)):
+
+```ts
+// Embedded in-process:
+// await using fluxiq = await FluxIQ.local({ dataDir: "./.fluxiq", model, environments: [{ environment: shop, capture, perform }] });
+
+// Same FluxNode on a local daemon, self-hosted server, or hosted cloud server:
+const fluxiq = await FluxIQ.connect({
+  url: "https://fluxiq.internal.example.org",
+  credential: { type: "api-key", key }
+});
+const run = await fluxiq.run(buyMug, {});
+```
 
 ## The local engine
 

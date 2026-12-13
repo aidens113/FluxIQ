@@ -29,8 +29,8 @@ shows FluxIQ what is there and carries out the actions FluxIQ chooses. FluxIQ do
 | **Flow** | The steps FluxIQ learned for a FluxNode. |
 | **Run** | One go at a FluxNode. The first one explores. Later ones replay the Flow. |
 
-FluxNodes are the only way to have FluxIQ do work. The same code runs against a server on your computer, a hosted one
-or your own.
+FluxNodes are the only way to have FluxIQ do work. The same code runs embedded inside your own Node process
+(`FluxIQ.local()`), against a server on your computer (`fluxiq dev`), a hosted one, or your own.
 
 ## Quick start
 
@@ -39,10 +39,144 @@ button, and an "order placed" page with a link back. The shop is pretend and liv
 website, no real money and nobody else's client. The same steps fit any program: a real client reads a real page, app
 or device instead.
 
+There are two ways to run it:
+
+- **One file, embedded (`FluxIQ.local()`):** Fastest for scripts, tests, and smaller projects. Everything runs in one
+  Node process with no panel, no separate daemon, and no WebSocket pairing.
+- **Multi-process (`fluxiq dev` and the panel):** Best when clients live in separate processes or on other machines, or
+  when a team shares a panel, model keys, and approvals.
+
+### One-file quick start (`FluxIQ.local()`)
+
+Install Node 22 or newer and pnpm (`npm install -g pnpm`). The packages are not on npm yet, so build them from this
+repository, then add `@fluxiq/sdk` and `fluxiq` to a project of your own (`FluxIQ.local()` from `@fluxiq/sdk` loads the
+embedded engine from `fluxiq`; you can also import the same names directly from `fluxiq/local`):
+
+```bash
+git clone https://github.com/aidens113/FluxIQ.git
+cd FluxIQ && pnpm install && pnpm build
+
+mkdir ../shop-local && cd ../shop-local && pnpm init
+pnpm add ../FluxIQ/packages/fluxiq ../FluxIQ/packages/sdk
+```
+
+Put the environment, the pretend shop, the FluxNode, and the run in one file:
+
+```js
+// shop-local.mjs
+import { FluxIQ, defineEnvironment, defineFluxNode, environmentNodeId, z } from "@fluxiq/sdk";
+
+// 1. Describe the environment: what each link or button looks like, and what can be done to it.
+const shop = defineEnvironment({
+  id: "shop",       // The environment's id. Its actions are named shop.click and shop.buy.
+  runtime: "shop",  // The name a FluxNode uses to say "run me here". You choose it.
+  title: "Small shop",
+  // Each attribute gets a matching weight. `showToModel` defaults to true; set false to hide it from the model.
+  attributes: {
+    type: { weight: 10 },
+    text: { weight: 60 },
+    name: { weight: 30, showToModel: false }
+  },
+  // FluxIQ generates each node's id from these attributes.
+  identity: { idFrom: ["type", "name"] },
+  actions: {
+    click: { description: "Click a link.", params: z.object({ target: environmentNodeId() }) },
+    // `lasting: "money"` marks an act that spends money, so a FluxNode must grant it in `scope.acts`.
+    buy: { description: "Click a Buy button. It pays with the saved card.", params: z.object({ target: environmentNodeId() }), lasting: "money" }
+  },
+  guidance: { instructions: "You are using a small online shop. Each line is one link or button on the page. Click a product to open its page." }
+});
+
+// 2. A pretend shop in memory. `ref` is your own handle for a node; FluxIQ never shows it to the model.
+const pages = new Map([
+  ["home", [
+    { ref: "mug-link", attributes: { type: "link", text: "Coffee mug, 12.50", name: "mug" }, actions: ["click"] },
+    { ref: "notebook-link", attributes: { type: "link", text: "Notebook, 4.00", name: "notebook" }, actions: ["click"] }
+  ]],
+  ["mug", [{ ref: "buy-button", attributes: { type: "button", text: "Buy for 12.50", name: "buy" }, actions: ["buy"] }]],
+  ["notebook", [{ ref: "buy-button", attributes: { type: "button", text: "Buy for 4.00", name: "buy" }, actions: ["buy"] }]],
+  ["order-placed", [{ ref: "home-link", attributes: { type: "link", text: "Order placed. Back to the shop", name: "home" }, actions: ["click"] }]]
+]);
+const leadsTo = new Map([["mug-link", "mug"], ["notebook-link", "notebook"], ["buy-button", "order-placed"], ["home-link", "home"]]);
+let page = "home";
+
+// What the page currently shows (`settled: true` means it has finished changing) and how to perform an action.
+const capture = () => ({ settled: true, nodes: pages.get(page) ?? [] });
+const perform = (action, refs) => {
+  console.log(`${action} ${refs.target}`);
+  page = leadsTo.get(refs.target ?? "") ?? page;
+  return {};
+};
+
+// 3. Declare the task as a FluxNode.
+const buyMug = defineFluxNode({
+  name: "shop.buy-mug",
+  runtime: shop.runtime,
+  goal: "Buy one Coffee mug, then go back to the shop's home page.",
+  start: "home",
+  scope: { acts: ["money"] },
+  outputs: z.any(),
+  check: ({ outputs }) => outputs.acts?.length === 1 || "there should be exactly one purchase"
+});
+
+// 4. Start FluxIQ embedded in this process: no panel, no daemon, no WebSocket pairing.
+const apiKey = process.env.ANTHROPIC_API_KEY;
+const fluxiq = await FluxIQ.local({
+  dataDir: "./.fluxiq",
+  model: apiKey ? { provider: "anthropic", apiKey } : undefined,
+  environments: [{ environment: shop, capture, perform }]
+});
+
+try {
+  const first = await fluxiq.run(buyMug, {});
+  console.log("first:", first.status, first.path, first.cost.calls);
+
+  const second = await fluxiq.run(buyMug, {});
+  console.log("second:", second.status, second.path, second.cost.calls);
+} finally {
+  await fluxiq.close();
+}
+```
+
+Run it once with a model key (Anthropic Claude or DeepSeek):
+
+```bash
+ANTHROPIC_API_KEY=sk-ant-... node shop-local.mjs
+```
+
+(In PowerShell: `$env:ANTHROPIC_API_KEY = "sk-ant-..."; node shop-local.mjs`.)
+
+The first run explores (`first: achieved explored <calls>`) and saves the learned Flow and recordings to `./.fluxiq`.
+The second run immediately replays it with zero model calls (`second: achieved replayed 0`). Run `node shop-local.mjs`
+again later with **no** `ANTHROPIC_API_KEY` set and both runs replay straight from `./.fluxiq` with zero model calls.
+
+**Options for `FluxIQ.local(...)`:**
+
+- `dataDir` (optional): local SQLite folder for learned Flows and recordings. Omit it to use a temporary directory that
+  `close()` deletes automatically (useful in tests).
+- `model` (optional): `{ provider: "anthropic" | "deepseek", apiKey, model? }`. Kept in memory only and never written to
+  disk. Omit it for zero-call replays of already-learned Flows.
+- `environments`: `[{ environment, capture, perform, clientId?, name?, onRecording? }]`. Runs in-process with no
+  WebSocket server or pairing code.
+- `settings` (optional): client behaviour settings such as `{ budgetUsd, recordings, offlineEngine }`.
+
+`FluxIQ.local(...)` returns a `LocalFluxIQ`: the same `FluxIQ` handle you get from `FluxIQ.connect()`, plus `dataDir`,
+`record(environmentId, event)` for recording live events, `refresh(environmentId)` to push a fresh snapshot, `close()`,
+and `await using` support.
+
+**Ready for a server or a team?** Switch that one `FluxIQ.local(...)` call to `FluxIQ.connect({ url, credential })` to
+move the exact same environment and FluxNodes onto a local `fluxiq dev` daemon, a self-hosted server, or a hosted cloud
+server. See [connecting to servers](docs/fluxnodes/examples/connecting-to-servers.md).
+
+### Multi-process quick start (`fluxiq dev` and the panel)
+
+Use this setup when your client runs in a separate process (or on another machine) or when a team shares a panel for
+keys, approvals, and project settings.
+
 You will use three terminals: one for the engine, one for your client and one to run the task. Put every file in one
 folder called `shop`.
 
-### 1. Install
+#### 1. Install
 
 You need Node 22 or newer, and pnpm (`npm install -g pnpm`). The packages are not on npm yet, so build them from this
 repository, then add them to a project of your own:
@@ -56,7 +190,7 @@ pnpm add ../FluxIQ/packages/fluxiq ../FluxIQ/packages/sdk
 pnpm add ../FluxIQ/packages/contracts ../FluxIQ/packages/client-gateway-websocket
 ```
 
-### 2. Describe the environment
+#### 2. Describe the environment
 
 This says what the things on a page are like and what can be done to them. Start with `id` and `runtime`. You choose
 both names, and nothing else has to exist for them to work.
@@ -97,7 +231,7 @@ export default defineEnvironment({
 });
 ```
 
-### 3. Write the client
+#### 3. Write the client
 
 The client does two things. It says what the page shows, and it does the action FluxIQ asks for.
 
@@ -144,7 +278,7 @@ const client = createEnvironmentClient(shop, {
 await client.start();
 ```
 
-### 4. Set up once, in the panel
+#### 4. Set up once, in the panel
 
 The panel is where a person adds a model key and approves a client. In the first terminal, start it from the `FluxIQ`
 folder, on the data folder the engine will use. Give the full path to your `shop.mjs`:
@@ -172,7 +306,7 @@ It prints `Waiting for approval` and a code. Open `http://127.0.0.1:3000` and si
 
 Stop the panel with Ctrl+C. Only one program can use a data folder at a time, and the engine is next.
 
-### 5. Start the engine
+#### 5. Start the engine
 
 In the first terminal again, go to the `shop` folder and start the engine. `FLUXIQ_HOST_MODULE` is the file from
 step 2:
@@ -186,7 +320,7 @@ FLUXIQ_HOST_MODULE=./shop.mjs npx fluxiq dev
 
 Leave it running. Your client connects to it by itself, within half a minute.
 
-### 6. Declare the task
+#### 6. Declare the task
 
 A FluxNode says what you want. Its `runtime` comes straight from your environment.
 
@@ -213,7 +347,7 @@ export default defineFluxNode({
 });
 ```
 
-### 7. Run it
+#### 7. Run it
 
 ```js
 // run.mjs
@@ -241,7 +375,7 @@ this one:
 
 That is the node's id, its shown attributes, and its actions. It never saw `ref` or `name` (because `name` sets `showToModel: false`).
 
-### 8. Run it again
+#### 8. Run it again
 
 ```bash
 node run.mjs
@@ -323,7 +457,7 @@ the result, or a reason to send the run back to try again. With no check, a mode
 
 Every FluxIQ setting is declared in one registry and resolves through seven layers, lowest first: Core's default, the
 server's `fluxiq.settings.json` file, the panel's workspace, the panel's project, the client
-(`FluxIQ.connect({ settings })`), the FluxNode (`defineFluxNode({ options, overrides })`), and the single run
+(`FluxIQ.connect({ settings })` or `FluxIQ.local({ settings })`), the FluxNode (`defineFluxNode({ options, overrides })`), and the single run
 (`fluxiq.run(..., { overrides })`). Overrides change behaviour, never permissions: access settings can only be set by
 Core's default, the server file, or the panel, never by a client, FluxNode or run.
 
@@ -353,6 +487,11 @@ Every completed run records its effective values and which layer set each one on
 for all layers, access rules and schema details.
 
 ## Connecting to a server
+
+For scripts, tests, and smaller single-process projects, start with [`FluxIQ.local()`](#one-file-quick-start-fluxiqlocal)
+— no daemon, panel, or WebSocket pairing is needed. When you are ready for multiple processes, a separate panel, or a
+team server, swap that one `FluxIQ.local(...)` call for `FluxIQ.connect(...)` below; your environment and FluxNodes stay
+the same.
 
 `FluxIQ.connect` reaches any server the same way: an address and a credential. With neither, it is the engine on your
 own computer, as in step 7. This file shows the three forms side by side. Keep the one you use: the hosted and
@@ -449,8 +588,8 @@ parameters that do not fit.
 
 ```text
 packages/
-  sdk/                        Declare and run FluxNodes, against any server; the fluxiq command
-  fluxiq/                     The engine: runs, the offline engine, environments, `fluxiq dev`
+  sdk/                        Declare and run FluxNodes (embedded via FluxIQ.local() or against any server); the fluxiq command
+  fluxiq/                     The engine: runs, the offline engine, environments, fluxiq/local, `fluxiq dev`
   contracts/                  The shared types, and defineEnvironment
   client-gateway-websocket/   createEnvironmentClient and createTestEnvironmentClient
   ui-components/              The chat a client can mount: a wrapper over FluxNode runs
