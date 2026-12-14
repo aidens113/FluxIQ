@@ -11,21 +11,29 @@ import { FluxIQ as NodeFluxIQ } from "@fluxiq/sdk";
 import { FluxIQ as FluxIQRuntime } from "../framework/index.ts";
 import { fluxNodeApiHandler } from "../server/fluxnode-api/index.ts";
 import { initializeFluxIQServerStorage } from "../server/headless/index.ts";
-import { connectLocalEnvironments, type LocalEnvironmentConnections } from "./environment-bridge.ts";
-import { prepareLocalModelResolver } from "./model-binding.ts";
-import type { LocalFluxIQ, LocalFluxIQOptions } from "./types.ts";
+import {
+  connectLocalEnvironments,
+  isLocalEnvironmentBinding,
+  type LocalEnvironmentConnections
+} from "./environment-bridge.ts";
+import { bindLocalModel, prepareLocalModelResolver } from "./model-binding.ts";
+import type { LocalFluxIQ, LocalFluxIQOptions, LocalModelConfig } from "./types.ts";
 
 /** Creates an embedded local FluxIQ instance with zero panel or daemon. */
 export async function createLocalFluxIQ(options: LocalFluxIQOptions = {}): Promise<LocalFluxIQ> {
   const environments = options.environments ?? [];
-  const checkedEnvironments = environments.map((entry) => defineEnvironment(entry.environment));
+  const checkedEnvIds = new Set(
+    environments.map((entry) =>
+      defineEnvironment(isLocalEnvironmentBinding(entry) ? entry.environment : entry).id
+    )
+  );
   const modelResolver = prepareLocalModelResolver(options.model);
 
   const ownTempDir = options.dataDir === undefined;
   const dataDir = ownTempDir ? await mkdtemp(path.join(os.tmpdir(), "fluxiq-local-")) : path.resolve(options.dataDir!);
   if (!ownTempDir) await mkdir(dataDir, { recursive: true });
 
-  const domainId = checkedEnvironments.length === 1 ? checkedEnvironments[0]!.id : undefined;
+  const domainId = checkedEnvIds.size === 1 ? [...checkedEnvIds][0] : undefined;
   let runtime: FluxIQRuntime | undefined;
   let connections: LocalEnvironmentConnections | undefined;
   let server: HttpServer | undefined;
@@ -115,8 +123,19 @@ export async function createLocalFluxIQ(options: LocalFluxIQOptions = {}): Promi
       return closePromise;
     };
 
+    const setModel = (nextModel: LocalModelConfig | undefined): void => {
+      if (closePromise !== undefined) {
+        throw new Error("Local FluxIQ instance is closed.");
+      }
+      bindLocalModel(runtime!, nextModel);
+    };
+
     const localClient = Object.defineProperties(client, {
       dataDir: { value: dataDir, enumerable: true },
+      attachClient: { value: connections.attachClient, enumerable: true },
+      detachClient: { value: connections.detachClient, enumerable: true },
+      listClients: { value: connections.listClients, enumerable: true },
+      setModel: { value: setModel, enumerable: true },
       record: { value: connections.record, enumerable: true },
       refresh: { value: connections.refresh, enumerable: true },
       close: { value: close, enumerable: true },

@@ -3,6 +3,9 @@
 export { createLocalFluxIQ } from "./create-local-fluxiq.ts";
 export type {
   LocalActionOutcome,
+  LocalApiKeySource,
+  LocalAttachedClient,
+  LocalClientBinding,
   LocalEnvironmentBinding,
   LocalFluxIQ,
   LocalFluxIQOptions,

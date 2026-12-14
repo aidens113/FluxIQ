@@ -27,12 +27,23 @@ export function prepareLocalModelResolver(model: LocalModelConfig | undefined): 
     if (providerId !== "anthropic" && providerId !== "deepseek") {
       throw new Error('Local model provider must be "anthropic" or "deepseek".');
     }
-    if (typeof model.apiKey !== "string" || model.apiKey.trim().length === 0) {
-      throw new Error("Local model apiKey must be a non-empty string.");
+    const keySource = model.apiKey;
+    let staticApiKey: string | undefined;
+    if (typeof keySource === "string") {
+      if (keySource.trim().length === 0) {
+        throw new Error("Local model apiKey must be a non-empty string.");
+      }
+      staticApiKey = keySource.trim();
+    } else if (typeof keySource !== "function") {
+      throw new Error("Local model apiKey must be a non-empty string or a resolver function.");
     }
-    const apiKey = model.apiKey.trim();
     assertAutomationStudioLlmModelBinding(providerId, model.model);
     const resolveSecret = async (request: { outboundBody: string }): Promise<string> => {
+      const resolved = staticApiKey !== undefined ? staticApiKey : await (keySource as () => string | null | undefined | Promise<string | null | undefined>)();
+      if (typeof resolved !== "string" || resolved.trim().length === 0) {
+        throw new Error(`Local model apiKey for "${providerId}" is unavailable.`);
+      }
+      const apiKey = resolved.trim();
       if (request.outboundBody.includes(apiKey)) {
         throw new Error("LLM request contains the configured credential.");
       }

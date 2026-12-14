@@ -87,4 +87,41 @@ describe("FluxIQ.local and environment re-exports", () => {
       }))
     ).rejects.toBe(startupFailure);
   });
+
+  it("supports definition-only environments, lazy apiKey callbacks, and multi-client/setModel handle methods", async () => {
+    const env = sdkEntry.defineEnvironment({
+      id: "multi_env",
+      title: "Multi Env",
+      runtime: "multi-env",
+      attributes: { role: { weight: 10 }, text: { weight: 20 } },
+      identity: { idFrom: ["role", "text"] },
+      actions: {
+        tap: { description: "Tap", params: sdkEntry.z.object({ target: sdkEntry.environmentNodeId() }) }
+      },
+      guidance: { instructions: "Tap." }
+    });
+    const options: LocalFluxIQOptions = {
+      environments: [env],
+      model: { provider: "anthropic", apiKey: async () => "sk-ant-lazy" }
+    };
+    const fakeLocal = {
+      dataDir: "/tmp/local-multi",
+      attachClient: vi.fn(async () => ({ environmentId: "multi_env", clientId: "c1", sessionId: "s1" })),
+      detachClient: vi.fn(async () => {}),
+      listClients: vi.fn(() => []),
+      setModel: vi.fn()
+    } as unknown as LocalFluxIQ;
+    const createLocalFluxIQ = vi.fn(async () => fakeLocal);
+
+    const resolved = await createLocalConnection(options, async () => ({ createLocalFluxIQ }));
+    expect(createLocalFluxIQ).toHaveBeenCalledWith(options);
+    expect(await resolved.attachClient({
+      environmentId: "multi_env",
+      clientId: "c1",
+      capture: () => ({ settled: true, nodes: [] }),
+      perform: () => ({})
+    })).toEqual({ environmentId: "multi_env", clientId: "c1", sessionId: "s1" });
+    resolved.setModel(undefined);
+    expect(fakeLocal.setModel).toHaveBeenCalledWith(undefined);
+  });
 });
