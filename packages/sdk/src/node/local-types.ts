@@ -28,6 +28,28 @@ export type LocalEnvironmentBinding = {
   onRecording?: (recording: { recordingId: string; description?: string } | undefined) => void;
 };
 
+/** Dynamic per-client binding attached to an already-registered local environment. */
+export type LocalClientBinding = {
+  environmentId: string;
+  clientId: string;
+  name?: string;
+  capture(): EnvironmentView | Promise<EnvironmentView>;
+  perform(action: string, refs: Record<string, string>, params: JsonObject): LocalActionOutcome | Promise<LocalActionOutcome>;
+  onRecording?: (recording: { recordingId: string; description?: string } | undefined) => void;
+};
+
+/** Handle identifying a client session attached to a local FluxIQ environment. */
+export type LocalAttachedClient = {
+  readonly environmentId: string;
+  readonly clientId: string;
+  readonly sessionId: string;
+};
+
+/** Static or on-demand lazy API key supplier (e.g. reading from an encrypted Vault per call). */
+export type LocalApiKeySource =
+  | string
+  | (() => string | null | undefined | Promise<string | null | undefined>);
+
 /** Structural model provider contract compatible with Core's `AutomationStudioLlmProvider`. */
 export type LocalLlmProvider = {
   metadata: {
@@ -50,20 +72,26 @@ export type LocalLlmProvider = {
 };
 
 /** Configuration for `FluxIQ.local()`. */
+export type LocalModelConfig =
+  | { provider: "anthropic" | "deepseek"; apiKey: LocalApiKeySource; model?: string }
+  | { provider: LocalLlmProvider };
+
 export type LocalFluxIQOptions = {
   dataDir?: string;
-  model?:
-    | { provider: "anthropic" | "deepseek"; apiKey: string; model?: string }
-    | { provider: LocalLlmProvider };
-  environments?: readonly LocalEnvironmentBinding[];
+  model?: LocalModelConfig;
+  environments?: readonly (LocalEnvironmentBinding | Environment)[];
   settings?: FluxIQClientSettings;
 };
 
-/** Embedded local `FluxIQ` client with lifecycle and environment recording controls. */
+/** Embedded local `FluxIQ` client with lifecycle, multi-client, model, and recording controls. */
 export type LocalFluxIQ = FluxIQ & {
   readonly dataDir: string;
-  record(environmentId: string, event: EnvironmentRecordingEvent): Promise<void>;
-  refresh(environmentId: string): Promise<void>;
+  attachClient(binding: LocalClientBinding): Promise<LocalAttachedClient>;
+  detachClient(clientIdOrSessionId: string): Promise<void>;
+  listClients(): readonly LocalAttachedClient[];
+  setModel(model: LocalModelConfig | undefined): void;
+  record(target: string, event: EnvironmentRecordingEvent): Promise<void>;
+  refresh(target: string): Promise<void>;
   close(): Promise<void>;
   [Symbol.asyncDispose](): Promise<void>;
 };

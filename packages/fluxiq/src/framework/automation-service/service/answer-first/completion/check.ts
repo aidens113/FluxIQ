@@ -260,9 +260,25 @@ export function automationStudioAnswerFirstCompletionCheck(input: {
       const rows = await input.rows();
       const acts = input.acts();
       // A state a whole replay found already shown is evidence for what checks below, and nothing where nothing does (`./states-held.ts`).
+      const replayRecord = input.replay?.();
       const unchecked = input.confirm?.judge === "off" && !input.confirm.check;
-      const statesHeld = unchecked ? 0 : automationStudioAnswerFirstStatesHeld(input.replay?.());
-      const nothingDone = acts.length === 0 && statesHeld === 0;
+      const rawStatesHeld = automationStudioAnswerFirstStatesHeld(replayRecord);
+      const statesHeld = unchecked ? 0 : rawStatesHeld;
+      // A saved Flow whose non-lasting action steps ran whole from start to end performed real work even when no
+      // lasting act or data row was emitted; exclude replays that relied on `already_in_state` skips so
+      // unchecked states-held replays still refuse (`./states-held.ts`).
+      const replayStepsPassed =
+        replayRecord?.reachedEnd === true &&
+        !replayRecord.repaired &&
+        rawStatesHeld === 0 &&
+        replayRecord.steps.length > 0 &&
+        replayRecord.steps.some((step) => step.ran === "passed") &&
+        replayRecord.steps.every(
+          (step) =>
+            step.ran === "passed" ||
+            (step.ran === "skipped" && (step.skipped === "already_done" || step.skipped === "absent" || step.skipped === "not_arisen"))
+        );
+      const nothingDone = acts.length === 0 && statesHeld === 0 && !replayStepsPassed;
       state.held = { rows, acts: acts.length };
       const readiness = await input.processingReadiness?.();
       const undeclaredActOnly = readiness?.state === "missing-evidence"

@@ -4,10 +4,14 @@ export type { ConnectOptions } from "./connect-options.ts";
 export { FluxIQ } from "./fluxiq.ts";
 export type {
   LocalActionOutcome,
+  LocalApiKeySource,
+  LocalAttachedClient,
+  LocalClientBinding,
   LocalEnvironmentBinding,
   LocalFluxIQ,
   LocalFluxIQOptions,
-  LocalLlmProvider
+  LocalLlmProvider,
+  LocalModelConfig
 } from "./local-types.ts";
 export { nodeLink } from "./node-link.ts";
 export { resolveEndpoint } from "./resolve-endpoint.ts";
