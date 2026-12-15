@@ -12,10 +12,19 @@ import { FluxIQ as FluxIQRuntime } from "../framework/index.ts";
 import { fluxNodeApiHandler } from "../server/fluxnode-api/index.ts";
 import { initializeFluxIQServerStorage } from "../server/headless/index.ts";
 import {
+  startLocalClientGateway,
+  validateLocalClientGatewayOptions,
+  type LocalClientGatewayController
+} from "./client-gateway-host.ts";
+import {
   connectLocalEnvironments,
   isLocalEnvironmentBinding,
   type LocalEnvironmentConnections
 } from "./environment-bridge.ts";
+import {
+  createLocalManagedHostLeases,
+  type LocalManagedHostLeaseController
+} from "./managed-host-leases.ts";
 import { bindLocalModel, prepareLocalModelResolver } from "./model-binding.ts";
 import type { LocalFluxIQ, LocalFluxIQOptions, LocalModelConfig } from "./types.ts";
 
@@ -28,6 +37,9 @@ export async function createLocalFluxIQ(options: LocalFluxIQOptions = {}): Promi
     )
   );
   const modelResolver = prepareLocalModelResolver(options.model);
+  if (options.clientGateway !== undefined) {
+    validateLocalClientGatewayOptions(options.clientGateway);
+  }
 
   const ownTempDir = options.dataDir === undefined;
   const dataDir = ownTempDir ? await mkdtemp(path.join(os.tmpdir(), "fluxiq-local-")) : path.resolve(options.dataDir!);
@@ -36,11 +48,20 @@ export async function createLocalFluxIQ(options: LocalFluxIQOptions = {}): Promi
   const domainId = checkedEnvIds.size === 1 ? [...checkedEnvIds][0] : undefined;
   let runtime: FluxIQRuntime | undefined;
   let connections: LocalEnvironmentConnections | undefined;
+  let managedHostLeases: LocalManagedHostLeaseController | undefined;
+  let clientGatewayHost: LocalClientGatewayController | undefined;
   let server: HttpServer | undefined;
   let closePromise: Promise<void> | undefined;
 
   const cleanup = async (): Promise<void> => {
     const errors: unknown[] = [];
+    if (managedHostLeases) {
+      try {
+        await managedHostLeases.close();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
     if (runtime) {
       try {
         await runtime.programs.fluxNodes.close?.();
@@ -51,6 +72,13 @@ export async function createLocalFluxIQ(options: LocalFluxIQOptions = {}): Promi
     if (connections) {
       try {
         await connections.close();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    if (clientGatewayHost) {
+      try {
+        await clientGatewayHost.close();
       } catch (error) {
         errors.push(error);
       }
@@ -95,8 +123,13 @@ export async function createLocalFluxIQ(options: LocalFluxIQOptions = {}): Promi
     await initializeFluxIQServerStorage(runtime);
     runtime.programs.automationStudio.bindLlmExecutionProvider(modelResolver);
     connections = await connectLocalEnvironments(runtime, environments);
+    if (options.clientGateway !== undefined) {
+      managedHostLeases = createLocalManagedHostLeases(runtime);
+      clientGatewayHost = await startLocalClientGateway(runtime, options.clientGateway);
+    }
 
-    const apiServer = createServer(fluxNodeApiHandler(runtime.programs.fluxNodes));
+    const fluxNodesForApi = managedHostLeases ? managedHostLeases.fluxNodes : runtime.programs.fluxNodes;
+    const apiServer = createServer(fluxNodeApiHandler(fluxNodesForApi));
     server = apiServer;
     await new Promise<void>((resolve, reject) => {
       apiServer.once("error", reject);
@@ -132,6 +165,7 @@ export async function createLocalFluxIQ(options: LocalFluxIQOptions = {}): Promi
 
     const localClient = Object.defineProperties(client, {
       dataDir: { value: dataDir, enumerable: true },
+      ...(clientGatewayHost === undefined ? {} : { clientGateway: { value: clientGatewayHost.clientGateway, enumerable: true } }),
       attachClient: { value: connections.attachClient, enumerable: true },
       detachClient: { value: connections.detachClient, enumerable: true },
       listClients: { value: connections.listClients, enumerable: true },

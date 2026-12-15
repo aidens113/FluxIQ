@@ -1,7 +1,11 @@
 // Options, environment bindings, and handle shape for embedded local `FluxIQ.local()` runs.
 // Node-only; kept independent of `fluxiq` so `@fluxiq/sdk` builds with zero dependency on it.
 
-import type { ClientGatewayActionResultStatus } from "@fluxiq/contracts/client-gateway";
+import type {
+  ClientGatewayActionResultStatus,
+  ClientGatewayManagedHost,
+  ClientGatewaySession
+} from "@fluxiq/contracts/client-gateway";
 import type { FluxIQClientSettings } from "@fluxiq/contracts/connection";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import type { Environment, EnvironmentRecordingEvent, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
@@ -76,16 +80,52 @@ export type LocalModelConfig =
   | { provider: "anthropic" | "deepseek"; apiKey: LocalApiKeySource; model?: string }
   | { provider: LocalLlmProvider };
 
+/** Optional WebSocket client gateway + managed-client HTTP listener configuration for `createLocalFluxIQ` / `FluxIQ.local()`. */
+export type LocalClientGatewayOptions = {
+  host?: string;
+  port?: number;
+  httpHost?: string;
+  httpPort?: number;
+  allowedOrigins?: readonly string[];
+  allowPublicBind?: boolean;
+};
+
+/** Input accepted by `LocalClientGateway.issueHostEnrolment()` (mirrors Core `managedHosts.issueHostEnrolment`). */
+export type LocalClientGatewayHostEnrolmentRequest = {
+  hostId: string;
+  domainId: string;
+  profile: ClientGatewayManagedHost["profile"];
+  ttlMs?: number;
+  environment?: { workspaceId: string; environmentId: string };
+};
+
+/** One-time enrolment ticket minted by `LocalClientGateway.issueHostEnrolment()`. */
+export type LocalClientGatewayHostEnrolmentTicket = {
+  ticket: string;
+  expiresAt: number;
+};
+
+/** Active WebSocket client gateway and managed-client HTTP handle exposed on `LocalFluxIQ` when `clientGateway` is configured. */
+export type LocalClientGateway = {
+  readonly gatewayUrl: string;
+  readonly coreApiUrl: string;
+  issueHostEnrolment(input: LocalClientGatewayHostEnrolmentRequest): Promise<LocalClientGatewayHostEnrolmentTicket>;
+  revokeManagedHost(hostId: string, reason?: string): Promise<number>;
+  listConnectedClients(): Promise<readonly ClientGatewaySession[]>;
+};
+
 export type LocalFluxIQOptions = {
   dataDir?: string;
   model?: LocalModelConfig;
   environments?: readonly (LocalEnvironmentBinding | Environment)[];
   settings?: FluxIQClientSettings;
+  clientGateway?: LocalClientGatewayOptions;
 };
 
 /** Embedded local `FluxIQ` client with lifecycle, multi-client, model, and recording controls. */
 export type LocalFluxIQ = FluxIQ & {
   readonly dataDir: string;
+  readonly clientGateway?: LocalClientGateway | undefined;
   attachClient(binding: LocalClientBinding): Promise<LocalAttachedClient>;
   detachClient(clientIdOrSessionId: string): Promise<void>;
   listClients(): readonly LocalAttachedClient[];
