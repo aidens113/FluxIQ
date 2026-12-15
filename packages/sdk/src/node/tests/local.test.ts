@@ -124,4 +124,44 @@ describe("FluxIQ.local and environment re-exports", () => {
     resolved.setModel(undefined);
     expect(fakeLocal.setModel).toHaveBeenCalledWith(undefined);
   });
+
+  it("forwards optional clientGateway options and exposes the clientGateway handle type cleanly", async () => {
+    const gatewayHandle = {
+      gatewayUrl: "ws://127.0.0.1:4100/client",
+      coreApiUrl: "http://127.0.0.1:4101",
+      issueHostEnrolment: vi.fn(async () => ({ ticket: "fxet_123", expiresAt: 999_999 })),
+      revokeManagedHost: vi.fn(async () => 1),
+      listConnectedClients: vi.fn(async () => [])
+    };
+    const options: LocalFluxIQOptions = {
+      clientGateway: {
+        host: "127.0.0.1",
+        port: 0,
+        httpHost: "127.0.0.1",
+        httpPort: 0,
+        allowedOrigins: ["chrome-extension://abcdefghijklmnopabcdefghijklmnop"],
+        allowPublicBind: false
+      }
+    };
+    const fakeLocal = {
+      dataDir: "fluxiq-local-cgw",
+      clientGateway: gatewayHandle,
+      attachClient: vi.fn(),
+      detachClient: vi.fn(),
+      listClients: vi.fn(() => []),
+      setModel: vi.fn()
+    } as unknown as LocalFluxIQ;
+    const createLocalFluxIQ = vi.fn(async () => fakeLocal);
+
+    const resolved = await createLocalConnection(options, async () => ({ createLocalFluxIQ }));
+    expect(createLocalFluxIQ).toHaveBeenCalledWith(options);
+    expect(resolved.clientGateway?.gatewayUrl).toBe("ws://127.0.0.1:4100/client");
+    expect(resolved.clientGateway?.coreApiUrl).toBe("http://127.0.0.1:4101");
+    expect(await resolved.clientGateway?.issueHostEnrolment({ hostId: "h1", domainId: "web-automation", profile: "named" })).toEqual({
+      ticket: "fxet_123",
+      expiresAt: 999_999
+    });
+    expect(await resolved.clientGateway?.revokeManagedHost("h1")).toBe(1);
+    expect(await resolved.clientGateway?.listConnectedClients()).toEqual([]);
+  });
 });

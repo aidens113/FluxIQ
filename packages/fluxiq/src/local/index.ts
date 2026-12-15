@@ -6,6 +6,8 @@ export type {
   LocalApiKeySource,
   LocalAttachedClient,
   LocalClientBinding,
+  LocalClientGateway,
+  LocalClientGatewayOptions,
   LocalEnvironmentBinding,
   LocalFluxIQ,
   LocalFluxIQOptions,
