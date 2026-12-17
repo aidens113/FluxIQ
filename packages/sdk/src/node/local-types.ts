@@ -77,7 +77,13 @@ export type LocalLlmProvider = {
 
 /** Configuration for `FluxIQ.local()`. */
 export type LocalModelConfig =
-  | { provider: "anthropic" | "deepseek"; apiKey: LocalApiKeySource; model?: string }
+  | {
+      provider: "anthropic" | "deepseek";
+      apiKey: LocalApiKeySource;
+      model?: string;
+      /** Optional custom `fetch` transport for in-process LLM routers/proxies (e.g. multi-key or multi-provider failover). */
+      fetchImpl?: typeof fetch;
+    }
   | { provider: LocalLlmProvider };
 
 /** Optional WebSocket client gateway + managed-client HTTP listener configuration for `createLocalFluxIQ` / `FluxIQ.local()`. */

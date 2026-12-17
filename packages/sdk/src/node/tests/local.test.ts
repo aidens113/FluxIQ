@@ -133,7 +133,9 @@ describe("FluxIQ.local and environment re-exports", () => {
       revokeManagedHost: vi.fn(async () => 1),
       listConnectedClients: vi.fn(async () => [])
     };
+    const customFetch = vi.fn() as unknown as typeof fetch;
     const options: LocalFluxIQOptions = {
+      model: { provider: "anthropic", apiKey: "sk-ant-lazy", fetchImpl: customFetch },
       clientGateway: {
         host: "127.0.0.1",
         port: 0,

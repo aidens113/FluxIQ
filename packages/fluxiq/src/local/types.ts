@@ -53,7 +53,13 @@ export type LocalApiKeySource =
 
 /** Model configuration for `createLocalFluxIQ`: either a keyed catalog provider or a custom provider. */
 export type LocalModelConfig =
-  | { provider: "anthropic" | "deepseek"; apiKey: LocalApiKeySource; model?: string }
+  | {
+      provider: "anthropic" | "deepseek";
+      apiKey: LocalApiKeySource;
+      model?: string;
+      /** Optional custom `fetch` transport for in-process LLM routers/proxies (e.g. multi-key or multi-provider failover). */
+      fetchImpl?: typeof fetch;
+    }
   | { provider: AutomationStudioLlmProvider };
 
 /** Optional WebSocket client gateway + managed-client HTTP listener configuration for `createLocalFluxIQ`. */

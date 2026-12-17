@@ -37,6 +37,9 @@ export function prepareLocalModelResolver(model: LocalModelConfig | undefined): 
     } else if (typeof keySource !== "function") {
       throw new Error("Local model apiKey must be a non-empty string or a resolver function.");
     }
+    if (model.fetchImpl !== undefined && typeof model.fetchImpl !== "function") {
+      throw new Error("Local model fetchImpl must be a function.");
+    }
     assertAutomationStudioLlmModelBinding(providerId, model.model);
     const resolveSecret = async (request: { outboundBody: string }): Promise<string> => {
       const resolved = staticApiKey !== undefined ? staticApiKey : await (keySource as () => string | null | undefined | Promise<string | null | undefined>)();
@@ -53,7 +56,8 @@ export function prepareLocalModelResolver(model: LocalModelConfig | undefined): 
       automationStudioKeyedProviderResolution({
         model: selectedModel,
         secretReferenceId: `secret:local-${providerId}-key`,
-        resolveSecret
+        resolveSecret,
+        ...(model.fetchImpl !== undefined ? { fetchImpl: model.fetchImpl } : {})
       });
     // Validate the initial model resolution eagerly so unsupported models fail before booting runtime state.
     buildResolution(model.model ?? automationStudioLlmProviderDefaultModel(providerId));

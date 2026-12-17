@@ -306,4 +306,42 @@ describe("fluxiq/local multi-client, setModel, and action-only replay", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("forwards custom fetchImpl to keyed local providers without invoking global fetch and rejects invalid fetchImpl", async () => {
+    expect(() =>
+      prepareLocalModelResolver({
+        provider: "anthropic",
+        apiKey: "sk-ant-test-key",
+        fetchImpl: "not-a-function" as unknown as typeof fetch
+      })
+    ).toThrow(/fetchImpl must be a function/u);
+
+    const customFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      expect(headers.get("authorization")).toBe("Bearer sk-ant-routed-key");
+      return new Response(
+        JSON.stringify({
+          type: "error",
+          error: { type: "invalid_request_error", message: "routed-fetch-intercepted" }
+        }),
+        { status: 400, headers: { "content-type": "application/json" } }
+      );
+    });
+    const globalFetchSpy = vi.fn();
+    vi.stubGlobal("fetch", globalFetchSpy);
+    try {
+      const resolved = prepareLocalModelResolver({
+        provider: "anthropic",
+        apiKey: "sk-ant-routed-key",
+        fetchImpl: customFetch as unknown as typeof fetch
+      })({ projectId: "p1", flowId: "f1" });
+      await expect(
+        resolved!.provider.runTask(makeDiagnosisTask("Route through custom fetchImpl."))
+      ).rejects.toThrow();
+      expect(customFetch).toHaveBeenCalledTimes(1);
+      expect(globalFetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
