@@ -1098,104 +1098,6 @@
         "reason": "The page size of each read of a project's dataset tables; the read follows the cursor until it ends, so every table is read."
       }
     },
-    "apps/web/src/features/flows/data/facts.ts": {
-      "limit": {
-        "class": "ui",
-        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
-      },
-      "maxX": {
-        "class": "ui",
-        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
-      },
-      "maxY": {
-        "class": "ui",
-        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
-      },
-      "minX": {
-        "class": "ui",
-        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
-      },
-      "minY": {
-        "class": "ui",
-        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
-      }
-    },
-    "apps/web/src/features/flows/data/step-node.ts": {
-      "limit": {
-        "class": "ui",
-        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
-      },
-      "maxX": {
-        "class": "ui",
-        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
-      },
-      "maxY": {
-        "class": "ui",
-        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
-      },
-      "minX": {
-        "class": "ui",
-        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
-      },
-      "minY": {
-        "class": "ui",
-        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
-      }
-    },
-    "apps/web/src/features/home/model/recent-runs.ts": {
-      "RECENT_RUN_ROWS": {
-        "class": "ui",
-        "reason": "How many of the newest runs the home page shows as a short recent view; every run stays in the runs screen."
-      }
-    },
-    "apps/web/src/features/model-keys/access/read-core-model-access.ts": {
-      "MAX_MESSAGE": {
-        "class": "ui",
-        "reason": "How many characters of a model-access error message the key card shows; the message is for a person and the cause is in the server log."
-      }
-    },
-    "apps/web/src/features/panel-kit/data/JsonViewer.tsx": {
-      "PREVIEW_LIMITS.children": {
-        "class": "ui",
-        "reason": "How much of a JSON value the first look draws (children per object or list); a Show everything button opens the whole value (t1131 finding 16)."
-      },
-      "PREVIEW_LIMITS.depth": {
-        "class": "ui",
-        "reason": "How much of a JSON value the first look draws (nesting depth); a Show everything button opens the whole value (t1131 finding 16)."
-      },
-      "PREVIEW_LIMITS.items": {
-        "class": "ui",
-        "reason": "How much of a JSON value the first look draws (values in all); a Show everything button opens the whole value (t1131 finding 16)."
-      },
-      "PREVIEW_LIMITS.text": {
-        "class": "ui",
-        "reason": "How much of a JSON value the first look draws (characters of one string); a Show everything button opens the whole value (t1131 finding 16)."
-      }
-    },
-    "apps/web/src/features/panel-kit/feedback/GlobalAlertViewport.tsx": {
-      "onAlert:slice:4": {
-        "class": "ui",
-        "reason": "At most four notifications show at once, newest first, each leaving by itself after its time; a fifth pushes the oldest off while it is still on screen."
-      }
-    },
-    "apps/web/src/features/panel-kit/feedback/Progress.tsx": {
-      "Progress:min:100": {
-        "class": "numeric",
-        "reason": "A percentage kept between 0 and 100 for a progress bar or slider; it is a clamp on a display value, not a limit on data."
-      }
-    },
-    "apps/web/src/features/panel-kit/feedback/Skeleton.tsx": {
-      "Skeleton:min:12": {
-        "class": "numeric",
-        "reason": "How many placeholder lines a loading skeleton draws (at most 12); it is a drawing and holds no data."
-      }
-    },
-    "apps/web/src/features/panel-kit/format/shortJson.ts": {
-      "LIMIT": {
-        "class": "ui",
-        "reason": "A one-line JSON summary is cut at 90 characters; the full value is shown in the viewer beside it."
-      }
-    },
     "apps/web/src/features/engine-requests/api.ts": {
       "estimateProgramApiPayloadShapeBytes:slice:25": {
         "class": "numeric",
@@ -1204,20 +1106,6 @@
       "estimateProgramApiPayloadShapeBytes:slice:50": {
         "class": "numeric",
         "reason": "The payload size is estimated from a sample of the first 25 items or 50 keys, scaled to the whole; it only feeds the performance counters and drops no data."
-      }
-    },
-    "apps/web/src/features/engine-requests/request-coordinator.ts": {
-      "retries": {
-        "class": "rule",
-        "reason": "How many times a docs or deployment-sync read is tried again after a failure (two repeats after the first try); the final failure is shown."
-      },
-      "retryDelayMs": {
-        "class": "timing",
-        "reason": "The pause before a docs or deployment-sync read is tried again; it only spaces the tries."
-      },
-      "timeoutMs": {
-        "class": "timing",
-        "reason": "How long one docs or deployment-sync read may take (20 seconds) before it counts as a failed try and is retried; the read's final failure is shown to the person."
       }
     },
     "apps/web/src/features/engine-requests/performance/ui-performance-budgets.ts": {
@@ -1406,6 +1294,118 @@
       "limit": {
         "class": "ui",
         "reason": "How many performance counter events the in-memory diagnostics keep (500); it is a diagnostic ring and nothing a run reads."
+      }
+    },
+    "apps/web/src/features/engine-requests/request-coordinator.ts": {
+      "retries": {
+        "class": "rule",
+        "reason": "How many times a docs or deployment-sync read is tried again after a failure (two repeats after the first try); the final failure is shown."
+      },
+      "retryDelayMs": {
+        "class": "timing",
+        "reason": "The pause before a docs or deployment-sync read is tried again; it only spaces the tries."
+      },
+      "timeoutMs": {
+        "class": "timing",
+        "reason": "How long one docs or deployment-sync read may take (20 seconds) before it counts as a failed try and is retried; the read's final failure is shown to the person."
+      }
+    },
+    "apps/web/src/features/flows/data/facts.ts": {
+      "limit": {
+        "class": "ui",
+        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
+      },
+      "maxX": {
+        "class": "ui",
+        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
+      },
+      "maxY": {
+        "class": "ui",
+        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
+      },
+      "minX": {
+        "class": "ui",
+        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
+      },
+      "minY": {
+        "class": "ui",
+        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
+      }
+    },
+    "apps/web/src/features/flows/data/step-node.ts": {
+      "limit": {
+        "class": "ui",
+        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
+      },
+      "maxX": {
+        "class": "ui",
+        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
+      },
+      "maxY": {
+        "class": "ui",
+        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
+      },
+      "minX": {
+        "class": "ui",
+        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
+      },
+      "minY": {
+        "class": "ui",
+        "reason": "A read that asks for one item (a limit of one at a zero-size window) only to learn counts or one node's details for a summary line; it is a probe, not a list."
+      }
+    },
+    "apps/web/src/features/home/model/recent-runs.ts": {
+      "RECENT_RUN_ROWS": {
+        "class": "ui",
+        "reason": "How many of the newest runs the home page shows as a short recent view; every run stays in the runs screen."
+      }
+    },
+    "apps/web/src/features/model-keys/access/read-core-model-access.ts": {
+      "MAX_MESSAGE": {
+        "class": "ui",
+        "reason": "How many characters of a model-access error message the key card shows; the message is for a person and the cause is in the server log."
+      }
+    },
+    "apps/web/src/features/panel-kit/data/JsonViewer.tsx": {
+      "PREVIEW_LIMITS.children": {
+        "class": "ui",
+        "reason": "How much of a JSON value the first look draws (children per object or list); a Show everything button opens the whole value (t1131 finding 16)."
+      },
+      "PREVIEW_LIMITS.depth": {
+        "class": "ui",
+        "reason": "How much of a JSON value the first look draws (nesting depth); a Show everything button opens the whole value (t1131 finding 16)."
+      },
+      "PREVIEW_LIMITS.items": {
+        "class": "ui",
+        "reason": "How much of a JSON value the first look draws (values in all); a Show everything button opens the whole value (t1131 finding 16)."
+      },
+      "PREVIEW_LIMITS.text": {
+        "class": "ui",
+        "reason": "How much of a JSON value the first look draws (characters of one string); a Show everything button opens the whole value (t1131 finding 16)."
+      }
+    },
+    "apps/web/src/features/panel-kit/feedback/GlobalAlertViewport.tsx": {
+      "onAlert:slice:4": {
+        "class": "ui",
+        "reason": "At most four notifications show at once, newest first, each leaving by itself after its time; a fifth pushes the oldest off while it is still on screen."
+      }
+    },
+    "apps/web/src/features/panel-kit/feedback/Progress.tsx": {
+      "Progress:min:100": {
+        "class": "numeric",
+        "reason": "A percentage kept between 0 and 100 for a progress bar or slider; it is a clamp on a display value, not a limit on data."
+      }
+    },
+    "apps/web/src/features/panel-kit/feedback/Skeleton.tsx": {
+      "Skeleton:min:12": {
+        "class": "numeric",
+        "reason": "How many placeholder lines a loading skeleton draws (at most 12); it is a drawing and holds no data."
+      }
+    },
+    "apps/web/src/features/panel-kit/format/shortJson.ts": {
+      "LIMIT": {
+        "class": "ui",
+        "reason": "A one-line JSON summary is cut at 90 characters; the full value is shown in the viewer beside it."
       }
     },
     "apps/web/src/features/settings-page/tools/background-tasks/BackgroundTasksLive.tsx": {
@@ -2038,6 +2038,30 @@
       "deadlinesModelSilenceCapMsSetting.default": {
         "class": "timing",
         "reason": "the default longest wait after a silent model (a setting); it caps one wait between calls, and the calls after it go on, so it gives no data up and ends no task"
+      }
+    },
+    "packages/contracts/src/settings/registry/entries/prediction-policy/max-entries.ts": {
+      "predictionPolicyMaxEntriesSetting.default": {
+        "class": "safety",
+        "reason": "The default maximum stored next-action transition entries kept per project and task; past it, the lowest-confidence oldest entries are evicted to bound disk usage without dropping task data or ending a run."
+      }
+    },
+    "packages/contracts/src/settings/registry/entries/prediction-policy/min-confidence.ts": {
+      "predictionPolicyMinConfidenceSetting.default": {
+        "class": "threshold",
+        "reason": "The default minimum EWMA confidence required before speculative execution runs a non-lasting action without a model call; overridable through predictionPolicy.minConfidence."
+      }
+    },
+    "packages/contracts/src/settings/registry/entries/prediction-policy/min-observations.ts": {
+      "predictionPolicyMinObservationsSetting.default": {
+        "class": "threshold",
+        "reason": "The default minimum confirmed hits required for a transition before speculative execution is permitted; overridable through predictionPolicy.minObservations."
+      }
+    },
+    "packages/contracts/src/settings/registry/entries/prediction-policy/prep-min-confidence.ts": {
+      "predictionPolicyPrepMinConfidenceSetting.default": {
+        "class": "threshold",
+        "reason": "The default minimum confidence required before emitting a non-blocking advisory prepare hint in speculate_prep mode; overridable through predictionPolicy.prepMinConfidence."
       }
     },
     "packages/contracts/src/settings/registry/option-values/default-budget-usd.ts": {
@@ -6366,6 +6390,20 @@
       "redactLog:slice:2000": {
         "class": "safety",
         "reason": "A native node's log message is cut to 2000 characters as it is recorded, with secrets redacted alongside; a diagnostic line, not a result."
+      }
+    },
+    "packages/fluxiq/src/runtime/next-action-prediction/updater.ts": {
+      "PREDICTION_MAX_ALTERNATIVES": {
+        "class": "safety",
+        "reason": "Caps competing alternative action records retained inside each transition entry so per-entry metadata stays small and bounded; active predictions and learning keep running."
+      },
+      "PREDICTION_MAX_RECENT_EDITS": {
+        "class": "safety",
+        "reason": "Ring-buffer cap on recent diagnostic edit entries retained per transition entry; older diagnostic history drops without affecting prediction accuracy or task data."
+      },
+      "PREDICTION_PROMOTION_MIN_HITS": {
+        "class": "threshold",
+        "reason": "Minimum observations an alternative action must collect before overtaking the primary prediction on override, preventing a single outlier from flipping a learned transition."
       }
     },
     "packages/fluxiq/src/runtime/parking/permission-ask.ts": {

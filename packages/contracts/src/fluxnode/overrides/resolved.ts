@@ -12,4 +12,5 @@ export type FluxNodeResolvedOverrides = {
   deadlines: NonNullable<FluxNodeOverrides["deadlines"]>;
   retryWaits: NonNullable<FluxNodeOverrides["retryWaits"]>;
   pace: NonNullable<FluxNodeOverrides["pace"]>;
+  predictionPolicy: NonNullable<FluxNodeOverrides["predictionPolicy"]>;
 };

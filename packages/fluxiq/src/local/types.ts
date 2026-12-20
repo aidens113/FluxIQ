@@ -3,7 +3,12 @@
 import type { ClientGatewayActionResultStatus, ClientGatewaySession } from "@fluxiq/contracts/client-gateway";
 import type { FluxIQClientSettings } from "@fluxiq/contracts/connection";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
-import type { Environment, EnvironmentRecordingEvent, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import type {
+  Environment,
+  EnvironmentPrepareHint,
+  EnvironmentRecordingEvent,
+  EnvironmentView
+} from "@fluxiq/contracts/environment-nodes";
 import type { FluxIQ } from "@fluxiq/sdk";
 import type { ClientGatewayHostEnrolmentRequest, ClientGatewayHostEnrolmentTicket } from "../client-gateway/index.ts";
 import type { AutomationStudioLlmProvider } from "../runtime/llm/index.ts";
@@ -24,6 +29,10 @@ export type LocalEnvironmentBinding = {
   environment: Environment;
   capture(): EnvironmentView | Promise<EnvironmentView>;
   perform(action: string, refs: Record<string, string>, params: JsonObject): LocalActionOutcome | Promise<LocalActionOutcome>;
+  /** Advisory non-blocking hook invoked when the server sends `server.prepare_hint`. */
+  prepare?(hint: EnvironmentPrepareHint): void | Promise<void>;
+  /** Optional non-fatal diagnostic hook invoked if `prepare` throws or rejects. */
+  onPrepareError?: (error: unknown, hint: EnvironmentPrepareHint) => void;
   clientId?: string;
   name?: string;
   onRecording?: (recording: { recordingId: string; description?: string } | undefined) => void;
@@ -36,6 +45,10 @@ export type LocalClientBinding = {
   name?: string;
   capture(): EnvironmentView | Promise<EnvironmentView>;
   perform(action: string, refs: Record<string, string>, params: JsonObject): LocalActionOutcome | Promise<LocalActionOutcome>;
+  /** Advisory non-blocking hook invoked when the server sends `server.prepare_hint`. */
+  prepare?(hint: EnvironmentPrepareHint): void | Promise<void>;
+  /** Optional non-fatal diagnostic hook invoked if `prepare` throws or rejects. */
+  onPrepareError?: (error: unknown, hint: EnvironmentPrepareHint) => void;
   onRecording?: (recording: { recordingId: string; description?: string } | undefined) => void;
 };
 

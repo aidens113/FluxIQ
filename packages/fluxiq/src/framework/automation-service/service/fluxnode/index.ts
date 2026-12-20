@@ -9,6 +9,7 @@ export type { AutomationRuntimeClients, AutomationRuntimeClientsCarrier } from "
 export { FLUXNODE_HELD_RUN_ALLOWANCE_MS, FluxNodeHostPool } from "./hosts/index.ts";
 export { FLUXNODE_ACT_CONSEQUENCES } from "./act-consequences.ts";
 export { fluxNodePermittedConsequences } from "./caller-options.ts";
+export { buildFluxNodePredictionSummary, type FluxNodePredictionSummaryInput } from "./prediction-summary.ts";
 export { createMemoryFluxNodeRunStore, createProjectFluxNodeRunStore, type FluxNodeRunRecord, type FluxNodeRunStore } from "./run-store/index.ts";
 export type { FluxNodeRunOwner } from "./callers/index.ts";
 export type { FluxNodePersonCaller, FluxNodeProjectAccess } from "./homes/index.ts";

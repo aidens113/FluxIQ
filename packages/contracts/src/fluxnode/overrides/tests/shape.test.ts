@@ -47,7 +47,15 @@ describe("fluxNodeOverridesShape and the settings registry", () => {
       "retryWaits.backoffMs",
       "retryWaits.perNodeMs",
       "retryWaits.perRunMs",
-      "pace.minStepGapMs"
+      "pace.minStepGapMs",
+      "predictionPolicy.minConfidence",
+      "predictionPolicy.minObservations",
+      "predictionPolicy.ewmaAlpha",
+      "predictionPolicy.decayOnMiss",
+      "predictionPolicy.prepMinConfidence",
+      "predictionPolicy.maxEntries",
+      "predictionPolicy.ttlMs",
+      "predictionPolicy.allowInExplore"
     ]) {
       expect(shape.has(key), key).toBe(true);
     }

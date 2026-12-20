@@ -23,7 +23,7 @@
 // - **The inputs** go with the attempt, so a saved Flow runs on them (`../answer-first/flow-run/`).
 // - **The runtime** the run was admitted to (`./runtime-view/`), on every call, a resume's included.
 
-import type { FluxNodeActClass, FluxNodeResolvedOptions, FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
+import type { FluxNodeActClass, FluxNodeResolvedOptions, FluxNodeResolvedOverrides, FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioActionConsequence } from "../../../../runtime/action-permission-requests/index.ts";
 import type { AutomationStudioRuntimeView } from "../../../../runtime/automation-runtimes/index.ts";
@@ -53,6 +53,8 @@ export type FluxNodeCallerOptionsInput = {
   pinned?: boolean | undefined;
   /** The overrides frame the run sets around the attempt, kept so a person's press on the attempt goes on under it. Never holds a secret. */
   runOverrides?: AutomationStudioRunOverrides | undefined;
+  /** Non-default prediction policy overrides resolved for this run (`predictionPolicy.*`). */
+  predictionPolicy?: FluxNodeResolvedOverrides["predictionPolicy"] | undefined;
   /** The task is known by its words and origin, not the spec (`context.taskIdentity: "words"`): no key is given. */
   words?: boolean | undefined;
   /** The environment the run was admitted to; absent, the service's bound one. */
@@ -63,6 +65,7 @@ export function fluxNodeCallerOptions(input: FluxNodeCallerOptionsInput): Automa
   const { spec, specHash, options, bridge } = input;
   const permittedConsequences = fluxNodePermittedConsequences(spec.scope.acts);
   const actScope = input.actScope ?? fluxNodeActScope({ runId: input.runId });
+  const predictionPolicy = compactPredictionPolicy(input.predictionPolicy);
   return {
     fluxNodeRunId: input.runId,
     ...(input.words === true ? {} : { taskKey: input.taskKey ?? fluxNodeCallerKey({ name: spec.name, specHash, ...(options.mode === "explore" ? { explore: actScope } : { pinned: input.pinned }) }) }),
@@ -73,12 +76,24 @@ export function fluxNodeCallerOptions(input: FluxNodeCallerOptionsInput): Automa
     judge: input.judgeChanged === true && options.judge !== "off" ? "always" : bridge && options.judge === "auto" && !spec.hasCheck ? "always" : options.judge,
     ...(bridge ? { check: bridge.check } : {}),
     ...(options.humanness === undefined ? {} : { humanness: options.humanness }),
+    ...(options.prediction !== undefined && options.prediction !== "off" ? { prediction: options.prediction } : {}),
+    ...(predictionPolicy === undefined ? {} : { predictionPolicy }),
     personAsk: input.personAsk,
     scope: { permittedConsequences, ...(spec.scope.sites === undefined ? {} : { sites: [...spec.scope.sites] }) },
     inputs: structuredClone(input.inputs),
     ...(input.runOverrides === undefined ? {} : { runOverrides: structuredClone(input.runOverrides) }),
     ...(input.runtime === undefined ? {} : { runtime: input.runtime })
   };
+}
+
+function compactPredictionPolicy(
+  policy: FluxNodeResolvedOverrides["predictionPolicy"] | undefined
+): FluxNodeResolvedOverrides["predictionPolicy"] | undefined {
+  if (!policy) return undefined;
+  const kept = Object.fromEntries(
+    Object.entries(policy).filter(([, value]) => value !== undefined)
+  ) as FluxNodeResolvedOverrides["predictionPolicy"];
+  return Object.keys(kept).length > 0 ? structuredClone(kept) : undefined;
 }
 
 /** The consequences a scope's act classes grant, as the attempt's request is given them too. */

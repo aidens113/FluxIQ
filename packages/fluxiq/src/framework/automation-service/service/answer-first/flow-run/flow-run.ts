@@ -277,7 +277,7 @@ function gatedOptions(ports: AutomationStudioAnswerFirstFlowRunPorts, engine: Au
     const stored = await ports.sink.recordBatch(batch);
     pages.captured(batch);
     return stored;
-  }, ...(parking ? { parking } : {}), ...(ports.runControl ? { runControl: ports.runControl } : {}), ...(caller ? { inputs: { ...given.inputs, ...caller } } : {}), ...(humanness !== undefined ? { humanness } : {}), ...(port ? { inputUse: port } : {}) };
+  }, ...(parking ? { parking } : {}), ...(ports.runControl ? { runControl: ports.runControl } : {}), ...(ports.onBeforeNextStep ? { onBeforeNextStep: ports.onBeforeNextStep } : {}), ...(caller ? { inputs: { ...given.inputs, ...caller } } : {}), ...(humanness !== undefined ? { humanness } : {}), ...(port ? { inputUse: port } : {}) };
   return watch.asked(automationStudioAnswerFirstRunActGate(watch.sent(own), { record: ports.record, settle: true, claimedActs, scope: { projectId: ports.input.projectId, flowId: ports.input.flowId }, ...(engine.definitions ? { definitions: engine.definitions } : {}) }));
 }
 

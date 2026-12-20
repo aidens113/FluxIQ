@@ -18,7 +18,7 @@ describe("fluxNodeOptionsSchema and the settings registry", () => {
   });
 
   it("keeps every option a FluxNode had before the registry, by the same name", () => {
-    for (const key of ["retries", "judge", "budgetUsd", "model", "mode", "timeoutMs", "humanness", "recordings", "offlineEngine"]) {
+    for (const key of ["retries", "judge", "budgetUsd", "model", "mode", "timeoutMs", "humanness", "recordings", "offlineEngine", "prediction"]) {
       expect(Object.keys(fluxNodeOptionsSchema.shape), key).toContain(key);
     }
   });

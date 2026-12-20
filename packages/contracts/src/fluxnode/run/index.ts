@@ -14,6 +14,7 @@ export * from "./offline/index.ts";
 export * from "./path-kinds.ts";
 export * from "./pinned.ts";
 export * from "./pipeline-overrides-message.ts";
+export * from "./prediction/index.ts";
 export * from "./request.ts";
 export * from "./result.ts";
 export * from "./setting-sources.ts";

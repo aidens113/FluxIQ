@@ -39,7 +39,8 @@ export async function resolveFluxNodeOverrides(
     models: mergeLeaves(declared?.models, perRun?.models),
     deadlines,
     retryWaits: mergeLeaves(declared?.retryWaits, perRun?.retryWaits),
-    pace: mergeLeaves(declared?.pace, perRun?.pace)
+    pace: mergeLeaves(declared?.pace, perRun?.pace),
+    predictionPolicy: mergeLeaves(declared?.predictionPolicy, perRun?.predictionPolicy)
   };
   return { overrides, digest: await fluxNodeOverridesDigest(overrides), judgeDigest: await fluxNodeJudgeDigest(overrides) };
 }

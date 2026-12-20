@@ -26,6 +26,7 @@ import type { AutomationStudioLlmModelPacing } from "../../../../../runtime/mode
 import type { AutomationStudioLlmLoopAttemptRecord } from "../../../../../runtime/llm/repeat-guard/index.ts";
 import type { AutomationStudioAnswerFirstAskedRepeats } from "../../../../../runtime/answer-first/asked-count/index.ts";
 import type { AutomationStudioRunControlGate } from "../../../../../runtime/automation-host/index.ts";
+import type { PredictionController } from "../../../../../runtime/next-action-prediction/index.ts";
 import type { AutomationStudioAnswerFirstAttemptPorts } from "./ports.ts";
 
 export type AutomationStudioAnswerFirstAttemptRun = {
@@ -133,4 +134,6 @@ export type AutomationStudioAnswerFirstAttemptRun = {
   controlSteps?: number | undefined;
   /** A run the person held was stopped while held: an ending as a person's Stop is (`./rounds.ts`). */
   controlStopped?: boolean | undefined;
+  /** Active next-action prediction controller for this attempt; absent when mode is `"off"`. */
+  prediction?: PredictionController | undefined;
 };

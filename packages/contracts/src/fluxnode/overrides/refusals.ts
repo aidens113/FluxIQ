@@ -11,12 +11,13 @@ type Add = (path: (string | number)[], code: string, message: string) => void;
 // Property names each object level accepts; `null` marks a level whose keys are data.
 const TEXT_ENTRY_KEYS = ["mode", "text"];
 const LEVELS: Record<string, string[]> = {
-  "": ["prompts", "judgeCriteria", "tools", "models", "deadlines", "retryWaits", "pace"],
+  "": ["prompts", "judgeCriteria", "tools", "models", "deadlines", "retryWaits", "pace", "predictionPolicy"],
   models: ["explore", "judge", "repair"],
   deadlines: ["llmCallMs", "judgeMs", "personWaitMs", "modelSilence"],
   "deadlines.modelSilence": ["baseMs", "capMs"],
   retryWaits: ["backoffMs", "perNodeMs", "perRunMs"],
-  pace: ["minStepGapMs"]
+  pace: ["minStepGapMs"],
+  predictionPolicy: ["minConfidence", "minObservations", "ewmaAlpha", "decayOnMiss", "prepMinConfidence", "maxEntries", "ttlMs", "allowInExplore"]
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

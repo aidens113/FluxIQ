@@ -34,6 +34,8 @@ import { automationStudioAnswerFirstSay } from "./say.ts";
 import type { AutomationStudioAnswerFirstAttemptRun } from "./state.ts";
 import { automationStudioAnswerFirstStandInOf } from "../stand-in/index.ts";
 import { automationStudioAnswerFirstTrailsOf } from "../trail/index.ts";
+import { attachPredictionSummary } from "../../../../../runtime/next-action-prediction/index.ts";
+import { automationStudioAnswerFirstBestEffort } from "./best-effort.ts";
 
 const BUDGET_MISSING = "The budget ran out before this was confirmed.";
 const STOP_MISSING = "You stopped it before this was confirmed.";
@@ -92,6 +94,10 @@ export async function automationStudioAnswerFirstFinish(run: AutomationStudioAns
     ...confirmedBy(run, ending)
   };
   if (connect !== undefined) automationStudioAnswerFirstAnswerToConnect(answer, connect);
+  if (run.prediction) {
+    await automationStudioAnswerFirstBestEffort(() => run.prediction!.flush());
+    attachPredictionSummary(input.owner, run.attemptId, answer, run.prediction.getSummary());
+  }
   // The answer is stored: the toast and the header close now, with the card, and not when the whole build returns.
   emitAutomationStudioAttemptEnded(answer);
   return answer;

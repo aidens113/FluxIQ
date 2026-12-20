@@ -1,5 +1,8 @@
-import { environmentActionInputSchema, environmentActionNodeParams, type Environment } from "@fluxiq/contracts/environment-nodes";
-import { CORE_SHOW_MORE_TOOL_ID } from "../../../runtime/environment-nodes/index.ts";
+import { createHash } from "node:crypto";
+import { environmentActionInputSchema, environmentActionNodeParams, type Environment, type EnvironmentNode, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import type { JsonValue } from "../../../core/index.ts";
+import { CORE_SHOW_MORE_TOOL_ID, environmentNodeKeyParts, type EnvironmentNodeRules } from "../../../runtime/environment-nodes/index.ts";
+import type { PredictionSnapshotNode, PredictionStateSnapshot } from "../../../runtime/next-action-prediction/index.ts";
 import { AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID, automationStudioLlmAtRunEnd, type AutomationStudioLlmEvidenceRuntimeBinding, type AutomationStudioLlmEvidenceToolExecutionResult } from "../../../runtime/llm/index.ts";
 import type { AutomationRuntimeClientsCarrier } from "../../automation-service/service/answer-first/client-wait/index.ts";
 import { environmentClientSession } from "../views/index.ts";
@@ -129,6 +132,36 @@ export function environmentEvidenceRuntime(context: EnvironmentCallContext, syst
     admitsActsAtSend: ({ toolId, value }) => toolId === AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID && typeof value.node === "string" && names.actionOf(value.node) !== undefined,
     actTargets: (scope) => environmentActTargets(context, (ask) => askedOnViews(scope, (shown) => (shown ? ask() : undefined)), scope),
     resolvePlanNodeParameters: (input) => onViews(input, () => resolveEnvironmentPlanParameters(context, input)),
+    preparePrediction: (hint) => {
+      if (!context.port.sendPrepareHint) return;
+      try {
+        const session = environmentClientSession(environment, store);
+        if (!session.ok) return;
+        context.port.sendPrepareHint(session.sessionId, hint);
+      } catch {
+        /* best-effort: advisory prepare hint must never throw into the step loop */
+      }
+    },
+    predictionActionSafety: (nodeId) => {
+      const actionName = names.actionOf(nodeId);
+      if (actionName === undefined) return undefined;
+      const action = environment.actions[actionName];
+      if (!action) return undefined;
+      return {
+        action: {
+          ...(action.lasting !== undefined ? { lasting: action.lasting } : {}),
+          ...(action.consequences !== undefined ? { consequences: action.consequences } : {}),
+          ...(action.returns !== undefined ? { returns: action.returns } : {}),
+          ...(action.speculative !== undefined ? { speculative: action.speculative } : {})
+        },
+        ...(action.returns === "data" && action.lasting === undefined && action.consequences === undefined ? { mutates: false } : {})
+      };
+    },
+    predictionStateSnapshot: () => {
+      const session = environmentClientSession(environment, store);
+      if (!session.ok) return undefined;
+      return environmentViewToPredictionSnapshot(context.rules, session.view);
+    },
     buildEnded: (build) => views.buildEnded(build)
   };
 
@@ -198,6 +231,45 @@ function viewHolds(context: EnvironmentCallContext, letGo: (key: string) => void
 
 function flowKey({ projectId, flowId }: FlowScope): string {
   return JSON.stringify([projectId, flowId]);
+}
+
+function sha256Hex(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function environmentViewToPredictionSnapshot(
+  rules: EnvironmentNodeRules,
+  view: EnvironmentView
+): PredictionStateSnapshot {
+  const nodes: PredictionSnapshotNode[] = [];
+  const actions = new Set<string>();
+  const visit = (list: readonly EnvironmentNode[]): void => {
+    for (const node of list) {
+      if (node.hidden) continue;
+      const secretNames = new Set(node.secret ?? []);
+      const nodeActions = [...(node.actions ?? [])].sort();
+      for (const actionName of nodeActions) actions.add(actionName);
+      const attrs: Record<string, JsonValue> = {};
+      for (const [key, val] of Object.entries(node.attributes)) {
+        if (!secretNames.has(key) && val !== undefined) attrs[key] = val as JsonValue;
+      }
+      nodes.push({
+        identityDigest: sha256Hex(JSON.stringify(environmentNodeKeyParts(rules, node))),
+        actions: nodeActions,
+        ...(Object.keys(attrs).length > 0 ? { attrs } : {}),
+        ...(secretNames.size > 0 ? { secretAttrNames: [...secretNames] } : {})
+      });
+      if (node.children?.length) visit(node.children);
+    }
+  };
+  visit(view.nodes);
+  const routeDigest = view.context ? sha256Hex(JSON.stringify(Object.entries(view.context).sort(([a], [b]) => a.localeCompare(b)))) : undefined;
+  return {
+    ...(routeDigest !== undefined ? { routeDigest } : {}),
+    availableActions: [...actions].sort(),
+    nodes,
+    incomplete: !view.settled
+  };
 }
 
 /** The single non-lasting, node-free absolute move that reaches a start location, when the environment declares `scope.atStart` and `trace.viewMove`. */

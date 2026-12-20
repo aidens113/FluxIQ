@@ -40,6 +40,9 @@ export function validateEnvironmentActions<A extends EnvironmentActions>(actions
         throw new EnvironmentDefinitionError("environment.invalid_action", `action ${name} reads must list declared attributes, on an action that returns data.`);
       }
     }
+    if (action.speculative !== undefined && typeof action.speculative !== "boolean") {
+      throw new EnvironmentDefinitionError("environment.invalid_action", `action ${name} speculative must be a boolean.`);
+    }
     out[name] = Object.freeze({ ...action });
   }
   return Object.freeze(out) as Readonly<A>;

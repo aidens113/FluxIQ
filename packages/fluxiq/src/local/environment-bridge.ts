@@ -12,6 +12,7 @@ import {
   environmentViewWithoutSecrets,
   withoutEnvironmentSecretValues,
   type Environment,
+  type EnvironmentPrepareHint,
   type EnvironmentRecordingEvent,
   type EnvironmentView
 } from "@fluxiq/contracts/environment-nodes";
@@ -26,7 +27,7 @@ import type {
 
 type ConnectedClient = {
   environment: Environment;
-  binding: Pick<LocalEnvironmentBinding, "capture" | "perform" | "name" | "onRecording">;
+  binding: Pick<LocalEnvironmentBinding, "capture" | "perform" | "prepare" | "onPrepareError" | "name" | "onRecording">;
   clientId: string;
   sessionId: string;
   detached: boolean;
@@ -181,6 +182,10 @@ export async function connectLocalEnvironments(
                 state.activeRecordingId = undefined;
                 binding.onRecording?.(undefined);
               }
+              return;
+            }
+            if (message.type === "server.prepare_hint") {
+              dispatchPrepareHint(state, () => closed, message.payload);
               return;
             }
             if (message.type !== "server.execute_action") return;
@@ -348,6 +353,8 @@ function normalizeInitialEntries(entries: readonly (LocalEnvironmentBinding | En
         ...(entry.name !== undefined ? { name: entry.name } : {}),
         capture: entry.capture,
         perform: entry.perform,
+        ...(entry.prepare !== undefined ? { prepare: entry.prepare } : {}),
+        ...(entry.onPrepareError !== undefined ? { onPrepareError: entry.onPrepareError } : {}),
         ...(entry.onRecording !== undefined ? { onRecording: entry.onRecording } : {})
       });
     } else {
@@ -359,4 +366,30 @@ function normalizeInitialEntries(entries: readonly (LocalEnvironmentBinding | En
     }
   }
   return { environments: [...environmentsById.values()], initialClients };
+}
+
+function dispatchPrepareHint(
+  state: ConnectedClient,
+  isClosed: () => boolean,
+  hint: EnvironmentPrepareHint
+): void {
+  const prepare = state.binding.prepare;
+  if (!prepare) return;
+  const reportError = (error: unknown): void => {
+    const observer = state.binding.onPrepareError;
+    if (!observer) return;
+    try {
+      observer(error, hint);
+    } catch {
+      /* best-effort: advisory prepare error observer must never disrupt action execution */
+    }
+  };
+  void Promise.resolve()
+    .then(() => {
+      if (isClosed() || state.detached) return;
+      return prepare(hint);
+    })
+    .catch((error: unknown) => {
+      reportError(error);
+    });
 }

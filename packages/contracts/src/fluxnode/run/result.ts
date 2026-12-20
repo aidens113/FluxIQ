@@ -14,6 +14,7 @@ import { FLUXNODE_RUN_ENDING_CODES } from "./ending-codes.ts";
 import { FLUXNODE_RUN_PATH_KINDS } from "./path-kinds.ts";
 import { fluxNodeRunOfflineSchema } from "./offline/index.ts";
 import { fluxNodeRunPinnedSchema } from "./pinned.ts";
+import { fluxNodePredictionSummarySchema } from "./prediction/index.ts";
 import { fluxNodeRunSettingsSchema } from "./settings.ts";
 import { fluxNodeVerdictSchema } from "./verdict.ts";
 
@@ -65,6 +66,7 @@ export const fluxNodeRunTimingsSchema = z
  * - `correlationId`: the caller's, echoed;
  * - `overridesDigest`: the digest of the run's resolved overrides, present only when it had any;
  * - `offline`: what the offline engine did and the settings behind it, when the run reports it;
+ * - `prediction`: next-action prediction counts and estimated savings, when the run reports it;
  * - `pinned`: present when the FluxNode is pinned: the version the run replayed, and any change it held;
  * - `settings`: every effective setting of the run, with the layer that set it, when the run reports it.
  *
@@ -98,6 +100,7 @@ export const fluxNodeRunResultSchema = z
     overridesDigest: fluxNodeFieldSchemas.sha256Hex.optional(),
     pinned: fluxNodeRunPinnedSchema.optional(),
     offline: fluxNodeRunOfflineSchema.optional(),
+    prediction: fluxNodePredictionSummarySchema.optional(),
     settings: fluxNodeRunSettingsSchema.optional()
   })
   .strict()

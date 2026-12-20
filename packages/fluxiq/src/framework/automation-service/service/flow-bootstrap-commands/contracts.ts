@@ -1,4 +1,5 @@
 import type { AutomationStudioTaskAttempt, AutomationStudioTaskResult } from "@fluxiq/contracts/automation";
+import type { FluxNodePredictionMode, FluxNodeResolvedOverrides } from "@fluxiq/contracts/fluxnode";
 import type { AutomationStudioFlowTaskProcessing } from "../../../../runtime/flow-authoring/draft/index.ts";
 import type { JsonValue } from "../../../../core/index.ts";
 import type { AutomationStudioActionConsequence, AutomationStudioActionPermissionRequest } from "../../../../runtime/action-permission-requests/index.ts";
@@ -206,6 +207,10 @@ export type AutomationStudioAnswerFirstCallerOptions = {
   model?: string;
   /** How human the attempt's input looks, a whole number 0 to 100; absent means 0, today's path. */
   humanness?: number;
+  /** Next-action prediction mode for this attempt (`"off"`, `"shadow"`, `"speculate_prep"`, `"speculate_exec"`). Absent means `"off"`. */
+  prediction?: FluxNodePredictionMode;
+  /** Non-default tuning overrides for next-action prediction (`predictionPolicy.*`). */
+  predictionPolicy?: FluxNodeResolvedOverrides["predictionPolicy"];
   /** The attempt's whole allowance in dollars, which may be above the $5 default. A Flow limit a person chose, the host's total and a Lab ceiling still hold it lower. */
   budgetUsd?: number;
   /** When the judge runs: `auto`, only when there is no `check` (the default); `always`, after a passing check too; `off`, never, and with no check the result is taken unverified. */
@@ -250,7 +255,7 @@ export type AutomationStudioAnswerFirstCallerOptions = {
  * runs as the kept mode says with no check (`auto` judges, `off` takes the result unverified), and no
  * `personAsk`, so a question goes to the Flow's conversation, where the person who pressed is.
  */
-export type AutomationStudioAnswerFirstKeptCallerOptions = Pick<AutomationStudioAnswerFirstCallerOptions, "fluxNodeRunId" | "taskKey" | "actScope" | "model" | "budgetUsd" | "judge" | "scope" | "inputs" | "runOverrides" | "humanness" | "requiresDataOutput">;
+export type AutomationStudioAnswerFirstKeptCallerOptions = Pick<AutomationStudioAnswerFirstCallerOptions, "fluxNodeRunId" | "taskKey" | "actScope" | "model" | "budgetUsd" | "judge" | "scope" | "inputs" | "runOverrides" | "humanness" | "requiresDataOutput" | "prediction" | "predictionPolicy">;
 
 /**
  * The caller's check of what the attempt got: Core's own summary of it (rows from reads, acts from

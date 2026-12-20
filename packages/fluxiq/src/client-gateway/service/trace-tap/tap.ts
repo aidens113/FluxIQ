@@ -84,7 +84,7 @@ const ROUTED_BY_COMMAND: ReadonlySet<string> = new Set(["client.action_result", 
  * closed, which Core never asks about again; and `server.outstanding_commands`,
  * which only tells a client what it may forget.
  */
-const UNTRACED_OUTBOUND: ReadonlySet<string> = new Set(["server.activity", "server.conversation_changed", "server.model_access_changed", "server.retire_commands", "server.outstanding_commands"]);
+const UNTRACED_OUTBOUND: ReadonlySet<string> = new Set(["server.activity", "server.conversation_changed", "server.model_access_changed", "server.retire_commands", "server.outstanding_commands", "server.prepare_hint"]);
 /**
  * Never recorded, inbound: the client's acknowledgement of that bookkeeping
  * (`client.commands_forgotten`), which nothing answers either. It only lets

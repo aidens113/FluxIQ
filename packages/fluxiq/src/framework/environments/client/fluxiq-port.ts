@@ -14,6 +14,7 @@ export function environmentClientPort(fluxiq: FluxIQ): EnvironmentClientPort {
     onEvent: (handler) => fluxiq.programs.clientGateway.onEvent(handler),
     execute: async (sessionId, command, options) => options
       ? await environmentCommandSend.required(() => bridge().executeAction(sessionId, command, options))
-      : await environmentCommandSend.plain(() => bridge().executeAction(sessionId, command))
+      : await environmentCommandSend.plain(() => bridge().executeAction(sessionId, command)),
+    sendPrepareHint: (sessionId, hint) => fluxiq.programs.clientGateway.prepareHints.send(sessionId, hint)
   };
 }
