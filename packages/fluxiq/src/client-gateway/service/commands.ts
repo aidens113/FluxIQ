@@ -7,6 +7,7 @@ import type {
   ClientGatewayReconcileAnswer,
   ClientGatewaySession
 } from "@fluxiq/contracts/client-gateway";
+import type { EnvironmentPrepareHint } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject } from "../../core/index.ts";
 import type { ClientGatewayAuditLog } from "./audit-log.ts";
 import { COMMAND_ANSWER_MARGIN_MS } from "./command-answer-margin.ts";
@@ -539,6 +540,15 @@ export class ClientGatewayCommands {
   async sendPing(sessionId: string): Promise<void> {
     const session = this.sessions.require(sessionId);
     await this.transport.send(sessionId, this.transport.message("server.ping", { nonce: this.config.createId("nonce") }, session));
+  }
+
+  /** Sends a disposable, non-blocking advisory prepare hint straight to the session socket. Never throws or queues. */
+  sendPrepareHint(sessionId: string, hint: EnvironmentPrepareHint): boolean {
+    if (this.closed) return false;
+    const session = this.sessions.get(sessionId);
+    if (!session || session.disconnectedAt !== undefined || session.status !== "ready") return false;
+    if (this.channelCrossing(session)) return false;
+    return this.transport.sendUnqueued(session, this.transport.message("server.prepare_hint", hint, session));
   }
 
   async sendError(sessionId: string, input: { message: string; code?: string; metadata?: JsonObject }): Promise<void> {

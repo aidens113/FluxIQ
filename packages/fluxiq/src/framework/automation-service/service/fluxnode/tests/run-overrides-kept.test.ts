@@ -7,7 +7,7 @@ import { fluxNodeCallerOptions } from "../caller-options.ts";
 import { fluxNodeRunOverridesFrame } from "../overrides-frame.ts";
 
 const spec: FluxNodeSpec = fluxNodeSpecSchema.parse({ name: "library.sign-in", runtime: "library", start: "library://account", goal: "Sign in with {password}.", inputs: { type: "object", properties: { card: { type: "string" }, password: { type: "string", format: "secret" } }, required: ["card", "password"] }, scope: { acts: [] } });
-const resolved = { prompts: { "core.efficiency": { mode: "append" as const, text: "Prefer fewer steps." } }, judgeCriteria: [], tools: {}, models: {}, deadlines: {}, retryWaits: {}, pace: { minStepGapMs: 5 } };
+const resolved = { prompts: { "core.efficiency": { mode: "append" as const, text: "Prefer fewer steps." } }, judgeCriteria: [], tools: {}, models: {}, deadlines: {}, retryWaits: {}, pace: { minStepGapMs: 5 }, predictionPolicy: {} };
 
 describe("the options a FluxNode run hands its attempt", () => {
   it("carry the run's frame, which is what a press on the attempt sets, and no secret input", () => {

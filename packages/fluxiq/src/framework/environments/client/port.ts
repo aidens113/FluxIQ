@@ -1,4 +1,5 @@
 import type { ClientGatewayActionCommand, ClientGatewayActionResult, ClientGatewayEvent, ClientGatewaySession } from "@fluxiq/contracts/client-gateway";
+import type { EnvironmentPrepareHint } from "@fluxiq/contracts/environment-nodes";
 import type { ClientGatewayCommandContext } from "../../../client-gateway/index.ts";
 
 /**
@@ -21,4 +22,6 @@ export type EnvironmentClientPort = {
   sessions(): readonly Pick<ClientGatewaySession, "sessionId" | "status">[];
   onEvent(handler: (event: ClientGatewayEvent) => void): () => void;
   execute(sessionId: string, command: ClientGatewayActionCommand, options?: { context: ClientGatewayCommandContext; signal?: AbortSignal }): Promise<EnvironmentClientOutcome>;
+  /** Optional non-blocking advisory prepare hint sender. Omitted on offline/isolated ports so no hint is emitted. */
+  sendPrepareHint?(sessionId: string, hint: EnvironmentPrepareHint): boolean;
 };

@@ -1,6 +1,7 @@
 import type { JsonObject } from "../../core.js";
 import type { ClientGatewayActionCommand } from "../action/index.ts";
 import type { ClientGatewayActivity } from "../activity/index.ts";
+import type { EnvironmentPrepareHint } from "../../environment-nodes/index.ts";
 import type { ClientGatewayModelAccessChanged } from "../model-access/index.ts";
 import type { ClientGatewayConversationChanged, ClientGatewayProjectAccessEnded, ClientGatewayProjectFocused } from "../project-focus/index.ts";
 import type { ClientGatewayEnvelope } from "../protocol/index.ts";
@@ -15,6 +16,8 @@ export type ClientGatewayServerMessage =
   | ClientGatewayEnvelope<"server.stop_recording", { recordingId?: string }>
   | ClientGatewayEnvelope<"server.capture_snapshot", { kind?: string; metadata?: JsonObject }>
   | ClientGatewayEnvelope<"server.execute_action", ClientGatewayActionCommand & { commandId: string; datasetCapture?: ClientGatewayDatasetCaptureGrant }>
+  // Advisory non-blocking prepare hint; a client built before it ignores it.
+  | ClientGatewayEnvelope<"server.prepare_hint", EnvironmentPrepareHint>
   | ClientGatewayEnvelope<"server.dataset_capture_ack", ClientGatewayDatasetCaptureAck>
   | ClientGatewayEnvelope<"server.reconcile_command", ClientGatewayReconcileRequest>
   // `ClientGatewayRetireCommands`; a client built before it ignores it.

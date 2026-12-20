@@ -10,7 +10,9 @@
 // changes nothing else keeps its three tools and gains the gate, and Core's
 // own options appear beside them as soon as a host port is bound.
 
+import type { EnvironmentAction, EnvironmentPrepareHint } from "@fluxiq/contracts/environment-nodes";
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
+import type { PredictionStateSnapshot } from "../../next-action-prediction/index.ts";
 import type { AutomationStudioLlmActionContinuation } from "../action-continuation/index.ts";
 import type { AutomationStudioAttemptActTargets } from "../../answer-first/act-record/index.ts";
 import type { AutomationStudioActionConsequence, AutomationStudioActionPermissionCheck } from "../../action-permission-requests/index.ts";
@@ -305,6 +307,16 @@ export type AutomationStudioLlmEvidenceRuntimeBinding = {
   }): Promise<JsonValue | AutomationStudioLlmEvidenceToolExecutionResult>;
   /** Host-owned authority to continue ordered actions against the newly observed target. */
   validateActionContinuation?: AutomationStudioLlmActionContinuation | undefined;
+  /** Advisory non-blocking prepare hint emitted when next-action prediction anticipates the upcoming step. */
+  preparePrediction?(hint: EnvironmentPrepareHint): void;
+  /** Returns fail-closed prediction safety metadata for a runnable node, or undefined when unavailable. */
+  predictionActionSafety?(nodeId: string): {
+    action: Pick<EnvironmentAction, "lasting" | "consequences" | "returns" | "speculative">;
+    mutates?: boolean;
+    secretParamNames?: readonly string[];
+  } | undefined;
+  /** Optional non-secret structural state snapshot for next-action prediction signatures. */
+  predictionStateSnapshot?(scope: { projectId: string; flowId: string }): PredictionStateSnapshot | undefined;
   /** Hears that a build ended, once per build, to let go of what it held for it (`../../flow-authoring/domain-build-state/build-ended.ts`). */
   buildEnded?: AutomationStudioDomainBuildEndedPort["buildEnded"];
   /**

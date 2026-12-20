@@ -187,4 +187,15 @@ export type AutomationStudioGraphExecutionOptions = {
    * paused.
    */
   runControl?: AutomationStudioRunControlGate;
+  /**
+   * Optional advisory hook invoked after a step succeeds and is verified, before
+   * the outgoing edge is chosen (`step-loop/before-next.ts`). Errors are caught
+   * and ignored so advisory listeners never disrupt Flow replay.
+   */
+  onBeforeNextStep?: (event: {
+    readonly node: AutomationStudioFlowNode;
+    readonly outputs: Readonly<Record<string, JsonValue>>;
+    readonly outgoingTargetNodeIds: readonly string[];
+    readonly outgoingTargetDefinitionIds?: readonly string[];
+  }) => void;
 };

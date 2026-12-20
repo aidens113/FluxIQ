@@ -75,6 +75,8 @@ import { automationStudioFlowBootstrapActionPermissions, automationStudioFlowBoo
 import { automationStudioFlowLessJudge, automationStudioResultEvidenceFromBatches, type AutomationStudioResultEndView } from "../../../../../runtime/result-verification/index.ts";
 import { automationStudioAnswerFirstTrailsOf } from "../trail/index.ts";
 import { automationStudioRunOverrides, runWithAutomationStudioRunOverrides } from "../../../../../runtime/run-overrides/index.ts";
+import { attachPredictionSummary, createNextActionPredictionController } from "../../../../../runtime/next-action-prediction/index.ts";
+import { nextActionPredictionStoreOf } from "../../../../persistence/automation/prediction/index.ts";
 import { AutomationStudioLlmModelPacing } from "../../../../../runtime/models/retry/index.ts";
 import { automationStudioLlmStepLogScope } from "../../../../../runtime/llm/step-log/index.ts";
 import { automationStudioAnswerFirstAttemptStoreOf } from "../attempt-store/index.ts";
@@ -188,6 +190,10 @@ async function stoppedForClose(run: AutomationStudioAnswerFirstAttemptRun): Prom
     baseSettingsRevision: input.baseSettingsRevision, accounting: automationStudioAnswerFirstAccounting(run), attempt, ...(result ? { result } : {})
   };
   automationStudioAnswerFirstHoldAnswer(input.request, answer);
+  if (run.prediction) {
+    await automationStudioAnswerFirstBestEffort(() => run.prediction!.flush());
+    attachPredictionSummary(input.owner, run.attemptId, answer, run.prediction.getSummary());
+  }
   return answer;
 }
 
@@ -605,13 +611,34 @@ async function opened(input: AutomationStudioAnswerFirstAttemptInput, attemptId:
   // A carried-on attempt that has been on the site goes on from the page as it stands, and only one that never got there goes to the start location.
   const arrived = (carried?.prior.liveSteps ?? 0) > 0;
   const ports = automationStudioAnswerFirstAttemptPorts(input.owner);
+  const predictionMode = input.caller?.prediction ?? "off";
+  const predictionPolicy = input.caller?.predictionPolicy
+    ? (Object.fromEntries(Object.entries(input.caller.predictionPolicy).filter(([, value]) => value !== undefined)) as Partial<import("../../../../../runtime/next-action-prediction/index.ts").PredictionPolicyConfig>)
+    : undefined;
+  const prediction = predictionMode !== "off" && input.binding
+    ? createNextActionPredictionController({
+        mode: predictionMode,
+        ...(predictionPolicy !== undefined && Object.keys(predictionPolicy).length > 0 ? { policy: predictionPolicy } : {}),
+        store: nextActionPredictionStoreOf(input.owner, {
+          paths: input.stores.paths,
+          ensureProjectStructure: (id) => input.stores.projects.ensureProjectStructure(id)
+        }),
+        environmentId: input.binding.domainId,
+        taskId: opening.taskId,
+        projectId,
+        ...(input.binding.preparePrediction
+          ? { emitPrepareHint: (hint) => input.binding!.preparePrediction!(hint) }
+          : {})
+      })
+    : undefined;
   const run: AutomationStudioAnswerFirstAttemptRun = {
     input, ports, pacing: new AutomationStudioLlmModelPacing({ sleep: (ms, signal) => ports.sleep(ms, signal), signal: cancellation.signal() }), store, memory: opening.memory, clients: automationStudioAnswerFirstClientsOf(input),
     taskId: opening.taskId, route: opening.route, startedFrom: opening.startedFrom, startedWith: carried?.startedWith ?? opening.steps, path: carried?.path ?? "explore", decidedAfterRun: carried?.decidedAfterRun ?? false, forwardPassed: new Set(), askedAgain: again !== undefined || carried?.askedAgain === true,
     attemptId, ordinal: opening.ordinal, runId, startedAtMs: carried?.startedAtMs ?? session.startedAt, segmentStartedAtMs: session.startedAt, ...(session.processingReferenceTimeMs === null ? {} : { processingReferenceTimeMs: session.processingReferenceTimeMs }), ...(carried ? { prior: carried.prior } : {}),
     record, actWrites, tried, asked, sink, result, session: ending, witnesses, completion, trail, permissions, options: arrived ? input.continuingOptions() : input.harnessOptions,
     steps: [...opening.steps], usage: { estimatedInputTokens: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 },
-    liveSteps: carried?.prior.liveSteps ?? 0, arrived, loopsCaught: carried?.loopsCaught ?? automationStudioTaskAttemptNoLoopsCaught(), backoffs: 0, waitedMs: 0, askPerson: false
+    liveSteps: carried?.prior.liveSteps ?? 0, arrived, loopsCaught: carried?.loopsCaught ?? automationStudioTaskAttemptNoLoopsCaught(), backoffs: 0, waitedMs: 0, askPerson: false,
+    ...(prediction !== undefined ? { prediction } : {})
   };
   // The Flow holds one record, and from here it reads as this attempt's: without this, one that presses nothing would leave an earlier attempt's acts to be read as its own.
   if (opening.seed || opening.actsHeldHere || again) await automationStudioAnswerFirstBestEffort(() => persist(record.data()));

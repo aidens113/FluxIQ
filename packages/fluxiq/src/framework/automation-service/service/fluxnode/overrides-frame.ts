@@ -12,6 +12,7 @@ import {
   type FluxNodeJudgeMode,
   type FluxNodeOptions,
   type FluxNodeOverrides,
+  type FluxNodePredictionMode,
   type FluxNodeResolvedOptions,
   type FluxNodeResolvedOverrides,
   type FluxNodeRunContext as FluxNodeRunRequestContext,
@@ -94,7 +95,8 @@ export function fluxNodeResolvedSettingsView(
     budgetUsd: typeof resolved["budgetUsd"]?.value === "number" ? resolved["budgetUsd"].value : FLUXNODE_DEFAULT_BUDGET_USD,
     mode: (resolved["mode"]?.value as FluxNodeRunMode | undefined) ?? "auto",
     recordings: resolved["recordings"]?.value !== false,
-    offlineEngine: resolved["offlineEngine"]?.value !== false
+    offlineEngine: resolved["offlineEngine"]?.value !== false,
+    prediction: (resolved["prediction"]?.value as FluxNodePredictionMode | undefined) ?? "off"
   };
   if (typeof resolved["model"]?.value === "string") options.model = resolved["model"].value;
   if (typeof resolved["timeoutMs"]?.value === "number") options.timeoutMs = resolved["timeoutMs"].value;
@@ -106,6 +108,7 @@ export function fluxNodeResolvedSettingsView(
   const nonDefault = (key: string) => resolved[key] !== undefined && resolved[key]!.setBy !== "default" && resolved[key]!.value !== undefined;
   const str = (key: string) => (nonDefault(key) && typeof resolved[key]!.value === "string" ? (resolved[key]!.value as string) : undefined);
   const num = (key: string) => (nonDefault(key) && typeof resolved[key]!.value === "number" ? (resolved[key]!.value as number) : undefined);
+  const bool = (key: string) => (nonDefault(key) && typeof resolved[key]!.value === "boolean" ? (resolved[key]!.value as boolean) : undefined);
 
   const models: FluxNodeResolvedOverrides["models"] = {};
   if (str("models.explore") !== undefined) models.explore = str("models.explore");
@@ -132,6 +135,16 @@ export function fluxNodeResolvedSettingsView(
   const pace: FluxNodeResolvedOverrides["pace"] = {};
   if (num("pace.minStepGapMs") !== undefined) pace.minStepGapMs = num("pace.minStepGapMs");
 
+  const predictionPolicy: FluxNodeResolvedOverrides["predictionPolicy"] = {};
+  if (num("predictionPolicy.minConfidence") !== undefined) predictionPolicy.minConfidence = num("predictionPolicy.minConfidence");
+  if (num("predictionPolicy.minObservations") !== undefined) predictionPolicy.minObservations = num("predictionPolicy.minObservations");
+  if (num("predictionPolicy.ewmaAlpha") !== undefined) predictionPolicy.ewmaAlpha = num("predictionPolicy.ewmaAlpha");
+  if (num("predictionPolicy.decayOnMiss") !== undefined) predictionPolicy.decayOnMiss = num("predictionPolicy.decayOnMiss");
+  if (num("predictionPolicy.prepMinConfidence") !== undefined) predictionPolicy.prepMinConfidence = num("predictionPolicy.prepMinConfidence");
+  if (num("predictionPolicy.maxEntries") !== undefined) predictionPolicy.maxEntries = num("predictionPolicy.maxEntries");
+  if (num("predictionPolicy.ttlMs") !== undefined) predictionPolicy.ttlMs = num("predictionPolicy.ttlMs");
+  if (bool("predictionPolicy.allowInExplore") !== undefined) predictionPolicy.allowInExplore = bool("predictionPolicy.allowInExplore");
+
   const overrides: FluxNodeResolvedOverrides = {
     prompts: nonDefault("prompts") ? structuredClone(resolved["prompts"]!.value as FluxNodeResolvedOverrides["prompts"]) : {},
     judgeCriteria: nonDefault("judgeCriteria") && Array.isArray(resolved["judgeCriteria"]!.value) ? [...(resolved["judgeCriteria"]!.value as string[])] : [],
@@ -139,7 +152,8 @@ export function fluxNodeResolvedSettingsView(
     models,
     deadlines,
     retryWaits,
-    pace
+    pace,
+    predictionPolicy
   };
   const hasOverrides = rawInputs?.specOverrides !== undefined || rawInputs?.runOverrides !== undefined || OVERRIDE_KEYS.some((key) => resolved[key]?.setBy !== "default");
   return { options, rawRetries, overrides, hasOverrides };

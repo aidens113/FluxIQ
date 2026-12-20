@@ -119,4 +119,25 @@ describe("parseFluxNodeRunResult", () => {
     expect(codesOf({ ...ACHIEVED, datasets })).toEqual([]);
     expect(codesOf({ ...ACHIEVED, datasets: [...datasets, { datasetId: "ds_200", runId: "run_1", rowCount: 1 }] })).toHaveLength(1);
   });
+
+  it("carries an optional prediction summary when a run reports one", () => {
+    const prediction = {
+      mode: "shadow",
+      totalDecisions: 4,
+      predicted: 3,
+      hits: 2,
+      misses: 0,
+      overrides: 1,
+      editsPromoted: 0,
+      speculativeExecuted: 0,
+      speculativeSucceeded: 0,
+      speculativeFallbacks: 0,
+      prepHintsEmitted: 0,
+      estimatedLlmCallsSaved: 0,
+      estimatedLatencySavedMs: 0,
+      estimatedCostSavedUsd: 0
+    };
+    expect(codesOf({ ...ACHIEVED, prediction })).toEqual([]);
+    expect(codesOf({ ...ACHIEVED, prediction: { ...prediction, hits: -1 } })).toHaveLength(1);
+  });
 });

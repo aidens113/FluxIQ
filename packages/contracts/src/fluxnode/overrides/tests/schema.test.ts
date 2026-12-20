@@ -22,7 +22,17 @@ describe("fluxNodeOverridesSchema", () => {
         models: { explore: "claude-haiku-5-5", judge: "claude-sonnet-5-5" },
         deadlines: { llmCallMs: 30_000, judgeMs: 60_000, personWaitMs: 60_000, modelSilence: { baseMs: 2_000, capMs: 30_000 } },
         retryWaits: { backoffMs: [100, 500], perNodeMs: 10_000, perRunMs: 60_000 },
-        pace: { minStepGapMs: 250 }
+        pace: { minStepGapMs: 250 },
+        predictionPolicy: {
+          minConfidence: 0.85,
+          minObservations: 5,
+          ewmaAlpha: 0.25,
+          decayOnMiss: 0.5,
+          prepMinConfidence: 0.4,
+          maxEntries: 1_000,
+          ttlMs: 604_800_000,
+          allowInExplore: false
+        }
       })
     ).toEqual([]);
   });
@@ -84,5 +94,8 @@ describe("fluxNodeOverridesSchema", () => {
     expect(codes({ judgeCriteria: Array.from({ length: 21 }, () => "x") })).toEqual(["/judgeCriteria too_big"]);
     expect(codes({ retryWaits: { backoffMs: [] } })).toEqual(["/retryWaits/backoffMs too_small"]);
     expect(codes({ prompts: { "core.efficiency": { mode: "append", text: "a".repeat(4001) } } })).toEqual(["/prompts/core.efficiency/text too_big"]);
+    expect(codes({ predictionPolicy: { minConfidence: 0.49 } })).toEqual(["/predictionPolicy/minConfidence too_small"]);
+    expect(codes({ predictionPolicy: { maxEntries: 10_001 } })).toEqual(["/predictionPolicy/maxEntries too_big"]);
+    expect(codes({ predictionPolicy: { ttlMs: 59_999 } })).toEqual(["/predictionPolicy/ttlMs too_small"]);
   });
 });

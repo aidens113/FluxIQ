@@ -14,14 +14,15 @@ import {
   modelSetting,
   modeSetting,
   offlineEngineSetting,
+  predictionSetting,
   recordingsSetting,
   retriesSetting,
   timeoutMsSetting
 } from "../../settings/registry/entries/index.ts";
-import { FLUXNODE_DEFAULT_BUDGET_USD, FLUXNODE_MIN_RETRIES, type FluxNodeJudgeMode, type FluxNodeRunMode } from "../../settings/registry/option-values/index.ts";
+import { FLUXNODE_DEFAULT_BUDGET_USD, FLUXNODE_MIN_RETRIES, type FluxNodeJudgeMode, type FluxNodePredictionMode, type FluxNodeRunMode } from "../../settings/registry/option-values/index.ts";
 
-export { FLUXNODE_DEFAULT_BUDGET_USD, FLUXNODE_JUDGE_MODES, FLUXNODE_MIN_RETRIES, FLUXNODE_RUN_MODES } from "../../settings/registry/option-values/index.ts";
-export type { FluxNodeJudgeMode, FluxNodeRunMode } from "../../settings/registry/option-values/index.ts";
+export { FLUXNODE_DEFAULT_BUDGET_USD, FLUXNODE_JUDGE_MODES, FLUXNODE_MIN_RETRIES, FLUXNODE_PREDICTION_MODES, FLUXNODE_RUN_MODES, fluxNodePredictionModeSchema } from "../../settings/registry/option-values/index.ts";
+export type { FluxNodeJudgeMode, FluxNodePredictionMode, FluxNodeRunMode } from "../../settings/registry/option-values/index.ts";
 
 /**
  * - `retries`: retries per step, at least 3, at most 100;
@@ -34,6 +35,7 @@ export type { FluxNodeJudgeMode, FluxNodeRunMode } from "../../settings/registry
  * - `humanness`: an integer 0 to 100, how human the run's input looks; 0 (the default) is today's path;
  * - `recordings`: whether the run keeps recordings of its explorations; default true;
  * - `offlineEngine`: whether the offline engine checks drafts against those recordings; default true;
+ * - `prediction`: see `FLUXNODE_PREDICTION_MODES`; default `"off"`;
  * - `budgetCeilingUsd`: a ceiling on the purse in dollars; the lowest any layer sets holds the
  *   purse at or under it (settings plan, E1). Not read by a run until its readers move (E5).
  */
@@ -48,6 +50,7 @@ export const fluxNodeOptionsSchema = z
     humanness: humannessSetting.schema,
     recordings: recordingsSetting.schema,
     offlineEngine: offlineEngineSetting.schema,
+    prediction: predictionSetting.schema,
     budgetCeilingUsd: budgetCeilingUsdSetting.schema
   })
   .partial()
@@ -66,6 +69,7 @@ export type FluxNodeResolvedOptions = {
   humanness?: number;
   recordings: boolean;
   offlineEngine: boolean;
+  prediction: FluxNodePredictionMode;
 };
 
 /**
@@ -79,7 +83,8 @@ export function resolveFluxNodeOptions(declared: FluxNodeOptions | undefined, ov
     budgetUsd: overrides?.budgetUsd ?? declared?.budgetUsd ?? FLUXNODE_DEFAULT_BUDGET_USD,
     mode: overrides?.mode ?? declared?.mode ?? "auto",
     recordings: overrides?.recordings ?? declared?.recordings ?? true,
-    offlineEngine: overrides?.offlineEngine ?? declared?.offlineEngine ?? true
+    offlineEngine: overrides?.offlineEngine ?? declared?.offlineEngine ?? true,
+    prediction: overrides?.prediction ?? declared?.prediction ?? "off"
   };
   const model = overrides?.model ?? declared?.model;
   if (model !== undefined) resolved.model = model;

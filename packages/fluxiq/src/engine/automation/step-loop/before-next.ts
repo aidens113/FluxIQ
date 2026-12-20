@@ -33,5 +33,20 @@ export async function automationStudioStepBeforeNext(
   });
   automationStudioStepStampLifecycle(ctx, attemptIndex, outcome.lifecycle);
   if (outcome.kind === "return") return outcome;
+  if (ctx.options.onBeforeNextStep) {
+    const outgoingTargetNodeIds = outcome.kind === "route"
+      ? [outcome.node.id]
+      : ctx.flow.edges
+          .filter((edge) => edge.sourceNodeId === node.id && (edge.sourcePortId ?? "success") === "success")
+          .map((edge) => edge.targetNodeId);
+    const outgoingTargetDefinitionIds = outgoingTargetNodeIds
+      .map((targetId) => ctx.nodesById.get(targetId)?.definitionId)
+      .filter((defId): defId is string => defId !== undefined);
+    try {
+      ctx.options.onBeforeNextStep({ node, outputs: attempt.outputs, outgoingTargetNodeIds, outgoingTargetDefinitionIds });
+    } catch {
+      /* best-effort: advisory before-next notification must never disrupt step execution */
+    }
+  }
   return outcome.kind === "route" ? { kind: "next", node: outcome.node } : undefined;
 }

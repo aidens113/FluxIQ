@@ -37,7 +37,7 @@ describe("fluxNodeSpecHash", () => {
 
   it("ignores options, the check, uses, the name, set order and goal whitespace", async () => {
     const hash = await fluxNodeSpecHash(spec());
-    expect(await fluxNodeSpecHash(spec({ options: { retries: 9, budgetUsd: 0, judge: "off", mode: "explore", model: "m", timeoutMs: 5 } }))).toBe(hash);
+    expect(await fluxNodeSpecHash(spec({ options: { retries: 9, budgetUsd: 0, judge: "off", mode: "explore", model: "m", timeoutMs: 5, prediction: "speculate_exec" } }))).toBe(hash);
     expect(await fluxNodeSpecHash(spec({ hasCheck: true, uses: ["market.login"] }))).toBe(hash);
     expect(await fluxNodeSpecHash(spec({ name: "market.renamed" }))).toBe(hash);
     expect(await fluxNodeSpecHash(spec({ scope: { sites: ["cdn.market.example", "MARKET.example"], acts: ["send", "read", "change"] } }))).toBe(hash);
@@ -68,7 +68,8 @@ describe("canonicalFluxNodeSpec", () => {
     expect(left).toBe(right);
     expect(JSON.parse(left)).toMatchObject({ name: "market.cheapest-listings", options: { retries: 4, judge: "off" }, hasCheck: false });
     expect(canonicalFluxNodeSpec(spec({ options: { retries: 5 } }))).not.toBe(left);
-    // Every option is in the form, so one added later (humanness) still tells two specs apart.
+    // Every option is in the form, so one added later (humanness, prediction) still tells two specs apart.
     expect(canonicalFluxNodeSpec(spec({ options: { humanness: 40 } }))).not.toBe(canonicalFluxNodeSpec(spec({ options: { humanness: 0 } })));
+    expect(canonicalFluxNodeSpec(spec({ options: { prediction: "shadow" } }))).not.toBe(canonicalFluxNodeSpec(spec({ options: { prediction: "off" } })));
   });
 });

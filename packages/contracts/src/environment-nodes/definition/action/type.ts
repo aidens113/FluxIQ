@@ -30,4 +30,6 @@ export type EnvironmentAction = {
    * again without them.
    */
   reads?: readonly string[];
+  /** Explicitly allows `speculate_exec` when `lasting` is unset and no `consequences` are declared. Default false (fail-closed). */
+  speculative?: boolean;
 };

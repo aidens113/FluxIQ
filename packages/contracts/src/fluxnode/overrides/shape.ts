@@ -16,6 +16,14 @@ import {
   modelsJudgeSetting,
   modelsRepairSetting,
   paceMinStepGapMsSetting,
+  predictionPolicyAllowInExploreSetting,
+  predictionPolicyDecayOnMissSetting,
+  predictionPolicyEwmaAlphaSetting,
+  predictionPolicyMaxEntriesSetting,
+  predictionPolicyMinConfidenceSetting,
+  predictionPolicyMinObservationsSetting,
+  predictionPolicyPrepMinConfidenceSetting,
+  predictionPolicyTtlMsSetting,
   promptsSetting,
   retryWaitsBackoffMsSetting,
   retryWaitsPerNodeMsSetting,
@@ -39,7 +47,20 @@ export const fluxNodeOverridesShape = z
       .partial()
       .strict(),
     retryWaits: z.object({ backoffMs: retryWaitsBackoffMsSetting.schema, perNodeMs: retryWaitsPerNodeMsSetting.schema, perRunMs: retryWaitsPerRunMsSetting.schema }).partial().strict(),
-    pace: z.object({ minStepGapMs: paceMinStepGapMsSetting.schema }).partial().strict()
+    pace: z.object({ minStepGapMs: paceMinStepGapMsSetting.schema }).partial().strict(),
+    predictionPolicy: z
+      .object({
+        minConfidence: predictionPolicyMinConfidenceSetting.schema,
+        minObservations: predictionPolicyMinObservationsSetting.schema,
+        ewmaAlpha: predictionPolicyEwmaAlphaSetting.schema,
+        decayOnMiss: predictionPolicyDecayOnMissSetting.schema,
+        prepMinConfidence: predictionPolicyPrepMinConfidenceSetting.schema,
+        maxEntries: predictionPolicyMaxEntriesSetting.schema,
+        ttlMs: predictionPolicyTtlMsSetting.schema,
+        allowInExplore: predictionPolicyAllowInExploreSetting.schema
+      })
+      .partial()
+      .strict()
   })
   .partial()
   .strict();

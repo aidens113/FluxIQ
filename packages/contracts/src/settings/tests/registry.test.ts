@@ -101,6 +101,15 @@ describe("the settings registry", () => {
     expect(value("mode")).toBe("auto");
     expect(value("recordings")).toBe(true);
     expect(value("offlineEngine")).toBe(true);
+    expect(value("prediction")).toBe("off");
+    expect(value("predictionPolicy.minConfidence")).toBe(0.85);
+    expect(value("predictionPolicy.minObservations")).toBe(5);
+    expect(value("predictionPolicy.ewmaAlpha")).toBe(0.25);
+    expect(value("predictionPolicy.decayOnMiss")).toBe(0.5);
+    expect(value("predictionPolicy.prepMinConfidence")).toBe(0.4);
+    expect(value("predictionPolicy.maxEntries")).toBe(1_000);
+    expect(value("predictionPolicy.ttlMs")).toBe(604_800_000);
+    expect(value("predictionPolicy.allowInExplore")).toBe(false);
     expect(value("deadlines.llmCallMs")).toBe(20_000);
     expect(value("deadlines.personWaitMs")).toBe(600_000);
     expect(value("deadlines.modelSilence.baseMs")).toBe(5_000);

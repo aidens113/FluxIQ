@@ -4,12 +4,12 @@ import { fluxNodeOptionsSchema, FLUXNODE_DEFAULT_BUDGET_USD, FLUXNODE_MIN_RETRIE
 
 describe("resolveFluxNodeOptions", () => {
   it("fills Core's defaults when nothing is set", () => {
-    expect(resolveFluxNodeOptions(undefined, undefined)).toEqual({ retries: FLUXNODE_MIN_RETRIES, judge: "auto", budgetUsd: FLUXNODE_DEFAULT_BUDGET_USD, mode: "auto", recordings: true, offlineEngine: true });
+    expect(resolveFluxNodeOptions(undefined, undefined)).toEqual({ retries: FLUXNODE_MIN_RETRIES, judge: "auto", budgetUsd: FLUXNODE_DEFAULT_BUDGET_USD, mode: "auto", recordings: true, offlineEngine: true, prediction: "off" });
     expect(FLUXNODE_DEFAULT_BUDGET_USD).toBe(0.25);
   });
 
   it("lets an override win over the declaration", () => {
-    expect(resolveFluxNodeOptions({ retries: 5, budgetUsd: 1, model: "a", timeoutMs: 10 }, { budgetUsd: 0, model: "b" })).toEqual({ retries: 5, judge: "auto", budgetUsd: 0, mode: "auto", recordings: true, offlineEngine: true, model: "b", timeoutMs: 10 });
+    expect(resolveFluxNodeOptions({ retries: 5, budgetUsd: 1, model: "a", timeoutMs: 10 }, { budgetUsd: 0, model: "b" })).toEqual({ retries: 5, judge: "auto", budgetUsd: 0, mode: "auto", recordings: true, offlineEngine: true, prediction: "off", model: "b", timeoutMs: 10 });
   });
 
   it("leaves humanness absent unless set, lets an override win, and refuses out-of-range", () => {
@@ -22,5 +22,13 @@ describe("resolveFluxNodeOptions", () => {
 
   it("never resolves below the retry floor", () => {
     expect(resolveFluxNodeOptions({ retries: 1 }, undefined).retries).toBe(FLUXNODE_MIN_RETRIES);
+  });
+
+  it("defaults prediction to off, lets an override win, and refuses unknown modes", () => {
+    expect(resolveFluxNodeOptions(undefined, undefined).prediction).toBe("off");
+    expect(resolveFluxNodeOptions({ prediction: "shadow" }, undefined).prediction).toBe("shadow");
+    expect(resolveFluxNodeOptions({ prediction: "shadow" }, { prediction: "speculate_prep" }).prediction).toBe("speculate_prep");
+    expect(fluxNodeOptionsSchema.safeParse({ prediction: "speculate_exec" }).success).toBe(true);
+    expect(fluxNodeOptionsSchema.safeParse({ prediction: "invalid" }).success).toBe(false);
   });
 });

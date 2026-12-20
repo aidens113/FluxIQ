@@ -37,6 +37,8 @@ export type AutomationStudioAnswerFirstFlowRunEngine = {
 export type AutomationStudioAnswerFirstFlowRunPorts = {
   /** The attempt's open run control (`../run-control/`): a person's take over holds the run at its next step. Absent, nobody can. */
   runControl?: AutomationStudioRunControlGate | undefined;
+  /** Optional advisory hook invoked after each verified step before leaving by its outgoing edge. */
+  onBeforeNextStep?: AutomationStudioGraphExecutionOptions["onBeforeNextStep"] | undefined;
   /** `caller`, where a caller drove the attempt: its `inputs` are the run's inputs (`../attempt/inputs-entry.ts`). */
   input: Pick<AutomationStudioAnswerFirstAttemptInput, "projectId" | "flowId" | "registry" | "resolution" | "binding" | "instructionText" | "instructionIds" | "startLocation" | "caller" | "humanness"> & {
     size?: AutomationStudioAnswerFirstAttemptInput["size"];

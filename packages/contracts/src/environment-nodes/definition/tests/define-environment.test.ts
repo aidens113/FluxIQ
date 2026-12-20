@@ -106,6 +106,8 @@ describe("defineEnvironment", () => {
     expect(codeOf(withAction({ description: "x", params: records }))).not.toBe("environment.invalid_params");
     expect(codeOf(withAction({ description: "x", params, returns: "bogus" }))).toBe("environment.invalid_returns");
     expect(codeOf(withAction({ description: "x", params, lasting: "burn" }))).toBe("environment.invalid_lasting");
+    expect(codeOf(withAction({ description: "x", params, speculative: "yes" }))).toBe("environment.invalid_action");
+    expect(defineEnvironment(withAction({ description: "x", params, speculative: true })).actions.post?.speculative).toBe(true);
     expect(codeOf(withAction({ description: "x", params: z.object({ when: z.date() }) }))).toBe("environment.unsupported_param");
   });
 });

@@ -62,6 +62,7 @@ import type { AutomationStudioLlmModelCaller } from "../../../../runtime/llm/ind
 import { runWithAutomationStudioRunOverrides } from "../../../../runtime/run-overrides/index.ts";
 import { runWithAutomationStudioRunSecrets } from "../../../../runtime/run-secrets/index.ts";
 import { runWithAutomationStudioRunSettings } from "../../../../runtime/run-settings/index.ts";
+import { takePredictionSummary } from "../../../../runtime/next-action-prediction/index.ts";
 import { ClientGatewayRuntimeTransport } from "../../../../runtime/index.ts";
 import { SettingsCallerFrame, resolveSettingsForRun } from "../../../settings/index.ts";
 import { AutomationStudioHeldRunAllowance } from "../../run-control/index.ts";
@@ -80,6 +81,7 @@ import { automationStudioAnswerFirstConnectOfAnswer } from "../answer-first/clie
 import { AutomationStudioTaskAttemptPlace, automationStudioServiceTaskAttemptsOf } from "../answer-first/attempt-in-flight/index.ts";
 import { FLUXNODE_OFFLINE_ENGINE_FAILED, fluxNodeKeptAttempt, fluxNodeOfflineEngineFailed, fluxNodeOfflineResult, fluxNodeOfflineRows, fluxNodeOfflineSettingsOf, type FluxNodeOfflineRows } from "./offline/index.ts";
 import { fluxNodeRunPin, type FluxNodePins } from "./pin/index.ts";
+import { buildFluxNodePredictionSummary } from "./prediction-summary.ts";
 import { fluxNodeResultOf } from "./result-of.ts";
 import { fluxNodeCallerSettingsLayers, fluxNodeResolvedSettingsView, fluxNodeRunOverridesFrame, fluxNodeRunSettingsProvenance } from "./overrides-frame.ts";
 import { fluxNodeAttemptRequest, fluxNodeNoteConversation } from "./run-context/index.ts";
@@ -150,7 +152,7 @@ export async function runFluxNode(context: FluxNodeRunContext, run: FluxNodeRun,
   }
 }
 
-const EMPTY_OVERRIDES: FluxNodeResolvedOverrides = { prompts: {}, judgeCriteria: [], tools: {}, models: {}, deadlines: {}, retryWaits: {}, pace: {} };
+const EMPTY_OVERRIDES: FluxNodeResolvedOverrides = { prompts: {}, judgeCriteria: [], tools: {}, models: {}, deadlines: {}, retryWaits: {}, pace: {}, predictionPolicy: {} };
 
 async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registered: FluxNodeRegisteredSpec, resumeHandle: string): Promise<FluxNodeRunOutcome> {
   const { spec } = registered;
@@ -193,8 +195,15 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
   const personAsk = fluxNodePersonSink(run, resolvedOverrides.deadlines.personWaitMs ?? context.personWaitMs, context.now, conversation);
   const actScope = run.carried.actScope ?? fluxNodeActScope({ runId: run.runId });
   const runtime = context.runtimeOf?.(spec);
+  const effectiveOptions =
+    options.mode === "explore" &&
+    options.prediction === "speculate_exec" &&
+    resolvedOverrides.predictionPolicy.allowInExplore !== true
+      ? { ...options, prediction: "speculate_prep" as const }
+      : options;
   const callerOptions = fluxNodeCallerOptions({
-    spec, specHash: registered.specHash, runId: run.runId, actScope, taskKey: run.carried.taskKey, options, inputs: fluxNodeInputsWithoutSecrets(inputs, secrets.names), bridge, personAsk, judgeChanged, pinned: pinned?.replaysPin, runOverrides: frame,
+    spec, specHash: registered.specHash, runId: run.runId, actScope, taskKey: run.carried.taskKey, options: effectiveOptions, inputs: fluxNodeInputsWithoutSecrets(inputs, secrets.names), bridge, personAsk, judgeChanged, pinned: pinned?.replaysPin, runOverrides: frame,
+    predictionPolicy: resolvedOverrides.predictionPolicy,
     words: asked?.taskIdentity === "words", runtime
   });
   // A words-keyed run gives the attempt no key; the binding's marker stays (`./caller-key.ts`).
@@ -281,7 +290,8 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
   const worked = kept !== undefined && opened.attemptId !== undefined;
   if (worked && kept.attempt.runId !== undefined) run.segmentRunId = kept.attempt.runId;
   const ended = await fluxNodeResultOf({ run, spec, inputs, answered: answered ?? unopened ?? kept, unopened: unopened !== undefined, bridge, owner: context.service, resumeHandle, endedAt: context.now(), setup, parked, connect: automationStudioAnswerFirstConnectOfAnswer(answered) });
-  const result = { ...ended, offline: fluxNodeOfflineResult({ simulation: answered?.attempt.simulation, rows: offline, settings, started: answered !== undefined || worked }) };
+  const prediction = buildFluxNodePredictionSummary(takePredictionSummary(context.service, opened.attemptId ?? answered?.attempt.attemptId ?? kept?.attempt.attemptId, answered ?? unopened ?? kept));
+  const result = { ...ended, offline: fluxNodeOfflineResult({ simulation: answered?.attempt.simulation, rows: offline, settings, started: answered !== undefined || worked }), ...(prediction === undefined ? {} : { prediction }) };
   const pin = await fluxNodeRunPin({ run, registered, pins: context.pins, pinned, path: result.path, mode: options.mode });
   const learned = answered?.candidateId === undefined || pinned ? undefined : { candidateId: answered.candidateId, revision: answered.revision, digest: answered.digest };
   return { result: pin ? { ...result, pinned: pin } : result, ...(learned ? { learned } : {}), judgeDigest };
@@ -306,7 +316,8 @@ async function offlineEngineFailed(given: {
   // The cause is the engine's own note of why it could not run the Flow, else the build's plain words for the code.
   const cause = offline.note ?? "The offline engine could not run the Flow on its recordings.";
   const ended = await fluxNodeResultOf({ run, spec: given.spec, inputs: given.inputs, answered: kept, bridge: given.bridge, owner: context.service, resumeHandle: given.resumeHandle, endedAt: context.now(), failed: { code: "offline_engine_failed", cause } });
-  const result = { ...ended, offline };
+  const prediction = buildFluxNodePredictionSummary(takePredictionSummary(context.service, given.attemptId ?? kept?.attempt.attemptId, kept));
+  const result = { ...ended, offline, ...(prediction === undefined ? {} : { prediction }) };
   const pin = await fluxNodeRunPin({ run, registered: given.registered, pins: context.pins, pinned: given.pinned, path: result.path, mode: given.mode });
   return { result: pin ? { ...result, pinned: pin } : result, judgeDigest: given.judgeDigest };
 }

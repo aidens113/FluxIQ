@@ -13,6 +13,8 @@ export * from "./models/index.ts";
 export * from "./offline-engine.ts";
 export * from "./pace-min-step-gap-ms.ts";
 export * from "./permissions-ask-at-start.ts";
+export * from "./prediction-policy/index.ts";
+export * from "./prediction.ts";
 export * from "./prompts.ts";
 export * from "./recordings.ts";
 export * from "./retries.ts";

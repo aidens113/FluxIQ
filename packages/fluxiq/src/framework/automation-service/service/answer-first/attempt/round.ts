@@ -14,7 +14,11 @@
 // completion note is a build's ("it still has to run cleanly"), and this says its own check.
 
 import { randomUUID } from "node:crypto";
+import { isJsonObject } from "@fluxiq/contracts/fluxnode";
 import type { JsonObject } from "../../../../../core/index.ts";
+import { AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID } from "../../../../../runtime/llm/node-tools/index.ts";
+import { resolvePredictionTemplate, type PredictionLoopHook } from "../../../../../runtime/next-action-prediction/index.ts";
+import { automationStudioRunSecrets } from "../../../../../runtime/run-secrets/index.ts";
 import { automationStudioAttemptActForward } from "../../../../../runtime/answer-first/act-record/index.ts";
 import { automationStudioAnswerFirstSystemInstructions } from "../../../../../runtime/answer-first/guidance/index.ts";
 import type { AutomationStudioAnswerFirstRoundEnd } from "../../../../../runtime/answer-first/keep-going/index.ts";
@@ -163,6 +167,7 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
       sawModelDecision = true;
       return await baseDecide(request);
     },
+    ...(run.prediction ? { prediction: predictionHookForRound(run, binding) } : {}),
     executeTool: client.executeTool(automationStudioAnswerFirstOfflineExecutor(run, automationStudioAnswerFirstResultProcessingExecutor(run, input.routing.recording(person.executeTool))))
   };
   const signalled = automationStudioAnswerFirstLoopSignal({
@@ -306,4 +311,46 @@ function personWaiting(run: AutomationStudioAnswerFirstAttemptRun): (state: "sta
 function automationStudioAnswerFirstRoundBudget(budget: AutomationStudioAnswerFirstAttemptRun["input"]["limits"]["loop"]["budget"], ceilingUsd: number): AutomationStudioAnswerFirstAttemptRun["input"]["limits"]["loop"]["budget"] {
   const { maxDurationMs: _noTimeLimit, ...bounds } = budget;
   return { ...bounds, maxCostUsd: Math.max(ceilingUsd, Number.MIN_VALUE) };
+}
+
+function predictionHookForRound(
+  run: AutomationStudioAnswerFirstAttemptRun,
+  binding: NonNullable<AutomationStudioAnswerFirstAttemptRun["input"]["binding"]>
+): PredictionLoopHook {
+  const secretKeys = new Set(Object.keys(automationStudioRunSecrets() ?? {}));
+  return {
+    controller: run.prediction!,
+    snapshot: ({ incomplete }) => {
+      const live = binding.predictionStateSnapshot?.({ projectId: run.input.projectId, flowId: run.input.flowId });
+      if (!live) return incomplete ? { incomplete: true } : {};
+      return incomplete ? { ...live, incomplete: true } : live;
+    },
+    templateOf: ({ toolId, input, bound }) => {
+      const actionId = toolId === AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID && typeof input.node === "string" ? input.node : undefined;
+      const rawParams = actionId !== undefined ? (bound ?? input.parameters) : (bound ?? input);
+      return {
+        toolId,
+        ...(actionId !== undefined ? { actionId } : {}),
+        params: isJsonObject(rawParams) ? rawParams : {}
+      };
+    },
+    safetyOf: (template) => {
+      if (template.toolId !== AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID || template.actionId === undefined) return undefined;
+      return binding.predictionActionSafety?.(template.actionId);
+    },
+    resolveTemplate: (template) =>
+      resolvePredictionTemplate(template, {
+        inputs: run.input.caller?.inputs ?? {},
+        resolveRef: () => undefined
+      }),
+    toToolInput: (candidate) => {
+      if (candidate.action.toolId === AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID && candidate.action.actionId !== undefined) {
+        return { toolId: candidate.action.toolId, input: { node: candidate.action.actionId, parameters: candidate.action.params } };
+      }
+      return { toolId: candidate.action.toolId, input: candidate.action.params };
+    },
+    secretParamNamesOf: (template) =>
+      template.actionId !== undefined ? binding.predictionActionSafety?.(template.actionId)?.secretParamNames : undefined,
+    isSecretParamName: (name) => secretKeys.has(name)
+  };
 }

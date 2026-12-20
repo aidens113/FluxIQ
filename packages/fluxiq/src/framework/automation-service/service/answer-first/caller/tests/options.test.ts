@@ -37,6 +37,21 @@ describe("a caller's options", () => {
     for (const bad of [null, ["Atlas"], "Atlas", { when: new Date(0) }]) expect(() => read({ inputs: bad }), JSON.stringify(bad)).toThrow(/inputs/u);
   });
 
+  it("keeps prediction mode and predictionPolicy overrides and round-trips through kept options", () => {
+    expect(read({ prediction: "shadow" }).prediction).toBe("shadow");
+    const policy = { minConfidence: 0.9, minObservations: 3, ewmaAlpha: 0.4, decayOnMiss: 0.6, prepMinConfidence: 0.5, maxEntries: 200, ttlMs: 120_000, allowInExplore: true };
+    const parsed = read({ prediction: "speculate_exec", predictionPolicy: policy });
+    expect(parsed.prediction).toBe("speculate_exec");
+    expect(parsed.predictionPolicy).toEqual(policy);
+    expect(parsed.predictionPolicy).not.toBe(policy);
+    const kept = JSON.parse(JSON.stringify(automationStudioAnswerFirstKeptCallerOptions({ taskKey: "t", prediction: "speculate_prep", predictionPolicy: { prepMinConfidence: 0.3 } })));
+    expect(read(kept)).toEqual({ taskKey: "t", prediction: "speculate_prep", predictionPolicy: { prepMinConfidence: 0.3 } });
+    expect(() => read({ prediction: "invalid" })).toThrow(/prediction must be/u);
+    expect(() => read({ predictionPolicy: { unknownKey: 1 } })).toThrow(/"unknownKey"/u);
+    expect(() => read({ predictionPolicy: { minConfidence: 0.1 } })).toThrow(/predictionPolicy\.minConfidence/u);
+    expect(() => read({ predictionPolicy: { maxEntries: 2 } })).toThrow(/predictionPolicy\.maxEntries/u);
+  });
+
   it("refuses what is wrong, naming it", () => {
     expect(() => read(null)).toThrow(/object/u);
     expect(() => read({ budget: 5 })).toThrow(/"budget"/u);

@@ -6,7 +6,7 @@
 import type { AutomationStudioAnswerFirstCallerOptions, AutomationStudioAnswerFirstKeptCallerOptions } from "../../flow-bootstrap-commands/index.ts";
 
 export function automationStudioAnswerFirstKeptCallerOptions(options: AutomationStudioAnswerFirstCallerOptions): AutomationStudioAnswerFirstKeptCallerOptions {
-  const { fluxNodeRunId, taskKey, actScope, model, budgetUsd, judge, scope, inputs, runOverrides, humanness, requiresDataOutput } = options;
+  const { fluxNodeRunId, taskKey, actScope, model, budgetUsd, judge, scope, inputs, runOverrides, humanness, requiresDataOutput, prediction, predictionPolicy } = options;
   return structuredClone({
     ...(fluxNodeRunId === undefined ? {} : { fluxNodeRunId }),
     ...(requiresDataOutput === undefined ? {} : { requiresDataOutput }),
@@ -20,6 +20,8 @@ export function automationStudioAnswerFirstKeptCallerOptions(options: Automation
     ...(inputs === undefined ? {} : { inputs }),
     ...(runOverrides === undefined ? {} : { runOverrides }),
     // The person's chosen humanness goes on under a press too (I1): a press is the same attempt, paced the same way.
-    ...(humanness === undefined ? {} : { humanness })
+    ...(humanness === undefined ? {} : { humanness }),
+    ...(prediction === undefined ? {} : { prediction }),
+    ...(predictionPolicy === undefined ? {} : { predictionPolicy })
   });
 }

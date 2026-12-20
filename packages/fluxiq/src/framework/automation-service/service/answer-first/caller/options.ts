@@ -6,12 +6,33 @@
 // which the service reports as the invalid input it is, before a purse opens or a call is made.
 
 import { humannessSchema } from "@fluxiq/contracts/automation";
-import { fluxNodeScopeSchema, isJsonObject } from "@fluxiq/contracts/fluxnode";
+import { FLUXNODE_PREDICTION_MODES, fluxNodeScopeSchema, isJsonObject, type FluxNodePredictionMode, type FluxNodeResolvedOverrides } from "@fluxiq/contracts/fluxnode";
+import {
+  predictionPolicyAllowInExploreSetting,
+  predictionPolicyDecayOnMissSetting,
+  predictionPolicyEwmaAlphaSetting,
+  predictionPolicyMaxEntriesSetting,
+  predictionPolicyMinConfidenceSetting,
+  predictionPolicyMinObservationsSetting,
+  predictionPolicyPrepMinConfidenceSetting,
+  predictionPolicyTtlMsSetting
+} from "@fluxiq/contracts/settings";
 import { parseAutomationStudioPermittedConsequences } from "../../../../../runtime/action-permission-requests/index.ts";
 import { automationStudioAnswerFirstRunOverridesRead } from "./run-overrides-read.ts";
 import type { AutomationStudioAnswerFirstCallerOptions, AutomationStudioAnswerFirstCallerScope, AutomationStudioAnswerFirstPersonAskSink } from "../../flow-bootstrap-commands/index.ts";
 
-const FIELDS: ReadonlySet<string> = new Set(["fluxNodeRunId", "taskKey", "actScope", "model", "budgetUsd", "judge", "check", "personAsk", "scope", "inputs", "humanness", "runOverrides", "requiresDataOutput"]);
+const FIELDS: ReadonlySet<string> = new Set(["fluxNodeRunId", "taskKey", "actScope", "model", "budgetUsd", "judge", "check", "personAsk", "scope", "inputs", "humanness", "prediction", "predictionPolicy", "runOverrides", "requiresDataOutput"]);
+const PREDICTION_MODES: ReadonlySet<unknown> = new Set(FLUXNODE_PREDICTION_MODES);
+const PREDICTION_POLICY_SCHEMAS: Readonly<Record<keyof FluxNodeResolvedOverrides["predictionPolicy"], { safeParse(value: unknown): { success: boolean; data?: unknown } }>> = {
+  minConfidence: predictionPolicyMinConfidenceSetting.schema,
+  minObservations: predictionPolicyMinObservationsSetting.schema,
+  ewmaAlpha: predictionPolicyEwmaAlphaSetting.schema,
+  decayOnMiss: predictionPolicyDecayOnMissSetting.schema,
+  prepMinConfidence: predictionPolicyPrepMinConfidenceSetting.schema,
+  maxEntries: predictionPolicyMaxEntriesSetting.schema,
+  ttlMs: predictionPolicyTtlMsSetting.schema,
+  allowInExplore: predictionPolicyAllowInExploreSetting.schema
+};
 const SCOPE_FIELDS: ReadonlySet<string> = new Set(["permittedConsequences", "sites"]);
 const JUDGE_MODES: ReadonlySet<unknown> = new Set(["auto", "always", "off"]);
 const MOST_KEY_CHARS = 512;
@@ -26,7 +47,7 @@ export function automationStudioAnswerFirstCallerOptionsRead(given: unknown): Au
     if (options.requiresDataOutput !== true) throw new Error("Answer-first requiresDataOutput is a positive true-only restriction.");
     read.requiresDataOutput = true;
   }
-  const { fluxNodeRunId, taskKey, actScope, model, budgetUsd, judge, check, personAsk, scope, inputs, humanness, runOverrides } = options;
+  const { fluxNodeRunId, taskKey, actScope, model, budgetUsd, judge, check, personAsk, scope, inputs, humanness, prediction, predictionPolicy, runOverrides } = options;
   if (fluxNodeRunId !== undefined) {
     if (typeof fluxNodeRunId !== "string" || fluxNodeRunId.trim().length === 0 || fluxNodeRunId.length > MOST_KEY_CHARS) throw new Error(`Answer-first caller fluxNodeRunId must be 1 to ${MOST_KEY_CHARS} characters, not blank.`);
     read.fluxNodeRunId = fluxNodeRunId;
@@ -52,6 +73,11 @@ export function automationStudioAnswerFirstCallerOptionsRead(given: unknown): Au
     if (!humannessSchema.safeParse(humanness).success) throw new Error("Answer-first caller humanness must be a whole number from 0 to 100.");
     read.humanness = humanness as number;
   }
+  if (prediction !== undefined) {
+    if (!PREDICTION_MODES.has(prediction)) throw new Error("Answer-first caller prediction must be off, shadow, speculate_prep or speculate_exec.");
+    read.prediction = prediction as FluxNodePredictionMode;
+  }
+  if (predictionPolicy !== undefined) read.predictionPolicy = predictionPolicyOf(predictionPolicy);
   if (judge !== undefined) {
     if (!JUDGE_MODES.has(judge)) throw new Error("Answer-first caller judge must be auto, always or off.");
     read.judge = judge as NonNullable<AutomationStudioAnswerFirstCallerOptions["judge"]>;
@@ -88,6 +114,20 @@ function scopeOf(given: unknown): AutomationStudioAnswerFirstCallerScope {
   const sites = fluxNodeScopeSchema.safeParse({ sites: scope.sites, acts: [] });
   if (!sites.success || sites.data.sites === undefined) throw new Error("Answer-first caller scope.sites must be a list of host names, each optionally with a port, such as \"market.example\" or \"localhost:3000\".");
   return { permittedConsequences, sites: sites.data.sites };
+}
+
+function predictionPolicyOf(given: unknown): FluxNodeResolvedOverrides["predictionPolicy"] {
+  const policy = record(given, "Answer-first caller predictionPolicy must be an object.");
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(policy)) {
+    if (!Object.hasOwn(PREDICTION_POLICY_SCHEMAS, key)) throw new Error(`Answer-first caller predictionPolicy does not take "${key}".`);
+    if (value === undefined) continue;
+    const schema = PREDICTION_POLICY_SCHEMAS[key as keyof FluxNodeResolvedOverrides["predictionPolicy"]];
+    const parsed = schema.safeParse(value);
+    if (!parsed.success) throw new Error(`Answer-first caller predictionPolicy.${key} is invalid.`);
+    out[key] = parsed.data;
+  }
+  return out as FluxNodeResolvedOverrides["predictionPolicy"];
 }
 
 function record(value: unknown, refusal: string): Record<string, unknown> {

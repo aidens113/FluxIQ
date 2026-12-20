@@ -45,7 +45,10 @@
 // the session's observation, a sealed reference or an unknown code and never a value, on `flowRun.inputUse`. An origin
 // nothing authenticates stays unknown. Either way the run does and answers exactly what it would without it.
 
+import { isJsonObject } from "@fluxiq/contracts/fluxnode";
 import type { AutomationStudioInputUseObservation } from "../../../../../engine/automation/input-use/index.ts";
+import { DEFAULT_PREPARE_HINT_TTL_MS, computeIntentKey, type PredictionActionTemplate, type PredictionIntentContext, type PredictionStateSnapshot } from "../../../../../runtime/next-action-prediction/index.ts";
+import { automationStudioRunSecrets } from "../../../../../runtime/run-secrets/index.ts";
 import { automationStudioProcessingInputs } from "../../../../../components/automation/index.ts";
 import { automationStudioFlowDraftDeclaresLasting, type AutomationStudioFlowDraftStep } from "../../../../../runtime/flow-authoring/draft/index.ts";
 import type { AutomationStudioInputScope } from "../../../../../runtime/input-basis/index.ts";
@@ -117,10 +120,12 @@ async function stage(run: AutomationStudioAnswerFirstAttemptRun, saved: Pick<Aut
   const inputUse = inputUseOf(run, (observation) => { evidence.inputUse = observation; });
   const journal = automationStudioAnswerFirstTrailsOf(input.owner);
   const semantic = { ...journal.capability(run.trail, input.binding), projectJudgeEvidence: input.binding?.projectJudgeEvidence, deniedEvidenceKeys: input.binding?.deniedEvidenceKeys };
+  const onBeforeNextStep = flowPredictionHook(run);
   const outcome = await automationStudioAnswerFirstFlowRun({
     input, runId: run.runId, record: run.record, sink: run.sink, result, permissions: run.permissions,
     // A person's take over holds the saved Flow's run at its next step, as it holds the rounds (`../run-control/`).
     ...(run.control ? { runControl: run.control } : {}),
+    ...(onBeforeNextStep ? { onBeforeNextStep } : {}),
     starting: async (classes) => {
       await start?.(classes);
       if (saved.steps.some(declaresLasting)) await run.witnesses.beforeFirstLastingAct();
@@ -209,4 +214,65 @@ function declaresLasting(step: AutomationStudioFlowDraftStep): boolean {
   const nested = step.input.parameters;
   const inner = typeof nested === "object" && nested !== null && !Array.isArray(nested) ? nested.consequences : undefined;
   return automationStudioFlowDraftDeclaresLasting(step.input.consequences) || automationStudioFlowDraftDeclaresLasting(inner);
+}
+
+function flowPredictionHook(
+  run: AutomationStudioAnswerFirstAttemptRun
+): AutomationStudioAnswerFirstFlowRunPorts["onBeforeNextStep"] {
+  const controller = run.prediction;
+  if (!controller) return undefined;
+  const { input } = run;
+  const secretKeys = new Set(Object.keys(automationStudioRunSecrets() ?? {}));
+  let lastSnapshot: PredictionStateSnapshot = {};
+  let lastIntent: PredictionIntentContext = {};
+  let hintSeq = 0;
+  return ({ node, outgoingTargetNodeIds, outgoingTargetDefinitionIds }) => {
+    const currentSnapshot = input.binding?.predictionStateSnapshot?.({ projectId: input.projectId, flowId: input.flowId }) ?? {};
+    const template: PredictionActionTemplate = {
+      toolId: node.definitionId,
+      ...(typeof node.metadata?.actionId === "string" ? { actionId: node.metadata.actionId } : {}),
+      params: isJsonObject(node.parameterValues) ? node.parameterValues : {}
+    };
+    void controller
+      .recordActualChoice(lastSnapshot, lastIntent, template, "flow", undefined, undefined, {
+        isSecretParamName: (name) => secretKeys.has(name)
+      })
+      .catch(() => {
+        /* best-effort: flow prediction warming must never disrupt Flow replay */
+      });
+    const nextAction = outgoingTargetDefinitionIds?.[0] ?? outgoingTargetNodeIds[0];
+    if (
+      nextAction !== undefined &&
+      (controller.effectiveMode === "speculate_prep" || controller.effectiveMode === "speculate_exec") &&
+      input.binding?.preparePrediction
+    ) {
+      hintSeq += 1;
+      const nowMs = Date.now();
+      try {
+        void Promise.resolve(
+          input.binding.preparePrediction({
+            hintId: `flow_hint_${String(nowMs)}_${String(hintSeq)}`,
+            taskId: run.taskId,
+            predictedAction: nextAction,
+            targetIdentityDigests: [],
+            confidence: 1,
+            matchTier: "settled",
+            expiresAtMs: nowMs + DEFAULT_PREPARE_HINT_TTL_MS
+          })
+        ).catch(() => {
+          /* best-effort: advisory prepare hint must never disrupt Flow replay */
+        });
+      } catch {
+        /* best-effort: advisory prepare hint must never disrupt Flow replay */
+      }
+    }
+    const priorIntentKey = computeIntentKey(lastIntent);
+    lastIntent = {
+      lastToolId: node.definitionId,
+      ...(typeof node.metadata?.actionId === "string" ? { lastActionId: node.metadata.actionId } : {}),
+      lastEffectApplied: true,
+      priorIntentKey
+    };
+    lastSnapshot = currentSnapshot;
+  };
 }

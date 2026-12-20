@@ -23,6 +23,7 @@ import { automationStudioFlowDraftCopyScheduledCandidate } from "../flow-authori
 import type { AutomationStudioFlowDraftDryRunGateInput, AutomationStudioFlowDraftReplayForward, AutomationStudioFlowDraftTestReport } from "./node-tools/index.ts";
 import type { AutomationStudioRunEnvironment } from "../../framework/automation-service/environment/index.ts";
 import type { AutomationStudioLlmEvidenceLoopResume } from "./evidence-loop/index.ts";
+import type { PredictionLoopHook } from "../next-action-prediction/index.ts";
 import { automationStudioLlmEvidenceLoopConfigurationIssue as issue, type AutomationStudioLlmEvidenceLoopConfigurationIssue } from "./configuration-issue/index.ts";
 import type {
   AutomationStudioLlmEvidenceCompletionCheck,
@@ -461,6 +462,8 @@ export type AutomationStudioLlmEvidenceLoopInput = {
    * Absent or empty, nothing changes.
    */
   namedColumns?: AutomationStudioFlowDraftDryRunGateInput["namedColumns"];
+  /** Optional next-action prediction hook. Absent or `"off"`, zero overhead and byte-identical execution. */
+  prediction?: PredictionLoopHook | undefined;
   signal?: AbortSignal;
 };
 

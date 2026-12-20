@@ -85,6 +85,7 @@ import { automationStudioLlmProviderUnanswered, automationStudioLlmProviderUnans
 import { automationStudioLlmModelWait } from "../models/retry/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_CHECK_TOOL_ID, automationStudioLlmEvidenceDraftKey, automationStudioLlmEvidenceRepeatGuard, automationStudioLlmEvidenceTimingOfNodes, automationStudioLlmLoopWatch } from "./repeat-guard/index.ts";
 import { automationStudioLlmActionBatchAdmissionContext, automationStudioLlmActionBatchRun } from "./action-batch/index.ts";
+import { createEvidenceLoopPredictionSession, type PredictionSpeculativeCandidate } from "../next-action-prediction/index.ts";
 export * from "./repeat-guard/loop-detection/index.ts"; // Loop detection's facts, its replay over a saved log (the Lab's `loop-replay/`) and the attempt's record.
 /** What a loop may be configured with, in `loop-configuration.ts` with the arithmetic that reads it. */
 export type { AutomationStudioLlmEvidenceLoopInput } from "./loop-configuration.ts";
@@ -383,6 +384,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     // The framework's draft, composed again after the model's edits (`../flow-authoring/draft/amendment/edits/`).
     composeDraft
   };
+  const pred = createEvidenceLoopPredictionSession(input.prediction, clock);
   // The offered tool list is fixed for the whole loop (t1147, t1153): Anthropic renders tools first in its prompt-cache prefix, so removing or re-adding `core.loop_decision` or an `after_mutation` tool mid-run discards the cache. Handler & admission checks gate calls instead.
   const fixedOffered = tools.filter((tool) => runFlow.offered(tool)).map(({ actionInputKey: _key, batchable: _batch, ...offered }) => offered); // Host-only admission metadata never enters provider tools.
   const eligibleNow = () => tools.filter((tool) =>
@@ -397,7 +399,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
   type ToolCall = Extract<AutomationStudioLlmEvidenceLoopDecision, { kind: "tool_call" }>;
   const runCall = async (iteration: number, callId: string, decision: ToolCall, tool: AutomationStudioLlmEvidenceTool, toolRequestSignature: string, rerun: {
     replaces?: AutomationStudioFlowDraftStep | undefined; held?: AutomationStudioLlmEvidenceRerunHeld | undefined; verifying?: Extract<AutomationStudioLlmEvidenceAnswerCheckOutcome, { kind: "verify" }> | undefined;
-    actionBatch?: { settled(execution: ReturnType<typeof automationStudioLlmEvidenceParseToolExecutionResult>, observationFailed?: boolean): void; stop(): void }
+    actionBatch?: { settled(execution: ReturnType<typeof automationStudioLlmEvidenceParseToolExecutionResult>, observationFailed?: boolean): void; stop(): void }; speculative?: PredictionSpeculativeCandidate | undefined
   } = {}): Promise<AutomationStudioLlmEvidenceLoopResult | undefined> => {
     const { replaces: rerunReplaces, held: rerunHeld, verifying } = rerun;
     callIds.add(callId);
@@ -430,6 +432,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     if (execution === "threw" || !execution) {
       // Nothing answered the request, so asking it again is not a repeat.
       answeredRequests.delete(toolRequestSignature);
+      if (pred && rerun.speculative) await pred.onSpeculativeFailed(rerun.speculative);
       if (rerunHeld) automationStudioLlmEvidenceSettleHeldAmendments(handling, iteration, rerunHeld, undefined, { kind: "failed", callId });
       const next = automationStudioLlmEvidenceHandleFailedCall(handling, iteration, callId, tool, execution ? "llm_evidence_loop.tool_failed" : automationStudioLlmEvidenceToolResultInvalidCode(ran, tool.effect) ?? "llm_evidence_loop.tool_result_invalid", decision.input, decision.usage, stateBefore, toolRequestSignature);
       return next.kind === "end" ? next.result : undefined;
@@ -464,6 +467,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     evidence.push({ callId, toolId: decision.toolId, value });
     executions.set(callId, execution); // The read tests take the rows from the whole result, which holds the private capture (`./kept-rows/kept-rows.ts`).
     const refusedCall = typeof value === "object" && value !== null && !Array.isArray(value) && value.ok === false;
+    if (pred) await pred.onCallSettled({ evidence, toolId: decision.toolId, actionId: record.actionId, effect: record.effect, effectApplied, refusedCall, resultCode, hasFailure: execution.failure !== undefined, personNeeded: execution.personNeeded !== undefined, executionValue: value, stateDigests: { before: stateBefore, after: stateAfter }, speculative: rerun.speculative });
     history.record(iteration, {
       // The request as the repeat policy keys it -- what was asked, in the state it was asked
       // in -- so a request answered from memory is the same decision as the call it repeats,
@@ -629,6 +633,13 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     const offers = (): AutomationStudioLlmUnusableDecisionOffers => ({ tools: offered.length > 0 && !wrappingUp, complete: canComplete, amend: canAmend }); // A wrap-up's list stays for the head of the request, not to be chosen from.
     // A reply read and still not a decision this iteration offered (`./evidence-loop/decision-refusal.ts`).
     let refusal: ReturnType<typeof automationStudioLlmEvidenceDecisionRefusal> = undefined;
+    if (pred) {
+      const spec = await pred.beforeDecision({ iteration, evidence, admit: (d) => admission(d, { eligibleToolIds, offered, withholds: wrapUp.withholds }, { rerunning: false }), loopCheck: (d) => automationStudioLlmEvidenceLoopCheck(handling, d), unusedCallId: (base) => automationStudioLlmEvidenceUnusedCallId(callIds, base) });
+      if (spec) {
+        const ended = await runCall(iteration, spec.callId, spec.decision, spec.tool, spec.signature, { speculative: spec.candidate });
+        return ended ? { kind: "complete", result: ended } : { kind: "continue" };
+      }
+    }
     try {
       canAmend = drafting && !finalDecision && draftSteps.some(automationStudioFlowDraftStepIsProposable);
       // Amending stays in the schema when it is not on offer, as a wrap-up's tools stay listed: the schema sits in the head, so its changing re-sends everything behind it (`loop-budget.ts`, t869). That holds for a loop that declares a draft to build (`input.draft`), where amending is the work; a loop that declares none (a recovery's exploration) offers the vocabulary only when a step can be amended, as before, so its roughly 6,600 characters are not sent on every call. An amendment asked when it is not on offer is refused as it always was.
@@ -645,6 +656,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       rows.draftShown = decisionContext.draftShown;
       const shown = decisionContext.shown;
       noProgress.shown(shown.map((entry) => entry.callId));
+      pred?.noteDecisionStarted();
       const raw = await purse.run(() => automationStudioLlmActionBatchAdmissionContext.run(offered, tools, () => input.decide({ iteration, tools: offered, evidence: shown, decisionSchema, canComplete, ...(input.signal ? { signal: input.signal } : {}) })));
       unreadable.readable(); unanswered.answered();
       const binding = drafting ? { steps: draftSteps, nodeOf: input.nodeOf, ...sources } : undefined; // A call's `$step` reads the draft it joins after its last step (P5, t270); its `$input` and `$step` resolve against this run (t1144).
@@ -711,6 +723,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     else await pacing.unusable();
     automationStudioLlmEvidenceLoopAddUsage(accounting, decision.usage);
     if (decision.usage) reportedDecisions += 1;
+    pred?.noteDecisionParsed(decision);
     if (decision.kind === "complete") {
       const next = await automationStudioLlmEvidenceHandleCompletion(handling, iteration, decision);
       if (next.kind === "end") return { kind: "complete", result: next.result };

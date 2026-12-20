@@ -15,6 +15,7 @@ import type {
   ClientGatewaySnapshotView
 } from "./contracts.ts";
 import type { JsonObject } from "../core/index.ts";
+import type { EnvironmentPrepareHint } from "@fluxiq/contracts/environment-nodes";
 import type { ClientGatewayRevocationReason } from "@fluxiq/contracts/platform";
 import { ClientGatewaySessionMetadataResolver } from "./service/session-metadata/index.ts";
 export type { ClientGatewaySessionMetadata, ClientGatewaySessionMetadataProvider } from "./service/session-metadata/index.ts";
@@ -167,6 +168,8 @@ export class ClientGatewayService {
    * reaches it, so neither a page nor a program can mint a ticket.
    */
   readonly managedHosts: ClientGatewayManagedHosts;
+  /** Non-blocking advisory prepare hints sent unqueued to ready client sockets (`service/commands.ts`). */
+  readonly prepareHints: { send(sessionId: string, hint: EnvironmentPrepareHint): boolean };
   /** Server-authorized client consent before a socket exists; never accepts authority from a client message. */
   readonly trust: ClientGatewayTrustIssuer;
 
@@ -224,6 +227,7 @@ export class ClientGatewayService {
     this.managedHosts = enrolment;
     this.lifecycle = lifecycle;
     this.commands = commands;
+    this.prepareHints = { send: (sessionId, hint) => commands.sendPrepareHint(sessionId, hint) };
     this.actionProgress = commands.progress;
     this.trace = trace;
     this.access = new ClientGatewayAccess({ sessions, trustedClients, transport, audit, lifecycle, trace, facade, custody });
