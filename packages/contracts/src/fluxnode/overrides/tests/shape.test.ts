@@ -40,6 +40,7 @@ describe("fluxNodeOverridesShape and the settings registry", () => {
       "models.judge",
       "models.repair",
       "deadlines.llmCallMs",
+      "deadlines.actionTimeoutMs",
       "deadlines.judgeMs",
       "deadlines.personWaitMs",
       "deadlines.modelSilence.baseMs",
@@ -55,7 +56,16 @@ describe("fluxNodeOverridesShape and the settings registry", () => {
       "predictionPolicy.prepMinConfidence",
       "predictionPolicy.maxEntries",
       "predictionPolicy.ttlMs",
-      "predictionPolicy.allowInExplore"
+      "predictionPolicy.allowInExplore",
+      "repeatPolicy.mode",
+      "repeatPolicy.exactRepeatLimit",
+      "repeatPolicy.nearRepeatAt",
+      "repeatPolicy.sameSuccessAt",
+      "repeatPolicy.sameActAt",
+      "repeatPolicy.singleCycleAt",
+      "repeatPolicy.noProgressWindow",
+      "repeatPolicy.refusalsBeforeChange",
+      "repeatPolicy.allowSameViewActionRepeat"
     ]) {
       expect(shape.has(key), key).toBe(true);
     }

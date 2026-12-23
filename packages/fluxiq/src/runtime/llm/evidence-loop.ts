@@ -3,7 +3,7 @@ import type { JsonObject, JsonValue } from "../../core/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_REDIRECT_AT_STEPS_WITHOUT_PROGRESS } from "../loop-limits/index.ts";
 import {
   AUTOMATION_STUDIO_FLOW_DRAFT_DRY_RUN_TOOL_ID,
-  automationStudioFlowDraftComposeInPlace, automationStudioFlowDraftDeclaresLasting, automationStudioFlowDraftSettleLoopCovered,
+  automationStudioFlowDraftComposeInPlace, automationStudioFlowDraftSettleLoopCovered,
   automationStudioFlowDraftReplaySignature, automationStudioFlowDraftStepCopy,
   automationStudioFlowDraftStepIsAction,
   automationStudioFlowDraftStepIsProposable, automationStudioFlowDraftStepWordsOf, automationStudioFlowDraftSetRoutePlaces, automationStudioFlowDraftStepId,
@@ -83,7 +83,7 @@ import {
 import { automationStudioLlmReplyUnreadable } from "../models/failures/index.ts";
 import { automationStudioLlmProviderUnanswered, automationStudioLlmProviderUnansweredCount } from "../models/failures/index.ts";
 import { automationStudioLlmModelWait } from "../models/retry/index.ts";
-import { AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_CHECK_TOOL_ID, automationStudioLlmEvidenceDraftKey, automationStudioLlmEvidenceRepeatGuard, automationStudioLlmEvidenceTimingOfNodes, automationStudioLlmLoopWatch } from "./repeat-guard/index.ts";
+import { AUTOMATION_STUDIO_LLM_EVIDENCE_REPEAT_CHECK_TOOL_ID, automationStudioLlmCallDeclaresLasting, automationStudioLlmEvidenceDraftKey, automationStudioLlmRepeatControls } from "./repeat-guard/index.ts";
 import { automationStudioLlmActionBatchAdmissionContext, automationStudioLlmActionBatchRun } from "./action-batch/index.ts";
 import { createEvidenceLoopPredictionSession, type PredictionSpeculativeCandidate } from "../next-action-prediction/index.ts";
 export * from "./repeat-guard/loop-detection/index.ts"; // Loop detection's facts, its replay over a saved log (the Lab's `loop-replay/`) and the attempt's record.
@@ -259,6 +259,7 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
       canComplete: offeredCompletion
     }),
     show: (iteration: number, note: JsonObject) => {
+      if (repeatPolicy.mode === "off" || repeatPolicy.noProgressWindow === 0) return;
       accountEvidence(note);
       automationStudioLlmDecisionContextSupersede(evidence, AUTOMATION_STUDIO_LLM_EVIDENCE_NO_PROGRESS_TOOL_ID);
       evidence.push({ callId: `${AUTOMATION_STUDIO_LLM_EVIDENCE_NO_PROGRESS_TOOL_ID}.${iteration}`, toolId: AUTOMATION_STUDIO_LLM_EVIDENCE_NO_PROGRESS_TOOL_ID, value: note });
@@ -376,9 +377,9 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
   });
   const draftOf = (toolId: string): string | undefined => input.requestContextKey?.(toolId) ?? (toolId === AUTOMATION_STUDIO_LLM_RUN_FLOW_TOOL_ID ? automationStudioLlmEvidenceDraftKey(draftSteps) : undefined); // Memo and repeat identity share the backend target key; part runs retain their draft key.
   // The state every decision handler reads and writes (`decision-handlers/types.ts`).
-  const repeatGuard = automationStudioLlmEvidenceRepeatGuard({ draftOf, timingOf: automationStudioLlmEvidenceTimingOfNodes(input.definitionOf) }); // Timing parameters leave both repeat keys (`./repeat-guard/timing-free.ts`).
+  const { repeatPolicy, repeats: repeatGuard, loops } = automationStudioLlmRepeatControls({ policy: input.repeatPolicy, draftOf, definitionOf: input.definitionOf, isRepeatable: input.isRepeatableAction, attemptRecord: input.attemptRecord, refuseActs: input.loopSignal !== undefined, askedRepeats: input.askedRepeats });
   const handling: AutomationStudioLlmEvidenceDecisionHandlerContext = {
-    loops: automationStudioLlmLoopWatch({ record: input.attemptRecord, holds: (toolId, value, state) => repeatGuard.blocks(toolId, value, state) !== undefined, refuseActs: input.loopSignal !== undefined, askedRepeats: input.askedRepeats, timingOf: automationStudioLlmEvidenceTimingOfNodes(input.definitionOf) }), loopOverdue: (iteration) => automationStudioLlmEvidenceLoopOverdue(handling, iteration), contextOf: draftOf, input, limits, trace, accounting, draftSteps, amendmentMemory, noProgress, evidence, toolIds, toolsById, observeToolFailures, counters,
+    loops, repeatPolicy, loopOverdue: (iteration) => automationStudioLlmEvidenceLoopOverdue(handling, iteration), contextOf: draftOf, input, limits, trace, accounting, draftSteps, amendmentMemory, noProgress, evidence, toolIds, toolsById, observeToolFailures, counters,
     history, draftRevision: () => rows.draftRevision, lastAction: undefined, dryRunSeen: { ran: false }, reaskedRequests: new Set(), callStates: new Map(), repeats: repeatGuard,
     recordRow, draftRecord, accountEvidence, unusable, dryRun, authored, refusalRun: automationStudioLlmEvidenceRefusalRun(), decisionsLeft: () => lastRemaining?.decisionsLeft,
     // The framework's draft, composed again after the model's edits (`../flow-authoring/draft/amendment/edits/`).
@@ -446,11 +447,11 @@ async function evidenceLoop(untraced: AutomationStudioLlmEvidenceLoopInput): Pro
     const record = decision.bound ? automationStudioLlmEvidenceBoundRecord(callRecord(tool, decision.input, execution), decision.bound) : callRecord(tool, decision.input, execution);
     // A call ran, wait on its view lines and repeat accounting:
     const outcomeViewLines = automationStudioLlmLoopViewLineDigests(typeof value === "object" && value !== null && !Array.isArray(value) ? value.view : undefined);
-    const explicitLasting = automationStudioFlowDraftDeclaresLasting(decision.input.consequences);
+    const explicitLasting = automationStudioLlmCallDeclaresLasting({ decisionInput: decision.input, ranWith: record.ranWith, draft: execution.draft });
     // A refused look looked at nothing, so its identical retry is not answered from it (`repeat-policy.ts`); the repeat guard refuses it on an unchanged page instead
     // (`repeat-guard/outcomes.ts`). Both doors open: the signature and the tool's latest observation. A refused action is held until the next call (`./refused-action-retest.ts`).
     const lookRefused = automationStudioLlmEvidenceLookWasRefused({ evidence: value, effect: record.effect, effectApplied });
-    if (lookRefused) answeredRequests.delete(toolRequestSignature);
+    if (lookRefused || input.isRepeatableAction?.(decision.toolId, decision.input) === true || (record.effect === "mutate" && !effectApplied && (repeatPolicy.mode === "off" || repeatPolicy.exactRepeatLimit !== 1))) answeredRequests.delete(toolRequestSignature);
     retest.settled(toolRequestSignature, tool, { evidence: value, effectApplied });
     if (stateAfter !== undefined) handling.callStates.set(callId, stateAfter);
     // An action this build saw only look and propose nothing: what withdrawal withholds.

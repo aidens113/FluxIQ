@@ -56,6 +56,7 @@
 // act's refusal is touched: anything it lets through goes on to all of them.
 
 import type { JsonObject } from "../../../../core/index.ts";
+import { resolveAutomationStudioLlmRepeatPolicy, type AutomationStudioLlmRepeatPolicyInput, type AutomationStudioLlmResolvedRepeatPolicy } from "../policy.ts";
 import type { AutomationStudioLlmEvidenceTimingOf } from "../timing-free.ts";
 import { automationStudioLlmLoopAttemptRecord, type AutomationStudioLlmLoopAttemptRecord } from "./attempt-record.ts";
 import { automationStudioLlmLoopDetector } from "./detector.ts";
@@ -123,9 +124,15 @@ export function automationStudioLlmLoopWatch(options: {
   askedRepeats?: AutomationStudioLlmLoopAskedRepeats | undefined;
   /** The parameters a node declares as timing (`../timing-free.ts`, R6): no part of what a call asks. */
   timingOf?: AutomationStudioLlmEvidenceTimingOf | undefined;
+  /** Repeat-policy thresholds and mode (`"strict"` by default). */
+  policy?: AutomationStudioLlmRepeatPolicyInput | AutomationStudioLlmResolvedRepeatPolicy | undefined;
+  /** Identifies actions declared legitimately repeatable on an unchanged view. */
+  isRepeatable?: ((toolId: string, input: JsonObject) => boolean) | undefined;
 } = {}): AutomationStudioLlmLoopWatch {
+  const policy = resolveAutomationStudioLlmRepeatPolicy(options.policy);
+  const off = policy.mode === "off";
   const record = options.record ?? automationStudioLlmLoopAttemptRecord();
-  const detector = automationStudioLlmLoopDetector({ record, holds: options.holds, askedRepeats: options.askedRepeats, judgesWithNoPage: options.refuseActs, timingOf: options.timingOf });
+  const detector = automationStudioLlmLoopDetector({ record, holds: options.holds, askedRepeats: options.askedRepeats, judgesWithNoPage: options.refuseActs, timingOf: options.timingOf, policy, isRepeatable: options.isRepeatable });
   const caught = Object.fromEntries(AUTOMATION_STUDIO_LLM_LOOP_PATTERNS.map((pattern) => [pattern, 0])) as Record<AutomationStudioLlmLoopPattern, number>;
   const tally = { steered: 0, refused: 0, changeApproach: 0, askPerson: 0 };
   // `clear`: nothing standing. `steered`: told, and it has not yet been seen whether that worked. `refusing`: it did not.
@@ -193,6 +200,7 @@ export function automationStudioLlmLoopWatch(options: {
   return {
     record,
     check(toolId, input, context, state, targetWords) {
+      if (off) return undefined;
       // A lasting act already told about is refused whatever else has moved: progress elsewhere does not make doing it again new work.
       const act = options.refuseActs === true ? detector.actRepeats(toolId, input, context, targetWords ?? (() => undefined)) : undefined;
       if (act) return refusing(act);
@@ -200,16 +208,20 @@ export function automationStudioLlmLoopWatch(options: {
       return repeating && rung !== "clear" ? refusing(repeating) : undefined;
     },
     checkAmendment(key, draftBefore) {
+      if (off) return undefined;
       const repeating = detector.amendmentRepeats(key, draftBefore);
       return repeating && rung !== "clear" ? refusing(repeating) : undefined;
     },
     ran(call, guarded) {
       owed = undefined;
+      if (off) return undefined;
       came.push({ callId: call.callId, toolId: call.toolId, came: call.resultCode ?? (call.refused ? "refused" : call.effectApplied ? "applied" : "changed_nothing") });
       if (came.length > CAME_BACK_KEPT) came.shift();
+      const failedCall = call.refused || (call.effect === "mutate" && !call.effectApplied);
+      const skipRepeatable = !failedCall && (call.repeatable !== undefined ? call.repeatable : options.isRepeatable?.(call.toolId, call.input) === true);
       const { finding, progressed } = detector.ran(call, guarded);
       if (progressed && !finding) cleared();
-      else if (call.exempt !== true) {
+      else if (call.exempt !== true && !skipRepeatable) {
         sinceProgress.add(call.effect);
         // After a change of approach on looks alone, another look that brought nothing is no new way; any other kind of call is.
         if (looksOnly && call.effect !== "observe") looksOnly = false;
@@ -219,12 +231,14 @@ export function automationStudioLlmLoopWatch(options: {
       return finding ? found(finding) : undefined;
     },
     amended(amendment) {
+      if (off) return undefined;
       const { finding, progressed } = detector.amended(amendment);
       if (progressed && !finding) cleared();
       else looksOnly = false;
       return finding ? found(finding) : undefined;
     },
     guardRefused(toolId, input, context, state) {
+      if (off) return undefined;
       const finding = detector.unrun(toolId, input, context, state);
       if (!guardStanding) caught.exact_repeat += 1;
       guardStanding = true;
@@ -236,13 +250,14 @@ export function automationStudioLlmLoopWatch(options: {
       return owed;
     },
     answered(toolId, input, context, state) {
+      if (off) return undefined;
       const finding = detector.unrun(toolId, input, context, state, true);
       // A look asked again and answered from memory, after a change of approach on looks alone: the same way round; counted once where it is also a finding.
       if (looksOnly && !finding) strikes += 1;
       owed = finding ? found(finding) : undefined;
       return owed;
     },
-    steerOwed: () => owed,
+    steerOwed: () => (off ? undefined : owed),
     moved() {
       owed = undefined;
       detector.moved();
@@ -252,10 +267,11 @@ export function automationStudioLlmLoopWatch(options: {
       detector.completionTried();
     },
     due() {
-      if (strikes < AUTOMATION_STUDIO_LLM_LOOP_REFUSALS_BEFORE_CHANGE || !standing) return undefined;
+      if (off || policy.refusalsBeforeChange <= 0 || strikes < policy.refusalsBeforeChange || !standing) return undefined;
       return signal(standing);
     },
     caught(finding) {
+      if (off) return undefined;
       // The steer an unrun call found is on the ladder already: given once, never found twice.
       if (finding === owed) {
         owed = undefined;
@@ -265,7 +281,8 @@ export function automationStudioLlmLoopWatch(options: {
       return found(finding);
     },
     stalling() {
-      return signal(standing ?? { pattern: "exact_repeat", repeats: AUTOMATION_STUDIO_LLM_LOOP_REFUSALS_BEFORE_CHANGE, toolIds: [], unchanged: ["page"] });
+      const repeats = policy.refusalsBeforeChange > 0 ? policy.refusalsBeforeChange : AUTOMATION_STUDIO_LLM_LOOP_REFUSALS_BEFORE_CHANGE;
+      return signal(standing ?? { pattern: "exact_repeat", repeats, toolIds: [], unchanged: ["page"] });
     },
     signalAnswered() {
       strikes = 0;

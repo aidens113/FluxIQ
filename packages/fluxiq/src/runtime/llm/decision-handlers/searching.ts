@@ -19,7 +19,7 @@
 import type { JsonObject } from "../../../core/index.ts";
 import { automationStudioLlmDecisionContextSupersede } from "../decision-context/index.ts";
 import { MODEL_VIEW_ALLOWANCE_TOKENS, modelViewTokens } from "../../model-presentation/index.ts";
-import { AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_LOOKS_IN_A_ROW, AUTOMATION_STUDIO_LLM_EVIDENCE_SEARCH_NOTE_AT, type AutomationStudioLlmLoopFinding } from "../repeat-guard/index.ts";
+import { AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_LOOKS_IN_A_ROW, AUTOMATION_STUDIO_LLM_EVIDENCE_SEARCH_NOTE_AT, AUTOMATION_STUDIO_LLM_LOOP_NO_PROGRESS_WINDOW, type AutomationStudioLlmLoopFinding } from "../repeat-guard/index.ts";
 import { automationStudioLlmEvidenceLoopCaught } from "./loop-check.ts";
 import type { AutomationStudioLlmEvidenceDecisionHandlerContext } from "./types.ts";
 
@@ -71,17 +71,33 @@ function looksListed(looks: readonly { callId: string; toolId: string; input: Js
  * Ends nothing: the ladder's top rung is the loop's to act on after the call (`./loop-check.ts`, `./ladder-top.ts`).
  */
 export function automationStudioLlmEvidenceSearchingWithoutActing(context: AutomationStudioLlmEvidenceDecisionHandlerContext, iteration: number): undefined {
+  const policy = context.repeatPolicy;
+  if (policy?.mode === "off" || policy?.noProgressWindow === 0) return undefined;
+  const maxLooks = policy === undefined || policy.noProgressWindow === AUTOMATION_STUDIO_LLM_LOOP_NO_PROGRESS_WINDOW
+    ? AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_LOOKS_IN_A_ROW
+    : policy.noProgressWindow > AUTOMATION_STUDIO_LLM_LOOP_NO_PROGRESS_WINDOW
+      ? Math.round((AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_LOOKS_IN_A_ROW * policy.noProgressWindow) / AUTOMATION_STUDIO_LLM_LOOP_NO_PROGRESS_WINDOW)
+      : policy.noProgressWindow < AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_LOOKS_IN_A_ROW
+        ? policy.noProgressWindow
+        : AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_LOOKS_IN_A_ROW;
+  const noteAt = policy === undefined || policy.noProgressWindow === AUTOMATION_STUDIO_LLM_LOOP_NO_PROGRESS_WINDOW
+    ? AUTOMATION_STUDIO_LLM_EVIDENCE_SEARCH_NOTE_AT
+    : policy.noProgressWindow > AUTOMATION_STUDIO_LLM_LOOP_NO_PROGRESS_WINDOW
+      ? Math.round((AUTOMATION_STUDIO_LLM_EVIDENCE_SEARCH_NOTE_AT * policy.noProgressWindow) / AUTOMATION_STUDIO_LLM_LOOP_NO_PROGRESS_WINDOW)
+      : maxLooks > 1
+        ? (AUTOMATION_STUDIO_LLM_EVIDENCE_SEARCH_NOTE_AT < maxLooks ? AUTOMATION_STUDIO_LLM_EVIDENCE_SEARCH_NOTE_AT : maxLooks - 1)
+        : 0;
   const { evidence } = context;
   const looks = context.repeats.looks();
-  if (looks.length >= AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_LOOKS_IN_A_ROW) {
+  if (looks.length >= maxLooks) {
     automationStudioLlmEvidenceLoopCaught(context, iteration, looksFinding(looks));
     return undefined;
   }
-  if (looks.length !== AUTOMATION_STUDIO_LLM_EVIDENCE_SEARCH_NOTE_AT) return undefined;
+  if (noteAt <= 0 || looks.length !== noteAt) return undefined;
   const note: JsonObject = {
     code: AUTOMATION_STUDIO_LLM_EVIDENCE_SEARCHING_CODE,
     looksInARow: looks.length,
-    maxLooksInARow: AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_LOOKS_IN_A_ROW,
+    maxLooksInARow: maxLooks,
     looks: looksListed(looks),
     instruction: `${INSTRUCTION}${context.toolIds.has(RUN_NODE_TOOL_ID) ? HOW_TO_ACT : ""}`
   };

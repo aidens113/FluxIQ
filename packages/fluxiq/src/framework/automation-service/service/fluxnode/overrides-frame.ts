@@ -117,6 +117,7 @@ export function fluxNodeResolvedSettingsView(
 
   const deadlines: FluxNodeResolvedOverrides["deadlines"] = {};
   if (num("deadlines.llmCallMs") !== undefined) deadlines.llmCallMs = num("deadlines.llmCallMs");
+  if (num("deadlines.actionTimeoutMs") !== undefined) deadlines.actionTimeoutMs = num("deadlines.actionTimeoutMs");
   if (num("deadlines.judgeMs") !== undefined) deadlines.judgeMs = num("deadlines.judgeMs");
   if (num("deadlines.personWaitMs") !== undefined) deadlines.personWaitMs = num("deadlines.personWaitMs");
   const silenceBase = num("deadlines.modelSilence.baseMs");
@@ -145,6 +146,17 @@ export function fluxNodeResolvedSettingsView(
   if (num("predictionPolicy.ttlMs") !== undefined) predictionPolicy.ttlMs = num("predictionPolicy.ttlMs");
   if (bool("predictionPolicy.allowInExplore") !== undefined) predictionPolicy.allowInExplore = bool("predictionPolicy.allowInExplore");
 
+  const repeatPolicy: FluxNodeResolvedOverrides["repeatPolicy"] = {};
+  if (str("repeatPolicy.mode") !== undefined) repeatPolicy.mode = str("repeatPolicy.mode") as NonNullable<FluxNodeResolvedOverrides["repeatPolicy"]["mode"]>;
+  if (num("repeatPolicy.exactRepeatLimit") !== undefined) repeatPolicy.exactRepeatLimit = num("repeatPolicy.exactRepeatLimit");
+  if (num("repeatPolicy.nearRepeatAt") !== undefined) repeatPolicy.nearRepeatAt = num("repeatPolicy.nearRepeatAt");
+  if (num("repeatPolicy.sameSuccessAt") !== undefined) repeatPolicy.sameSuccessAt = num("repeatPolicy.sameSuccessAt");
+  if (num("repeatPolicy.sameActAt") !== undefined) repeatPolicy.sameActAt = num("repeatPolicy.sameActAt");
+  if (num("repeatPolicy.singleCycleAt") !== undefined) repeatPolicy.singleCycleAt = num("repeatPolicy.singleCycleAt");
+  if (num("repeatPolicy.noProgressWindow") !== undefined) repeatPolicy.noProgressWindow = num("repeatPolicy.noProgressWindow");
+  if (num("repeatPolicy.refusalsBeforeChange") !== undefined) repeatPolicy.refusalsBeforeChange = num("repeatPolicy.refusalsBeforeChange");
+  if (bool("repeatPolicy.allowSameViewActionRepeat") !== undefined) repeatPolicy.allowSameViewActionRepeat = bool("repeatPolicy.allowSameViewActionRepeat");
+
   const overrides: FluxNodeResolvedOverrides = {
     prompts: nonDefault("prompts") ? structuredClone(resolved["prompts"]!.value as FluxNodeResolvedOverrides["prompts"]) : {},
     judgeCriteria: nonDefault("judgeCriteria") && Array.isArray(resolved["judgeCriteria"]!.value) ? [...(resolved["judgeCriteria"]!.value as string[])] : [],
@@ -153,7 +165,8 @@ export function fluxNodeResolvedSettingsView(
     deadlines,
     retryWaits,
     pace,
-    predictionPolicy
+    predictionPolicy,
+    repeatPolicy
   };
   const hasOverrides = rawInputs?.specOverrides !== undefined || rawInputs?.runOverrides !== undefined || OVERRIDE_KEYS.some((key) => resolved[key]?.setBy !== "default");
   return { options, rawRetries, overrides, hasOverrides };

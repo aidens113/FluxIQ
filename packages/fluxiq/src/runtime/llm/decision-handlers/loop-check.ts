@@ -2,11 +2,11 @@
 import { automationStudioLlmEvidenceLoopDecisionOptions } from "./decision-options.ts";
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import { emitAutomationStudioActivity } from "../../activity/index.ts";
-import { automationStudioFlowDraftDeclaresLasting, automationStudioFlowDraftStepWordsOf } from "../../flow-authoring/draft/index.ts";
+import { automationStudioFlowDraftStepWordsOf } from "../../flow-authoring/draft/index.ts";
 import { automationStudioLlmDecisionContextSupersede } from "../decision-context/supersede.ts";
 import { AUTOMATION_STUDIO_LLM_LOOP_DECISION_TOOL_ID, automationStudioLlmLoopDecisionAsk } from "../loop-decision/index.ts";
 import type { AutomationStudioLlmEvidenceLoopDecision, AutomationStudioLlmEvidenceLoopResult, AutomationStudioLlmEvidenceToolExecutionResult } from "../evidence-loop/index.ts";
-import { automationStudioLlmEvidenceCallWritten, automationStudioLlmEvidenceRetriesLater, type AutomationStudioLlmEvidenceRepeatedOutcome } from "../repeat-guard/index.ts";
+import { automationStudioLlmCallDeclaresLasting, automationStudioLlmEvidenceCallWritten, automationStudioLlmEvidenceRetriesLater, type AutomationStudioLlmEvidenceRepeatedOutcome } from "../repeat-guard/index.ts";
 import {
   AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_CHECK_TOOL_ID, AUTOMATION_STUDIO_LLM_EVIDENCE_LOOP_STEERED_CODE,
   automationStudioLlmLoopChatWords, automationStudioLlmLoopDigest, automationStudioLlmLoopMeaningfulInput, automationStudioLlmLoopRowBound, automationStudioLlmLoopRowDigests, automationStudioLlmLoopSteerNote, automationStudioLlmLoopStepFolder, automationStudioLlmLoopViewLineDigests,
@@ -25,12 +25,14 @@ function outcomeOf(finding: AutomationStudioLlmLoopFinding): AutomationStudioLlm
 
 /** Whether the ladder refuses this call before it runs. */
 export function automationStudioLlmEvidenceLoopCheck(context: AutomationStudioLlmEvidenceDecisionHandlerContext, decision: ToolCall): AutomationStudioLlmEvidenceRepeatedOutcome | undefined {
+  if (context.repeatPolicy?.mode === "off") return undefined;
   const finding = context.loops.check(decision.toolId, decision.input, context.contextOf(decision.toolId), context.repeats.state(), () => automationStudioFlowDraftStepWordsOf(context.input.describeCall, { toolId: decision.toolId, value: decision.input })?.target);
   return finding ? outcomeOf(finding) : undefined;
 }
 
 /** Whether the ladder refuses this edit before any of it runs. */
 export function automationStudioLlmEvidenceLoopCheckAmendment(context: AutomationStudioLlmEvidenceDecisionHandlerContext, key: string, draftBefore: string): AutomationStudioLlmEvidenceRepeatedOutcome | undefined {
+  if (context.repeatPolicy?.mode === "off") return undefined;
   const finding = context.loops.checkAmendment(key, draftBefore);
   return finding ? outcomeOf(finding) : undefined;
 }
@@ -67,7 +69,7 @@ export type AutomationStudioLlmEvidenceLoopRanFacts = {
   /** What the model was shown of the call: its evidence. */
   answer: JsonValue;
   /** The call's whole result: its row digests read the private captured rows it holds (`../kept-rows/kept-rows.ts`). */
-  execution: Pick<AutomationStudioLlmEvidenceToolExecutionResult, "evidence" | "outputs" | "effectApplied" | "resultCode" | "failure" | "personNeeded" | "ownRetestBound">;
+  execution: Pick<AutomationStudioLlmEvidenceToolExecutionResult, "evidence" | "outputs" | "effectApplied" | "resultCode" | "failure" | "personNeeded" | "ownRetestBound"> & { draft?: AutomationStudioLlmEvidenceToolExecutionResult["draft"] | undefined };
   /** The result as the caller returned it: its route state, which the result's parser lists and never reads, is taken from here. */
   returned: unknown;
   effect: "observe" | "mutate";
@@ -84,11 +86,13 @@ export type AutomationStudioLlmEvidenceLoopRanFacts = {
 
 /** A call ran: what it showed, the steer that follows from it, and how the round stops if refusing has already not worked. */
 export function automationStudioLlmEvidenceLoopRan(context: AutomationStudioLlmEvidenceDecisionHandlerContext, iteration: number, facts: AutomationStudioLlmEvidenceLoopRanFacts): Extract<AutomationStudioLlmEvidenceRefusedRepeatNext, { kind: "stalled" | "end" }> | undefined {
+  if (context.repeatPolicy?.mode === "off") return undefined;
   const { decision, answer, execution, returned, effect, refused, stateBefore, stateAfter, notCounted, ranWith, targetWords } = facts;
   const { readRowsKey } = context.input;
   const rows = automationStudioLlmLoopRowDigests(execution, readRowsKey);
   if (rows && execution.effectApplied) context.repeats.clearTool?.("core.set_result_processing");
-  const explicitLasting = automationStudioFlowDraftDeclaresLasting(decision.input.consequences);
+  const explicitLasting = automationStudioLlmCallDeclaresLasting({ decisionInput: decision.input, ranWith, draft: execution.draft });
+  const repeatable = context.input.isRepeatableAction?.(decision.toolId, decision.input) === true;
   const view = execution.evidence && typeof execution.evidence === "object" && !Array.isArray(execution.evidence) ? execution.evidence.view : undefined;
   const viewLines = automationStudioLlmLoopViewLineDigests(view);
   const call: AutomationStudioLlmLoopCall = {
@@ -98,6 +102,7 @@ export function automationStudioLlmEvidenceLoopRan(context: AutomationStudioLlmE
     // Stated lasting: what the call declared it would lastingly do, or an act of the instruction it says it does.
     ...(explicitLasting || decision.act !== undefined ? { lasting: true } : {}),
     ...(explicitLasting ? { explicitLasting: true } : {}),
+    ...(repeatable ? { repeatable: true } : {}),
     ...(decision.act !== undefined ? { act: decision.act } : {}), ...(decision.input.undoes !== undefined ? { undo: true } : {}), ...(automationStudioLlmLoopRowBound(decision.input) ? { rowBound: true } : {}),
     // A replay of the Flow's own steps, from whichever step: whether it changed the result or reached the end (t973).
     ...automationStudioLlmEvidenceReplayFacts(decision.toolId, decision.input, answer, refused),
@@ -115,12 +120,14 @@ export function automationStudioLlmEvidenceLoopRan(context: AutomationStudioLlmE
 
 /** A repeat the loop found from what it already counts, outside the detector (a run of looks, `./searching.ts`, t1008): steered as the detector's own are, or counted on the ladder where a steer already stands. */
 export function automationStudioLlmEvidenceLoopCaught(context: AutomationStudioLlmEvidenceDecisionHandlerContext, iteration: number, finding: AutomationStudioLlmLoopFinding): void {
+  if (context.repeatPolicy?.mode === "off") return;
   const steered = context.loops.caught(finding);
   if (steered) steer(context, iteration, steered);
 }
 
 /** An edit settled: the steer that follows from it, if any. */
 export function automationStudioLlmEvidenceLoopAmended(context: AutomationStudioLlmEvidenceDecisionHandlerContext, iteration: number, amendment: AutomationStudioLlmLoopAmendment): void {
+  if (context.repeatPolicy?.mode === "off") return;
   const finding = context.loops.amended(amendment);
   if (finding) steer(context, iteration, finding);
 }

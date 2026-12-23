@@ -109,6 +109,8 @@ export type AutomationStudioLlmEvidenceRuntimeBinding = {
    * domain knows which of its calls do. Absent, none does.
    */
   admitsActsAtSend?(call: { toolId: string; value: JsonObject }): boolean;
+  /** Whether a call names an action declared legitimately repeatable on an unchanged view. */
+  isRepeatableAction?(call: { toolId: string; value: JsonObject }): boolean;
   /**
    * What a call names, in words a person reads: the control its handle names
    * on the page the domain last showed, and the words it types or looks for --

@@ -130,6 +130,11 @@ export function environmentEvidenceRuntime(context: EnvironmentCallContext, syst
       return environmentUnsavedDiagnostic(answer, await views.unsaved({ projectId: input.projectId, flowId: input.flowId }));
     }),
     admitsActsAtSend: ({ toolId, value }) => toolId === AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID && typeof value.node === "string" && names.actionOf(value.node) !== undefined,
+    isRepeatableAction: ({ toolId, value }) => {
+      if (toolId !== AUTOMATION_STUDIO_LLM_RUN_NODE_TOOL_ID || typeof value.node !== "string") return false;
+      const actionName = names.actionOf(value.node);
+      return actionName !== undefined && environment.actions[actionName]?.repeatable === true;
+    },
     actTargets: (scope) => environmentActTargets(context, (ask) => askedOnViews(scope, (shown) => (shown ? ask() : undefined)), scope),
     resolvePlanNodeParameters: (input) => onViews(input, () => resolveEnvironmentPlanParameters(context, input)),
     preparePrediction: (hint) => {

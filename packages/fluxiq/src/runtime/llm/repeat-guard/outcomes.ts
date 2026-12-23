@@ -279,6 +279,8 @@ import type { AutomationStudioFailureRecord } from "@fluxiq/contracts/automation
 import type { JsonObject, JsonValue } from "../../../core/index.ts";
 import { automationStudioLlmEvidenceCanonicalJson } from "../evidence-loop-decision.ts";
 import { automationStudioLlmEvidenceDatasetIdFree } from "./dataset-id-free.ts";
+import { automationStudioLlmEvidenceRepeatPermissionRefused } from "./permission-refused.ts";
+import { resolveAutomationStudioLlmRepeatPolicy, type AutomationStudioLlmRepeatPolicyInput, type AutomationStudioLlmResolvedRepeatPolicy } from "./policy.ts";
 import { automationStudioLlmEvidenceResendAdmission } from "./resend-admission.ts";
 import { automationStudioLlmEvidenceRetriesLater, automationStudioLlmFailureIsViewNotSettled } from "./retry-later.ts";
 import { automationStudioLlmEvidenceSearchStreak, type AutomationStudioLlmEvidenceSearchStreak } from "./searching.ts";
@@ -393,6 +395,8 @@ export type AutomationStudioLlmEvidenceCallOutcome = {
   viewLines?: readonly string[] | undefined;
   /** True only when the call explicitly declared lasting consequences in its input/declaration. */
   explicitLasting?: boolean | undefined;
+  /** True when the action is declared legitimately repeatable on an unchanged view. */
+  repeatable?: boolean | undefined;
 };
 
 /** The loop's record of what its calls did. */
@@ -444,8 +448,14 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
   draftOf?: ((toolId: string) => string | undefined) | undefined;
   /** The parameters a node declares as timing (header, R6): left out of a node call's key. */
   timingOf?: AutomationStudioLlmEvidenceTimingOf | undefined;
+  /** Repeat-policy thresholds and mode (`"strict"` by default). */
+  policy?: AutomationStudioLlmRepeatPolicyInput | AutomationStudioLlmResolvedRepeatPolicy | undefined;
+  /** Identifies actions declared legitimately repeatable on an unchanged view. */
+  isRepeatable?: ((toolId: string, input: JsonObject) => boolean) | undefined;
 } = {}): AutomationStudioLlmEvidenceRepeatGuard {
+  const policy = resolveAutomationStudioLlmRepeatPolicy(options.policy);
   const outcomes = new Map<string, AutomationStudioLlmEvidenceRepeatedOutcome>();
+  const counts = new Map<string, number>();
   // Where each call that changed something left the page, and what each look answered, by its key.
   const endedOn = new Map<string, string>();
   const answered = new Map<string, string>();
@@ -460,6 +470,7 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
       if (on !== restoredState) continue;
       failedWithViewChange.delete(at);
       outcomes.delete(at);
+      counts.delete(at);
     }
   };
   // Lifts every failure a call that ran meets; answers whether it lifted one whose meeting changed the build's state.
@@ -469,7 +480,10 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
       const meeting = named.filter((precondition) => precondition.met(call));
       if (!meeting.length) continue;
       awaiting.delete(at);
-      if (outcomes.get(at)?.outcome === "failed") outcomes.delete(at);
+      if (outcomes.get(at)?.outcome === "failed") {
+        outcomes.delete(at);
+        counts.delete(at);
+      }
       if (meeting.some((precondition) => precondition.changesState)) changedState = true;
     }
     return changedState;
@@ -478,9 +492,14 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
     for (const [at, on] of unshown) {
       if (on !== state) continue;
       unshown.delete(at);
-      if (outcomes.get(at)?.handleUnshown) outcomes.delete(at);
+      if (outcomes.get(at)?.handleUnshown) {
+        outcomes.delete(at);
+        counts.delete(at);
+      }
     }
   };
+  const isRepeatable = (call: AutomationStudioLlmEvidenceCallOutcome): boolean =>
+    call.repeatable !== undefined ? call.repeatable : options.isRepeatable?.(call.toolId, call.input) === true;
   const searching = automationStudioLlmEvidenceSearchStreak();
   // Keys whose refusal invited its resend, each admitted once (header, t650).
   const resends = automationStudioLlmEvidenceResendAdmission();
@@ -528,12 +547,13 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
         for (const line of incomingLines) seenViewLines.add(line);
         lastViewLineCount = incomingLines.length;
       }
+      const repeatable = isRepeatable(call);
       const look = call.effect === "observe" && !call.proposes;
       // A look seen to leave the page as it found it is one more look in a row; anything else -- a look whose page was not seen
       // included, since nothing says it did not move -- ends the run (`./searching.ts`). A refused look looked at nothing and
       // leaves the run as it was: it is a failed call, refused unrun if sent again here (header, `run-mv5uu9g1-9d80deea`).
       const counted = !(look && call.refused);
-      if (counted && look && !viewAdvance && state !== undefined && call.stateAfter === state) searching.looked({ callId: call.callId, toolId: call.toolId, input: call.input });
+      if (counted && look && !repeatable && !viewAdvance && state !== undefined && call.stateAfter === state) searching.looked({ callId: call.callId, toolId: call.toolId, input: call.input });
       else if (counted) searching.acted();
       // A check ran nothing: no outcome of its input to record (run `run-mux74k5q-1c3c2127`, C3).
       // Nor did a rerun whose place could not be reached: its input never reached the target (run `run-mwc60eal-4c9fdf6f`).
@@ -549,15 +569,30 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
       if (state === undefined) return;
       // A written step was added, never performed: nothing failed or changed nothing under its key (header, t707 D1).
       if (automationStudioLlmEvidenceCallWritten(call)) {
-        outcomes.delete(key(call.toolId, call.input, state));
+        const at = key(call.toolId, call.input, state);
+        outcomes.delete(at);
+        counts.delete(at);
         return;
       }
       if (look && !call.refused) {
         const at = key(call.toolId, call.input, state);
         const answer = call.answer === undefined ? undefined : createHash("sha256").update(call.answer).digest("hex");
-        if (answer !== undefined && answered.get(at) === answer) outcomes.set(at, { callId: call.callId, outcome: "same_answer", ...(call.resultCode ? { resultCode: call.resultCode } : {}) });
-        else if (answer !== undefined) {
+        if (repeatable) {
+          outcomes.delete(at);
+          counts.delete(at);
+          if (answer !== undefined && answered.get(at) !== answer) {
+            answered.set(at, answer);
+            showed(state);
+          }
+          return;
+        }
+        if (answer !== undefined && answered.get(at) === answer) {
+          counts.set(at, (counts.get(at) ?? 0) + 1);
+          outcomes.set(at, { callId: call.callId, outcome: "same_answer", ...(call.resultCode ? { resultCode: call.resultCode } : {}) });
+        } else if (answer !== undefined) {
           answered.set(at, answer);
+          counts.delete(at);
+          outcomes.delete(at);
           showed(state);
         }
         return;
@@ -573,6 +608,7 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
       // A refusal that invites its resend, the first under this key: no failure, so the identical call runs once more (header, t650).
       if (call.refused && resends.admits(at, call.answer)) {
         outcomes.delete(at);
+        counts.delete(at);
         failedWithViewChange.delete(at);
         unshown.delete(at);
         awaiting.delete(at);
@@ -584,8 +620,10 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
       }
       const sameResult = !viewAdvance && !failed && !changedNothing && call.stateAfter !== undefined && endedOn.get(at) === call.stateAfter;
       if (!failed && !changedNothing && call.stateAfter !== undefined) endedOn.set(at, call.stateAfter);
-      if ((!failed && !changedNothing && !sameResult) || retryLater || (call.ownRetestBound === true && call.effectApplied)) {
+      const allowSameViewRepeat = !failed && !runsDraft && (repeatable || (policy.allowSameViewActionRepeat && call.effect === "mutate" && call.explicitLasting !== true));
+      if ((!failed && !changedNothing && !sameResult) || allowSameViewRepeat || retryLater || (call.ownRetestBound === true && call.effectApplied)) {
         outcomes.delete(at);
+        counts.delete(at);
         failedWithViewChange.delete(at);
         return;
       }
@@ -598,6 +636,7 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
       if (preconditions.length) awaiting.set(at, preconditions);
       else awaiting.delete(at);
       const timedOut = failed && timedOutCall(call);
+      counts.set(at, (counts.get(at) ?? 0) + 1);
       outcomes.set(at, {
         callId: call.callId,
         outcome: failed ? "failed" : !changedNothing ? "same_result" : runsDraft ? "same_draft" : "changed_nothing",
@@ -609,9 +648,15 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
     },
     blocks(toolId, input, at) {
       const state = at ?? latest;
-      const earlier = state === undefined ? undefined : outcomes.get(key(toolId, input, state));
+      if (state === undefined) return undefined;
+      const atKey = key(toolId, input, state);
+      const earlier = outcomes.get(atKey);
       // A call that timed out runs again with another wait (header, R6).
       if (earlier === undefined) return undefined;
+      if (!automationStudioLlmEvidenceRepeatPermissionRefused(earlier)) {
+        if (policy.mode === "off" || policy.exactRepeatLimit <= 0) return undefined;
+        if ((counts.get(atKey) ?? 0) < policy.exactRepeatLimit) return undefined;
+      }
       const timing = timingOf(toolId, input);
       if (earlier.timedOutWith !== undefined && earlier.timedOutWith !== timing) return undefined;
       return timing === "" ? earlier : { ...earlier, timingLeftOut: true };
@@ -621,8 +666,10 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
       // As for a call: progress, or validated temporary failure of an unacted call, is not a repeat to refuse.
       if (outcome.changed || automationStudioLlmEvidenceRetriesLater(outcome)) {
         outcomes.delete(at);
+        counts.delete(at);
         return;
       }
+      counts.set(at, (counts.get(at) ?? 0) + 1);
       outcomes.set(at, {
         callId: outcome.callId,
         outcome: "same_amendment",
@@ -632,7 +679,11 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
       });
     },
     amendmentBlocks(signature, draft) {
-      return outcomes.get(amendmentKey(signature, draft));
+      if (policy.mode === "off" || policy.exactRepeatLimit <= 0) return undefined;
+      const at = amendmentKey(signature, draft);
+      const earlier = outcomes.get(at);
+      if (earlier === undefined || (counts.get(at) ?? 0) < policy.exactRepeatLimit) return undefined;
+      return earlier;
     },
     refusedAgain(iteration) {
       // In a row means one decision after another: anything else decided between breaks the run.
@@ -648,6 +699,7 @@ export function automationStudioLlmEvidenceRepeatGuard(options: {
     clearTool(toolId) {
       const prefix = `${toolId}\u0000`;
       for (const entryKey of outcomes.keys()) if (entryKey.startsWith(prefix)) outcomes.delete(entryKey);
+      for (const entryKey of counts.keys()) if (entryKey.startsWith(prefix)) counts.delete(entryKey);
       for (const entryKey of failedWithViewChange.keys()) if (entryKey.startsWith(prefix)) failedWithViewChange.delete(entryKey);
       for (const entryKey of endedOn.keys()) if (entryKey.startsWith(prefix)) endedOn.delete(entryKey);
       for (const entryKey of awaiting.keys()) if (entryKey.startsWith(prefix)) awaiting.delete(entryKey);

@@ -168,6 +168,8 @@ export async function automationStudioAnswerFirstRound(run: AutomationStudioAnsw
       return await baseDecide(request);
     },
     ...(run.prediction ? { prediction: predictionHookForRound(run, binding) } : {}),
+    ...(input.caller?.repeatPolicy ? { repeatPolicy: input.caller.repeatPolicy } : {}),
+    ...(binding.isRepeatableAction ? { isRepeatableAction: (toolId: string, value: JsonObject) => binding.isRepeatableAction!({ toolId, value }) } : {}),
     executeTool: client.executeTool(automationStudioAnswerFirstOfflineExecutor(run, automationStudioAnswerFirstResultProcessingExecutor(run, input.routing.recording(person.executeTool))))
   };
   const signalled = automationStudioAnswerFirstLoopSignal({

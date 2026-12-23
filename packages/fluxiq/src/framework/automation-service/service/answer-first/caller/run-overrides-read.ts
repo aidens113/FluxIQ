@@ -8,7 +8,7 @@ import type { AutomationStudioRunOverrides } from "../../../../../runtime/run-ov
 
 const TOP: ReadonlySet<string> = new Set(["nodeAttempts", "retryWaits", "deadlines", "prompts", "tools", "judgeCriteria", "models", "pace", "digest"]);
 const RETRY_WAITS: ReadonlySet<string> = new Set(["backoffMs", "perNodeMs", "perRunMs"]);
-const DEADLINES: ReadonlySet<string> = new Set(["llmCallMs", "judgeMs", "personWaitMs", "modelSilence"]);
+const DEADLINES: ReadonlySet<string> = new Set(["llmCallMs", "actionTimeoutMs", "judgeMs", "personWaitMs", "modelSilence"]);
 const SILENCE: ReadonlySet<string> = new Set(["baseMs", "capMs"]);
 const MODELS: ReadonlySet<string> = new Set(["explore", "judge", "repair"]);
 const PACE: ReadonlySet<string> = new Set(["minStepGapMs"]);

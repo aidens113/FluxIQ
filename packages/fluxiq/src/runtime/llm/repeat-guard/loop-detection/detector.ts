@@ -83,8 +83,9 @@
 
 import type { JsonObject } from "../../../../core/index.ts";
 import type { AutomationStudioLlmLoopAttemptRecord } from "./attempt-record.ts";
-import { AUTOMATION_STUDIO_LLM_LOOP_MAX_CYCLE_PERIOD, AUTOMATION_STUDIO_LLM_LOOP_NEAR_REPEAT_AT, AUTOMATION_STUDIO_LLM_LOOP_NO_PROGRESS_WINDOW, AUTOMATION_STUDIO_LLM_LOOP_SAME_ACT_AT, AUTOMATION_STUDIO_LLM_LOOP_SAME_REPLAY_AT, AUTOMATION_STUDIO_LLM_LOOP_SAME_SUCCESS_AT, AUTOMATION_STUDIO_LLM_LOOP_SINGLE_CYCLE_AT } from "./limits.ts";
+import { AUTOMATION_STUDIO_LLM_LOOP_MAX_CYCLE_PERIOD, AUTOMATION_STUDIO_LLM_LOOP_NO_PROGRESS_WINDOW } from "./limits.ts";
 import { automationStudioLlmEvidenceDatasetIdFree } from "../dataset-id-free.ts";
+import { resolveAutomationStudioLlmRepeatPolicy, type AutomationStudioLlmRepeatPolicyInput, type AutomationStudioLlmResolvedRepeatPolicy } from "../policy.ts";
 import { automationStudioLlmEvidenceTimingFree, type AutomationStudioLlmEvidenceTimingOf } from "../timing-free.ts";
 import { automationStudioLlmLoopCallKey, automationStudioLlmLoopDigest, automationStudioLlmLoopRanKey } from "./meaningful-input.ts";
 import type { AutomationStudioLlmLoopAmendment, AutomationStudioLlmLoopAskedRepeats, AutomationStudioLlmLoopCall, AutomationStudioLlmLoopFinding, AutomationStudioLlmLoopUnchanged } from "./types.ts";
@@ -136,8 +137,18 @@ export function automationStudioLlmLoopDetector(options: {
   judgesWithNoPage?: boolean | undefined;
   /** The parameters a node declares as timing: no part of what a call asks (header). */
   timingOf?: AutomationStudioLlmEvidenceTimingOf | undefined;
+  /** Repeat-policy thresholds and mode (`"strict"` by default). */
+  policy?: AutomationStudioLlmRepeatPolicyInput | AutomationStudioLlmResolvedRepeatPolicy | undefined;
+  /** Identifies actions declared legitimately repeatable on an unchanged view. */
+  isRepeatable?: ((toolId: string, input: JsonObject) => boolean) | undefined;
 }): AutomationStudioLlmLoopDetector {
   const { record, holds, askedRepeats, judgesWithNoPage } = options;
+  const policy = resolveAutomationStudioLlmRepeatPolicy(options.policy);
+  const off = policy.mode === "off";
+  const successWindow = policy.noProgressWindow > 0 ? policy.noProgressWindow : AUTOMATION_STUDIO_LLM_LOOP_NO_PROGRESS_WINDOW;
+  const tokenHistory = Math.max(AUTOMATION_STUDIO_LLM_LOOP_MAX_CYCLE_PERIOD * 3, policy.singleCycleAt + 1);
+  const isCallRepeatable = (toolId: string, input: JsonObject, explicit?: boolean): boolean =>
+    explicit !== undefined ? explicit : options.isRepeatable?.(toolId, input) === true;
   // What a call asks, as written or as it ran: free text, declared timing, and cosmetic recordOutput.datasetId out.
   const callKey = (toolId: string, input: JsonObject, context: string | undefined): string => automationStudioLlmLoopCallKey(toolId, automationStudioLlmEvidenceTimingFree(toolId, automationStudioLlmEvidenceDatasetIdFree(toolId, input), options.timingOf).asks, context);
   const ranKey = (toolId: string, ranAs: JsonObject, node: JsonObject[string] | undefined, context: string | undefined): string => automationStudioLlmLoopRanKey(toolId, automationStudioLlmEvidenceTimingFree(toolId, automationStudioLlmEvidenceDatasetIdFree(toolId, ranAs), options.timingOf, ranAs.node ?? node).asks, context);
@@ -203,10 +214,11 @@ export function automationStudioLlmLoopDetector(options: {
 
   /** The longest-standing block at the tail of the calls, whose last pass brought nothing. */
   const cycle = (): { finding: AutomationStudioLlmLoopFinding; keys: ReadonlySet<string> } | undefined => {
+    if (policy.singleCycleAt <= 0) return undefined;
     // One call again and again from page to page: a toggle. On one page that is a near repeat.
     let single = 0;
     for (let index = tokens.length - 1; index >= 0 && tokens[index]!.key === tokens[tokens.length - 1]?.key && !tokens[index]!.progressed; index -= 1) single += 1;
-    if (single >= AUTOMATION_STUDIO_LLM_LOOP_SINGLE_CYCLE_AT && new Set(tokens.slice(-single).map((token) => token.state)).size > 1) {
+    if (single >= policy.singleCycleAt && new Set(tokens.slice(-single).map((token) => token.state)).size > 1) {
       const last = tokens[tokens.length - 1]!;
       return { finding: { pattern: "cycle", repeats: single, toolIds: [last.toolId], unchanged: NOTHING_NEW, callId: last.callId }, keys: new Set([last.key]) };
     }
@@ -228,9 +240,10 @@ export function automationStudioLlmLoopDetector(options: {
 
   return {
     actRepeats(toolId, input, context, targetWords) {
+      if (off || policy.sameActAt <= 0) return undefined;
       const written = actsWritten.get(callKey(toolId, input, context));
       const act = written ? acts.get(written.act) : undefined;
-      if (!written || !act || act.times < Math.max(AUTOMATION_STUDIO_LLM_LOOP_SAME_ACT_AT, act.asked ?? 0) || act.rowsAt !== rowsSeen.size || act.viewAt !== viewProgressCount) return undefined;
+      if (!written || !act || act.times < Math.max(policy.sameActAt, act.asked ?? 0) || act.rowsAt !== rowsSeen.size || act.viewAt !== viewProgressCount) return undefined;
       // This is another place, or the domain now names something else under this handle: another target.
       if (place !== written.place) return undefined;
       const named = written.targetWords === undefined ? undefined : targetWords();
@@ -238,21 +251,25 @@ export function automationStudioLlmLoopDetector(options: {
       return { pattern: "same_act", repeats: act.times, toolIds: [act.toolId], unchanged: ["rows"], callId: act.callId };
     },
     repeating(toolId, input, context, state) {
+      if (off) return undefined;
       const page = state ?? last;
       const written = callKey(toolId, input, context);
       const key = ranAsHere.get(at(written, page)) ?? written;
       const succeeded = successes.get(key);
-      if (succeeded && succeeded.runs >= AUTOMATION_STUDIO_LLM_LOOP_SAME_SUCCESS_AT && succeeded.rowsAt === rowsSeen.size && succeeded.viewAt === viewProgressCount && succeeded.draftsAt === draftsStoodAt.size && tick - succeeded.tick < AUTOMATION_STUDIO_LLM_LOOP_NO_PROGRESS_WINDOW) return successFinding(succeeded);
+      if (policy.sameSuccessAt > 0 && succeeded && succeeded.runs >= policy.sameSuccessAt && succeeded.rowsAt === rowsSeen.size && succeeded.viewAt === viewProgressCount && succeeded.draftsAt === draftsStoodAt.size && tick - succeeded.tick < successWindow) return successFinding(succeeded);
       // Another replay, from whichever step, while replays have stood still: the finding it would continue.
-      if (replays && replays.runs >= AUTOMATION_STUDIO_LLM_LOOP_SAME_REPLAY_AT && toolId === replays.toolId) return replayFinding(replays);
+      if (policy.sameSuccessAt > 0 && replays && replays.runs >= policy.sameSuccessAt && toolId === replays.toolId) return replayFinding(replays);
       if (lifted(key, page, toolId)) return undefined;
       const entry = near.get(at(key, page));
-      if (entry && entry.runs >= AUTOMATION_STUDIO_LLM_LOOP_NEAR_REPEAT_AT) return nearFinding(entry);
-      if (cycleKeys?.keys.has(key)) return cycleKeys.finding;
-      if (window.count >= AUTOMATION_STUDIO_LLM_LOOP_NO_PROGRESS_WINDOW && window.at.has(at(key, page))) return windowFinding();
+      if (policy.nearRepeatAt > 0 && entry && entry.runs >= policy.nearRepeatAt) return nearFinding(entry);
+      if (policy.singleCycleAt > 0 && cycleKeys?.keys.has(key)) return cycleKeys.finding;
+      if (policy.noProgressWindow > 0 && window.count >= policy.noProgressWindow && window.at.has(at(key, page))) return windowFinding();
       return undefined;
     },
     ran(call, guarded) {
+      if (off) return { progressed: false };
+      const failedCall = call.refused || (call.effect === "mutate" && !call.effectApplied);
+      const skipRepeatable = !failedCall && isCallRepeatable(call.toolId, call.input, call.repeatable);
       const state = call.stateBefore ?? last;
       const written = callKey(call.toolId, call.input, call.context);
       const key = call.ranAs ? ranKey(call.toolId, call.ranAs, call.input.node, call.context) : written;
@@ -297,7 +314,7 @@ export function automationStudioLlmLoopDetector(options: {
       if (call.undo === true && call.effectApplied) {
         acts.clear();
         actsWritten.clear();
-      } else if (call.lasting === true && call.effectApplied && !call.refused && call.exempt !== true && call.rowBound !== true) {
+      } else if (call.lasting === true && call.effectApplied && !call.refused && call.exempt !== true && call.rowBound !== true && !skipRepeatable && policy.sameActAt > 0) {
         const act = automationStudioLlmLoopDigest([key, place ?? written]);
         if (viewAdvanceProgress) {
           acts.delete(act);
@@ -310,32 +327,32 @@ export function automationStudioLlmLoopDetector(options: {
           const asked = earlier ? earlier.asked : wholeCount(askedRepeats?.({ toolId: call.toolId, input: call.input, ...(call.act !== undefined ? { act: call.act } : {}) }));
           acts.set(act, { times, rowsAt: rowsSeen.size, viewAt: viewProgressCount, toolId: call.toolId, callId: call.callId, asked });
           actsWritten.set(written, { act, targetWords: call.targetWords, place });
-          if (times >= AUTOMATION_STUDIO_LLM_LOOP_SAME_ACT_AT && times > (asked ?? 0)) sameAct = { pattern: "same_act", repeats: times, toolIds: [call.toolId], unchanged: ["rows"], callId: call.callId };
+          if (times >= policy.sameActAt && times > (asked ?? 0)) sameAct = { pattern: "same_act", repeats: times, toolIds: [call.toolId], unchanged: ["rows"], callId: call.callId };
         }
       }
       if (call.placeAfter !== undefined) place = call.placeAfter;
       // A success again: counted over every call that went through, progress or not, because what makes it work look like progress is the very act or page it landed (header).
       tick += 1;
-      for (const [where, entry] of successes) if (tick - entry.tick >= AUTOMATION_STUDIO_LLM_LOOP_NO_PROGRESS_WINDOW) successes.delete(where);
+      for (const [where, entry] of successes) if (tick - entry.tick >= successWindow) successes.delete(where);
       let sameSuccess: AutomationStudioLlmLoopFinding | undefined;
-      if (call.refused || call.exempt === true || look || call.fix === true || call.answer === undefined) successes.delete(key);
+      if (call.refused || call.exempt === true || look || call.fix === true || call.answer === undefined || skipRepeatable || policy.sameSuccessAt <= 0) successes.delete(key);
       else {
         const before = successes.get(key);
         const same = before !== undefined && !newRows && !viewAdvanceProgress && before.rowsAt === rowsSeen.size && before.viewAt === viewProgressCount && before.draftsAt === draftsStoodAt.size && before.place === call.placeAfter
           && (before.answer === call.answer || (call.stateAfter !== undefined && before.after === call.stateAfter && before.code === call.resultCode));
         const entry = { runs: same ? before.runs + 1 : 1, answer: call.answer, code: call.resultCode, after: call.stateAfter, place: call.placeAfter, rowsAt: rowsSeen.size, viewAt: viewProgressCount, draftsAt: draftsStoodAt.size, tick, toolId: call.toolId, callId: call.callId };
         successes.set(key, entry);
-        if (entry.runs >= AUTOMATION_STUDIO_LLM_LOOP_SAME_SUCCESS_AT) sameSuccess = successFinding(entry);
+        if (entry.runs >= policy.sameSuccessAt) sameSuccess = successFinding(entry);
       }
       // A replay again: counted across starting steps, whatever else moved, because the steps added and the page each replay leaves look like work (header).
       let replayAgain: AutomationStudioLlmLoopFinding | undefined;
-      if (call.replay && !call.refused && call.exempt !== true) {
+      if (call.replay && !call.refused && call.exempt !== true && !skipRepeatable && policy.sameSuccessAt > 0) {
         const id = { toolId: call.toolId, callId: call.callId };
         if (call.replay.changed || newRows) replays = { runs: 0, ended: call.replay.reachedEnd, ...id };
         else if (call.replay.reachedEnd && replays?.ended !== true) replays = { runs: 0, ended: true, ...id };
         else {
           replays = { runs: (replays?.runs ?? 0) + 1, ended: replays?.ended ?? false, ...id };
-          if (replays.runs >= AUTOMATION_STUDIO_LLM_LOOP_SAME_REPLAY_AT) replayAgain = replayFinding(replays);
+          if (replays.runs >= policy.sameSuccessAt) replayAgain = replayFinding(replays);
         }
       }
       // A success again of the same replay is the same finding, told once.
@@ -358,7 +375,7 @@ export function automationStudioLlmLoopDetector(options: {
         }
         progress();
         tokens.push({ key, state: state ?? "", toolId: call.toolId, progressed: true, callId: call.callId, look });
-        tokens = tokens.slice(-AUTOMATION_STUDIO_LLM_LOOP_MAX_CYCLE_PERIOD * 3);
+        tokens = tokens.slice(-tokenHistory);
         return { progressed: true, ...(sameFix ? { finding: sameFix } : {}) };
       }
       if (sameSuccess) {
@@ -379,11 +396,11 @@ export function automationStudioLlmLoopDetector(options: {
       }
       const standsForItself = judgesWithNoPage === true && call.ranAs !== undefined && !call.effectApplied;
       const keyedOnNothing = state === undefined && call.context === undefined && !standsForItself;
-      if (call.exempt === true || keyedOnNothing) return { progressed: false, ...(sameFix ? { finding: sameFix } : {}) };
+      if (call.exempt === true || keyedOnNothing || skipRepeatable) return { progressed: false, ...(sameFix ? { finding: sameFix } : {}) };
       counted(key, state, call.toolId);
       window.callId = call.callId;
       tokens.push({ key, state: state ?? "", toolId: call.toolId, progressed: false, callId: call.callId, look });
-      tokens = tokens.slice(-AUTOMATION_STUDIO_LLM_LOOP_MAX_CYCLE_PERIOD * 3);
+      tokens = tokens.slice(-tokenHistory);
       const earlier = near.get(here);
       // A look that answered differently on the same page is not the same look again; a read that kept no new row, or a call that failed or changed nothing, is.
       const sameAgain = !look || call.refused || earlier?.answer === undefined || earlier.answer === call.answer;
@@ -394,7 +411,7 @@ export function automationStudioLlmLoopDetector(options: {
         record.caught(key, "same_fix");
         return { progressed: false, finding: sameFix };
       }
-      if (entry.runs >= AUTOMATION_STUDIO_LLM_LOOP_NEAR_REPEAT_AT) {
+      if (policy.nearRepeatAt > 0 && entry.runs >= policy.nearRepeatAt) {
         record.caught(key, "near_repeat");
         return { progressed: false, finding: nearFinding(entry) };
       }
@@ -402,7 +419,7 @@ export function automationStudioLlmLoopDetector(options: {
         const held = heldActs.get(key);
         const runs = held && held.rowsAt === rowsSeen.size ? held.runs + 1 : 1;
         heldActs.set(key, { runs, rowsAt: rowsSeen.size });
-        if (runs >= AUTOMATION_STUDIO_LLM_LOOP_NEAR_REPEAT_AT) {
+        if (policy.nearRepeatAt > 0 && runs >= policy.nearRepeatAt) {
           record.caught(key, "near_repeat");
           return { progressed: false, finding: { ...nearFinding(entry), repeats: runs } };
         }
@@ -413,9 +430,10 @@ export function automationStudioLlmLoopDetector(options: {
         cycleKeys = { keys: cycled.keys, finding: cycled.finding };
         return { progressed: false, finding: cycled.finding };
       }
-      return { progressed: false, ...(window.count >= AUTOMATION_STUDIO_LLM_LOOP_NO_PROGRESS_WINDOW ? { finding: windowFinding() } : {}) };
+      return { progressed: false, ...(policy.noProgressWindow > 0 && window.count >= policy.noProgressWindow ? { finding: windowFinding() } : {}) };
     },
     unrun(toolId, input, context, state, answered) {
+      if (off) return undefined;
       const key = callKey(toolId, input, context);
       const page = state ?? last;
       if (page === undefined && context === undefined) return undefined;
@@ -424,11 +442,12 @@ export function automationStudioLlmLoopDetector(options: {
       const entry: NearEntry = { runs: (earlier?.runs ?? 0) + 1, toolId, look: earlier?.look ?? answered === true, answer: earlier?.answer, guarded: earlier?.guarded ?? [], callId: earlier?.callId };
       near.set(at(key, page), entry);
       // Unrun, it is the same call on the same page again all the same: a near repeat from the run it reaches it at, as from `ran` (t1096).
-      if (entry.runs < AUTOMATION_STUDIO_LLM_LOOP_NEAR_REPEAT_AT) return undefined;
+      if (policy.nearRepeatAt <= 0 || entry.runs < policy.nearRepeatAt) return undefined;
       record.caught(key, "near_repeat");
       return nearFinding(entry);
     },
     amendmentRepeats(key, draftBefore) {
+      if (off) return undefined;
       const asked = automationStudioLlmLoopDigest([key, draftBefore ?? ""]);
       const leads = amendmentsLed.get(asked);
       if (leads !== undefined) return { pattern: "same_fix", repeats: record.known(leads)?.times ?? 2, toolIds: ["amend_draft"], unchanged: ["draft"] };
@@ -438,6 +457,7 @@ export function automationStudioLlmLoopDetector(options: {
       return nothing?.outcome === "changed_nothing" && nothing.times >= 2 ? { pattern: "same_fix", repeats: nothing.times, toolIds: ["amend_draft"], unchanged: ["draft"] } : undefined;
     },
     amended(amendment) {
+      if (off) return { progressed: false };
       const { key, draftBefore, draftAfter, applied, undone, changes } = amendment;
       counted(key, draftBefore, "amend_draft");
       if (draftBefore !== undefined) {

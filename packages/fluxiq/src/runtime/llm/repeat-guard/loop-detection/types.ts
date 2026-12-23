@@ -97,6 +97,8 @@ export type AutomationStudioLlmLoopCall = {
    * still counts as progress; it is never counted as a repeat.
    */
   exempt?: boolean | undefined;
+  /** True when the action is declared legitimately repeatable on an unchanged view. */
+  repeatable?: boolean | undefined;
   /**
    * The call replays the Flow's own saved steps, from whichever step it names (t973). `changed`: it changed the
    * result -- rows done, or which rows the result holds; `reachedEnd`: it ran through to the Flow's last step and

@@ -219,7 +219,7 @@ export async function runEnvironmentReplayCall(context: EnvironmentCallContext, 
     if (action!.returns === "data" || (!act.lasting && environmentAllowsUnsettled(resolvedActionName, action!))) return { came: sent, ok: true };
     const effect = await environmentActEffect(context, act, input.signal);
     if (effect === "unknown") return { came: { ...sent, note: CANNOT_SHOW }, ok: true };
-    if (act.lasting || effect === "changed") return { came: sent, ok: true };
+    if (act.lasting || action!.repeatable === true || effect === "changed") return { came: sent, ok: true };
     idle = { ...sent, code: `${node}.no_effect`, message: `The client says ${node} was done, and nothing in the ${environment.words.view} changed: treat it as having done nothing.` };
     return { came: idle, ok: false, failure: { category: "unexpected_state", code: `${node}.no_effect`, retryable: true, stage: "dispatch", effect: "unacted", certainNoEffect: true } };
   }

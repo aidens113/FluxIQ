@@ -114,8 +114,10 @@ export function automationStudioLlmEvidenceRepeatStop(
   iteration?: number
 ): Extract<AutomationStudioLlmEvidenceRefusedRepeatNext, { kind: "stalled" | "end" }> | undefined {
   const { noProgress } = context;
+  const threshold = context.repeatPolicy?.refusalsBeforeChange ?? AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_REFUSED_REPEATS_IN_A_ROW;
+  if (context.repeatPolicy?.mode === "off" || threshold <= 0) return undefined;
   noProgress.stepped();
-  if (inARow < AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_REFUSED_REPEATS_IN_A_ROW) return undefined;
+  if (inARow < threshold) return undefined;
   const next = automationStudioLlmEvidenceLadderTop(context, iteration ?? context.accounting.iterations, context.loops.stalling(), issueCode);
   if (next) return next;
   // Going on: the run of refusals counts again from nothing, and the loop is steered off it afresh.

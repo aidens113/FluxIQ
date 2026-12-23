@@ -108,6 +108,14 @@ describe("defineEnvironment", () => {
     expect(codeOf(withAction({ description: "x", params, lasting: "burn" }))).toBe("environment.invalid_lasting");
     expect(codeOf(withAction({ description: "x", params, speculative: "yes" }))).toBe("environment.invalid_action");
     expect(defineEnvironment(withAction({ description: "x", params, speculative: true })).actions.post?.speculative).toBe(true);
+    expect(codeOf(withAction({ description: "x", params, repeatable: "yes" }))).toBe("environment.invalid_action");
+    expect(defineEnvironment(withAction({ description: "x", params, repeatable: true })).actions.post?.repeatable).toBe(true);
+    expect(defineEnvironment(withAction({ description: "x", params, repeatable: false })).actions.post?.repeatable).toBe(false);
+    for (const badTimeout of ["5000", 999, 300_001, 1_500.5, Number.NaN, Number.POSITIVE_INFINITY, -1, 0]) {
+      expect(codeOf(withAction({ description: "x", params, timeoutMs: badTimeout })), String(badTimeout)).toBe("environment.invalid_action");
+    }
+    expect(defineEnvironment(withAction({ description: "x", params, timeoutMs: 1_000 })).actions.post?.timeoutMs).toBe(1_000);
+    expect(defineEnvironment(withAction({ description: "x", params, timeoutMs: 300_000 })).actions.post?.timeoutMs).toBe(300_000);
     expect(codeOf(withAction({ description: "x", params: z.object({ when: z.date() }) }))).toBe("environment.unsupported_param");
   });
 });

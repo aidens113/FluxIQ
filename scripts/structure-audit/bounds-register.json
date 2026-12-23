@@ -1702,6 +1702,16 @@
         "reason": "maximum length of a credential or token string at input validation"
       }
     },
+    "packages/contracts/src/environment-nodes/definition/validate/actions.ts": {
+      "ENVIRONMENT_ACTION_TIMEOUT_MAX_MS": {
+        "class": "timing",
+        "reason": "Upper validation bound (300_000 ms) on a declared EnvironmentAction timeoutMs; refuses invalid action declarations at defineEnvironment time."
+      },
+      "ENVIRONMENT_ACTION_TIMEOUT_MIN_MS": {
+        "class": "timing",
+        "reason": "Lower validation bound (1_000 ms) on a declared EnvironmentAction timeoutMs; refuses invalid action declarations at defineEnvironment time."
+      }
+    },
     "packages/contracts/src/failure/record.ts": {
       "RUNTIME_FAILURE_RECORD_LIMITS.codeMaxLength": {
         "class": "safety",
@@ -2062,6 +2072,12 @@
       "predictionPolicyPrepMinConfidenceSetting.default": {
         "class": "threshold",
         "reason": "The default minimum confidence required before emitting a non-blocking advisory prepare hint in speculate_prep mode; overridable through predictionPolicy.prepMinConfidence."
+      }
+    },
+    "packages/contracts/src/settings/registry/entries/repeat-policy/exact-repeat-limit.ts": {
+      "repeatPolicyExactRepeatLimitSetting.default": {
+        "class": "threshold",
+        "reason": "The default consecutive identical action calls permitted before refusing an exact repeat; overridable through repeatPolicy.exactRepeatLimit (0 disables the guard)."
       }
     },
     "packages/contracts/src/settings/registry/option-values/default-budget-usd.ts": {
@@ -6064,6 +6080,16 @@
       "CAME_BACK_KEPT": {
         "class": "threshold",
         "reason": "how many came-back observations loop detection's watch keeps to find a return to a seen state; a detector window compared with what happens, it cuts no run data and ends nothing"
+      }
+    },
+    "packages/fluxiq/src/runtime/llm/repeat-guard/policy.ts": {
+      "exactRepeatLimit": {
+        "class": "threshold",
+        "reason": "Preset consecutive identical non-progress or failure count before the repeat guard refuses an exact repeat; configurable per run through repeatPolicy.exactRepeatLimit (0 disables non-permission refusals) and ends no run on its own."
+      },
+      "noProgressWindow": {
+        "class": "threshold",
+        "reason": "Preset consecutive non-progress call window before loop detection raises a no-progress steer; configurable per run through repeatPolicy.noProgressWindow (0 disables the rule) and ends no run on its own."
       }
     },
     "packages/fluxiq/src/runtime/llm/repeat-guard/searching.ts": {

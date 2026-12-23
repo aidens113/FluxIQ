@@ -15,7 +15,7 @@ const declared: FluxNodeOverrides = {
 describe("resolveFluxNodeOverrides", () => {
   it("resolves nothing to empty groups", async () => {
     const { overrides } = await resolveFluxNodeOverrides(undefined, undefined);
-    expect(overrides).toEqual({ prompts: {}, judgeCriteria: [], tools: {}, models: {}, deadlines: {}, retryWaits: {}, pace: {}, predictionPolicy: {} });
+    expect(overrides).toEqual({ prompts: {}, judgeCriteria: [], tools: {}, models: {}, deadlines: {}, retryWaits: {}, pace: {}, predictionPolicy: {}, repeatPolicy: {} });
   });
 
   it("lets a run's prompt and tool entry replace the declared one whole, and default drops it", async () => {
@@ -33,22 +33,24 @@ describe("resolveFluxNodeOverrides", () => {
     expect((await resolveFluxNodeOverrides(declared, {})).overrides.judgeCriteria).toEqual(["one", "two"]);
   });
 
-  it("merges models, deadlines, retry waits, pace and predictionPolicy leaf by leaf", async () => {
+  it("merges models, deadlines, retry waits, pace, predictionPolicy and repeatPolicy leaf by leaf", async () => {
     const { overrides } = await resolveFluxNodeOverrides(
-      { ...declared, predictionPolicy: { minConfidence: 0.9, minObservations: 4 } },
+      { ...declared, deadlines: { ...declared.deadlines, actionTimeoutMs: 45_000 }, predictionPolicy: { minConfidence: 0.9, minObservations: 4 }, repeatPolicy: { mode: "relaxed", exactRepeatLimit: 5, noProgressWindow: 30 } },
       {
         models: { judge: "m2", repair: "m-repair" },
-        deadlines: { llmCallMs: 10_000, modelSilence: { capMs: 9_000 } },
+        deadlines: { llmCallMs: 10_000, actionTimeoutMs: 60_000, modelSilence: { capMs: 9_000 } },
         retryWaits: { perRunMs: 7 },
         pace: {},
-        predictionPolicy: { minObservations: 8, allowInExplore: true }
+        predictionPolicy: { minObservations: 8, allowInExplore: true },
+        repeatPolicy: { exactRepeatLimit: 10, allowSameViewActionRepeat: true }
       }
     );
     expect(overrides.models).toEqual({ explore: "m-explore", judge: "m2", repair: "m-repair" });
-    expect(overrides.deadlines).toEqual({ llmCallMs: 10_000, personWaitMs: 5_000, modelSilence: { baseMs: 2_000, capMs: 9_000 } });
+    expect(overrides.deadlines).toEqual({ llmCallMs: 10_000, actionTimeoutMs: 60_000, personWaitMs: 5_000, modelSilence: { baseMs: 2_000, capMs: 9_000 } });
     expect(overrides.retryWaits).toEqual({ backoffMs: [100], perNodeMs: 1_000, perRunMs: 7 });
     expect(overrides.pace).toEqual({ minStepGapMs: 100 });
     expect(overrides.predictionPolicy).toEqual({ minConfidence: 0.9, minObservations: 8, allowInExplore: true });
+    expect(overrides.repeatPolicy).toEqual({ mode: "relaxed", exactRepeatLimit: 10, noProgressWindow: 30, allowSameViewActionRepeat: true });
   });
 
   it("gives a stable digest, however keys are ordered, and a different one when anything changes", async () => {
