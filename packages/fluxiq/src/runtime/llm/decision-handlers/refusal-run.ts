@@ -50,11 +50,14 @@ export function automationStudioLlmEvidenceRefusedOfAKind(
   kind: string,
   issueCode: string
 ): AutomationStudioLlmEvidenceLoopResult | undefined {
+  if (context.repeatPolicy?.mode === "off") return undefined;
+  const threshold = context.repeatPolicy?.refusalsBeforeChange ?? AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_SAME_REFUSALS_IN_A_ROW;
+  if (threshold <= 0) return undefined;
   const inARow = context.refusalRun.refused(iteration, kind);
   const { evidence } = context;
-  if (inARow >= AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_SAME_REFUSALS_IN_A_ROW) return onTheLadder(context, iteration, inARow, issueCode);
+  if (inARow >= threshold) return onTheLadder(context, iteration, inARow, issueCode);
   automationStudioLlmDecisionContextSupersede(evidence, AUTOMATION_STUDIO_LLM_EVIDENCE_REFUSAL_RUN_TOOL_ID);
-  if (inARow < AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_SAME_REFUSALS_IN_A_ROW - 1) return undefined;
+  if (inARow < threshold - 1) return undefined;
   const { refusal, reason } = reasonWords(kind, evidence);
   const value: JsonObject = { ok: false, code: "llm_evidence_loop.refused_in_a_row", refusal, inARow, instruction: warning(context, inARow, reason) };
   context.accountEvidence(value);

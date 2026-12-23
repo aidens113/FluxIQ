@@ -5,6 +5,8 @@ import { ClientGatewayRequiredCommandContext, type ClientGatewayCommandContext }
 import type { AutomationStudioActionConsequence } from "../../../runtime/action-permission-requests/index.ts";
 import type { EnvironmentNodeRules } from "../../../runtime/environment-nodes/index.ts";
 import type { FluxIQRuntimeCommandStatus } from "../../../runtime/index.ts";
+import { automationStudioRunOverrides } from "../../../runtime/run-overrides/index.ts";
+import { automationStudioExplicitSetting } from "../../../runtime/run-settings/index.ts";
 import { environmentPersonFailure, environmentUncertainFailure, readEnvironmentCallOutcome, type EnvironmentCallDid } from "../call-outcome/index.ts";
 import type { EnvironmentClientPort } from "../client/index.ts";
 import { environmentClientHeldValues, environmentGivenSecrets, screenEnvironmentClientAnswer } from "../client-text/index.ts";
@@ -123,7 +125,8 @@ export function createEnvironmentDispatcher(input: { environment: Environment; r
     if (!covered.ok) return refuse(covered.code, unacted(covered.code === "environment.invalid_lasting" ? "graph_validation_or_unknown_node" : "blocked_by_capability_or_policy", false), covered.message);
     const { consequences } = covered;
     const lasting = consequences.length > 0;
-    const command = environmentActionCommand(request.outputId, resolved.parameters, resolved.ref, lasting, request.timeoutMs);
+    const timeoutMs = request.timeoutMs ?? action.timeoutMs ?? (automationStudioExplicitSetting<number>("deadlines.actionTimeoutMs") ?? automationStudioRunOverrides()?.deadlines?.actionTimeoutMs);
+    const command = environmentActionCommand(request.outputId, resolved.parameters, resolved.ref, lasting, timeoutMs);
     const outcome = await port.execute(sessionId, command, request.commandContext === undefined ? undefined : { context: request.commandContext, ...(request.signal ? { signal: request.signal } : {}) });
     if (outcome.status !== "answered") {
       const { did, lost, failure } = readEnvironmentCallOutcome(request.outputId, { consequences, outcome });

@@ -5,6 +5,8 @@ import type { JsonObject, JsonValue } from "../../../../core/index.ts";
 import type { AutomationStudioEffectCheckResult } from "../../../../engine/automation/index.ts";
 import { environmentNodeIdentityRecord } from "../../../../runtime/environment-nodes/index.ts";
 import type { AutomationStudioLlmEvidenceToolExecutionResult } from "../../../../runtime/llm/index.ts";
+import { automationStudioRunOverrides } from "../../../../runtime/run-overrides/index.ts";
+import { automationStudioExplicitSetting } from "../../../../runtime/run-settings/index.ts";
 import type { AutomationStudioActionConsequence } from "../../../../runtime/action-permission-requests/index.ts";
 import { environmentCallRunning, environmentLostReadFailure, environmentNotLandedFailure, environmentPersonFailure, environmentUncertainFailure, readEnvironmentCallOutcome, type EnvironmentCallDid, type EnvironmentCallReading } from "../../call-outcome/index.ts";
 import { environmentClientHeldValues, environmentGivenSecrets, screenEnvironmentClientAnswer } from "../../client-text/index.ts";
@@ -240,7 +242,8 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
     const { parameters: refs, ref } = environmentCommandParameters(params, nodes);
     const sent: Sent = { kind: "sent", act: { sessionId, before: view, targets: actionCall.nodes, lasting: consequences.length > 0 }, nodes, did: "unknown" };
     secrets.push(...environmentGivenSecrets(action, refs, view));
-    const outcome = await port.execute(sessionId, environmentActionCommand(call.node, refs, ref, sent.act.lasting));
+    const timeoutMs = action.timeoutMs ?? (automationStudioExplicitSetting<number>("deadlines.actionTimeoutMs") ?? automationStudioRunOverrides()?.deadlines?.actionTimeoutMs);
+    const outcome = await port.execute(sessionId, environmentActionCommand(call.node, refs, ref, sent.act.lasting, timeoutMs));
     if (outcome.status !== "answered") {
       dispatched = outcome.status === "refused_unsent" ? undefined : sent;
       const reading = readEnvironmentCallOutcome(call.node, { consequences, outcome });
@@ -270,7 +273,7 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
     const effect = await environmentActEffect(context, sent.act, input.signal);
     if (effect === "changed") return { came: sent, ok: true };
     if (effect === "unknown") return { came: { ...sent, effectUnknown: true }, ok: true };
-    if (sent.act.lasting) return { came: { ...sent, changedNothing: true }, ok: true };
+    if (sent.act.lasting || action.repeatable === true) return { came: { ...sent, changedNothing: true }, ok: true };
     const code = `${call.node}.no_effect`;
     idle = { ...sent, changedNothing: true, code, message: `The client says ${call.node} was done, and nothing in the ${environment.words.view} changed: treat it as having done nothing.` };
     return { came: idle, ok: false, failure: { category: "unexpected_state", code, retryable: true, stage: "dispatch", effect: "unacted", certainNoEffect: true } };
@@ -379,7 +382,7 @@ export async function runEnvironmentLiveCall(context: EnvironmentCallContext, ca
     if (ran.lastingAct === "landed" || (ran.last.ok && came.lost)) return `The client's answer to ${call.node} did not come, and the ${view} shows it was done.`;
     if (ran.last.ok && came.unread !== undefined) return `${call.node} was done. ${came.unread.message} It was not made again, since making it twice could do it twice.`;
     if (ran.last.ok && came.effectUnknown) return `The client says ${call.node} was done, and the ${view} cannot show whether it did anything. It was not made again. Check for what it left before making it again.`;
-    if (ran.last.ok && came.changedNothing) return `The client says ${call.node} was done, and nothing in the ${view} changed. Check for what it left before making it again.`;
+    if (ran.last.ok && came.changedNothing && (came.act.lasting || action.repeatable !== true)) return `The client says ${call.node} was done, and nothing in the ${view} changed. Check for what it left before making it again.`;
     return undefined;
   }
 }

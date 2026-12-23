@@ -20,14 +20,16 @@ import type { AutomationStudioLlmEvidenceDecisionHandlerContext } from "../decis
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_REFUSED_REPEATS_IN_A_ROW, type AutomationStudioLlmLoopFinding, type AutomationStudioLlmLoopSignal, type AutomationStudioLlmLoopSignalAnswer } from "../repeat-guard/index.ts";
 import { AUTOMATION_STUDIO_LLM_EVIDENCE_COMPLETION_FEEDBACK_TOOL_ID } from "./completion-check.ts";
 
-type Context = Pick<AutomationStudioLlmEvidenceDecisionHandlerContext, "input" | "loops">;
+type Context = Pick<AutomationStudioLlmEvidenceDecisionHandlerContext, "input" | "loops"> & Partial<Pick<AutomationStudioLlmEvidenceDecisionHandlerContext, "repeatPolicy">>;
 
 /** Whether `refusedAgain` repeats refused in a row end the round now. */
 export function automationStudioLlmEvidenceRefusedAgainEnds<C extends Context>(context: C, iteration: number, refusedAgain: number, ladder: {
   caught: (context: C, iteration: number, finding: AutomationStudioLlmLoopFinding) => void;
   raise: (context: C, iteration: number, signal: AutomationStudioLlmLoopSignal) => AutomationStudioLlmLoopSignalAnswer;
 }, toolId: string = AUTOMATION_STUDIO_LLM_EVIDENCE_COMPLETION_FEEDBACK_TOOL_ID): boolean {
-  if (refusedAgain < AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_REFUSED_REPEATS_IN_A_ROW) return false;
+  if (context.repeatPolicy?.mode === "off") return false;
+  const threshold = context.repeatPolicy?.refusalsBeforeChange ?? AUTOMATION_STUDIO_LLM_EVIDENCE_MAX_REFUSED_REPEATS_IN_A_ROW;
+  if (threshold <= 0 || refusedAgain < threshold) return false;
   ladder.caught(context, iteration, { pattern: "near_repeat", repeats: refusedAgain, toolIds: [toolId], unchanged: ["draft"] });
   const signal = context.loops.due();
   return signal !== undefined && ladder.raise(context, iteration, signal) !== "continue";

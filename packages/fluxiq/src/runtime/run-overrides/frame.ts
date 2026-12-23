@@ -15,6 +15,7 @@ export type AutomationStudioRunOverrides = {
   readonly retryWaits?: { readonly backoffMs?: readonly number[]; readonly perNodeMs?: number; readonly perRunMs?: number };
   readonly deadlines?: {
     readonly llmCallMs?: number;
+    readonly actionTimeoutMs?: number;
     readonly judgeMs?: number;
     readonly personWaitMs?: number;
     readonly modelSilence?: { readonly baseMs?: number; readonly capMs?: number };

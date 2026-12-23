@@ -6,7 +6,10 @@ import { ENVIRONMENT_RECORD_OUTPUT_PARAMETER } from "../../data/index.ts";
 import { EnvironmentDefinitionError } from "../error/index.ts";
 import { ENVIRONMENT_NAME } from "./name.ts";
 
-/** Checks every action (name, description, params, returns, lasting, what it declares, where it is offered, what it reads) and returns a frozen copy. */
+const ENVIRONMENT_ACTION_TIMEOUT_MIN_MS = 1_000;
+const ENVIRONMENT_ACTION_TIMEOUT_MAX_MS = 300_000;
+
+/** Checks every action (name, description, params, returns, lasting, what it declares, where it is offered, what it reads, speculative, repeatable, timeoutMs) and returns a frozen copy. */
 export function validateEnvironmentActions<A extends EnvironmentActions>(actions: A, attributes: EnvironmentNodeAttributes): Readonly<A> {
   const out: Record<string, EnvironmentAction> = {};
   for (const [name, action] of Object.entries(actions)) {
@@ -42,6 +45,18 @@ export function validateEnvironmentActions<A extends EnvironmentActions>(actions
     }
     if (action.speculative !== undefined && typeof action.speculative !== "boolean") {
       throw new EnvironmentDefinitionError("environment.invalid_action", `action ${name} speculative must be a boolean.`);
+    }
+    if (action.repeatable !== undefined && typeof action.repeatable !== "boolean") {
+      throw new EnvironmentDefinitionError("environment.invalid_action", `action ${name} repeatable must be a boolean.`);
+    }
+    if (
+      action.timeoutMs !== undefined &&
+      (typeof action.timeoutMs !== "number" || !Number.isSafeInteger(action.timeoutMs) || action.timeoutMs < ENVIRONMENT_ACTION_TIMEOUT_MIN_MS || action.timeoutMs > ENVIRONMENT_ACTION_TIMEOUT_MAX_MS)
+    ) {
+      throw new EnvironmentDefinitionError(
+        "environment.invalid_action",
+        `action ${name} timeoutMs must be a safe integer between ${ENVIRONMENT_ACTION_TIMEOUT_MIN_MS} and ${ENVIRONMENT_ACTION_TIMEOUT_MAX_MS}.`
+      );
     }
     out[name] = Object.freeze({ ...action });
   }

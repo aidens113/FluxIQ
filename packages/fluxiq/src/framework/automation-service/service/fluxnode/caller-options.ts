@@ -55,6 +55,8 @@ export type FluxNodeCallerOptionsInput = {
   runOverrides?: AutomationStudioRunOverrides | undefined;
   /** Non-default prediction policy overrides resolved for this run (`predictionPolicy.*`). */
   predictionPolicy?: FluxNodeResolvedOverrides["predictionPolicy"] | undefined;
+  /** Non-default repeat policy overrides resolved for this run (`repeatPolicy.*`). */
+  repeatPolicy?: FluxNodeResolvedOverrides["repeatPolicy"] | undefined;
   /** The task is known by its words and origin, not the spec (`context.taskIdentity: "words"`): no key is given. */
   words?: boolean | undefined;
   /** The environment the run was admitted to; absent, the service's bound one. */
@@ -65,7 +67,8 @@ export function fluxNodeCallerOptions(input: FluxNodeCallerOptionsInput): Automa
   const { spec, specHash, options, bridge } = input;
   const permittedConsequences = fluxNodePermittedConsequences(spec.scope.acts);
   const actScope = input.actScope ?? fluxNodeActScope({ runId: input.runId });
-  const predictionPolicy = compactPredictionPolicy(input.predictionPolicy);
+  const predictionPolicy = compactPolicy(input.predictionPolicy);
+  const repeatPolicy = compactPolicy(input.repeatPolicy);
   return {
     fluxNodeRunId: input.runId,
     ...(input.words === true ? {} : { taskKey: input.taskKey ?? fluxNodeCallerKey({ name: spec.name, specHash, ...(options.mode === "explore" ? { explore: actScope } : { pinned: input.pinned }) }) }),
@@ -78,6 +81,7 @@ export function fluxNodeCallerOptions(input: FluxNodeCallerOptionsInput): Automa
     ...(options.humanness === undefined ? {} : { humanness: options.humanness }),
     ...(options.prediction !== undefined && options.prediction !== "off" ? { prediction: options.prediction } : {}),
     ...(predictionPolicy === undefined ? {} : { predictionPolicy }),
+    ...(repeatPolicy === undefined ? {} : { repeatPolicy }),
     personAsk: input.personAsk,
     scope: { permittedConsequences, ...(spec.scope.sites === undefined ? {} : { sites: [...spec.scope.sites] }) },
     inputs: structuredClone(input.inputs),
@@ -86,13 +90,11 @@ export function fluxNodeCallerOptions(input: FluxNodeCallerOptionsInput): Automa
   };
 }
 
-function compactPredictionPolicy(
-  policy: FluxNodeResolvedOverrides["predictionPolicy"] | undefined
-): FluxNodeResolvedOverrides["predictionPolicy"] | undefined {
+function compactPolicy<T extends Record<string, unknown>>(policy: T | undefined): T | undefined {
   if (!policy) return undefined;
   const kept = Object.fromEntries(
     Object.entries(policy).filter(([, value]) => value !== undefined)
-  ) as FluxNodeResolvedOverrides["predictionPolicy"];
+  ) as T;
   return Object.keys(kept).length > 0 ? structuredClone(kept) : undefined;
 }
 

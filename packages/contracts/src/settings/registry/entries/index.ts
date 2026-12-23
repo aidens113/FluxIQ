@@ -17,6 +17,7 @@ export * from "./prediction-policy/index.ts";
 export * from "./prediction.ts";
 export * from "./prompts.ts";
 export * from "./recordings.ts";
+export * from "./repeat-policy/index.ts";
 export * from "./retries.ts";
 export * from "./retry-waits/index.ts";
 export * from "./server/index.ts";

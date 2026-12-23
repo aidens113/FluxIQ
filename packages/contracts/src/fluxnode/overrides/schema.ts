@@ -8,6 +8,9 @@ import { FLUXNODE_OVERRIDE_LIMITS } from "./limits.ts";
 import { refuseFluxNodeOverrides } from "./refusals.ts";
 import { fluxNodeOverridesShape } from "./shape.ts";
 
+export { FLUXNODE_REPEAT_POLICY_MODES, fluxNodeRepeatPolicyModeSchema } from "../../settings/registry/option-values/index.ts";
+export type { FluxNodeRepeatPolicyMode } from "../../settings/registry/option-values/index.ts";
+
 export type FluxNodeOverrides = z.infer<typeof fluxNodeOverridesShape>;
 
 /**
@@ -16,11 +19,12 @@ export type FluxNodeOverrides = z.infer<typeof fluxNodeOverridesShape>;
  * - `judgeCriteria`: extra things the judge must hold the result to;
  * - `tools`: by tool id, the description only (`FLUXNODE_CORE_TOOL_POLICIES`);
  * - `models`: a model id per role: explore, judge, repair;
- * - `deadlines`: the longest a model call, the judge, a person's answer, and the backoff after
- *   a silent model may wait;
+ * - `deadlines`: the longest a model call, an environment action call, the judge, a person's
+ *   answer, and the backoff after a silent model may wait;
  * - `retryWaits`: the waits between retries of a step, per node and per run;
  * - `pace`: the least gap between steps;
- * - `predictionPolicy`: tuning thresholds for next-action prediction.
+ * - `predictionPolicy`: tuning thresholds for next-action prediction;
+ * - `repeatPolicy`: mode and thresholds for repeat-action loop guards.
  *
  * Total override text is at most 32,000 characters. Unknown keys are refused; one that names
  * a safety gate is refused as `overrides.safety_not_overridable`.

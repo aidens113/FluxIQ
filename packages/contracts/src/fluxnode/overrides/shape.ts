@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 import {
+  deadlinesActionTimeoutMsSetting,
   deadlinesJudgeMsSetting,
   deadlinesLlmCallMsSetting,
   deadlinesModelSilenceBaseMsSetting,
@@ -25,6 +26,15 @@ import {
   predictionPolicyPrepMinConfidenceSetting,
   predictionPolicyTtlMsSetting,
   promptsSetting,
+  repeatPolicyAllowSameViewActionRepeatSetting,
+  repeatPolicyExactRepeatLimitSetting,
+  repeatPolicyModeSetting,
+  repeatPolicyNearRepeatAtSetting,
+  repeatPolicyNoProgressWindowSetting,
+  repeatPolicyRefusalsBeforeChangeSetting,
+  repeatPolicySameActAtSetting,
+  repeatPolicySameSuccessAtSetting,
+  repeatPolicySingleCycleAtSetting,
   retryWaitsBackoffMsSetting,
   retryWaitsPerNodeMsSetting,
   retryWaitsPerRunMsSetting,
@@ -40,6 +50,7 @@ export const fluxNodeOverridesShape = z
     deadlines: z
       .object({
         llmCallMs: deadlinesLlmCallMsSetting.schema,
+        actionTimeoutMs: deadlinesActionTimeoutMsSetting.schema,
         judgeMs: deadlinesJudgeMsSetting.schema,
         personWaitMs: deadlinesPersonWaitMsSetting.schema,
         modelSilence: z.object({ baseMs: deadlinesModelSilenceBaseMsSetting.schema, capMs: deadlinesModelSilenceCapMsSetting.schema }).partial().strict()
@@ -58,6 +69,20 @@ export const fluxNodeOverridesShape = z
         maxEntries: predictionPolicyMaxEntriesSetting.schema,
         ttlMs: predictionPolicyTtlMsSetting.schema,
         allowInExplore: predictionPolicyAllowInExploreSetting.schema
+      })
+      .partial()
+      .strict(),
+    repeatPolicy: z
+      .object({
+        mode: repeatPolicyModeSetting.schema,
+        exactRepeatLimit: repeatPolicyExactRepeatLimitSetting.schema,
+        nearRepeatAt: repeatPolicyNearRepeatAtSetting.schema,
+        sameSuccessAt: repeatPolicySameSuccessAtSetting.schema,
+        sameActAt: repeatPolicySameActAtSetting.schema,
+        singleCycleAt: repeatPolicySingleCycleAtSetting.schema,
+        noProgressWindow: repeatPolicyNoProgressWindowSetting.schema,
+        refusalsBeforeChange: repeatPolicyRefusalsBeforeChangeSetting.schema,
+        allowSameViewActionRepeat: repeatPolicyAllowSameViewActionRepeatSetting.schema
       })
       .partial()
       .strict()

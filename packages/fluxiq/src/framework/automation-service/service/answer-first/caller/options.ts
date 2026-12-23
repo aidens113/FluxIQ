@@ -15,13 +15,22 @@ import {
   predictionPolicyMinConfidenceSetting,
   predictionPolicyMinObservationsSetting,
   predictionPolicyPrepMinConfidenceSetting,
-  predictionPolicyTtlMsSetting
+  predictionPolicyTtlMsSetting,
+  repeatPolicyAllowSameViewActionRepeatSetting,
+  repeatPolicyExactRepeatLimitSetting,
+  repeatPolicyModeSetting,
+  repeatPolicyNearRepeatAtSetting,
+  repeatPolicyNoProgressWindowSetting,
+  repeatPolicyRefusalsBeforeChangeSetting,
+  repeatPolicySameActAtSetting,
+  repeatPolicySameSuccessAtSetting,
+  repeatPolicySingleCycleAtSetting
 } from "@fluxiq/contracts/settings";
 import { parseAutomationStudioPermittedConsequences } from "../../../../../runtime/action-permission-requests/index.ts";
 import { automationStudioAnswerFirstRunOverridesRead } from "./run-overrides-read.ts";
 import type { AutomationStudioAnswerFirstCallerOptions, AutomationStudioAnswerFirstCallerScope, AutomationStudioAnswerFirstPersonAskSink } from "../../flow-bootstrap-commands/index.ts";
 
-const FIELDS: ReadonlySet<string> = new Set(["fluxNodeRunId", "taskKey", "actScope", "model", "budgetUsd", "judge", "check", "personAsk", "scope", "inputs", "humanness", "prediction", "predictionPolicy", "runOverrides", "requiresDataOutput"]);
+const FIELDS: ReadonlySet<string> = new Set(["fluxNodeRunId", "taskKey", "actScope", "model", "budgetUsd", "judge", "check", "personAsk", "scope", "inputs", "humanness", "prediction", "predictionPolicy", "repeatPolicy", "runOverrides", "requiresDataOutput"]);
 const PREDICTION_MODES: ReadonlySet<unknown> = new Set(FLUXNODE_PREDICTION_MODES);
 const PREDICTION_POLICY_SCHEMAS: Readonly<Record<keyof FluxNodeResolvedOverrides["predictionPolicy"], { safeParse(value: unknown): { success: boolean; data?: unknown } }>> = {
   minConfidence: predictionPolicyMinConfidenceSetting.schema,
@@ -32,6 +41,17 @@ const PREDICTION_POLICY_SCHEMAS: Readonly<Record<keyof FluxNodeResolvedOverrides
   maxEntries: predictionPolicyMaxEntriesSetting.schema,
   ttlMs: predictionPolicyTtlMsSetting.schema,
   allowInExplore: predictionPolicyAllowInExploreSetting.schema
+};
+const REPEAT_POLICY_SCHEMAS: Readonly<Record<keyof FluxNodeResolvedOverrides["repeatPolicy"], { safeParse(value: unknown): { success: boolean; data?: unknown } }>> = {
+  mode: repeatPolicyModeSetting.schema,
+  exactRepeatLimit: repeatPolicyExactRepeatLimitSetting.schema,
+  nearRepeatAt: repeatPolicyNearRepeatAtSetting.schema,
+  sameSuccessAt: repeatPolicySameSuccessAtSetting.schema,
+  sameActAt: repeatPolicySameActAtSetting.schema,
+  singleCycleAt: repeatPolicySingleCycleAtSetting.schema,
+  noProgressWindow: repeatPolicyNoProgressWindowSetting.schema,
+  refusalsBeforeChange: repeatPolicyRefusalsBeforeChangeSetting.schema,
+  allowSameViewActionRepeat: repeatPolicyAllowSameViewActionRepeatSetting.schema
 };
 const SCOPE_FIELDS: ReadonlySet<string> = new Set(["permittedConsequences", "sites"]);
 const JUDGE_MODES: ReadonlySet<unknown> = new Set(["auto", "always", "off"]);
@@ -47,7 +67,7 @@ export function automationStudioAnswerFirstCallerOptionsRead(given: unknown): Au
     if (options.requiresDataOutput !== true) throw new Error("Answer-first requiresDataOutput is a positive true-only restriction.");
     read.requiresDataOutput = true;
   }
-  const { fluxNodeRunId, taskKey, actScope, model, budgetUsd, judge, check, personAsk, scope, inputs, humanness, prediction, predictionPolicy, runOverrides } = options;
+  const { fluxNodeRunId, taskKey, actScope, model, budgetUsd, judge, check, personAsk, scope, inputs, humanness, prediction, predictionPolicy, repeatPolicy, runOverrides } = options;
   if (fluxNodeRunId !== undefined) {
     if (typeof fluxNodeRunId !== "string" || fluxNodeRunId.trim().length === 0 || fluxNodeRunId.length > MOST_KEY_CHARS) throw new Error(`Answer-first caller fluxNodeRunId must be 1 to ${MOST_KEY_CHARS} characters, not blank.`);
     read.fluxNodeRunId = fluxNodeRunId;
@@ -78,6 +98,7 @@ export function automationStudioAnswerFirstCallerOptionsRead(given: unknown): Au
     read.prediction = prediction as FluxNodePredictionMode;
   }
   if (predictionPolicy !== undefined) read.predictionPolicy = predictionPolicyOf(predictionPolicy);
+  if (repeatPolicy !== undefined) read.repeatPolicy = repeatPolicyOf(repeatPolicy);
   if (judge !== undefined) {
     if (!JUDGE_MODES.has(judge)) throw new Error("Answer-first caller judge must be auto, always or off.");
     read.judge = judge as NonNullable<AutomationStudioAnswerFirstCallerOptions["judge"]>;
@@ -128,6 +149,20 @@ function predictionPolicyOf(given: unknown): FluxNodeResolvedOverrides["predicti
     out[key] = parsed.data;
   }
   return out as FluxNodeResolvedOverrides["predictionPolicy"];
+}
+
+function repeatPolicyOf(given: unknown): FluxNodeResolvedOverrides["repeatPolicy"] {
+  const policy = record(given, "Answer-first caller repeatPolicy must be an object.");
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(policy)) {
+    if (!Object.hasOwn(REPEAT_POLICY_SCHEMAS, key)) throw new Error(`Answer-first caller repeatPolicy does not take "${key}".`);
+    if (value === undefined) continue;
+    const schema = REPEAT_POLICY_SCHEMAS[key as keyof FluxNodeResolvedOverrides["repeatPolicy"]];
+    const parsed = schema.safeParse(value);
+    if (!parsed.success) throw new Error(`Answer-first caller repeatPolicy.${key} is invalid.`);
+    out[key] = parsed.data;
+  }
+  return out as FluxNodeResolvedOverrides["repeatPolicy"];
 }
 
 function record(value: unknown, refusal: string): Record<string, unknown> {

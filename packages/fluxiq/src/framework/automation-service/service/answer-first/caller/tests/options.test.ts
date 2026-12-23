@@ -52,6 +52,47 @@ describe("a caller's options", () => {
     expect(() => read({ predictionPolicy: { maxEntries: 2 } })).toThrow(/predictionPolicy\.maxEntries/u);
   });
 
+  it("keeps repeatPolicy overrides and runOverrides.deadlines.actionTimeoutMs and round-trips through kept options", () => {
+    const policy = {
+      mode: "relaxed" as const,
+      exactRepeatLimit: 4,
+      nearRepeatAt: 7,
+      sameSuccessAt: 9,
+      sameActAt: 5,
+      singleCycleAt: 0,
+      noProgressWindow: 30,
+      refusalsBeforeChange: 5,
+      allowSameViewActionRepeat: true
+    };
+    const parsed = read({ repeatPolicy: policy, runOverrides: { deadlines: { actionTimeoutMs: 45_000 } } });
+    expect(parsed.repeatPolicy).toEqual(policy);
+    expect(parsed.repeatPolicy).not.toBe(policy);
+    expect(parsed.runOverrides).toEqual({ deadlines: { actionTimeoutMs: 45_000 } });
+    const kept = JSON.parse(JSON.stringify(automationStudioAnswerFirstKeptCallerOptions({
+      taskKey: "t",
+      repeatPolicy: { mode: "off", exactRepeatLimit: 0 },
+      runOverrides: { deadlines: { actionTimeoutMs: 60_000 } }
+    })));
+    expect(read(kept)).toEqual({
+      taskKey: "t",
+      repeatPolicy: { mode: "off", exactRepeatLimit: 0 },
+      runOverrides: { deadlines: { actionTimeoutMs: 60_000 } }
+    });
+    expect(() => read({ repeatPolicy: { unknownKey: 1 } })).toThrow(/"unknownKey"/u);
+    expect(() => read({ repeatPolicy: { mode: "loose" } })).toThrow(/repeatPolicy\.mode/u);
+    expect(() => read({ repeatPolicy: { exactRepeatLimit: -1 } })).toThrow(/repeatPolicy\.exactRepeatLimit/u);
+    expect(() => read({ repeatPolicy: { noProgressWindow: 201 } })).toThrow(/repeatPolicy\.noProgressWindow/u);
+    for (const bad of [null, [], "relaxed", 42]) {
+      expect(() => read({ repeatPolicy: bad }), JSON.stringify(bad)).toThrow(/repeatPolicy must be an object/u);
+    }
+    for (const badNum of [Number.NaN, 1.5, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(() => read({ repeatPolicy: { exactRepeatLimit: badNum } }), String(badNum)).toThrow(/repeatPolicy\.exactRepeatLimit/u);
+    }
+    expect(() => read({ repeatPolicy: JSON.parse("{\"__proto__\":{\"mode\":\"off\"}}") })).toThrow(/"__proto__"/u);
+    expect(() => read({ repeatPolicy: { constructor: 1 } })).toThrow(/"constructor"/u);
+    expect(() => read({ repeatPolicy: { toString: 1 } })).toThrow(/"toString"/u);
+  });
+
   it("refuses what is wrong, naming it", () => {
     expect(() => read(null)).toThrow(/object/u);
     expect(() => read({ budget: 5 })).toThrow(/"budget"/u);

@@ -152,7 +152,7 @@ export async function runFluxNode(context: FluxNodeRunContext, run: FluxNodeRun,
   }
 }
 
-const EMPTY_OVERRIDES: FluxNodeResolvedOverrides = { prompts: {}, judgeCriteria: [], tools: {}, models: {}, deadlines: {}, retryWaits: {}, pace: {}, predictionPolicy: {} };
+const EMPTY_OVERRIDES: FluxNodeResolvedOverrides = { prompts: {}, judgeCriteria: [], tools: {}, models: {}, deadlines: {}, retryWaits: {}, pace: {}, predictionPolicy: {}, repeatPolicy: {} };
 
 async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registered: FluxNodeRegisteredSpec, resumeHandle: string): Promise<FluxNodeRunOutcome> {
   const { spec } = registered;
@@ -204,6 +204,7 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
   const callerOptions = fluxNodeCallerOptions({
     spec, specHash: registered.specHash, runId: run.runId, actScope, taskKey: run.carried.taskKey, options: effectiveOptions, inputs: fluxNodeInputsWithoutSecrets(inputs, secrets.names), bridge, personAsk, judgeChanged, pinned: pinned?.replaysPin, runOverrides: frame,
     predictionPolicy: resolvedOverrides.predictionPolicy,
+    repeatPolicy: resolvedOverrides.repeatPolicy,
     words: asked?.taskIdentity === "words", runtime
   });
   // A words-keyed run gives the attempt no key; the binding's marker stays (`./caller-key.ts`).

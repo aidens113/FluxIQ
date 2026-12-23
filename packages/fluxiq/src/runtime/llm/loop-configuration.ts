@@ -17,6 +17,7 @@ import { automationStudioLlmEvidenceLoopBudgetValid } from "./loop-budget.ts";
 import type { AutomationStudioLlmUsageSummary } from "./harness/index.ts";
 import type { AutomationStudioLlmStepLogPageReader } from "./step-log/index.ts";
 import type { AutomationStudioLlmLoopAskedRepeats, AutomationStudioLlmLoopAttemptRecord, AutomationStudioLlmLoopSignal, AutomationStudioLlmLoopSignalAnswer } from "./repeat-guard/loop-detection/index.ts";
+import type { AutomationStudioLlmRepeatPolicyInput } from "./repeat-guard/index.ts";
 import type { AutomationStudioLlmBuildPurse } from "./build-purse/index.ts";
 import type { AutomationStudioFlowDraftClaimRefused, AutomationStudioFlowDraftLoopNeverEnds, AutomationStudioFlowDraftRoute, AutomationStudioFlowDraftStep } from "../flow-authoring/draft/index.ts";
 import { automationStudioFlowDraftCopyScheduledCandidate } from "../flow-authoring/draft/scheduled-candidate/index.ts";
@@ -464,6 +465,10 @@ export type AutomationStudioLlmEvidenceLoopInput = {
   namedColumns?: AutomationStudioFlowDraftDryRunGateInput["namedColumns"];
   /** Optional next-action prediction hook. Absent or `"off"`, zero overhead and byte-identical execution. */
   prediction?: PredictionLoopHook | undefined;
+  /** Optional repeat-policy mode and thresholds (`"strict"` by default). */
+  repeatPolicy?: AutomationStudioLlmRepeatPolicyInput | undefined;
+  /** Identifies actions declared legitimately repeatable on an unchanged view. */
+  isRepeatableAction?: ((toolId: string, input: JsonObject) => boolean) | undefined;
   signal?: AbortSignal;
 };
 

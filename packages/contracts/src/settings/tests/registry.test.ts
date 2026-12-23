@@ -110,7 +110,17 @@ describe("the settings registry", () => {
     expect(value("predictionPolicy.maxEntries")).toBe(1_000);
     expect(value("predictionPolicy.ttlMs")).toBe(604_800_000);
     expect(value("predictionPolicy.allowInExplore")).toBe(false);
+    expect(value("repeatPolicy.mode")).toBe("strict");
+    expect(value("repeatPolicy.exactRepeatLimit")).toBe(1);
+    expect(value("repeatPolicy.nearRepeatAt")).toBe(2);
+    expect(value("repeatPolicy.sameSuccessAt")).toBe(3);
+    expect(value("repeatPolicy.sameActAt")).toBe(2);
+    expect(value("repeatPolicy.singleCycleAt")).toBe(3);
+    expect(value("repeatPolicy.noProgressWindow")).toBe(12);
+    expect(value("repeatPolicy.refusalsBeforeChange")).toBe(3);
+    expect(value("repeatPolicy.allowSameViewActionRepeat")).toBe(false);
     expect(value("deadlines.llmCallMs")).toBe(20_000);
+    expect(value("deadlines.actionTimeoutMs")).toBe(30_000);
     expect(value("deadlines.personWaitMs")).toBe(600_000);
     expect(value("deadlines.modelSilence.baseMs")).toBe(5_000);
     expect(value("deadlines.modelSilence.capMs")).toBe(60_000);

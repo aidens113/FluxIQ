@@ -11,13 +11,24 @@ type Add = (path: (string | number)[], code: string, message: string) => void;
 // Property names each object level accepts; `null` marks a level whose keys are data.
 const TEXT_ENTRY_KEYS = ["mode", "text"];
 const LEVELS: Record<string, string[]> = {
-  "": ["prompts", "judgeCriteria", "tools", "models", "deadlines", "retryWaits", "pace", "predictionPolicy"],
+  "": ["prompts", "judgeCriteria", "tools", "models", "deadlines", "retryWaits", "pace", "predictionPolicy", "repeatPolicy"],
   models: ["explore", "judge", "repair"],
-  deadlines: ["llmCallMs", "judgeMs", "personWaitMs", "modelSilence"],
+  deadlines: ["llmCallMs", "actionTimeoutMs", "judgeMs", "personWaitMs", "modelSilence"],
   "deadlines.modelSilence": ["baseMs", "capMs"],
   retryWaits: ["backoffMs", "perNodeMs", "perRunMs"],
   pace: ["minStepGapMs"],
-  predictionPolicy: ["minConfidence", "minObservations", "ewmaAlpha", "decayOnMiss", "prepMinConfidence", "maxEntries", "ttlMs", "allowInExplore"]
+  predictionPolicy: ["minConfidence", "minObservations", "ewmaAlpha", "decayOnMiss", "prepMinConfidence", "maxEntries", "ttlMs", "allowInExplore"],
+  repeatPolicy: [
+    "mode",
+    "exactRepeatLimit",
+    "nearRepeatAt",
+    "sameSuccessAt",
+    "sameActAt",
+    "singleCycleAt",
+    "noProgressWindow",
+    "refusalsBeforeChange",
+    "allowSameViewActionRepeat"
+  ]
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

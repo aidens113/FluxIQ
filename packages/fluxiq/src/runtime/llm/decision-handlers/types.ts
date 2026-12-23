@@ -23,7 +23,7 @@ import type {
   AutomationStudioLlmEvidenceRefusalRun,
   AutomationStudioLlmEvidenceTool
 } from "../evidence-loop/index.ts";
-import type { AutomationStudioLlmEvidenceRepeatGuard, AutomationStudioLlmLoopWatch } from "../repeat-guard/index.ts";
+import type { AutomationStudioLlmEvidenceRepeatGuard, AutomationStudioLlmLoopWatch, AutomationStudioLlmResolvedRepeatPolicy } from "../repeat-guard/index.ts";
 import type { AutomationStudioLlmEvidenceLoopInput, EvidenceLoopLimits } from "../loop-configuration.ts";
 import type { AutomationStudioFlowDraftDryRunRefusal } from "../node-tools/index.ts";
 
@@ -105,6 +105,8 @@ export type AutomationStudioLlmEvidenceDecisionHandlerContext = {
   callStates: Map<string, string>;
   /** What each call did on the page it found, so a call that failed or changed nothing is not made again there (`../repeat-guard/`). */
   repeats: AutomationStudioLlmEvidenceRepeatGuard;
+  /** Resolved repeat policy governing repeat guard and loop detection (`../repeat-guard/policy.ts`). */
+  repeatPolicy?: AutomationStudioLlmResolvedRepeatPolicy | undefined;
   /** Whether the loop's calls are getting anywhere, and the ladder over the answer (`../repeat-guard/loop-detection/`). */
   loops: AutomationStudioLlmLoopWatch;
   /** The ladder's next step once refusing has not worked: nothing, or how the round stops (`./refused-repeat.ts`). */

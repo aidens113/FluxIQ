@@ -20,7 +20,7 @@ describe("fluxNodeOverridesSchema", () => {
         judgeCriteria: ["Every row has a price."],
         tools: { "core.run_flow": { mode: "replace", text: "Runs forward." }, "core.run_node": { mode: "append", text: "Careful." }, "web.screenshot": { mode: "append", text: "Only when asked." } },
         models: { explore: "claude-haiku-5-5", judge: "claude-sonnet-5-5" },
-        deadlines: { llmCallMs: 30_000, judgeMs: 60_000, personWaitMs: 60_000, modelSilence: { baseMs: 2_000, capMs: 30_000 } },
+        deadlines: { llmCallMs: 30_000, actionTimeoutMs: 45_000, judgeMs: 60_000, personWaitMs: 60_000, modelSilence: { baseMs: 2_000, capMs: 30_000 } },
         retryWaits: { backoffMs: [100, 500], perNodeMs: 10_000, perRunMs: 60_000 },
         pace: { minStepGapMs: 250 },
         predictionPolicy: {
@@ -32,6 +32,17 @@ describe("fluxNodeOverridesSchema", () => {
           maxEntries: 1_000,
           ttlMs: 604_800_000,
           allowInExplore: false
+        },
+        repeatPolicy: {
+          mode: "relaxed",
+          exactRepeatLimit: 5,
+          nearRepeatAt: 6,
+          sameSuccessAt: 8,
+          sameActAt: 4,
+          singleCycleAt: 6,
+          noProgressWindow: 24,
+          refusalsBeforeChange: 5,
+          allowSameViewActionRepeat: true
         }
       })
     ).toEqual([]);
@@ -97,5 +108,13 @@ describe("fluxNodeOverridesSchema", () => {
     expect(codes({ predictionPolicy: { minConfidence: 0.49 } })).toEqual(["/predictionPolicy/minConfidence too_small"]);
     expect(codes({ predictionPolicy: { maxEntries: 10_001 } })).toEqual(["/predictionPolicy/maxEntries too_big"]);
     expect(codes({ predictionPolicy: { ttlMs: 59_999 } })).toEqual(["/predictionPolicy/ttlMs too_small"]);
+    expect(codes({ deadlines: { actionTimeoutMs: 4_999 } })).toEqual(["/deadlines/actionTimeoutMs too_small"]);
+    expect(codes({ deadlines: { actionTimeoutMs: 300_001 } })).toEqual(["/deadlines/actionTimeoutMs too_big"]);
+    expect(codes({ repeatPolicy: { mode: "never" } })).toEqual(["/repeatPolicy/mode invalid_enum_value"]);
+    expect(codes({ repeatPolicy: { exactRepeatLimit: -1 } })).toEqual(["/repeatPolicy/exactRepeatLimit too_small"]);
+    expect(codes({ repeatPolicy: { exactRepeatLimit: 51 } })).toEqual(["/repeatPolicy/exactRepeatLimit too_big"]);
+    expect(codes({ repeatPolicy: { noProgressWindow: 201 } })).toEqual(["/repeatPolicy/noProgressWindow too_big"]);
+    expect(codes({ repeatPolicy: { allowSameViewActionRepeat: "yes" } })).toEqual(["/repeatPolicy/allowSameViewActionRepeat invalid_type"]);
+    expect(codes({ repeatPolicy: { secretBypass: true } })).toEqual(["/repeatPolicy/secretBypass overrides.safety_not_overridable"]);
   });
 });

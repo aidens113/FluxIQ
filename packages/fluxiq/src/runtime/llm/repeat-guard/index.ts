@@ -5,6 +5,7 @@
 // whether a call wrote its step rather than ran it (t707 D1) -- and what a
 // node call asks with how long it waits taken out, by what each node's
 // definition declares as timing (R6).
+export * from "./controls.ts";
 export * from "./covered-refused.ts";
 export * from "./dataset-id-free.ts";
 export * from "./draft-key.ts";
@@ -13,6 +14,7 @@ export * from "./loop-detection/index.ts";
 export * from "./narrowed-nothing.ts";
 export * from "./outcomes.ts";
 export * from "./permission-refused.ts";
+export * from "./policy.ts";
 export * from "./resend-admission.ts";
 export * from "./retry-later.ts";
 export * from "./searching.ts";
