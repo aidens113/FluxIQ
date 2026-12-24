@@ -1,7 +1,7 @@
 # Symbolic Connections Engine (Experimental)
 
 Status: Active
-Status detail: Phases 0 and 1 complete and verified locally on `exp/connections`; ready for Phase 2 (FluxNode integration, Offline Engine + Flow compilation, cached goal compiler, and Web-Based Symbolic Model Debug Viewer).
+Status detail: Phases 0, 1, and 2 (including Web-Based Symbolic Model Debug Viewer) complete and verified on `exp/connections`; pushing `exp/connections` to `origin` (keeping `dev`/`main` untouched) and proceeding to Phase 3.
 Created: 2026-12-23
 Last updated: 2026-12-23
 Owner: Senior supervisor agent
@@ -15,7 +15,7 @@ Related: [AGENTS.md](../../AGENTS.md), [environments.md](../architecture/environ
 
 **Final architecture locked on `exp/connections`; ready for Phase 0.**
 
-- **Git isolation:** Cloned from `https://github.com/aidens113/FluxIQ` into `d:\FluxIQ_Connections_Experimental`. Local `dev` tracks `origin/dev` (`3116b3266`). Branch `exp/connections` is off `dev` (`3116b3266`) with `git config merit.auto false`. Nothing has been pushed or merged to `dev` or `main`, and nothing will be without explicit human sign-off.
+- **Git isolation:** Cloned from `https://github.com/aidens113/FluxIQ` into `d:\FluxIQ_Connections_Experimental`. Local `dev` tracks `origin/dev` (`3116b3266`). Branch `exp/connections` is off `dev` (`3116b3266`) with `git config merit.auto false`. Per user request (2026-12-23), `exp/connections` is pushed periodically to `origin/exp/connections` after validated phases, while `dev` and `main` remain strictly untouched until explicit human sign-off.
 - **Approved design decisions (2026-12-23):**
   1. **Layered Symbolic Model (domain-neutral Core):** Compact, pre-trained, domain-neutral **FluxIQ Global Model** (`@fluxiq/global-model`) + client-dependent pluggable **Environment-Class Packs** (e.g., general websites, Android, desktop) registered via `defineEnvironment` and fine-tunable per client through `@fluxiq/sdk` + persistent **Workspace L2.5** learned layer + ephemeral **Task L3** working memory.
   2. **License-clean grounding & Fact/Rule/Observation split:** Strict 3-way separation of timeless **Facts/Taxonomy** (curated Schema.org Apache 2.0 + pruned Open English WordNet CC BY 4.0 — no raw ConceptNet CC-BY-SA or giant Wikidata dumps), deterministic **Rules**, and transient **Observations** (produced via a fast deterministic UI-text, negation/polarity, verb+object, and typed value/unit Grounder).
@@ -37,8 +37,13 @@ Related: [AGENTS.md](../../AGENTS.md), [environments.md](../architecture/environ
     - Deterministic UI-text/negation/value grounder (`runtime/connections/grounding/`: lemmatization, polarity flipping, lexicon phrase matching, currency/rating/percent/count/date extractors) + seed domain-neutral Global Model v0 (`runtime/connections/global-model/`: curated Schema.org taxonomy, core UI/action lexicon, stratified L1 rules, canonical SHA-256 digest; kept as a module inside `runtime/connections/global-model/` during experimental iteration before Phase 6 package extraction).
     - Reasoner-safe `working-memory/` (`EnvironmentView` ingestion with `ref`/`secret` stripping, `exposeToReasoner` filtering, `ViewStateDiff`, deterministic `stateSignature`) + `knowledge-base/` (layered KB compiler, transitive `is_a` taxonomy, Static Knowledge Verifier catching undeclared attrs/actions, `FactRule` cycles/invalid strata, transition conflicts, shadowed rules, and secret/lasting safety violations, plus `InspectorGraphSnapshot`/`InspectorItemDetail` projector).
     - Stratified K3 `inference/` + transparent 8-dimension `planner/` (HTN/STRIPS goal resolver with `constraints`/`select`, cycle detection, safety gates, Contrastive Proof Trees, `KnowledgeGap` emitter) solving ALL 5 synthetic environments with 1 shared L2 pack + `FLUXIQ_GLOBAL_MODEL_V0` at 0 LLM calls, <10 ms median latency, and bit-for-bit identical snapshot replay (61/61 tests).
-- **Not done:** Implementation Phases 2–6.
-- **Next step:** Begin Phase 2 (FluxNode integration, Offline Engine + Flow compilation, cached goal compiler, and Web-Based Symbolic Model Debug Viewer in `apps/web`).
+  - **Phase 2 complete (2026-12-23):**
+    - `goal-compiler/` (SHA-256 cached pre-runtime `GoalSpec` compiler supporting native `goalSpec`, deterministic grammar, and injected external translator port) + optional `goalSpec` on `fluxNodeSpecSchema` and `fluxNodeSpecIdentity`.
+    - `flow-compiler/` (compiles verified symbolic traces into declarative `AutomationStudioFlowDefinition` stripping raw refs/secrets, offline recording verification, and native-speed 0-decision replay).
+    - `adapter/` (`runSymbolicFluxNode` enforcing replay-first, `repeatPolicy` anti-repeat guard, fail-closed `lasting`/`actTargets` permission gate, trace recording capture, and mandatory `offlineEngine: true` failure gate).
+    - **Web-Based Symbolic Model Debug Viewer:** read-only `fluxiq/connections/inspector` service (`inspector-api/`), Next.js API routes (`/api/connections/{graph,items/[itemId],proofs}`), and interactive panel UI (`apps/web/src/features/connections-inspector/`, `/connections`, `/connections/[itemId]`) with Web Graph & 2D Multi-Dimensional axis projection across X dimensions, clickable individual Fact/Concept/Lexicon/Rule/Chunk detail pages, and Contrastive Proof Tree panel.
+- **Not done:** Implementation Phases 3–6.
+- **Next step:** Begin Phase 3 (Knowledge-Gap Engine & Symbolic-First / Teacher-LLM-on-Gap Bridge).
 - **Blockers:** None.
 
 ---
@@ -272,9 +277,44 @@ FluxNode Run (reasoner: "symbolic", teacherOnGap: "auto" | "off")
 - Definition of done: Stratified K3 inference derives facts with `DerivationStep[]`; planner solves all 5 synthetic environments with 1 shared L2 pack, 0 LLM calls, <10 ms median latency, bit-for-bit replay, contrastive proof trees with exact score math, and `KnowledgeGap` when blocked; `typecheck-changed`, targeted vitest, and `structure-audit` pass with 0 violations.
 - Report to: `docs/working/symbolic-connections-engine-plan/reports/p1-inference-planner.md`
 
+### Brief: p2-flow-goal-compiler
+- Repository: this repository
+- Task: Implement `runtime/connections/flow-compiler/` (compile verified symbolic traces into `AutomationStudioFlowDefinition` + offline recording replay verifier), `runtime/connections/goal-compiler/` (deterministic cached `GoalSpec` compiler supporting native `goalSpec`, deterministic grammar, and injected external translator port), and add optional `goalSpec` on `fluxNodeSpecSchema`.
+- Required reads: this document's Current State; `packages/contracts/src/fluxnode/spec/definition.ts`; `packages/fluxiq/src/flows/authoring/dsl/contracts.ts`; `packages/fluxiq/src/runtime/connections/planner/types.ts`.
+- Owns (may edit): `packages/fluxiq/src/runtime/connections/flow-compiler/**`, `packages/fluxiq/src/runtime/connections/goal-compiler/**`, `packages/contracts/src/fluxnode/spec/definition.ts`, `packages/contracts/src/fluxnode/spec/tests/goal-spec.test.ts`.
+- Must not touch: `packages/fluxiq/src/runtime/connections/{index.ts,adapter,inspector-api}/**`, `packages/fluxiq/package.json`, `apps/web/`, `packages/fluxiq/src/runtime/{llm,models}/**`.
+- Definition of done: Compiled Flows strip raw refs/secrets, pass offline recording verification, replay deterministically with 0 reasoning calls, cached goal compiler invokes external translator at most once per goal hash; tests, `typecheck-changed`, and audit pass.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/p2-flow-goal-compiler.md`
+
+### Brief: p2-fluxnode-adapter
+- Repository: this repository
+- Task: Implement `runtime/connections/adapter/` (`createSymbolicFluxNodeDriver` bridging FluxNode runs into the symbolic engine with replay-first, anti-repeat guard, lasting-act permission gate, recording capture, and fail-closed Offline Engine check when `offlineEngine: true`).
+- Required reads: this document's Current State; `packages/fluxiq/src/runtime/connections/{index.ts,planner/index.ts,benchmarks/index.ts}`; `packages/contracts/src/fluxnode/spec/options.ts`.
+- Owns (may edit): `packages/fluxiq/src/runtime/connections/adapter/**`.
+- Must not touch: `packages/fluxiq/src/runtime/connections/{index.ts,flow-compiler,goal-compiler,inspector-api}/**`, `packages/contracts/`, `apps/web/`, `packages/fluxiq/src/runtime/{llm,models}/**`.
+- Definition of done: End-to-end symbolic FluxNode driver enforces `repeatPolicy`, refuses unpermitted lasting acts, fails closed if `offlineEngine: true` fails, records transitions & proof trees, and replays saved plans at 0 reasoning decisions; tests, `typecheck-changed`, and audit pass.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/p2-fluxnode-adapter.md`
+
+### Brief: p2-web-debug-viewer
+- Repository: this repository
+- Task: Build the read-only `runtime/connections/inspector-api/` service + Next.js API routes (`/api/connections/graph`, `/api/connections/items/[itemId]`, `/api/connections/proofs`) + Web-Based Symbolic Model Debug Viewer (`apps/web/src/features/connections-inspector/`, `/connections` & `/connections/[itemId]`): interactive web-graph & 2D multi-dimensional axis projection across X dimensions, clickable individual Fact/Concept/Lexicon/Rule/Chunk detail pages, and Contrastive Proof Tree panel.
+- Required reads: this document's Current State; `packages/fluxiq/src/runtime/connections/knowledge-base/inspector.ts`; `packages/contracts/src/connections/inspector/index.ts`; `apps/web/src/app/(panel)/settings/page.tsx`; `apps/web/src/app/api/ready/route.ts`.
+- Owns (may edit): `packages/fluxiq/src/runtime/connections/inspector-api/**`, `packages/fluxiq/package.json`, `tsconfig.base.json`, `apps/web/src/app/api/connections/**`, `apps/web/src/app/(panel)/connections/**`, `apps/web/src/features/connections-inspector/**`.
+- Must not touch: `packages/fluxiq/src/runtime/connections/{index.ts,flow-compiler,goal-compiler,adapter}/**`, `packages/contracts/`, `packages/fluxiq/src/runtime/{llm,models}/**`.
+- Definition of done: `apps/web` imports ONLY via `fluxiq/connections/inspector` (never `@fluxiq/contracts` directly!), server-client boundaries clean, multi-dimensional graph & scatter lenses + individual item pages + proof trees tested and passing `typecheck-changed`, vitest, and `structure-audit`.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/p2-web-debug-viewer.md`
+
 ---
 
 ## Work Ledger
+
+### 2026-12-23 — Phase 2 complete (Flow/Goal compilers, Symbolic FluxNode driver, Web Model Debug Viewer)
+- Agent: supervisor + workers `p2-flow-goal-compiler`, `p2-fluxnode-adapter`, `p2-web-debug-viewer`
+- Changed: `packages/contracts/src/fluxnode/spec/{definition,hash,tests/goal-spec.test}.ts`, `packages/fluxiq/package.json`, `tsconfig.base.json`, `packages/fluxiq/src/runtime/connections/{index.ts,goal-compiler/**,flow-compiler/**,adapter/**,inspector-api/**}`, `apps/web/src/app/api/connections/**`, `apps/web/src/app/(panel)/connections/**`, `apps/web/src/features/connections-inspector/**`, `docs/working/symbolic-connections-engine-plan.md`, `docs/working/README.md`, and 3 worker reports under `docs/working/symbolic-connections-engine-plan/reports/`.
+- Why: Completed FluxNode integration (replay-first, repeat/permission guards, Flow compilation, offline verification, cached `GoalSpec` compilation) and built the requested Web-Based Symbolic Model Debug Viewer with multi-dimensional graph/scatter views, individual fact/rule/chunk detail pages, and contrastive proof-tree inspection.
+- Validation: `node scripts/structure-audit.mjs` -> `passed (0 violations)`; `node scripts/typecheck-changed.mjs` -> `0 errors`; Vitest across `@fluxiq/contracts` (`src/fluxnode/spec`), `fluxiq` (`src/runtime/connections`), and `@fluxiq/web` (`src/features/connections-inspector`, `src/app/api/connections/tests/routes.test.ts`, `src/tests/panel-tokens.test.ts`) -> all passing; pushed `exp/connections` to `origin/exp/connections` (`dev`/`main` untouched).
+- Outcome: Accepted
+- Follow-up: Start Phase 3 (Knowledge-Gap Engine & Symbolic-First / Teacher-LLM-on-Gap Bridge).
 
 ### 2026-12-23 — Phase 1 complete (Global Model v0, Grounder, Working Memory, Static Verifier, K3 Inference, Planner & 5-environment proof)
 - Agent: supervisor + workers `p1-grounding-global`, `p1-memory-kb-verifier`, `p1-inference-planner`

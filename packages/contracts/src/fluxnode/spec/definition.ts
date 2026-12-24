@@ -3,6 +3,7 @@
 // is reached over the event stream, so the spec only says whether there is one.
 
 import { z } from "zod";
+import { goalSpecSchema } from "../../connections/index.ts";
 import { flowInputNames, fluxNodeNameSchema } from "../flow/index.ts";
 import { parseWithZod, type FluxNodeParseResult } from "../issue/index.ts";
 import { fluxNodeOverridesSchema } from "../overrides/index.ts";
@@ -22,6 +23,7 @@ const NO_CONTROL = /^[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]*$/u;
  * - `name`: the FluxNode's name (`isFluxNodeName`); with the spec hash, the task key;
  * - `runtime`: where its steps run (`FLUXNODE_KNOWN_RUNTIMES`, or another host's id);
  * - `goal`: what to achieve, trimmed; each `{placeholder}` names a declared input;
+ * - `goalSpec`: optional native symbolic `GoalSpec` enabling pure-symbolic runs without NL goal translation;
  * - `start`: where a run starts. For `web`, an http or https address inside the
  *   scope's sites; for another runtime, that runtime's own start (an app, a screen);
  * - `inputs`, `outputs`: optional exact types (`JsonTypeSchema`); inputs are an object, and an input
@@ -39,6 +41,7 @@ export const fluxNodeSpecSchema = z
     name: fluxNodeNameSchema,
     runtime: fluxNodeRuntimeSchema,
     goal: z.string().trim().min(1).max(FLUXNODE_SPEC_LIMITS.goalMaxLength).regex(NO_CONTROL, "no control characters"),
+    goalSpec: goalSpecSchema.optional(),
     start: z.string().trim().min(1).max(FLUXNODE_SPEC_LIMITS.startMaxLength).regex(NO_CONTROL, "no control characters"),
     inputs: fluxNodeInputsSchema.optional(),
     outputs: jsonTypeSchemaSchema.optional(),

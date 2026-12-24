@@ -1,0 +1,502 @@
+import type { ContrastiveProofTree } from "@fluxiq/contracts/connections";
+import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
+import { environmentViewWithoutSecrets } from "@fluxiq/contracts/environment-nodes";
+import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { groundAttributeText } from "../grounding/index.ts";
+import { runStratifiedInference } from "../inference/index.ts";
+import { decideNextSymbolicStep } from "../planner/index.ts";
+import type { ActionHistoryEntry } from "../planner/index.ts";
+import { computeViewStateDiff, ingestEnvironmentView } from "../working-memory/index.ts";
+import type { WorkingMemoryState } from "../working-memory/index.ts";
+import { authorizeSymbolicAction, createSymbolicActScope } from "./permission-gate.ts";
+import { createSymbolicRepeatGuard } from "./repeat-guard.ts";
+import type {
+  SymbolicFluxNodeDriver,
+  SymbolicFluxNodeDriverDefaults,
+  SymbolicFluxNodeRunInput,
+  SymbolicFluxNodeRunOutcome,
+  SymbolicFluxNodeTraceRecording,
+  SymbolicOfflineGateOutcome,
+  SymbolicRunPath
+} from "./types.ts";
+
+const DETERMINISTIC_CLOCK_TICK_MS = 1000;
+
+function readObservedTimestamp(
+  clock: (() => number) | undefined,
+  sequence: number
+): number {
+  return clock !== undefined ? clock() : sequence * DETERMINISTIC_CLOCK_TICK_MS;
+}
+
+function ingestSanitizedView(params: {
+  readonly input: SymbolicFluxNodeRunInput;
+  readonly view: EnvironmentView;
+  readonly previous?: WorkingMemoryState;
+  readonly viewSequence: number;
+  readonly observedAtMs: number;
+  readonly dataReturned?: JsonValue;
+}): WorkingMemoryState {
+  const { input, view, previous, viewSequence, observedAtMs, dataReturned } = params;
+  return ingestEnvironmentView({
+    environment: input.environment,
+    view,
+    ...(previous !== undefined ? { previous } : {}),
+    lexicon: input.kb.lexicon,
+    groundText: (groundInput) =>
+      groundAttributeText({
+        nodeId: groundInput.nodeId,
+        attribute: groundInput.attribute,
+        text: groundInput.text,
+        lexicon: groundInput.lexicon ?? input.kb.lexicon,
+        stepIndex: groundInput.stepIndex,
+        observedAtMs: groundInput.observedAtMs
+      }),
+    viewSequence,
+    observedAtMs,
+    ...(dataReturned !== undefined ? { dataReturned } : {})
+  });
+}
+
+async function runOfflineEngineGate(
+  input: SymbolicFluxNodeRunInput,
+  recordings: readonly SymbolicFluxNodeTraceRecording[],
+  recordingsEnabled: boolean,
+  offlineEngineEnabled: boolean
+): Promise<SymbolicOfflineGateOutcome> {
+  if (!offlineEngineEnabled) {
+    return {
+      status: "disabled_by_setting",
+      reason: "Offline engine disabled explicitly by FluxNode option (offlineEngine: false)."
+    };
+  }
+
+  if (recordings.length === 0) {
+    return {
+      status: "skipped_no_recordings",
+      reason: recordingsEnabled
+        ? "Goal was already satisfied on the initial view with zero actions recorded."
+        : "Recordings disabled by FluxNode option (recordings: false); no recordings available for offline verification."
+    };
+  }
+
+  if (input.verifyOffline === undefined) {
+    return {
+      status: "failed",
+      reason:
+        "Offline engine is enabled and exploration/repair recordings exist, but no verifyOffline port was supplied."
+    };
+  }
+
+  const verification = await input.verifyOffline(recordings);
+  if (!verification.ok) {
+    return {
+      status: "failed",
+      reason: verification.reason ?? "Offline state engine verification failed.",
+      ...(verification.failedStepIndex !== undefined
+        ? { failedStepIndex: verification.failedStepIndex }
+        : {})
+    };
+  }
+
+  return {
+    status: "verified",
+    checkedRecordings: verification.checkedSteps ?? recordings.length,
+    ...(verification.summary !== undefined ? { summary: verification.summary } : {})
+  };
+}
+
+/**
+ * Executes a FluxNode run through the deterministic symbolic Connections Engine:
+ * 1. Replay fast path (skips offline engine ONLY on clean replay with nothing to repair).
+ * 2. Symbolic solve loop with grounding, stratified inference, repeat-policy guard,
+ *    fail-closed lasting-act permission + anti-double-act gate, and secret-free recording capture.
+ * 3. Mandatory Offline Engine gate whenever exploration/repair ran and `offlineEngine !== false`.
+ */
+export async function runSymbolicFluxNode(
+  input: SymbolicFluxNodeRunInput
+): Promise<SymbolicFluxNodeRunOutcome> {
+  let path: SymbolicRunPath = "explored";
+
+  if (input.savedReplay !== undefined) {
+    const replayResult = await input.savedReplay.replay();
+    if (replayResult.ok && replayResult.needsRepair !== true) {
+      return {
+        status: "achieved",
+        endingCode: "achieved",
+        path: "replayed",
+        reasoningDecisions: 0,
+        llmCalls: 0,
+        recordings: [],
+        proofTrees: [],
+        dataReturned: replayResult.dataReturned !== undefined ? [...replayResult.dataReturned] : [],
+        offline: {
+          status: "skipped_clean_replay",
+          reason: "Saved replay succeeded cleanly with nothing to repair."
+        },
+        ...(replayResult.finalView !== undefined
+          ? { finalView: environmentViewWithoutSecrets(replayResult.finalView) }
+          : {})
+      };
+    }
+    path = "repaired";
+  }
+
+  const recordingsEnabled = input.options?.recordings !== false;
+  const offlineEngineEnabled = input.options?.offlineEngine !== false;
+  const repeatGuard = input.repeatGuard ?? createSymbolicRepeatGuard(input.repeatGuardConfig);
+  const actScope = input.actScope ?? createSymbolicActScope();
+  const decideStep = input.decideStep ?? decideNextSymbolicStep;
+
+  const recordings: SymbolicFluxNodeTraceRecording[] = [];
+  const proofTrees: ContrastiveProofTree[] = [];
+  const plannerHistory: ActionHistoryEntry[] = [];
+  const dataReturned: JsonValue[] = [];
+  let reasoningDecisions = 0;
+
+  let currentView = environmentViewWithoutSecrets(await input.getView());
+  let currentMemory = ingestSanitizedView({
+    input,
+    view: currentView,
+    viewSequence: 0,
+    observedAtMs: readObservedTimestamp(input.clock, 0)
+  });
+
+  while (true) {
+    const stepIndex = currentMemory.stepIndex;
+    const inferenceState = runStratifiedInference({
+      kb: input.kb,
+      workingMemory: currentMemory,
+      ...(input.goal.inputBindings !== undefined
+        ? { inputBindings: input.goal.inputBindings }
+        : {})
+    });
+
+    const decision = decideStep({
+      kb: input.kb,
+      workingMemory: currentMemory,
+      inferenceState,
+      goal: input.goal,
+      history: plannerHistory,
+      dataReturned,
+      nowMs: currentMemory.observedAtMs,
+      environment: input.environment
+    });
+    reasoningDecisions += 1;
+    proofTrees.push(decision.proofTree);
+
+    if (decision.status === "achieved") {
+      const offline = await runOfflineEngineGate(
+        input,
+        recordings,
+        recordingsEnabled,
+        offlineEngineEnabled
+      );
+      if (offline.status === "failed") {
+        return {
+          status: "failed",
+          endingCode: "offline_engine_failed",
+          path,
+          reasoningDecisions,
+          llmCalls: 0,
+          recordings,
+          proofTrees,
+          dataReturned,
+          offline,
+          reason: offline.reason,
+          finalView: currentView
+        };
+      }
+
+      if (input.onSaveRecording !== undefined && recordings.length > 0) {
+        await input.onSaveRecording(recordings);
+      }
+
+      return {
+        status: "achieved",
+        endingCode: "achieved",
+        path,
+        reasoningDecisions,
+        llmCalls: 0,
+        recordings,
+        proofTrees,
+        dataReturned,
+        offline,
+        finalView: currentView
+      };
+    }
+
+    if (decision.status === "refuted") {
+      return {
+        status: "failed",
+        endingCode: "goal_refuted",
+        path,
+        reasoningDecisions,
+        llmCalls: 0,
+        recordings,
+        proofTrees,
+        dataReturned,
+        offline: {
+          status: "skipped_run_incomplete",
+          reason: "Goal was refuted before completion."
+        },
+        reason: decision.goalEvaluation.details,
+        finalView: currentView
+      };
+    }
+
+    if (decision.status === "knowledge_gap" || decision.action === undefined) {
+      return {
+        status: "knowledge_gap",
+        endingCode: decision.cycleDetected === true ? "cycle_detected" : "knowledge_gap",
+        path,
+        reasoningDecisions,
+        llmCalls: 0,
+        recordings,
+        proofTrees,
+        dataReturned,
+        offline: {
+          status: "skipped_run_incomplete",
+          reason: "Run paused at KnowledgeGap before goal completion."
+        },
+        ...(decision.gap !== undefined ? { gap: decision.gap } : {}),
+        ...(decision.cycleDetected === true ? { cycleDetected: true } : {}),
+        ...(decision.gap !== undefined ? { reason: decision.gap.summary } : {}),
+        finalView: currentView
+      };
+    }
+
+    const chosen = decision.action;
+    const repeatVerdict = repeatGuard.check({
+      environment: input.environment,
+      action: chosen.action,
+      ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
+      params: chosen.params,
+      stateSignature: currentMemory.stateSignature
+    });
+    if (!repeatVerdict.allowed) {
+      return {
+        status: "failed",
+        endingCode: repeatVerdict.code,
+        path,
+        reasoningDecisions,
+        llmCalls: 0,
+        recordings,
+        proofTrees,
+        dataReturned,
+        offline: {
+          status: "skipped_run_incomplete",
+          reason: "Run stopped by repeat-policy guard before dispatch."
+        },
+        reason: repeatVerdict.reason,
+        repeatGuardRefusal: repeatVerdict,
+        finalView: currentView
+      };
+    }
+
+    const targetNode =
+      chosen.targetNodeId !== undefined ? currentMemory.nodes.get(chosen.targetNodeId) : undefined;
+    const permission = await authorizeSymbolicAction({
+      environment: input.environment,
+      action: chosen.action,
+      ...(targetNode !== undefined ? { targetNode } : {}),
+      ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
+      params: chosen.params,
+      safety: chosen.safety,
+      actScope,
+      ...(input.onLastingPermission !== undefined
+        ? { onLastingPermission: input.onLastingPermission }
+        : {})
+    });
+
+    if (!permission.allowed) {
+      return {
+        status: permission.status,
+        endingCode: permission.endingCode,
+        path,
+        reasoningDecisions,
+        llmCalls: 0,
+        recordings,
+        proofTrees,
+        dataReturned,
+        offline: {
+          status: "skipped_run_incomplete",
+          reason: "Run paused/refused by lasting-action permission gate before dispatch."
+        },
+        reason: permission.reason,
+        permissionRefusal: permission,
+        finalView: currentView
+      };
+    }
+
+    const dispatchParams: JsonObject = { ...chosen.params };
+    let targetRef: string | undefined;
+    if (chosen.targetNodeId !== undefined) {
+      targetRef = currentMemory.resolveRef(chosen.targetNodeId);
+      if (targetRef === undefined) {
+        return {
+          status: "failed",
+          endingCode: "target_ref_unresolved",
+          path,
+          reasoningDecisions,
+          llmCalls: 0,
+          recordings,
+          proofTrees,
+          dataReturned,
+          offline: {
+            status: "skipped_run_incomplete",
+            reason: "Could not resolve private target ref from working memory."
+          },
+          reason: `Target node "${chosen.targetNodeId}" has no resolvable environment ref.`,
+          finalView: currentView
+        };
+      }
+      dispatchParams.target = targetRef;
+    }
+
+    if (permission.isLasting) {
+      actScope.markSent(permission.actKey);
+    }
+
+    const dispatchResult = await input.dispatch({
+      action: chosen.action,
+      params: dispatchParams,
+      ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
+      ...(targetRef !== undefined ? { targetRef } : {}),
+      safety: chosen.safety
+    });
+
+    const nextView = environmentViewWithoutSecrets(
+      dispatchResult.view !== undefined ? dispatchResult.view : await input.getView()
+    );
+    const recordedAtMs = readObservedTimestamp(input.clock, stepIndex + 1);
+    const nextMemory = ingestSanitizedView({
+      input,
+      view: nextView,
+      previous: currentMemory,
+      viewSequence: stepIndex + 1,
+      observedAtMs: recordedAtMs,
+      ...(dispatchResult.data !== undefined ? { dataReturned: dispatchResult.data } : {})
+    });
+
+    const diff = computeViewStateDiff(currentMemory, nextMemory, dispatchResult.data, {
+      actionId: chosen.action,
+      ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
+      recordedAtMs
+    });
+
+    if (recordingsEnabled) {
+      recordings.push({
+        stepIndex,
+        beforeView: currentView,
+        afterView: nextView,
+        beforeStateSignature: currentMemory.stateSignature,
+        afterStateSignature: nextMemory.stateSignature,
+        diff,
+        action: {
+          action: chosen.action,
+          ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
+          ...(targetNode !== undefined ? { targetNodeAttributes: targetNode.attributes } : {}),
+          params: chosen.params,
+          safety: chosen.safety,
+          actionKey: chosen.actionKey
+        },
+        dispatchResult: {
+          ok: dispatchResult.ok,
+          ...(dispatchResult.data !== undefined ? { data: dispatchResult.data } : {}),
+          ...(dispatchResult.error !== undefined ? { error: dispatchResult.error } : {}),
+          ...(dispatchResult.lasting !== undefined ? { lasting: dispatchResult.lasting } : {})
+        },
+        proofTree: decision.proofTree,
+        recordedAtMs
+      });
+    }
+
+    repeatGuard.record({
+      stepIndex,
+      action: chosen.action,
+      ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
+      params: chosen.params,
+      beforeStateSignature: currentMemory.stateSignature,
+      afterStateSignature: nextMemory.stateSignature,
+      ...(dispatchResult.data !== undefined ? { dataReturned: dispatchResult.data } : {})
+    });
+
+    const actionDef = Object.hasOwn(input.environment.actions, chosen.action)
+      ? input.environment.actions[chosen.action]
+      : undefined;
+    const isRepeatableUnchanged =
+      actionDef?.repeatable === true &&
+      nextMemory.stateSignature === currentMemory.stateSignature;
+    if (!isRepeatableUnchanged) {
+      const activeGoalId = decision.proofTree.goalId ?? input.goal.id ?? input.goal.kind;
+      plannerHistory.push({
+        stepIndex,
+        stateSignature: currentMemory.stateSignature,
+        goalId: activeGoalId,
+        actionKey: chosen.actionKey,
+        action: chosen.action,
+        ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
+        ...(dispatchResult.data !== undefined ? { dataReturned: dispatchResult.data } : {})
+      });
+    }
+
+    if (dispatchResult.data !== undefined) {
+      dataReturned.push(dispatchResult.data);
+    }
+
+    currentView = nextView;
+    currentMemory = nextMemory;
+
+    if (!dispatchResult.ok) {
+      return {
+        status: "failed",
+        endingCode: "action_dispatch_failed",
+        path,
+        reasoningDecisions,
+        llmCalls: 0,
+        recordings,
+        proofTrees,
+        dataReturned,
+        offline: {
+          status: "skipped_run_incomplete",
+          reason: "Environment action dispatch failed before goal completion."
+        },
+        reason: dispatchResult.error ?? `Dispatch of "${chosen.action}" failed.`,
+        finalView: currentView
+      };
+    }
+  }
+}
+
+/** Creates a reusable symbolic FluxNode driver bound to shared default ports and options. */
+export function createSymbolicFluxNodeDriver(
+  defaults: SymbolicFluxNodeDriverDefaults = {}
+): SymbolicFluxNodeDriver {
+  return {
+    run: (input: SymbolicFluxNodeRunInput) => {
+      const mergedOptions =
+        defaults.options !== undefined || input.options !== undefined
+          ? { ...defaults.options, ...input.options }
+          : undefined;
+      const mergedRepeatGuardConfig =
+        defaults.repeatGuardConfig !== undefined || input.repeatGuardConfig !== undefined
+          ? { ...defaults.repeatGuardConfig, ...input.repeatGuardConfig }
+          : undefined;
+      const onLastingPermission = input.onLastingPermission ?? defaults.onLastingPermission;
+      const verifyOffline = input.verifyOffline ?? defaults.verifyOffline;
+      const clock = input.clock ?? defaults.clock;
+
+      return runSymbolicFluxNode({
+        ...input,
+        ...(mergedOptions !== undefined ? { options: mergedOptions } : {}),
+        ...(mergedRepeatGuardConfig !== undefined
+          ? { repeatGuardConfig: mergedRepeatGuardConfig }
+          : {}),
+        ...(onLastingPermission !== undefined ? { onLastingPermission } : {}),
+        ...(verifyOffline !== undefined ? { verifyOffline } : {}),
+        ...(clock !== undefined ? { clock } : {})
+      });
+    }
+  };
+}

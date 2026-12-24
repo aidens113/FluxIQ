@@ -29,6 +29,7 @@
       "fluxiq/automation/nodes": ["packages/fluxiq/src/framework/automation-service/nodes/index.ts"],
       "fluxiq/automation-studio/dsl": ["packages/fluxiq/src/flows/authoring/dsl/index.ts"],
       "fluxiq/automation-studio/dsl/generator": ["packages/fluxiq/src/flows/authoring/dsl/generator.ts"],
+      "fluxiq/connections/inspector": ["packages/fluxiq/src/runtime/connections/inspector-api/index.ts"],
       "fluxiq/secret-keys": ["packages/fluxiq/src/programs/secret-keys/index.ts"],
       "fluxiq/*": ["packages/fluxiq/src/*/index.ts"]
     }

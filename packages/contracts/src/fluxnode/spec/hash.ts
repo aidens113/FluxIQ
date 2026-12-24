@@ -21,6 +21,7 @@ export function fluxNodeSpecIdentity(spec: FluxNodeSpec): JsonObject {
     start: spec.start,
     scope: canonicalScope(spec.scope)
   };
+  if (spec.goalSpec !== undefined) identity["goalSpec"] = JSON.parse(JSON.stringify(spec.goalSpec)) as JsonObject;
   if (spec.inputs !== undefined) identity["inputs"] = canonicalJsonTypeSchema(spec.inputs);
   if (spec.outputs !== undefined) identity["outputs"] = canonicalJsonTypeSchema(spec.outputs);
   return identity;

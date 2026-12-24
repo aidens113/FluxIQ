@@ -10,3 +10,7 @@ export * from "./working-memory/index.ts";
 export * from "./knowledge-base/index.ts";
 export * from "./inference/index.ts";
 export * from "./planner/index.ts";
+export * from "./goal-compiler/index.ts";
+export * from "./flow-compiler/index.ts";
+export * from "./adapter/index.ts";
+export * from "./inspector-api/index.ts";
