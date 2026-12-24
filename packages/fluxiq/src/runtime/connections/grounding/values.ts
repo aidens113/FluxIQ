@@ -37,6 +37,8 @@ export interface ExtractedValues {
   readonly percents: readonly ParsedPercentValue[];
   readonly counts: readonly ParsedCountValue[];
   readonly dates: readonly ParsedDateValue[];
+  readonly dateTimes: readonly { readonly isoDateTime: string; readonly raw: string }[];
+  readonly fileExtensions: readonly { readonly extension: string; readonly raw: string }[];
 }
 
 const CURRENCY_SYMBOL_TO_CODE: Readonly<Record<string, string>> = {
@@ -47,10 +49,6 @@ const CURRENCY_SYMBOL_TO_CODE: Readonly<Record<string, string>> = {
 };
 
 const SYMBOL_CURRENCY_PATTERN = /([$€£¥])\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)/g;
-const PREFIX_CODE_CURRENCY_PATTERN =
-  /\b(USD|EUR|GBP|CAD|AUD|JPY|CHF|NZD|INR)\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\b/gi;
-const SUFFIX_CODE_CURRENCY_PATTERN =
-  /\b(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(USD|EUR|GBP|CAD|AUD|JPY|CHF|NZD|INR)\b/gi;
 
 const FRACTION_RATING_PATTERN =
   /(?<![/\d-])(\d+(?:\.\d+)?)\s*(?:\/|out\s+of)\s*(5|10|100)(?:\s*stars?)?(?![/\d%])/gi;
@@ -67,6 +65,9 @@ const UNIT_COUNT_PATTERN =
   /\b(\d{1,3}(?:,\d{3})*|\d+)\s+(items?|units?|pieces?|pcs?|packs?|boxes?|mugs?|cups?|bottles?|products?|orders?|entries|entry|records?|results?|matches?|reviews?|messages?|alerts?|tasks?|tickets?|cases?|flags?|rows?|batches?|left|remaining)\b/gi;
 
 const ISO_DATE_PATTERN = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
+const ISO_DATETIME_PATTERN = /\b(\d{4}-\d{2}-\d{2})[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:\d{2})?\b/g;
+const FILE_EXTENSION_PATTERN = /(?<![\w.])([\w-]+)\.([a-z0-9]{1,10})\b/giu;
+const DEFAULT_CURRENCY_CODES = ["USD", "EUR", "GBP", "CAD", "AUD", "JPY", "CHF", "NZD", "INR"] as const;
 
 const STANDARD_STAR_SCALE = Number("5");
 
@@ -75,7 +76,7 @@ function parseNumericLiteral(rawNumber: string): number {
 }
 
 /** Extracts currency amounts and ISO currency codes deterministically. */
-export function extractCurrencies(text: string): readonly ParsedCurrencyValue[] {
+export function extractCurrencies(text: string, knownCurrencyCodes: readonly string[] = DEFAULT_CURRENCY_CODES): readonly ParsedCurrencyValue[] {
   const matched: Array<{ readonly start: number; readonly end: number; readonly value: ParsedCurrencyValue }> = [];
 
   const overlapsExisting = (start: number, end: number): boolean =>
@@ -97,7 +98,12 @@ export function extractCurrencies(text: string): readonly ParsedCurrencyValue[] 
     record(index, match[0], parseNumericLiteral(amountRaw), currency);
   }
 
-  for (const match of text.matchAll(PREFIX_CODE_CURRENCY_PATTERN)) {
+  const currencyCodes = [...new Set([...DEFAULT_CURRENCY_CODES, ...knownCurrencyCodes.map((code) => code.toUpperCase())].filter((code) => /^[A-Z]{3}$/u.test(code)))].sort();
+  const codeAlternation = currencyCodes.join("|");
+  const prefixPattern = new RegExp(`\\b(${codeAlternation})\\s*(\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)\\b`, "giu");
+  const suffixPattern = new RegExp(`\\b(\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)\\s*(${codeAlternation})\\b`, "giu");
+
+  for (const match of text.matchAll(prefixPattern)) {
     const code = match[1];
     const amountRaw = match[2];
     const index = match.index;
@@ -105,7 +111,7 @@ export function extractCurrencies(text: string): readonly ParsedCurrencyValue[] 
     record(index, match[0], parseNumericLiteral(amountRaw), code.toUpperCase());
   }
 
-  for (const match of text.matchAll(SUFFIX_CODE_CURRENCY_PATTERN)) {
+  for (const match of text.matchAll(suffixPattern)) {
     const amountRaw = match[1];
     const code = match[2];
     const index = match.index;
@@ -247,13 +253,53 @@ export function extractIsoDates(text: string): readonly ParsedDateValue[] {
   return results;
 }
 
+function extractIsoDateTimes(text: string): readonly { readonly isoDateTime: string; readonly raw: string }[] {
+  const results: Array<{ readonly isoDateTime: string; readonly raw: string }> = [];
+  for (const match of text.matchAll(ISO_DATETIME_PATTERN)) {
+    const date = match[1];
+    const hourRaw = match[2];
+    const minuteRaw = match[3];
+    const secondRaw = match[4];
+    const fractionRaw = match[5];
+    const zone = match[6] ?? "";
+    const hour = Number(hourRaw);
+    const minute = Number(minuteRaw);
+    const second = secondRaw === undefined ? 0 : Number(secondRaw);
+    if (date === undefined || hourRaw === undefined || minuteRaw === undefined) continue;
+    if (extractIsoDates(date).length === 0 || hour > 23 || minute > 59 || second > 59) continue;
+    if (/^[+-]/u.test(zone)) {
+      const [offsetHour, offsetMinute] = zone.slice(1).split(":").map(Number);
+      if (offsetHour === undefined || offsetMinute === undefined || offsetHour > 23 || offsetMinute > 59) continue;
+    }
+    const seconds = secondRaw === undefined ? "" : `:${secondRaw}${fractionRaw !== undefined ? `.${fractionRaw}` : ""}`;
+    results.push({ isoDateTime: `${date}T${hourRaw}:${minuteRaw}${seconds}${zone}`, raw: match[0] });
+  }
+  return results;
+}
+
+function extractFileExtensions(text: string): readonly { readonly extension: string; readonly raw: string }[] {
+  const seen = new Set<string>();
+  const results: Array<{ readonly extension: string; readonly raw: string }> = [];
+  for (const match of text.matchAll(FILE_EXTENSION_PATTERN)) {
+    const base = match[1];
+    const extension = match[2]?.toLowerCase();
+    if (base === undefined || extension === undefined || /^\d+$/u.test(base)) continue;
+    if (seen.has(extension)) continue;
+    seen.add(extension);
+    results.push({ extension, raw: match[0] });
+  }
+  return results;
+}
+
 /** Runs all deterministic typed value and unit extractors over input text. */
-export function extractTypedValues(text: string): ExtractedValues {
+export function extractTypedValues(text: string, options: { readonly currencyCodes?: readonly string[] } = {}): ExtractedValues {
   return {
-    currencies: extractCurrencies(text),
+    currencies: extractCurrencies(text, options.currencyCodes ?? DEFAULT_CURRENCY_CODES),
     ratings: extractRatings(text),
     percents: extractPercents(text),
     counts: extractCounts(text),
-    dates: extractIsoDates(text)
+    dates: extractIsoDates(text),
+    dateTimes: extractIsoDateTimes(text),
+    fileExtensions: extractFileExtensions(text)
   };
 }

@@ -203,7 +203,7 @@ export function renderGraph3D(
       drawArrowHead(ctx, highlightedEdge, 9.5);
       drawPillText(
         ctx,
-        formatEdgeKindLabel(highlightedEdge.world.edge.kind),
+        `${formatEdgeKindLabel(highlightedEdge.world.edge.kind)} · ${highlightedEdge.world.edge.confidence === undefined ? "unscored" : `${(highlightedEdge.world.edge.confidence * 100).toFixed(0)}%`}`,
         (highlightedEdge.x1 + highlightedEdge.x2) / 2 + 6,
         (highlightedEdge.y1 + highlightedEdge.y2) / 2 - 8,
         palette,

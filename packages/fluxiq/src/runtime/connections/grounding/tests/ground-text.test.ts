@@ -75,6 +75,24 @@ describe("grounding/ground-text", () => {
     ).toBe(true);
   });
 
+  it("grounds typed date-times, file formats, model currencies, and countries", () => {
+    const observations = groundAttributeText({
+      nodeId: "node-typed",
+      attribute: "summary",
+      text: "United States; California; BGN 12.50; report.pdf; updated 2026-12-24T09:30:15Z",
+      lexicon: [
+        { id: "country-us", concept: "country_us", surfaceForms: ["United States", "US", "USA"], polarity: "neutral", layer: "l1_global", evidenceGrade: "promoted" },
+        { id: "currency-bgn", concept: "BGN", surfaceForms: ["BGN", "Bulgarian lev"], polarity: "neutral", partOfSpeech: "symbol", layer: "l1_global", evidenceGrade: "promoted" },
+        { id: "region-ca", concept: "region_ca", surfaceForms: ["California", "US-CA"], polarity: "neutral", layer: "l1_global", evidenceGrade: "promoted" }
+      ]
+    });
+    expect(observations.some((entry) => entry.predicate === "parsed_country" && entry.args[1]?.kind === "literal" && entry.args[1].value === "country_us")).toBe(true);
+    expect(observations.some((entry) => entry.predicate === "parsed_currency" && entry.args[2]?.kind === "literal" && entry.args[2].value === "BGN")).toBe(true);
+    expect(observations.some((entry) => entry.predicate === "parsed_region" && entry.args[1]?.kind === "literal" && entry.args[1].value === "region_ca")).toBe(true);
+    expect(observations.some((entry) => entry.predicate === "parsed_file_extension" && entry.args[1]?.kind === "literal" && entry.args[1].value === "pdf")).toBe(true);
+    expect(observations.some((entry) => entry.predicate === "parsed_datetime" && entry.args[1]?.kind === "literal" && entry.args[1].value === "2026-12-24T09:30:15Z")).toBe(true);
+  });
+
   it("returns empty array for blank text", () => {
     expect(
       groundAttributeText({

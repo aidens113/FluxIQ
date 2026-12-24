@@ -174,6 +174,8 @@ describe("connections binary-indexed SQLite model-db", () => {
       expect(() => inspectorGraphSnapshotSchema.parse(hop1)).not.toThrow();
       expect(hop1.nodes.length).toBeLessThanOrEqual(25);
       expect(hop1.nodes.some((node) => node.id === "concept:checkout_panel")).toBe(true);
+      expect(hop1.edges.find((edge) => edge.kind === "is_a" && edge.targetId === "concept:priority_container")?.confidence).toBe(0.7);
+      expect(hop1.edges.every((edge) => edge.confidence !== undefined)).toBe(true);
 
       const hop2 = await layered.getNeighborhoodSubgraph({
         focusId: "concept:checkout_panel",

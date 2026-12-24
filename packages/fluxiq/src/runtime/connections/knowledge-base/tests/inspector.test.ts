@@ -169,6 +169,9 @@ describe("knowledge-base Inspector Graph projector", () => {
     // decomposition (decomposes_into), and chunk lineage (derived_from).
     const edgeKinds = new Set(snapshot.edges.map((edge) => edge.kind));
     expect(edgeKinds.has("is_a")).toBe(true);
+    expect(snapshot.edges.find((edge) => edge.kind === "is_a")?.confidence).toBe(0.8);
+    expect(snapshot.edges.find((edge) => edge.kind === "grounds_concept")?.confidence).toBe(0.8);
+    expect(snapshot.edges.every((edge) => edge.confidence !== undefined)).toBe(true);
     expect(edgeKinds.has("grounds_concept")).toBe(true);
     expect(edgeKinds.has("depends_on")).toBe(true);
     expect(edgeKinds.has("decomposes_into")).toBe(true);

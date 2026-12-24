@@ -19,7 +19,11 @@ const GROUNDING_PREDICATES = new Set<string>([
   "parsed_rating",
   "parsed_percent",
   "parsed_count",
-  "parsed_date"
+  "parsed_date",
+  "parsed_datetime",
+  "parsed_country",
+  "parsed_region",
+  "parsed_file_extension"
 ]);
 
 const EMPTY_TRIED_PROBES: ReadonlySet<string> = new Set<string>();
@@ -229,7 +233,8 @@ export function diagnoseKnowledgeGap(input: DiagnoseKnowledgeGapInput): Knowledg
       ? selectSafeProbeCandidate({
           environment,
           workingMemory,
-          triedProbeKeys: EMPTY_TRIED_PROBES
+          triedProbeKeys: EMPTY_TRIED_PROBES,
+          knowledgeBase: input.inferenceState.kb
         }) !== undefined
       : undefined;
 

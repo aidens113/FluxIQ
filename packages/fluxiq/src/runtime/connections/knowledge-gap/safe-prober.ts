@@ -7,7 +7,7 @@ import type {
   EnvironmentNodeAttributeValue
 } from "@fluxiq/contracts/environment-nodes";
 import { compareCodeUnits } from "../knowledge-base/index.ts";
-import { buildActionKey } from "../planner/index.ts";
+import { buildActionKey, resolveEffectiveSafety } from "../planner/index.ts";
 import type { WorkingMemoryNodeSnapshot } from "../working-memory/index.ts";
 import type { SafeProbeCandidate, SelectSafeProbeInput } from "./types.ts";
 
@@ -144,7 +144,7 @@ type RankedProbeCandidate = {
 export function selectSafeProbeCandidate(
   input: SelectSafeProbeInput
 ): SafeProbeCandidate | undefined {
-  const { environment, workingMemory, triedProbeKeys } = input;
+  const { environment, workingMemory, triedProbeKeys, knowledgeBase } = input;
   const candidates: RankedProbeCandidate[] = [];
   const seenProbeKeys = new Set<string>();
 
@@ -167,6 +167,11 @@ export function selectSafeProbeCandidate(
         continue;
       }
 
+      const decl = environment.actions[actionName];
+      const declaredSafety: ActionSafetyLevel = decl?.returns === "data" ? "read_only" : "reversible";
+      const safety = resolveEffectiveSafety(declaredSafety, actionName, environment, knowledgeBase);
+      if (safety === "lasting") continue;
+
       const probeKey = buildSafeProbeKey(
         workingMemory.stateSignature,
         actionName,
@@ -178,9 +183,7 @@ export function selectSafeProbeCandidate(
       }
       seenProbeKeys.add(probeKey);
 
-      const decl = environment.actions[actionName];
-      const isReadOnly = decl?.returns === "data";
-      const safety: ActionSafetyLevel = isReadOnly ? "read_only" : "reversible";
+      const isReadOnly = safety === "read_only";
       const actionKey = buildActionKey(actionName, node.nodeId, EMPTY_PARAMS);
 
       candidates.push({
@@ -212,6 +215,9 @@ export function selectSafeProbeCandidate(
       continue;
     }
 
+    const safety = resolveEffectiveSafety(decl.returns === "data" ? "read_only" : "reversible", actionName, environment, knowledgeBase);
+    if (safety === "lasting") continue;
+
     const probeKey = buildSafeProbeKey(
       workingMemory.stateSignature,
       actionName,
@@ -223,8 +229,7 @@ export function selectSafeProbeCandidate(
     }
     seenProbeKeys.add(probeKey);
 
-    const isReadOnly = decl.returns === "data";
-    const safety: ActionSafetyLevel = isReadOnly ? "read_only" : "reversible";
+    const isReadOnly = safety === "read_only";
     const actionKey = buildActionKey(actionName, undefined, EMPTY_PARAMS);
 
     candidates.push({

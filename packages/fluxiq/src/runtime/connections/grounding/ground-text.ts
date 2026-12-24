@@ -37,7 +37,7 @@ function observationId(
 /**
  * Grounds a single node attribute string into deterministic typed symbolic observations:
  * `text_tokens`, `parsed_currency`, `parsed_rating`, `parsed_percent`, `parsed_count`,
- * `parsed_date`, and `phrase_concept`.
+ * `parsed_date`, `parsed_datetime`, `parsed_file_extension`, `parsed_country`, `parsed_region`, and `phrase_concept`.
  */
 export function groundAttributeText(input: GroundAttributeTextInput): SymbolicObservation[] {
   const { nodeId, attribute, text, lexicon } = input;
@@ -69,7 +69,10 @@ export function groundAttributeText(input: GroundAttributeTextInput): SymbolicOb
     source: "grounder:normalize"
   });
 
-  const values = extractTypedValues(text);
+  const currencyCodes = lexicon
+    .filter((entry) => entry.partOfSpeech === "symbol" && /^[A-Z]{3}$/u.test(entry.concept))
+    .map((entry) => entry.concept);
+  const values = extractTypedValues(text, { currencyCodes });
 
   values.currencies.forEach((currency, index) => {
     observations.push({
@@ -141,6 +144,34 @@ export function groundAttributeText(input: GroundAttributeTextInput): SymbolicOb
     });
   });
 
+  values.dateTimes.forEach((dateTime, index) => {
+    observations.push({
+      id: observationId(stepIndex, nodeId, attribute, "parsed_datetime", index),
+      predicate: "parsed_datetime",
+      args: [targetNode, literalTerm(dateTime.isoDateTime)],
+      truth: "true",
+      stepIndex,
+      observedAtMs,
+      nodeId,
+      evidenceGrade: "observed_fact",
+      source: "grounder:values"
+    });
+  });
+
+  values.fileExtensions.forEach((file, index) => {
+    observations.push({
+      id: observationId(stepIndex, nodeId, attribute, "parsed_file_extension", index),
+      predicate: "parsed_file_extension",
+      args: [targetNode, literalTerm(file.extension)],
+      truth: "true",
+      stepIndex,
+      observedAtMs,
+      nodeId,
+      evidenceGrade: "observed_fact",
+      source: "grounder:values"
+    });
+  });
+
   const lexiconMatches = matchLexicon(text, lexicon);
   lexiconMatches.forEach((match, index) => {
     observations.push({
@@ -155,6 +186,31 @@ export function groundAttributeText(input: GroundAttributeTextInput): SymbolicOb
       matchStrength: match.strength,
       source: `grounder:lexicon:${match.entryId}`
     });
+    if (match.concept.startsWith("country_")) {
+      observations.push({
+        id: observationId(stepIndex, nodeId, attribute, "parsed_country", index),
+        predicate: "parsed_country",
+        args: [targetNode, literalTerm(match.concept)],
+        truth: "true",
+        stepIndex,
+        observedAtMs,
+        nodeId,
+        evidenceGrade: "observed_fact",
+        source: `grounder:country:${match.entryId}`
+      });
+    } else if (match.concept.startsWith("region_")) {
+      observations.push({
+        id: observationId(stepIndex, nodeId, attribute, "parsed_region", index),
+        predicate: "parsed_region",
+        args: [targetNode, literalTerm(match.concept)],
+        truth: "true",
+        stepIndex,
+        observedAtMs,
+        nodeId,
+        evidenceGrade: "observed_fact",
+        source: `grounder:region:${match.entryId}`
+      });
+    }
   });
 
   return observations;

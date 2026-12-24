@@ -144,7 +144,7 @@ export function evaluateCandidateMatchesForRule(params: {
   } = params;
   const allowLasting = input.allowLasting === true;
   const blockLasting = input.blockLasting === true;
-  const effectiveSafety = resolveEffectiveSafety(declaredSafety, actionSpec.action, input.environment);
+  const effectiveSafety = resolveEffectiveSafety(declaredSafety, actionSpec.action, input.environment, input.inferenceState.kb);
 
   const ruleValid: ScoredCandidate[] = [];
   let sawCycle = false;

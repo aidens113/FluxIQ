@@ -267,7 +267,7 @@ export function parseSchemaOrgFull(
   }
 
   let propertyFacts = 0;
-  for (const prop of [...properties].sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const prop of [...properties].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
     if (!isDomainNeutralText(prop.name) || hasExcludedPrefix(prop.name)) continue;
     const propSnake = toSnakeConcept(prop.name);
     if (propSnake.length === 0 || !isDomainNeutralText(propSnake)) continue;
@@ -282,7 +282,7 @@ export function parseSchemaOrgFull(
 
   let enumFacts = 0;
   let negationFacts = 0;
-  for (const member of [...enumMembers].sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const member of [...enumMembers].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
     if (!keptClasses.has(member.enumType)) continue;
     if (!isDomainNeutralText(member.name) || hasExcludedPrefix(member.name)) continue;
     const memberSnake = toSnakeConcept(member.name);

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   EVIDENCE_GRADES,
   KNOWLEDGE_LAYERS,
+  evidenceConfidenceScore,
   evidenceGradeSchema,
   knowledgeLayerSchema,
   ruleProvenanceSchema,
@@ -18,6 +19,10 @@ describe("scoring contracts", () => {
     }
     expect(knowledgeLayerSchema.safeParse("l4_unknown").success).toBe(false);
     expect(evidenceGradeSchema.safeParse("guessed").success).toBe(false);
+  });
+
+  it("maps every evidence grade to a bounded ordinal confidence score", () => {
+    expect(EVIDENCE_GRADES.map(evidenceConfidenceScore)).toEqual([1, 0.7, 0.8, 0.9, 0.5, 0.4, 0.2, 0]);
   });
 
   it("validates provenance separating environment faults from logical counterexamples", () => {

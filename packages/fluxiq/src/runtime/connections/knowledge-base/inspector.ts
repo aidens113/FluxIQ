@@ -1,4 +1,4 @@
-import { EVIDENCE_GRADES, KNOWLEDGE_LAYERS } from "@fluxiq/contracts/connections";
+import { EVIDENCE_GRADES, evidenceConfidenceScore, KNOWLEDGE_LAYERS } from "@fluxiq/contracts/connections";
 import type {
   EvidenceGrade,
   FactAtom,
@@ -392,7 +392,8 @@ function projectInternal(
     kind: InspectorEdgeKind,
     layer?: KnowledgeLayer,
     label?: string,
-    weight?: number
+    weight?: number,
+    evidenceGrade?: EvidenceGrade
   ): void {
     if (!nodesById.has(sourceId) || !nodesById.has(targetId)) return;
     const dedupKey = `${sourceId}|${kind}|${targetId}`;
@@ -404,6 +405,7 @@ function projectInternal(
       kind,
       ...(label !== undefined ? { label } : {}),
       ...(weight !== undefined ? { weight } : {}),
+      ...(evidenceGrade !== undefined ? { confidence: evidenceConfidenceScore(evidenceGrade) } : {}),
       ...(layer !== undefined ? { layer } : {})
     });
   }
@@ -423,9 +425,9 @@ function projectInternal(
       ) {
         const leftConceptId = conceptNodeId(leftArg.value);
         const rightConceptId = conceptNodeId(rightArg.value);
-        addEdge(leftConceptId, rightConceptId, relationKind, fact.layer, fact.predicate);
+        addEdge(leftConceptId, rightConceptId, relationKind, fact.layer, fact.predicate, undefined, fact.evidenceGrade);
         if (factNodeId !== undefined) {
-          addEdge(factNodeId, leftConceptId, "asserts", fact.layer, fact.predicate);
+          addEdge(factNodeId, leftConceptId, "asserts", fact.layer, fact.predicate, undefined, fact.evidenceGrade);
         }
       }
     }
@@ -441,10 +443,11 @@ function projectInternal(
       "grounds_concept",
       entry.layer,
       entry.polarity,
-      entry.matchWeight
+      entry.matchWeight,
+      entry.evidenceGrade
     );
     for (const negated of entry.negatesConcepts ?? []) {
-      addEdge(lexNodeId, conceptNodeId(negated), "negates", entry.layer);
+      addEdge(lexNodeId, conceptNodeId(negated), "negates", entry.layer, undefined, undefined, entry.evidenceGrade);
     }
   }
 
@@ -458,16 +461,16 @@ function projectInternal(
       for (const producer of producers) {
         const producerNodeId = ruleIdToNodeId.get(producer.id);
         if (producerNodeId !== undefined && producerNodeId !== ruleNodeId) {
-          addEdge(ruleNodeId, producerNodeId, "depends_on", rule.layer, clause.atom.predicate);
+          addEdge(ruleNodeId, producerNodeId, "depends_on", rule.layer, clause.atom.predicate, undefined, rule.evidenceGrade);
         }
       }
       for (const concept of collectConceptLiterals(clause.atom, knownConcepts)) {
-        addEdge(ruleNodeId, conceptNodeId(concept), "depends_on", rule.layer, clause.atom.predicate);
+        addEdge(ruleNodeId, conceptNodeId(concept), "depends_on", rule.layer, clause.atom.predicate, undefined, rule.evidenceGrade);
       }
     }
 
     for (const concept of collectConceptLiterals(rule.assert, knownConcepts)) {
-      addEdge(ruleNodeId, conceptNodeId(concept), "asserts", rule.layer, rule.assert.predicate);
+      addEdge(ruleNodeId, conceptNodeId(concept), "asserts", rule.layer, rule.assert.predicate, undefined, rule.evidenceGrade);
     }
   }
 
@@ -481,18 +484,18 @@ function projectInternal(
       for (const producer of producers) {
         const producerNodeId = ruleIdToNodeId.get(producer.id);
         if (producerNodeId !== undefined) {
-          addEdge(ruleNodeId, producerNodeId, "depends_on", rule.layer, clause.atom.predicate);
+          addEdge(ruleNodeId, producerNodeId, "depends_on", rule.layer, clause.atom.predicate, undefined, rule.evidenceGrade);
         }
       }
       for (const concept of collectConceptLiterals(clause.atom, knownConcepts)) {
-        addEdge(ruleNodeId, conceptNodeId(concept), "depends_on", rule.layer, clause.atom.predicate);
+        addEdge(ruleNodeId, conceptNodeId(concept), "depends_on", rule.layer, clause.atom.predicate, undefined, rule.evidenceGrade);
       }
     }
 
     for (const expectation of rule.expect) {
       if (expectation.kind === "fact") {
         for (const concept of collectConceptLiterals(expectation.atom, knownConcepts)) {
-          addEdge(ruleNodeId, conceptNodeId(concept), "asserts", rule.layer, expectation.atom.predicate);
+          addEdge(ruleNodeId, conceptNodeId(concept), "asserts", rule.layer, expectation.atom.predicate, undefined, rule.evidenceGrade);
         }
       }
     }
@@ -508,11 +511,11 @@ function projectInternal(
       for (const producer of producers) {
         const producerNodeId = ruleIdToNodeId.get(producer.id);
         if (producerNodeId !== undefined) {
-          addEdge(ruleNodeId, producerNodeId, "depends_on", rule.layer, clause.atom.predicate);
+          addEdge(ruleNodeId, producerNodeId, "depends_on", rule.layer, clause.atom.predicate, undefined, rule.evidenceGrade);
         }
       }
       for (const concept of collectConceptLiterals(clause.atom, knownConcepts)) {
-        addEdge(ruleNodeId, conceptNodeId(concept), "depends_on", rule.layer, clause.atom.predicate);
+        addEdge(ruleNodeId, conceptNodeId(concept), "depends_on", rule.layer, clause.atom.predicate, undefined, rule.evidenceGrade);
       }
     }
 
@@ -521,14 +524,14 @@ function projectInternal(
         if (step.ruleId !== undefined) {
           const targetRuleNodeId = ruleIdToNodeId.get(step.ruleId);
           if (targetRuleNodeId !== undefined) {
-            addEdge(ruleNodeId, targetRuleNodeId, "decomposes_into", rule.layer, step.action.action);
+            addEdge(ruleNodeId, targetRuleNodeId, "decomposes_into", rule.layer, step.action.action, undefined, rule.evidenceGrade);
           }
         } else {
           const actionRules = kb.transitionRulesByAction.get(step.action.action) ?? [];
           for (const actionRule of actionRules) {
             const targetRuleNodeId = ruleIdToNodeId.get(actionRule.id);
             if (targetRuleNodeId !== undefined) {
-              addEdge(ruleNodeId, targetRuleNodeId, "decomposes_into", rule.layer, step.action.action);
+              addEdge(ruleNodeId, targetRuleNodeId, "decomposes_into", rule.layer, step.action.action, undefined, rule.evidenceGrade);
             }
           }
         }
@@ -537,11 +540,11 @@ function projectInternal(
         for (const subMethod of subgoalMethods) {
           const subNodeId = ruleIdToNodeId.get(subMethod.id);
           if (subNodeId !== undefined && subNodeId !== ruleNodeId) {
-            addEdge(ruleNodeId, subNodeId, "decomposes_into", rule.layer, step.goal.predicate);
+            addEdge(ruleNodeId, subNodeId, "decomposes_into", rule.layer, step.goal.predicate, undefined, rule.evidenceGrade);
           }
         }
         for (const concept of collectConceptLiterals(step.goal, knownConcepts)) {
-          addEdge(ruleNodeId, conceptNodeId(concept), "decomposes_into", rule.layer, step.goal.predicate);
+          addEdge(ruleNodeId, conceptNodeId(concept), "decomposes_into", rule.layer, step.goal.predicate, undefined, rule.evidenceGrade);
         }
       }
     }
@@ -549,7 +552,7 @@ function projectInternal(
     for (const sourceRuleId of rule.lineage.derivedFromRules) {
       const sourceNodeId = ruleIdToNodeId.get(sourceRuleId);
       if (sourceNodeId !== undefined) {
-        addEdge(ruleNodeId, sourceNodeId, "derived_from", rule.layer);
+        addEdge(ruleNodeId, sourceNodeId, "derived_from", rule.layer, undefined, undefined, rule.evidenceGrade);
       }
     }
   }

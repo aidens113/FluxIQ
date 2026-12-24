@@ -84,9 +84,10 @@ function resolveSafetyForLookup(
   actionName: string,
   targetNode: WorkingMemoryNodeSnapshot | undefined,
   params: Readonly<Record<string, JsonValue>>,
-  environment: Environment | undefined
+  environment: Environment | undefined,
+  knowledgeBase: FindActionInRecordingsInput["knowledgeBase"]
 ): ActionSafetyLevel {
-  const baseSafety = resolveEffectiveSafety(recordingSafety, actionName, environment);
+  const baseSafety = resolveEffectiveSafety(recordingSafety, actionName, environment, knowledgeBase);
   if (baseSafety === "lasting") {
     return "lasting";
   }
@@ -210,7 +211,7 @@ type RankedLookupCandidate = {
 export function findActionInRecordings(
   input: FindActionInRecordingsInput
 ): RecordingLookupMatch | undefined {
-  const { workingMemory, recordings, environment } = input;
+  const { workingMemory, recordings, environment, knowledgeBase } = input;
   if (recordings.length === 0) {
     return undefined;
   }
@@ -240,7 +241,8 @@ export function findActionInRecordings(
         actionName,
         targetNode,
         params,
-        environment
+        environment,
+        knowledgeBase
       );
       const actionKey = buildActionKey(actionName, targetNodeId, params);
 
@@ -289,7 +291,8 @@ export function findActionInRecordings(
         actionName,
         liveNode,
         params,
-        environment
+        environment,
+        knowledgeBase
       );
       const actionKey = buildActionKey(actionName, liveNode.nodeId, params);
 

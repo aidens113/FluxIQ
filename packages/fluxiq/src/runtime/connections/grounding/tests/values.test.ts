@@ -61,6 +61,13 @@ describe("grounding/values", () => {
     ]);
   });
 
+  it("extracts date-times and file extensions and uses model currency codes", () => {
+    const values = extractTypedValues("Updated 2026-12-24T09:30:15-07:00; report.pdf; BGN 12.50", { currencyCodes: ["BGN"] });
+    expect(values.dateTimes).toEqual([{ isoDateTime: "2026-12-24T09:30:15-07:00", raw: "2026-12-24T09:30:15-07:00" }]);
+    expect(values.fileExtensions).toEqual([{ extension: "pdf", raw: "report.pdf" }]);
+    expect(values.currencies).toEqual([{ amount: 12.5, currency: "BGN", raw: "BGN 12.50" }]);
+  });
+
   it("extracts all value categories together deterministically", () => {
     const extracted = extractTypedValues(
       "Ceramic Mug $12.50 - 4.5/5 - 25% off - Qty: 2 - 3 items - 2026-12-23"

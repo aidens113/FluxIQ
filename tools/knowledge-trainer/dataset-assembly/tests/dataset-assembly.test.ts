@@ -13,7 +13,7 @@ import {
 } from "../index.ts";
 
 describe("dataset-assembly (offline deterministic pipeline)", () => {
-  it("filters web/browser/DOM/HTML/CSS/URL/selector/page/site/click/tab terms while keeping neutral terms", () => {
+  it("filters browser and web-specific vocabulary while keeping neutral control roles", () => {
     expect(findBannedDomainTerms("WebPage")).toEqual(
       expect.arrayContaining(["web", "page", "web page"])
     );
@@ -22,9 +22,8 @@ describe("dataset-assembly (offline deterministic pipeline)", () => {
     expect(findBannedDomainTerms("CSSSelectorType")).toEqual(
       expect.arrayContaining(["css", "selector"])
     );
-    expect(findBannedDomainTerms("open_browser_tab")).toEqual(
-      expect.arrayContaining(["browser", "tab"])
-    );
+    expect(findBannedDomainTerms("open_browser_tab")).toContain("browser");
+    expect(findBannedDomainTerms("tab")).toEqual([]);
     expect(findBannedDomainTerms("click_xpath_iframe_cookie")).toEqual(
       expect.arrayContaining(["click", "xpath", "iframe", "cookie"])
     );
@@ -33,7 +32,7 @@ describe("dataset-assembly (offline deterministic pipeline)", () => {
       expect.arrayContaining(["scroll", "site", "dom", "html"])
     );
 
-    // Neutral words that contain substrings like "dom", "tab", "page", "site" must stay allowed
+    // Neutral words that contain substrings like "dom", "page", and "site" must stay allowed
     expect(isDomainNeutralText("domain_neutral_table_package_composite")).toBe(true);
     expect(isDomainNeutralText("buy_action")).toBe(true);
     expect(isDomainNeutralText("drinking_vessel")).toBe(true);
@@ -77,8 +76,8 @@ describe("dataset-assembly (offline deterministic pipeline)", () => {
     ]);
     expect(lexFiltered.kept).toHaveLength(1);
     expect(lexFiltered.kept[0]?.surfaceForms).toEqual(["open item", "inspect"]);
-    expect(lexFiltered.kept[0]?.synonyms).toEqual(["view details"]);
-    expect(lexFiltered.droppedPhrases).toBe(2);
+    expect(lexFiltered.kept[0]?.synonyms).toEqual(["open tab", "view details"]);
+    expect(lexFiltered.droppedPhrases).toBe(1);
   });
 
   it("parses Schema.org JSON-LD offline and strips web-specific classes/properties", () => {

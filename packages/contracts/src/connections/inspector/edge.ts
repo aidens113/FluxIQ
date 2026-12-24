@@ -31,6 +31,7 @@ export const inspectorGraphEdgeSchema = z
     kind: inspectorEdgeKindSchema,
     label: z.string().min(1).optional(),
     weight: z.number().finite().optional(),
+    confidence: z.number().finite().min(0).max(1).optional(),
     layer: knowledgeLayerSchema.optional()
   })
   .strict();

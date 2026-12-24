@@ -13,6 +13,7 @@ import type { JsonValue } from "@fluxiq/contracts/core";
 import type { Environment } from "@fluxiq/contracts/environment-nodes";
 import type { FluxNodeTeacherOnGapMode } from "@fluxiq/contracts/fluxnode";
 import type { SymbolicFluxNodeTraceRecording } from "../adapter/index.ts";
+import type { CompiledKnowledgeBase } from "../knowledge-base/index.ts";
 import type { InferenceState } from "../inference/index.ts";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
 
@@ -35,6 +36,7 @@ export type FindActionInRecordingsInput = {
   readonly workingMemory: WorkingMemoryState;
   readonly recordings: readonly SymbolicFluxNodeTraceRecording[];
   readonly environment?: Environment;
+  readonly knowledgeBase?: CompiledKnowledgeBase;
 };
 
 /** Action candidate recovered from a prior verified trace recording at zero live cost. */
@@ -55,6 +57,7 @@ export type SelectSafeProbeInput = {
   readonly environment: Environment;
   readonly workingMemory: WorkingMemoryState;
   readonly triedProbeKeys: ReadonlySet<string>;
+  readonly knowledgeBase?: CompiledKnowledgeBase;
 };
 
 /** Fail-closed safe probe candidate cleared against `explorable`, `lasting`, `consequences`, and `lastingAct`. */

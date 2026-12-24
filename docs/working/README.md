@@ -21,7 +21,8 @@ The downstream web-extension index is at `F:\!FluxIQWebExtension\docs\working\RE
 | [environment-definition-plan.md](./environment-definition-plan.md) | Senior supervisor agent | 30 | Core's side of one `defineEnvironment` for any environment: the environment-node contracts, the identity engine that scores client-declared attributes and mints the ids the model sees, the neutral view, and the compile step into Core's existing registrations. | `environment-definition-plan.md (plan of record: the user's words, the frozen design, phases and acceptance)` |
 | [fluxnode-only-plan.md](./fluxnode-only-plan.md) | Senior supervisor agent | 32 | Core's side of making FluxNode runs the only way any client uses Core: the FluxNode service as the one caller of the build and run engine, the chat package as a FluxNode wrapper, runtime selection, and the structure rule that keeps it so. | `fluxnode-only-plan.md (plan of record: the user's words, target, phases)` |
 | [full-page-model-input-plan.md](./full-page-model-input-plan.md) | Senior supervisor agent | 203 | Neutral observation delivery, ordered batches, immutable source captures and complete-data processing; browser capture and identity stay downstream. | `full-page-model-input-plan.md` |
-| [symbolic-connections-engine-plan.md](./symbolic-connections-engine-plan.md) | Senior supervisor agent | 483 | Experimental explainable symbolic reasoning, layered Global + Client knowledge models, knowledge-gap acquisition, rule induction, chunking, and teacher-LLM-assisted training/gap-resolution inside FluxIQ Core (`exp/connections`), strictly isolated from `dev`/`main` until explicit human sign-off. | none |
+| [global-knowledge-expansion-plan.md](./global-knowledge-expansion-plan.md) | Senior supervisor agent | 108 | Expand the experimental domain-neutral Global Model with commonsense relations, verb frames, polarity, accessibility affordances, typed values, action risk, and a curated practical entity set. | none |
+| [symbolic-connections-engine-plan.md](./symbolic-connections-engine-plan.md) | Senior supervisor agent | 492 | Experimental explainable symbolic reasoning, layered Global + Client knowledge models, knowledge-gap acquisition, rule induction, chunking, and teacher-LLM-assisted training/gap-resolution inside FluxIQ Core (`exp/connections`), strictly isolated from `dev`/`main` until explicit human sign-off. | none |
 
 ## Paused
 
@@ -93,5 +94,5 @@ detail`. Retained for evidence. Do not plan current work from them.
 | [automation-studio-load-performance-plan.md](./automation-studio-load-performance-plan.md) | Automation Studio | 346 | Summary-first load performance for project open, pane switching, runtime debug, and Flow browsing. | none |
 | [automation-studio-ui-lag-root-cause-audit.md](./automation-studio-ui-lag-root-cause-audit.md) | Automation Studio | 513 | Root-cause audit of Automation Studio UI lag; audit complete, remediation tracked elsewhere. | none |
 
-⚠ marks documents over the 800-line compaction threshold (12 of 58 here).
+⚠ marks documents over the 800-line compaction threshold (12 of 59 here).
 Compact them the next time work touches them; do not schedule a bulk rewrite.

@@ -10,6 +10,7 @@ import type { Environment } from "@fluxiq/contracts/environment-nodes";
 import { substituteTerm } from "../inference/index.ts";
 import type { Bindings } from "../inference/index.ts";
 import { compareCodeUnits } from "../knowledge-base/index.ts";
+import type { CompiledKnowledgeBase } from "../knowledge-base/index.ts";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
 import type { ActionHistoryEntry, ResolvedSymbolicAction } from "./types.ts";
 
@@ -42,13 +43,42 @@ export function isActionCycle(
 export function resolveEffectiveSafety(
   declaredSafety: ActionSafetyLevel,
   actionName: string,
-  environment: Environment | undefined
+  environment: Environment | undefined,
+  knowledgeBase?: CompiledKnowledgeBase
 ): ActionSafetyLevel {
   const envAction = environment?.actions[actionName];
-  if (envAction?.lasting !== undefined) {
+  if (declaredSafety === "lasting" || envAction?.lasting !== undefined) {
     return "lasting";
   }
+  const modelRisk = modelActionRisk(knowledgeBase, actionName);
+  if (modelRisk?.requiresPermission === true || modelRisk?.risk === "irreversible" || modelRisk?.risk === "high_stakes") return "lasting";
+  if (modelRisk?.risk === "read_only") return "read_only";
+  if (modelRisk?.risk === "reversible") return "reversible";
   return declaredSafety;
+}
+
+function literalString(fact: CompiledKnowledgeBase["facts"][number] | undefined, index: number): string | undefined {
+  const term = fact?.args[index];
+  return term?.kind === "literal" && typeof term.value === "string" ? term.value : undefined;
+}
+
+function modelActionRisk(
+  knowledgeBase: CompiledKnowledgeBase | undefined,
+  actionName: string
+): { readonly risk: string; readonly requiresPermission: boolean } | undefined {
+  if (knowledgeBase === undefined) return undefined;
+  let concept = actionName;
+  const alias = knowledgeBase.factsByPredicate.get("action_alias")?.find((fact) => literalString(fact, 0) === actionName);
+  concept = literalString(alias, 1) ?? concept;
+  const actionRiskFacts = knowledgeBase.factsByPredicate.get("action_risk") ?? [];
+  // The unclassified fallback is fail-closed for autonomous probing. A planned action already
+  // has a concrete rule and environment contract, so only an exact learned classification can
+  // upgrade that declared safety here.
+  const riskFact = actionRiskFacts.find((fact) => literalString(fact, 0) === concept);
+  const risk = literalString(riskFact, 1);
+  const requiresPermissionTerm = riskFact?.args[3];
+  const explicitlyRequiresPermission = requiresPermissionTerm?.kind === "literal" && requiresPermissionTerm.value === true;
+  return risk !== undefined ? { risk, requiresPermission: explicitlyRequiresPermission } : undefined;
 }
 
 function resolveParamTermValue(

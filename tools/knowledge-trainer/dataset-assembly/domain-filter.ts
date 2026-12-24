@@ -27,7 +27,6 @@ export const BANNED_SINGLE_DOMAIN_WORDS: readonly string[] = [
   "selector",
   "site",
   "stylesheet",
-  "tab",
   "testid",
   "uri",
   "url",

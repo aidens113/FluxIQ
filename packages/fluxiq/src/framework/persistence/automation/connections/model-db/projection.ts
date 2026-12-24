@@ -7,9 +7,11 @@ import type {
   InspectorGraphNode,
   InspectorGraphSnapshot,
   InspectorNodeKind,
+  EvidenceGrade,
   KnowledgeFact,
   KnowledgeLayer
 } from "@fluxiq/contracts/connections";
+import { evidenceConfidenceScore } from "@fluxiq/contracts/connections";
 import { compareCodeUnits, getLayerPrecedenceWeight } from "./indexing.ts";
 import {
   buildCandidateInspectorNodes,
@@ -138,7 +140,8 @@ export function projectSliceToInspectorSnapshot(
     kind: InspectorEdgeKind,
     layer?: KnowledgeLayer,
     label?: string,
-    weight?: number
+    weight?: number,
+    evidenceGrade?: EvidenceGrade
   ): void {
     if (!keptNodeIds.has(sourceId) || !keptNodeIds.has(targetId)) return;
     const dedupKey = `${sourceId}|${kind}|${targetId}`;
@@ -150,6 +153,7 @@ export function projectSliceToInspectorSnapshot(
       kind,
       ...(label !== undefined ? { label } : {}),
       ...(weight !== undefined ? { weight } : {}),
+      ...(evidenceGrade !== undefined ? { confidence: evidenceConfidenceScore(evidenceGrade) } : {}),
       ...(layer !== undefined ? { layer } : {})
     });
   }
@@ -167,8 +171,8 @@ export function projectSliceToInspectorSnapshot(
     ) {
       const leftId = formatConceptNodeId(left.value);
       const rightId = formatConceptNodeId(right.value);
-      addEdge(leftId, rightId, relationKind, fact.layer, fact.predicate);
-      addEdge(fact.id, leftId, "asserts", fact.layer, fact.predicate);
+      addEdge(leftId, rightId, relationKind, fact.layer, fact.predicate, undefined, fact.evidenceGrade);
+      addEdge(fact.id, leftId, "asserts", fact.layer, fact.predicate, undefined, fact.evidenceGrade);
     }
   }
 
@@ -179,43 +183,44 @@ export function projectSliceToInspectorSnapshot(
       "grounds_concept",
       entry.layer,
       entry.polarity,
-      entry.matchWeight
+      entry.matchWeight,
+      entry.evidenceGrade
     );
     for (const neg of entry.negatesConcepts ?? []) {
-      addEdge(entry.id, formatConceptNodeId(neg), "negates", entry.layer);
+      addEdge(entry.id, formatConceptNodeId(neg), "negates", entry.layer, undefined, undefined, entry.evidenceGrade);
     }
   }
 
   for (const rule of input.rules) {
     for (const clause of rule.when) {
       for (const concept of collectAtomConceptLiterals(clause.atom, keptConcepts)) {
-        addEdge(rule.id, formatConceptNodeId(concept), "depends_on", rule.layer, clause.atom.predicate);
+        addEdge(rule.id, formatConceptNodeId(concept), "depends_on", rule.layer, clause.atom.predicate, undefined, rule.evidenceGrade);
       }
     }
     if (rule.kind === "fact") {
       for (const concept of collectAtomConceptLiterals(rule.assert, keptConcepts)) {
-        addEdge(rule.id, formatConceptNodeId(concept), "asserts", rule.layer, rule.assert.predicate);
+        addEdge(rule.id, formatConceptNodeId(concept), "asserts", rule.layer, rule.assert.predicate, undefined, rule.evidenceGrade);
       }
     } else if (rule.kind === "transition") {
       for (const expectation of rule.expect) {
         if (expectation.kind === "fact") {
           for (const concept of collectAtomConceptLiterals(expectation.atom, keptConcepts)) {
-            addEdge(rule.id, formatConceptNodeId(concept), "asserts", rule.layer, expectation.atom.predicate);
+            addEdge(rule.id, formatConceptNodeId(concept), "asserts", rule.layer, expectation.atom.predicate, undefined, rule.evidenceGrade);
           }
         }
       }
     } else {
       for (const step of rule.steps) {
         if (step.kind === "action" && step.ruleId !== undefined) {
-          addEdge(rule.id, step.ruleId, "decomposes_into", rule.layer, step.action.action);
+          addEdge(rule.id, step.ruleId, "decomposes_into", rule.layer, step.action.action, undefined, rule.evidenceGrade);
         } else if (step.kind === "subgoal") {
           for (const concept of collectAtomConceptLiterals(step.goal, keptConcepts)) {
-            addEdge(rule.id, formatConceptNodeId(concept), "decomposes_into", rule.layer, step.goal.predicate);
+            addEdge(rule.id, formatConceptNodeId(concept), "decomposes_into", rule.layer, step.goal.predicate, undefined, rule.evidenceGrade);
           }
         }
       }
       for (const sourceRuleId of rule.lineage.derivedFromRules) {
-        addEdge(rule.id, sourceRuleId, "derived_from", rule.layer);
+        addEdge(rule.id, sourceRuleId, "derived_from", rule.layer, undefined, undefined, rule.evidenceGrade);
       }
     }
   }

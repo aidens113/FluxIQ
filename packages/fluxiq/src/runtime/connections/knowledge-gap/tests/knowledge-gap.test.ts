@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { computeKnowledgePackDigest } from "@fluxiq/contracts/connections";
 import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import {
   authorizeSymbolicAction,
@@ -500,5 +501,56 @@ describe("knowledge-gap resolution paths", () => {
       expect(authResult.status).toBe("waiting_for_person");
       expect(authResult.endingCode).toBe("permission_refused");
     }
+  });
+
+  it("blocks an exploratory action when standardized model facts classify it as high-stakes", () => {
+    const env = createProbeTestEnvironment();
+    const payload = {
+      schemaVersion: FLUXIQ_GLOBAL_MODEL_V0.schemaVersion,
+      id: "fluxiq.test.action-risk",
+      version: "1.0.0",
+      name: "Action risk test model",
+      layer: "l1_global" as const,
+      license: "Apache-2.0",
+      facts: [
+        ...FLUXIQ_GLOBAL_MODEL_V0.facts,
+        {
+          id: "test.action-alias.inspect-node",
+          predicate: "action_alias",
+          args: [{ kind: "literal" as const, value: "inspect_node" }, { kind: "literal" as const, value: "inspect" }],
+          layer: "l1_global" as const,
+          evidenceGrade: "promoted" as const,
+          source: "test"
+        },
+        {
+          id: "test.action-risk.inspect",
+          predicate: "action_risk",
+          args: [
+            { kind: "literal" as const, value: "inspect" },
+            { kind: "literal" as const, value: "high_stakes" },
+            { kind: "literal" as const, value: false },
+            { kind: "literal" as const, value: true }
+          ],
+          layer: "l1_global" as const,
+          evidenceGrade: "promoted" as const,
+          source: "test"
+        }
+      ],
+      lexicon: FLUXIQ_GLOBAL_MODEL_V0.lexicon,
+      rules: FLUXIQ_GLOBAL_MODEL_V0.rules
+    };
+    const kb = compileKnowledgeBase([{ ...payload, digest: computeKnowledgePackDigest(payload) }], env);
+    const wm = ingestWithGrounding(env, {
+      settled: true,
+      context: { screen: "review" },
+      nodes: [{ ref: "r-inspect", attributes: { role: "control", label: "Inspect" }, actions: ["inspect_node"] }]
+    }, 0);
+
+    expect(selectSafeProbeCandidate({
+      environment: env,
+      workingMemory: wm,
+      triedProbeKeys: new Set<string>(),
+      knowledgeBase: kb
+    })).toBeUndefined();
   });
 });

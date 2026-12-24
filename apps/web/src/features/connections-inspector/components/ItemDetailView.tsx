@@ -181,6 +181,9 @@ export function ItemDetailView({ response }: ItemDetailViewProps) {
                       {edge.label !== undefined ? (
                         <span className="ci-pill ci-mono">{edge.label}</span>
                       ) : null}
+                      <span className="ci-pill ci-mono" title="Evidence-grade score; not a calibrated probability.">
+                        confidence {edge.confidence === undefined ? "unscored" : `${(edge.confidence * 100).toFixed(0)}%`}
+                      </span>
                     </div>
                   </li>
                 );
@@ -214,6 +217,9 @@ export function ItemDetailView({ response }: ItemDetailViewProps) {
                       {edge.label !== undefined ? (
                         <span className="ci-pill ci-mono">{edge.label}</span>
                       ) : null}
+                      <span className="ci-pill ci-mono" title="Evidence-grade score; not a calibrated probability.">
+                        confidence {edge.confidence === undefined ? "unscored" : `${(edge.confidence * 100).toFixed(0)}%`}
+                      </span>
                     </div>
                   </li>
                 );

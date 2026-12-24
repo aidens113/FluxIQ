@@ -432,7 +432,8 @@ export async function resolveKnowledgeGap(
       gap,
       workingMemory,
       recordings,
-      environment
+      environment,
+      knowledgeBase: input.inferenceState.kb
     });
     if (matched !== undefined) {
       return {
@@ -454,7 +455,8 @@ export async function resolveKnowledgeGap(
   const probe = selectSafeProbeCandidate({
     environment,
     workingMemory,
-    triedProbeKeys: triedProbeKeys ?? EMPTY_TRIED_PROBES
+    triedProbeKeys: triedProbeKeys ?? EMPTY_TRIED_PROBES,
+    knowledgeBase: input.inferenceState.kb
   });
   if (probe !== undefined) {
     return {

@@ -49,6 +49,7 @@ describe("inspector contracts", () => {
       sourceId: factNode.id,
       targetId: conceptNode.id,
       kind: "is_a",
+      confidence: 0.7,
       layer: "l1_global"
     });
 
@@ -64,6 +65,7 @@ describe("inspector contracts", () => {
     });
     expect(snapshot.nodes).toHaveLength(2);
     expect(snapshot.edges).toHaveLength(1);
+    expect(snapshot.edges[0]?.confidence).toBe(0.7);
 
     const detail = inspectorItemDetailSchema.parse({
       node: factNode,

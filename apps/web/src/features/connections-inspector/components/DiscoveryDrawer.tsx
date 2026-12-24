@@ -137,6 +137,15 @@ export function DiscoveryDrawer({
           {selectedEdge.weight !== undefined ? (
             <span className="ci-pill ci-mono">weight={selectedEdge.weight.toFixed(2)}</span>
           ) : null}
+          {selectedEdge.confidence !== undefined ? (
+            <span className="ci-pill ci-mono" title="Evidence-grade score; not a calibrated probability.">
+              confidence={(selectedEdge.confidence * 100).toFixed(0)}%
+            </span>
+          ) : (
+            <span className="ci-pill ci-mono" title="No evidence-grade score is available for this relationship.">
+              confidence unscored
+            </span>
+          )}
         </div>
 
         <p className="ci-edge-summary" data-testid="ci-edge-plain-english">
@@ -296,6 +305,9 @@ export function DiscoveryDrawer({
                     >
                       {formatEdgeKindLabel(edge.kind)}
                     </button>
+                    <span className="ci-pill ci-mono" title="Evidence-grade score; not a calibrated probability.">
+                      {edge.confidence === undefined ? "unscored" : `${(edge.confidence * 100).toFixed(0)}%`}
+                    </span>
                     <button
                       type="button"
                       className="ci-node-jump-btn"
@@ -328,6 +340,9 @@ export function DiscoveryDrawer({
                     >
                       {formatEdgeKindLabel(edge.kind)}
                     </button>
+                    <span className="ci-pill ci-mono" title="Evidence-grade score; not a calibrated probability.">
+                      {edge.confidence === undefined ? "unscored" : `${(edge.confidence * 100).toFixed(0)}%`}
+                    </span>
                     <button
                       type="button"
                       className="ci-node-jump-btn"
