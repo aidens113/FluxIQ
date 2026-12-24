@@ -1,0 +1,259 @@
+import { lemmatizeToken } from "./normalize.ts";
+
+export interface ParsedCurrencyValue {
+  readonly amount: number;
+  readonly currency: string;
+  readonly raw: string;
+}
+
+export interface ParsedRatingValue {
+  readonly value: number;
+  readonly scale: number;
+  readonly raw: string;
+}
+
+export interface ParsedPercentValue {
+  readonly value: number;
+  readonly raw: string;
+}
+
+export interface ParsedCountValue {
+  readonly value: number;
+  readonly unit: string;
+  readonly raw: string;
+}
+
+export interface ParsedDateValue {
+  readonly isoDate: string;
+  readonly year: number;
+  readonly month: number;
+  readonly day: number;
+  readonly raw: string;
+}
+
+export interface ExtractedValues {
+  readonly currencies: readonly ParsedCurrencyValue[];
+  readonly ratings: readonly ParsedRatingValue[];
+  readonly percents: readonly ParsedPercentValue[];
+  readonly counts: readonly ParsedCountValue[];
+  readonly dates: readonly ParsedDateValue[];
+}
+
+const CURRENCY_SYMBOL_TO_CODE: Readonly<Record<string, string>> = {
+  "$": "USD",
+  "\u20AC": "EUR",
+  "\u00A3": "GBP",
+  "\u00A5": "JPY"
+};
+
+const SYMBOL_CURRENCY_PATTERN = /([$€£¥])\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)/g;
+const PREFIX_CODE_CURRENCY_PATTERN =
+  /\b(USD|EUR|GBP|CAD|AUD|JPY|CHF|NZD|INR)\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\b/gi;
+const SUFFIX_CODE_CURRENCY_PATTERN =
+  /\b(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(USD|EUR|GBP|CAD|AUD|JPY|CHF|NZD|INR)\b/gi;
+
+const FRACTION_RATING_PATTERN =
+  /(?<![/\d-])(\d+(?:\.\d+)?)\s*(?:\/|out\s+of)\s*(5|10|100)(?:\s*stars?)?(?![/\d%])/gi;
+const STAR_RATING_PATTERN = /(?<![\d-])(\d+(?:\.\d+)?)\s*(?:stars?|\u2605)\b/gi;
+const STAR_UNICODE_RATING_PATTERN = /(?<![\d-])(\d+(?:\.\d+)?)\s*\u2605/g;
+
+const PERCENT_PATTERN = /(?<![\w])(-?\d+(?:\.\d+)?)\s*(?:%|percent\b|pct\b)/gi;
+
+const LABEL_COUNT_PATTERN =
+  /\b(qty|quantity|count|total|available|stock|items|units|results|records|entries)\s*[:=#]\s*(\d{1,3}(?:,\d{3})*|\d+)\b/gi;
+const LABEL_SPACE_COUNT_PATTERN =
+  /\b(qty|quantity|count)\s+(\d{1,3}(?:,\d{3})*|\d+)\b/gi;
+const UNIT_COUNT_PATTERN =
+  /\b(\d{1,3}(?:,\d{3})*|\d+)\s+(items?|units?|pieces?|pcs?|packs?|boxes?|mugs?|cups?|bottles?|products?|orders?|entries|entry|records?|results?|matches?|reviews?|messages?|alerts?|tasks?|tickets?|cases?|flags?|rows?|batches?|left|remaining)\b/gi;
+
+const ISO_DATE_PATTERN = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
+
+const STANDARD_STAR_SCALE = Number("5");
+
+function parseNumericLiteral(rawNumber: string): number {
+  return Number(rawNumber.replace(/,/g, ""));
+}
+
+/** Extracts currency amounts and ISO currency codes deterministically. */
+export function extractCurrencies(text: string): readonly ParsedCurrencyValue[] {
+  const matched: Array<{ readonly start: number; readonly end: number; readonly value: ParsedCurrencyValue }> = [];
+
+  const overlapsExisting = (start: number, end: number): boolean =>
+    matched.some((entry) => start < entry.end && end > entry.start);
+
+  const record = (start: number, raw: string, amount: number, currency: string): void => {
+    const end = start + raw.length;
+    if (!Number.isFinite(amount) || overlapsExisting(start, end)) return;
+    matched.push({ start, end, value: { amount, currency, raw } });
+  };
+
+  for (const match of text.matchAll(SYMBOL_CURRENCY_PATTERN)) {
+    const symbol = match[1];
+    const amountRaw = match[2];
+    const index = match.index;
+    if (symbol === undefined || amountRaw === undefined || index === undefined) continue;
+    const currency = CURRENCY_SYMBOL_TO_CODE[symbol];
+    if (currency === undefined) continue;
+    record(index, match[0], parseNumericLiteral(amountRaw), currency);
+  }
+
+  for (const match of text.matchAll(PREFIX_CODE_CURRENCY_PATTERN)) {
+    const code = match[1];
+    const amountRaw = match[2];
+    const index = match.index;
+    if (code === undefined || amountRaw === undefined || index === undefined) continue;
+    record(index, match[0], parseNumericLiteral(amountRaw), code.toUpperCase());
+  }
+
+  for (const match of text.matchAll(SUFFIX_CODE_CURRENCY_PATTERN)) {
+    const amountRaw = match[1];
+    const code = match[2];
+    const index = match.index;
+    if (amountRaw === undefined || code === undefined || index === undefined) continue;
+    record(index, match[0], parseNumericLiteral(amountRaw), code.toUpperCase());
+  }
+
+  matched.sort((left, right) => left.start - right.start);
+  return matched.map((entry) => entry.value);
+}
+
+/** Extracts numeric ratings and scales (e.g., `4.5/5`, `4.5 stars`, `4 out of 5`). */
+export function extractRatings(text: string): readonly ParsedRatingValue[] {
+  const results: ParsedRatingValue[] = [];
+  const coveredRanges: Array<readonly [number, number]> = [];
+
+  const overlapsCovered = (start: number, end: number): boolean =>
+    coveredRanges.some(([existingStart, existingEnd]) => start < existingEnd && end > existingStart);
+
+  for (const match of text.matchAll(FRACTION_RATING_PATTERN)) {
+    const valueRaw = match[1];
+    const scaleRaw = match[2];
+    const index = match.index;
+    if (valueRaw === undefined || scaleRaw === undefined || index === undefined) continue;
+    const value = Number(valueRaw);
+    const scale = Number(scaleRaw);
+    if (!Number.isFinite(value) || !Number.isFinite(scale) || value < 0 || value > scale) {
+      continue;
+    }
+    const end = index + match[0].length;
+    coveredRanges.push([index, end]);
+    results.push({ value, scale, raw: match[0] });
+  }
+
+  for (const pattern of [STAR_RATING_PATTERN, STAR_UNICODE_RATING_PATTERN]) {
+    for (const match of text.matchAll(pattern)) {
+      const valueRaw = match[1];
+      const index = match.index;
+      if (valueRaw === undefined || index === undefined) continue;
+      const end = index + match[0].length;
+      if (overlapsCovered(index, end)) continue;
+      const value = Number(valueRaw);
+      if (!Number.isFinite(value) || value < 0 || value > STANDARD_STAR_SCALE) continue;
+      coveredRanges.push([index, end]);
+      results.push({ value, scale: STANDARD_STAR_SCALE, raw: match[0] });
+    }
+  }
+
+  return results;
+}
+
+/** Extracts percentage values (e.g., `25%`, `12.5 percent`). */
+export function extractPercents(text: string): readonly ParsedPercentValue[] {
+  const results: ParsedPercentValue[] = [];
+
+  for (const match of text.matchAll(PERCENT_PATTERN)) {
+    const valueRaw = match[1];
+    if (valueRaw === undefined) continue;
+    const value = Number(valueRaw);
+    if (!Number.isFinite(value)) continue;
+    results.push({ value, raw: match[0] });
+  }
+
+  return results;
+}
+
+/** Extracts labeled or unit-qualified counts (e.g., `Qty: 2`, `3 items`). */
+export function extractCounts(text: string): readonly ParsedCountValue[] {
+  const results: ParsedCountValue[] = [];
+  const coveredRanges: Array<readonly [number, number]> = [];
+
+  const overlapsCovered = (start: number, end: number): boolean =>
+    coveredRanges.some(([existingStart, existingEnd]) => start < existingEnd && end > existingStart);
+
+  const pushMatch = (start: number, raw: string, valueRaw: string, rawUnit: string): void => {
+    const end = start + raw.length;
+    if (overlapsCovered(start, end)) return;
+    const value = parseNumericLiteral(valueRaw);
+    if (!Number.isFinite(value)) return;
+    coveredRanges.push([start, end]);
+    const normalizedUnit = lemmatizeToken(rawUnit.toLowerCase());
+    results.push({ value, unit: normalizedUnit, raw });
+  };
+
+  for (const match of text.matchAll(LABEL_COUNT_PATTERN)) {
+    const label = match[1];
+    const valueRaw = match[2];
+    const index = match.index;
+    if (label === undefined || valueRaw === undefined || index === undefined) continue;
+    pushMatch(index, match[0], valueRaw, label);
+  }
+
+  for (const match of text.matchAll(LABEL_SPACE_COUNT_PATTERN)) {
+    const label = match[1];
+    const valueRaw = match[2];
+    const index = match.index;
+    if (label === undefined || valueRaw === undefined || index === undefined) continue;
+    pushMatch(index, match[0], valueRaw, label);
+  }
+
+  for (const match of text.matchAll(UNIT_COUNT_PATTERN)) {
+    const valueRaw = match[1];
+    const unit = match[2];
+    const index = match.index;
+    if (valueRaw === undefined || unit === undefined || index === undefined) continue;
+    pushMatch(index, match[0], valueRaw, unit);
+  }
+
+  return results;
+}
+
+/** Extracts calendar-valid ISO-8601 dates (`YYYY-MM-DD`). */
+export function extractIsoDates(text: string): readonly ParsedDateValue[] {
+  const results: ParsedDateValue[] = [];
+
+  for (const match of text.matchAll(ISO_DATE_PATTERN)) {
+    const yearRaw = match[1];
+    const monthRaw = match[2];
+    const dayRaw = match[3];
+    if (yearRaw === undefined || monthRaw === undefined || dayRaw === undefined) continue;
+    const year = Number(yearRaw);
+    const month = Number(monthRaw);
+    const day = Number(dayRaw);
+    const candidate = new Date(Date.UTC(year, month - 1, day));
+    const isValidCalendarDate =
+      candidate.getUTCFullYear() === year &&
+      candidate.getUTCMonth() === month - 1 &&
+      candidate.getUTCDate() === day;
+    if (!isValidCalendarDate) continue;
+    results.push({
+      isoDate: match[0],
+      year,
+      month,
+      day,
+      raw: match[0]
+    });
+  }
+
+  return results;
+}
+
+/** Runs all deterministic typed value and unit extractors over input text. */
+export function extractTypedValues(text: string): ExtractedValues {
+  return {
+    currencies: extractCurrencies(text),
+    ratings: extractRatings(text),
+    percents: extractPercents(text),
+    counts: extractCounts(text),
+    dates: extractIsoDates(text)
+  };
+}

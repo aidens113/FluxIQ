@@ -1,7 +1,7 @@
 # Symbolic Connections Engine (Experimental)
 
 Status: Active
-Status detail: Phase 0 complete and verified locally on `exp/connections`; starting Phase 1 (seed `@fluxiq/global-model` v0, Grounder, Working Memory, Static Knowledge Verifier, Stratified K3 Inference, and Multi-Dimensional Goal Resolver with Contrastive Proof Trees).
+Status detail: Phases 0 and 1 complete and verified locally on `exp/connections`; ready for Phase 2 (FluxNode integration, Offline Engine + Flow compilation, cached goal compiler, and Web-Based Symbolic Model Debug Viewer).
 Created: 2026-12-23
 Last updated: 2026-12-23
 Owner: Senior supervisor agent
@@ -33,8 +33,12 @@ Related: [AGENTS.md](../../AGENTS.md), [environments.md](../architecture/environ
     - `exposeToReasoner?: boolean` (default `true`) on `EnvironmentNodeAttributeDeclaration` and fail-closed `explorable?: boolean` (refused if `lasting` is set) on `EnvironmentAction`.
     - Mechanical `connections-zero-llm` reach boundary + browser bundle check in `scripts/structure-audit/config.mjs`.
     - 5 diverse domain-neutral synthetic benchmark environments + deterministic simulator in `packages/fluxiq/src/runtime/connections/benchmarks/` (7/7 tests).
-- **Not done:** Implementation Phases 1–6.
-- **Next step:** Begin Phase 1 (Global Model v0 + Grounder + Working Memory + Static Verifier + Stratified K3 Inference + Multi-Dimensional Planner + Contrastive Proof Trees).
+  - **Phase 1 complete (2026-12-23):**
+    - Deterministic UI-text/negation/value grounder (`runtime/connections/grounding/`: lemmatization, polarity flipping, lexicon phrase matching, currency/rating/percent/count/date extractors) + seed domain-neutral Global Model v0 (`runtime/connections/global-model/`: curated Schema.org taxonomy, core UI/action lexicon, stratified L1 rules, canonical SHA-256 digest; kept as a module inside `runtime/connections/global-model/` during experimental iteration before Phase 6 package extraction).
+    - Reasoner-safe `working-memory/` (`EnvironmentView` ingestion with `ref`/`secret` stripping, `exposeToReasoner` filtering, `ViewStateDiff`, deterministic `stateSignature`) + `knowledge-base/` (layered KB compiler, transitive `is_a` taxonomy, Static Knowledge Verifier catching undeclared attrs/actions, `FactRule` cycles/invalid strata, transition conflicts, shadowed rules, and secret/lasting safety violations, plus `InspectorGraphSnapshot`/`InspectorItemDetail` projector).
+    - Stratified K3 `inference/` + transparent 8-dimension `planner/` (HTN/STRIPS goal resolver with `constraints`/`select`, cycle detection, safety gates, Contrastive Proof Trees, `KnowledgeGap` emitter) solving ALL 5 synthetic environments with 1 shared L2 pack + `FLUXIQ_GLOBAL_MODEL_V0` at 0 LLM calls, <10 ms median latency, and bit-for-bit identical snapshot replay (61/61 tests).
+- **Not done:** Implementation Phases 2–6.
+- **Next step:** Begin Phase 2 (FluxNode integration, Offline Engine + Flow compilation, cached goal compiler, and Web-Based Symbolic Model Debug Viewer in `apps/web`).
 - **Blockers:** None.
 
 ---
@@ -241,9 +245,44 @@ FluxNode Run (reasoner: "symbolic", teacherOnGap: "auto" | "off")
 - Definition of done: All 5 environments validate via `defineEnvironment`, simulator enforces action/node/secret/lasting rules, tests in `benchmarks/tests/` pass with zero web/DOM vocabulary and zero LLM imports.
 - Report to: `docs/working/symbolic-connections-engine-plan/reports/p0-synthetic-benchmarks.md`
 
+### Brief: p1-grounding-global
+- Repository: this repository
+- Task: Implement deterministic UI-text/negation/value grounder (`runtime/connections/grounding/`) and seed domain-neutral Global Model v0 (`runtime/connections/global-model/`).
+- Required reads: this document's Current State; `packages/contracts/src/connections/{lexicon,facts,observations,rules,packs}/index.ts`.
+- Owns (may edit): `packages/fluxiq/src/runtime/connections/grounding/**`, `packages/fluxiq/src/runtime/connections/global-model/**`.
+- Must not touch: `packages/contracts/`, `packages/fluxiq/src/runtime/connections/{index.ts,benchmarks,working-memory,knowledge-base}/**`, `packages/fluxiq/src/runtime/{llm,models}/**`.
+- Definition of done: Grounder handles normalization/lemmatization, negation/polarity flipping, lexicon phrase matching, and currency/rating/percent/count/date extraction; `FLUXIQ_GLOBAL_MODEL_V0` parses via `knowledgePackSchema` with valid SHA-256 digest; tests pass with zero web/DOM words and zero LLM imports.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/p1-grounding-global.md`
+
+### Brief: p1-memory-kb-verifier
+- Repository: this repository
+- Task: Implement `working-memory/` (`EnvironmentView` ingestion with ref/secret stripping + `exposeToReasoner` filtering + `ViewStateDiff`) and `knowledge-base/` (layered KB compiler with transitive `is_a` taxonomy, Static Knowledge Verifier, and `InspectorGraphSnapshot`/`InspectorItemDetail` projector).
+- Required reads: this document's Current State; `packages/contracts/src/connections/index.ts`; `packages/contracts/src/environment-nodes/index.ts`.
+- Owns (may edit): `packages/fluxiq/src/runtime/connections/working-memory/**`, `packages/fluxiq/src/runtime/connections/knowledge-base/**`.
+- Must not touch: `packages/contracts/`, `packages/fluxiq/src/runtime/connections/{index.ts,benchmarks,grounding,global-model}/**`, `packages/fluxiq/src/runtime/{llm,models}/**`.
+- Definition of done: Static Verifier catches undeclared attrs/actions, `FactRule` cycles, conflicting `TransitionRule`s, shadowed dead rules, and secret/lasting safety violations; inspector projector builds graph & detail pages cleanly; tests pass with zero web/DOM words and zero LLM imports.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/p1-memory-kb-verifier.md`
+
+### Brief: p1-inference-planner
+- Repository: this repository
+- Task: Implement stratified K3 forward chainer (`runtime/connections/inference/`), multi-dimensional transparent goal resolver + Contrastive Proof Tree + KnowledgeGap emitter (`runtime/connections/planner/`), and an end-to-end Phase 1 proof solving ALL 5 synthetic benchmark environments with ONE shared L2 pack + `FLUXIQ_GLOBAL_MODEL_V0` at 0 LLM calls, <10 ms median decision latency, and bit-for-bit identical snapshot replay.
+- Required reads: this document's Current State; `packages/fluxiq/src/runtime/connections/{grounding,global-model,working-memory,knowledge-base,benchmarks}/index.ts`; `packages/contracts/src/connections/index.ts`.
+- Owns (may edit): `packages/fluxiq/src/runtime/connections/inference/**`, `packages/fluxiq/src/runtime/connections/planner/**`, `packages/fluxiq/src/runtime/connections/index.ts`.
+- Must not touch: `packages/contracts/`, `packages/fluxiq/src/runtime/connections/{grounding,global-model,working-memory,knowledge-base,benchmarks}/**`, `packages/fluxiq/src/runtime/{llm,models}/**`.
+- Definition of done: Stratified K3 inference derives facts with `DerivationStep[]`; planner solves all 5 synthetic environments with 1 shared L2 pack, 0 LLM calls, <10 ms median latency, bit-for-bit replay, contrastive proof trees with exact score math, and `KnowledgeGap` when blocked; `typecheck-changed`, targeted vitest, and `structure-audit` pass with 0 violations.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/p1-inference-planner.md`
+
 ---
 
 ## Work Ledger
+
+### 2026-12-23 — Phase 1 complete (Global Model v0, Grounder, Working Memory, Static Verifier, K3 Inference, Planner & 5-environment proof)
+- Agent: supervisor + workers `p1-grounding-global`, `p1-memory-kb-verifier`, `p1-inference-planner`
+- Changed: `packages/fluxiq/src/runtime/connections/{grounding,global-model,working-memory,knowledge-base,inference,planner}/**`, `packages/fluxiq/src/runtime/connections/index.ts`, `docs/working/symbolic-connections-engine-plan.md`, `docs/working/README.md`, and 3 worker reports under `docs/working/symbolic-connections-engine-plan/reports/`.
+- Why: Built the complete deterministic, zero-LLM symbolic reasoning stack (grounding, facts/observations/rules separation, Static Verifier, inspector graph projection, stratified K3 forward chainer, 8-dimension transparent scoring, Contrastive Proof Trees, and KnowledgeGap emission) and proved cross-environment generalization across all 5 synthetic environments using a single shared L2 pack.
+- Validation: `pnpm --filter fluxiq exec vitest run src/runtime/connections` -> `15 passed (61/61 tests)`; `node scripts/typecheck-changed.mjs` -> `0 errors`; `node scripts/structure-audit.mjs` -> `passed (0 violations)` (verified independently by lead after aligning `l1-rules.ts` `child_of` and refreshing `docs/working/README.md`).
+- Outcome: Accepted
+- Follow-up: Start Phase 2 (FluxNode integration, Offline Engine + Flow compilation, cached NL->GoalSpec compiler, and Web-Based Symbolic Model Debug Viewer).
 
 ### 2026-12-23 — Phase 0 complete (guardrails, symbolic IR, settings/env flags, synthetic benchmarks)
 - Agent: supervisor + workers `p0-contracts-ir`, `p0-settings-env-audit`, `p0-synthetic-benchmarks`
