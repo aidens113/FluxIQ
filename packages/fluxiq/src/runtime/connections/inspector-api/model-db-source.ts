@@ -3,6 +3,7 @@
 // ~100,000 facts, far too many to ship to a browser at once, so the viewer starts from a
 // landmark slice and asks for neighborhoods, search hits and item pages on demand.
 
+import { existsSync } from "node:fs";
 import { access } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -29,14 +30,27 @@ export type ConnectionsModelDbSource = {
 };
 
 /**
- * Where the Global Model database lives: `FLUXIQ_GLOBAL_MODEL_DB` when set, else
- * `<FLUXIQ_ROOT or the working directory>/.fluxiq/models/global-model.sqlite`.
+ * Where the Global Model database lives: `FLUXIQ_GLOBAL_MODEL_DB` when set, else under
+ * `FLUXIQ_ROOT` / `FLUXIQ_HOST_ROOT` / `FLUXIQ_IMPORTER_ROOT`, else the nearest ancestor
+ * of `cwd` containing `.fluxiq/models/global-model.sqlite` (handles workspace apps such
+ * as `apps/web` whose `process.cwd()` is a subdirectory of the repository root).
  */
 export function resolveGlobalModelDbPath(env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): string {
   const explicit = env[GLOBAL_MODEL_DB_ENV]?.trim();
   if (explicit !== undefined && explicit.length > 0) return path.resolve(explicit);
-  const root = env.FLUXIQ_ROOT?.trim();
-  return path.resolve(root !== undefined && root.length > 0 ? root : cwd, ".fluxiq", "models", "global-model.sqlite");
+  const root = env.FLUXIQ_ROOT?.trim() || env.FLUXIQ_HOST_ROOT?.trim() || env.FLUXIQ_IMPORTER_ROOT?.trim();
+  if (root !== undefined && root.length > 0) {
+    return path.resolve(root, ".fluxiq", "models", "global-model.sqlite");
+  }
+  let dir = path.resolve(cwd);
+  for (;;) {
+    const candidate = path.join(dir, ".fluxiq", "models", "global-model.sqlite");
+    if (existsSync(candidate)) return candidate;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return path.resolve(cwd, ".fluxiq", "models", "global-model.sqlite");
 }
 
 async function fileExists(filePath: string): Promise<boolean> {

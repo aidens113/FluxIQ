@@ -23,6 +23,45 @@ function buildPlaceholders(count: number): string {
   return Array.from({ length: count }, () => "?").join(", ");
 }
 
+function hitKindPriority(kind: InspectorNodeKind): number {
+  switch (kind) {
+    case "concept":
+      return 0;
+    case "lexicon":
+      return 1;
+    case "fact_rule":
+    case "transition_rule":
+    case "method_rule":
+      return 2;
+    case "fact":
+      return 3;
+    default:
+      return 4;
+  }
+}
+
+function hitTextMatchRank(labelLower: string, rawText: string): number {
+  if (labelLower === rawText || labelLower.startsWith(`${rawText}:`) || labelLower.startsWith(`${rawText} (`)) {
+    return 0;
+  }
+  if (labelLower.startsWith(rawText)) return 1;
+  if (labelLower.includes(rawText)) return 2;
+  return 3;
+}
+
+function compareSearchHits(left: ModelDbSearchHit, right: ModelDbSearchHit, rawText: string): number {
+  if (rawText.length === 0) return compareCodeUnits(left.id, right.id);
+  const leftLower = left.label.toLowerCase();
+  const rightLower = right.label.toLowerCase();
+  const rankDelta = hitTextMatchRank(leftLower, rawText) - hitTextMatchRank(rightLower, rawText);
+  if (rankDelta !== 0) return rankDelta;
+  const kindDelta = hitKindPriority(left.kind) - hitKindPriority(right.kind);
+  if (kindDelta !== 0) return kindDelta;
+  const lenDelta = leftLower.length - rightLower.length;
+  if (lenDelta !== 0) return lenDelta;
+  return compareCodeUnits(left.id, right.id);
+}
+
 export interface SearchQueryContext {
   readonly handle: SqliteHandle;
   ensureSymbols(): Promise<{
@@ -65,8 +104,18 @@ export async function executeModelDbSearch(
   let matchingSymIds: number[] = [];
   if (hasSearchText) {
     const symRows = await ctx.handle.all<{ id: number }>(
-      `SELECT id FROM symbols WHERE lower(text) LIKE ? ORDER BY id ASC LIMIT ?`,
-      [`%${rawText}%`, fetchBudget]
+      `SELECT id FROM symbols
+       WHERE lower(text) LIKE ?
+       ORDER BY
+         CASE
+           WHEN lower(text) = ? THEN 0
+           WHEN lower(text) LIKE ? THEN 1
+           ELSE 2
+         END ASC,
+         length(text) ASC,
+         id ASC
+       LIMIT ?`,
+      [`%${rawText}%`, rawText, `${rawText}%`, fetchBudget]
     );
     matchingSymIds = symRows.map((row) => row.id);
   }
@@ -230,7 +279,7 @@ export async function executeModelDbSearch(
     }
   }
 
-  const sorted = [...hitsById.values()].sort((left, right) => compareCodeUnits(left.id, right.id));
+  const sorted = [...hitsById.values()].sort((left, right) => compareSearchHits(left, right, rawText));
   return {
     items: sorted.slice(offset, offset + limit),
     totalCount: sorted.length
