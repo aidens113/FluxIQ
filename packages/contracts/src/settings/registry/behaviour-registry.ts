@@ -32,6 +32,7 @@ import {
   predictionPolicyTtlMsSetting,
   predictionSetting,
   promptsSetting,
+  reasonerSetting,
   recordingsSetting,
   repeatPolicyAllowSameViewActionRepeatSetting,
   repeatPolicyExactRepeatLimitSetting,
@@ -47,6 +48,7 @@ import {
   retryWaitsPerNodeMsSetting,
   retryWaitsPerRunMsSetting,
   startingHumannessSetting,
+  teacherOnGapSetting,
   timeoutMsSetting,
   toolsSetting
 } from "./entries/index.ts";
@@ -63,6 +65,8 @@ export const SETTINGS_BEHAVIOUR_REGISTRY: SettingsRegistry = Object.freeze([
   recordingsSetting,
   offlineEngineSetting,
   predictionSetting,
+  reasonerSetting,
+  teacherOnGapSetting,
   budgetCeilingUsdSetting,
   startingHumannessSetting,
   promptsSetting,

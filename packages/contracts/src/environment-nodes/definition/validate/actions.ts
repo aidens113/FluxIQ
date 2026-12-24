@@ -9,7 +9,7 @@ import { ENVIRONMENT_NAME } from "./name.ts";
 const ENVIRONMENT_ACTION_TIMEOUT_MIN_MS = 1_000;
 const ENVIRONMENT_ACTION_TIMEOUT_MAX_MS = 300_000;
 
-/** Checks every action (name, description, params, returns, lasting, what it declares, where it is offered, what it reads, speculative, repeatable, timeoutMs) and returns a frozen copy. */
+/** Checks every action (name, description, params, returns, lasting, what it declares, where it is offered, what it reads, speculative, explorable, repeatable, timeoutMs) and returns a frozen copy. */
 export function validateEnvironmentActions<A extends EnvironmentActions>(actions: A, attributes: EnvironmentNodeAttributes): Readonly<A> {
   const out: Record<string, EnvironmentAction> = {};
   for (const [name, action] of Object.entries(actions)) {
@@ -45,6 +45,12 @@ export function validateEnvironmentActions<A extends EnvironmentActions>(actions
     }
     if (action.speculative !== undefined && typeof action.speculative !== "boolean") {
       throw new EnvironmentDefinitionError("environment.invalid_action", `action ${name} speculative must be a boolean.`);
+    }
+    if (action.explorable !== undefined && typeof action.explorable !== "boolean") {
+      throw new EnvironmentDefinitionError("environment.invalid_action", `action ${name} explorable must be a boolean.`);
+    }
+    if (action.explorable === true && action.lasting !== undefined) {
+      throw new EnvironmentDefinitionError("environment.invalid_action", `action ${name} cannot be both explorable and lasting (${action.lasting}); fail-closed exploration permits only non-lasting actions.`);
     }
     if (action.repeatable !== undefined && typeof action.repeatable !== "boolean") {
       throw new EnvironmentDefinitionError("environment.invalid_action", `action ${name} repeatable must be a boolean.`);

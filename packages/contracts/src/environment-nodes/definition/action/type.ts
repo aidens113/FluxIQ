@@ -32,6 +32,8 @@ export type EnvironmentAction = {
   reads?: readonly string[];
   /** Explicitly allows `speculate_exec` when `lasting` is unset and no `consequences` are declared. Default false (fail-closed). */
   speculative?: boolean;
+  /** Explicitly allows fail-closed symbolic knowledge-gap probing when `lasting` is unset. Default false (fail-closed). */
+  explorable?: boolean;
   /** Marks an action as legitimately repeatable on the same view when repeat-policy exemptions apply. Default false. */
   repeatable?: boolean;
   /** Per-action response timeout in milliseconds (safe integer 1_000..300_000). Overrides `deadlines.actionTimeoutMs` when set. */

@@ -166,6 +166,7 @@ export const CONFIG = {
       // them, a browser client included (the extension, t1114), so nothing they reach may need Node.
       "packages/sdk/src/client.ts",
       "packages/contracts/src/connection.ts",
+      "packages/contracts/src/connections.ts",
       "packages/fluxiq/src/ui/index.ts",
       "packages/ui-components/src/index.ts",
       "packages/ui-components/src/dom/index.ts",
@@ -425,6 +426,19 @@ export const CONFIG = {
       ],
       reason: "A recorded trace holds what one site showed during one build. Once it can flow into the text a model reads, that text can start describing a test site, and a Lab pass stops measuring whether FluxIQ generalises",
       remedy: "Keep guidance built from generic words and the current call's own inputs. If a trace-derived fact must reach the model, pass it as the call's evidence, not through a guidance module's imports."
+    },
+    {
+      name: "connections-zero-llm",
+      from: [
+        "packages/fluxiq/src/runtime/connections/",
+        "packages/contracts/src/connections/"
+      ],
+      to: [
+        "packages/fluxiq/src/runtime/llm/",
+        "packages/fluxiq/src/runtime/models/"
+      ],
+      reason: "The symbolic connections engine and its contracts must remain deterministic and strictly free of LLM or model-provider dependencies",
+      remedy: "Keep symbolic reasoning pure and invoke any optional teacher-model escalation only from an adapter outside runtime/connections/."
     }
   ],
 

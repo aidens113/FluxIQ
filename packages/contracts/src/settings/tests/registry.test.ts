@@ -102,6 +102,8 @@ describe("the settings registry", () => {
     expect(value("recordings")).toBe(true);
     expect(value("offlineEngine")).toBe(true);
     expect(value("prediction")).toBe("off");
+    expect(value("reasoner")).toBe("llm");
+    expect(value("teacherOnGap")).toBe("auto");
     expect(value("predictionPolicy.minConfidence")).toBe(0.85);
     expect(value("predictionPolicy.minObservations")).toBe(5);
     expect(value("predictionPolicy.ewmaAlpha")).toBe(0.25);

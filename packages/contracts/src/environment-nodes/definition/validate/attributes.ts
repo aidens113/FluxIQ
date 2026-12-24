@@ -8,7 +8,7 @@ export function validateEnvironmentAttributes(attributes: EnvironmentNodeAttribu
   for (const [name, declaration] of Object.entries(attributes)) {
     if (name === "") throw new EnvironmentDefinitionError("environment.invalid_attribute", "an attribute name is empty.");
     if (typeof declaration !== "object" || declaration === null) throw new EnvironmentDefinitionError("environment.invalid_attribute", `attribute ${name} is not a declaration object.`);
-    const { weight, compare, showToModel, modelFormat, state } = declaration;
+    const { weight, compare, showToModel, exposeToReasoner, modelFormat, state } = declaration;
     if (weight !== undefined && (typeof weight !== "number" || !Number.isFinite(weight) || weight < 0)) {
       throw new EnvironmentDefinitionError("environment.invalid_weight", `attribute ${name} has weight ${String(weight)}; use a finite number of 0 or more.`);
     }
@@ -17,6 +17,9 @@ export function validateEnvironmentAttributes(attributes: EnvironmentNodeAttribu
     }
     if (showToModel !== undefined && typeof showToModel !== "boolean") {
       throw new EnvironmentDefinitionError("environment.invalid_attribute", `attribute ${name} has a showToModel that is not true or false.`);
+    }
+    if (exposeToReasoner !== undefined && typeof exposeToReasoner !== "boolean") {
+      throw new EnvironmentDefinitionError("environment.invalid_attribute", `attribute ${name} has an exposeToReasoner that is not true or false.`);
     }
     if (modelFormat !== undefined && !(ENVIRONMENT_NODE_MODEL_FORMATS as readonly string[]).includes(modelFormat)) {
       throw new EnvironmentDefinitionError("environment.invalid_model_format", `attribute ${name} has modelFormat ${String(modelFormat)}; use one of ${ENVIRONMENT_NODE_MODEL_FORMATS.join(", ")}.`);

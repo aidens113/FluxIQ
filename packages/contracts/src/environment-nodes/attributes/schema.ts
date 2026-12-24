@@ -11,6 +11,7 @@ export const environmentNodeAttributesSchema = z.record(
     compare: z.enum(ENVIRONMENT_NODE_COMPARES).optional(),
     separators: z.string().optional(),
     showToModel: z.boolean().optional(),
+    exposeToReasoner: z.boolean().optional(),
     modelFormat: z.enum(ENVIRONMENT_NODE_MODEL_FORMATS).optional(),
     state: z.union([z.literal(true), z.literal("chosen")]).optional()
   }).refine((declaration) => declaration.state === undefined || (declaration.weight ?? 0) === 0, { message: "A state carries no weight." }).refine((declaration) => !(isEnvironmentNodeReference(declaration) && (declaration.weight ?? 0) > 0), { message: "A reference to another node carries no weight." })

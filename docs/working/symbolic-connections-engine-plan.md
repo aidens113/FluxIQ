@@ -1,7 +1,7 @@
 # Symbolic Connections Engine (Experimental)
 
 Status: Active
-Status detail: Final architecture locked on `exp/connections` (branched from `dev` `3116b3266`) after user approval of all design pushbacks; ready to begin Phase 0 implementation.
+Status detail: Phase 0 complete and verified locally on `exp/connections`; starting Phase 1 (seed `@fluxiq/global-model` v0, Grounder, Working Memory, Static Knowledge Verifier, Stratified K3 Inference, and Multi-Dimensional Goal Resolver with Contrastive Proof Trees).
 Created: 2026-12-23
 Last updated: 2026-12-23
 Owner: Senior supervisor agent
@@ -24,9 +24,17 @@ Related: [AGENTS.md](../../AGENTS.md), [environments.md](../architecture/environ
   5. **Symbolic-First + Teacher-LLM-on-Gap + Cached Goal Translation:** Zero LLM imports inside `runtime/connections/` (enforced mechanically by `connections-zero-llm` audit rule). At the FluxNode orchestrator boundary: one-time cached NL `goal` -> `GoalSpec` compilation (skipped when native `goalSpec` is supplied), symbolic execution at CPU speed (\$0.00), and optional Teacher-LLM escalation *only* on `KnowledgeGap`s — compiling new deterministic rules validated in Core's Offline State Engine so cost drops exponentially over time.
   6. **All battle-tested FluxIQ runtime safeguards preserved unchanged:** FluxNode-only entry, `defineEnvironment`, `repeatPolicy`, `actTargets` anti-double-act, intent-driven lasting-act permissions, lost-answer reconciliation, secrets stripping, Flow recordings, Offline State Engine, `@fluxiq/ui-components`, and `runtime/next-action-prediction` (kept intact on the `reasoner: "llm"` path for A/B benchmarking).
   7. **Attribute visibility:** Symbolic rules read all declared non-secret attributes by default (`exposeToReasoner?: false` opt-out); `ref` and `secret` values remain strictly stripped.
-- **Done:** Codebase audit, two rounds of consultant critique/pushback, and locked final plan.
-- **Not done:** Implementation Phases 0–6.
-- **Next step:** Begin Phase 0 upon user go-ahead (add `connections-zero-llm` audit rule, `@fluxiq/contracts/connections`, settings entries, and 5-environment synthetic benchmark suite).
+  8. **Web-Based Symbolic Model Debug Viewer:** Interactive web explorer in `apps/web/src/features/connections-inspector/` backed by read-only Core inspector APIs: multi-dimensional graph canvas (slice/color/size/filter across X dimensions: layer, evidence grade, supportCount, distinctContextCount, specificity, recency, counterexamples, priority score), clickable **individual Fact / Concept / Lexicon / Rule / Chunk detail pages** showing incoming/outgoing connections and full provenance, plus a step-by-step **Contrastive Proof Tree** replay drawer.
+- **Done:**
+  - Codebase audit, two rounds of consultant critique/pushback, and locked final plan (including Web-Based Symbolic Model Debug Viewer).
+  - **Phase 0 complete (2026-12-23):**
+    - `@fluxiq/contracts/connections` browser-safe symbolic IR (`truth`, `facts`, `observations`, `lexicon`, `scoring`, `rules`, `goals`, `packs` + SHA-256 digest, `proof`, `gaps`, `inspector`) + 24 tests.
+    - `reasoner` (`"llm" | "symbolic"`, default `"llm"`) and `teacherOnGap` (`"auto" | "off"`, default `"auto"`) settings wired into the 7-layer settings registry and `fluxNodeOptionsSchema`.
+    - `exposeToReasoner?: boolean` (default `true`) on `EnvironmentNodeAttributeDeclaration` and fail-closed `explorable?: boolean` (refused if `lasting` is set) on `EnvironmentAction`.
+    - Mechanical `connections-zero-llm` reach boundary + browser bundle check in `scripts/structure-audit/config.mjs`.
+    - 5 diverse domain-neutral synthetic benchmark environments + deterministic simulator in `packages/fluxiq/src/runtime/connections/benchmarks/` (7/7 tests).
+- **Not done:** Implementation Phases 1–6.
+- **Next step:** Begin Phase 1 (Global Model v0 + Grounder + Working Memory + Static Verifier + Stratified K3 Inference + Multi-Dimensional Planner + Contrastive Proof Trees).
 - **Blockers:** None.
 
 ---
@@ -146,6 +154,7 @@ FluxNode Run (reasoner: "symbolic", teacherOnGap: "auto" | "off")
   - `adapter/`: bridges `runFluxNode` / `attempt/round.ts` (including optional Teacher-LLM-on-Gap escalation outside `runtime/connections/`).
 - `packages/fluxiq/src/framework/persistence/automation/connections/`: SQLite store for L2.5 learned rules, observations, counterexamples, and chunks (tests marked `// @fluxiq-test-group real-sql`).
 - `packages/sdk/src/knowledge/`: client `KnowledgePack` registration, custom example/trace ingestion, teacher-LLM fine-tuning runner, pack diff/export APIs.
+- `apps/web/src/features/connections-inspector/` + `packages/fluxiq/src/server/connections-inspector-api/`: read-only model graph projection & individual item API + interactive web debug viewer (multi-dimensional graph explorer, clickable fact/concept/rule/chunk detail pages, and contrastive proof-tree snapshot viewer).
 - `tools/knowledge-trainer/` (outside `packages/`): offline builder/trainer for `@fluxiq/global-model` and official Environment Packs.
 
 ---
@@ -163,11 +172,12 @@ FluxNode Run (reasoner: "symbolic", teacherOnGap: "auto" | "off")
 - Implement `grounding/`, `working-memory/`, `knowledge-base/` (with Static Knowledge Verifier), `inference/` (stratified K3), and `planner/` (multi-dimensional transparent scoring + Contrastive Proof Trees).
 - **Acceptance:** Using 1 shared L2 pack, the engine solves multi-step goals across all 5 synthetic environments with 0 LLM calls, median decision latency < 10 ms, bit-for-bit snapshot replay, complete contrastive proof trees with score math, and Static Verifier rejecting cycles, conflicts, dead rules, and safety violations.
 
-### Phase 2 — FluxNode Integration, Offline Engine, Flow Compilation & Cached Goal Compiler
+### Phase 2 — FluxNode Integration, Offline Engine, Flow Compilation, Cached Goal Compiler & Web Model Debug Viewer
 - Wire `reasoner: "symbolic"` into `runFluxNode` / `attempt/round.ts`, preserving `repeatPolicy`, `actTargets`, lasting-act permissions, secrets stripping, Flow recordings, and Offline State Engine validation.
 - Implement `flow-compiler/` to emit `ExecutableFlow`s validated in the Offline State Engine and replayed at native speed on repeat runs.
 - Add the pre-runtime cached NL `goal` -> `GoalSpec` compiler seam (and native `FluxNodeSpec.goalSpec` support).
-- **Acceptance:** End-to-end FluxNode runs pass offline validation, save Flows at `nodes/<name>`, replay on attempt 2 with 0 reasoning decisions, and refuse unpermitted lasting acts.
+- Build the **Web-Based Symbolic Model Debug Viewer** (`apps/web/src/features/connections-inspector/` + Core read-only inspector projection API): multi-dimensional interactive graph explorer (slicing/filtering/projecting facts, concepts, lexicon entries, rules, and chunks across any chosen dimensions), individual clickable **Fact / Rule / Chunk detail pages** with incoming/outgoing connections and provenance metrics, and a **Contrastive Proof Tree** inspector for live & recorded runs.
+- **Acceptance:** End-to-end FluxNode runs pass offline validation, save Flows at `nodes/<name>`, replay on attempt 2 with 0 reasoning decisions, refuse unpermitted lasting acts, and the web debug viewer renders the live/loaded model graph, dimension lenses, individual fact/rule pages, and proof trees cleanly.
 
 ### Phase 3 — Knowledge-Gap Engine & Symbolic-First / Teacher-LLM-on-Gap Bridge
 - Implement `knowledge-gap/` (open-world `"unknown"` diagnosis, offline-recording lookup first, fail-closed safe probing on non-lasting `explorable: true` actions only).
@@ -202,7 +212,46 @@ FluxNode Run (reasoner: "symbolic", teacherOnGap: "auto" | "off")
 
 ---
 
+## Worker Briefs
+
+### Brief: p0-contracts-ir
+- Repository: this repository
+- Task: Create `@fluxiq/contracts/connections` browser-safe symbolic IR (K3 truth, Facts, Observations/StateDiff, ConceptLexicon, multi-dimensional Scoring/Provenance, FactRule/TransitionRule/MethodRule, GoalSpec, KnowledgePack + SHA-256 digest, ContrastiveProofTree, KnowledgeGap, InspectorGraphSnapshot/Detail) with Zod schemas and unit tests.
+- Required reads: this document's Current State; `packages/contracts/package.json`; `tsconfig.base.json`.
+- Owns (may edit): `packages/contracts/src/connections/**`, `packages/contracts/src/connections.ts`, `packages/contracts/package.json`.
+- Must not touch: `packages/contracts/src/settings/`, `packages/contracts/src/fluxnode/`, `packages/contracts/src/environment-nodes/`, `packages/fluxiq/`, `scripts/`.
+- Definition of done: All subdirs have `index.ts` barrels and `tests/*.test.ts`, zero web/DOM vocabulary, browser-safe imports only, tests and `node scripts/typecheck-changed.mjs` pass.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/p0-contracts-ir.md`
+
+### Brief: p0-settings-env-audit
+- Repository: this repository
+- Task: Add `reasoner` (`"llm" | "symbolic"`, default `"llm"`) and `teacherOnGap` (`"auto" | "off"`, default `"auto"`) to settings registry + `fluxNodeOptionsSchema`; add `exposeToReasoner?: boolean` on `EnvironmentNodeAttributeDeclaration` and fail-closed `explorable?: boolean` on `EnvironmentAction` (refused if `lasting` is set); add `packages/fluxiq/src/runtime/connections/index.ts` stub and `"connections-zero-llm"` reachBoundary + browserBundles entry in `scripts/structure-audit/config.mjs`.
+- Required reads: this document's Current State; `packages/contracts/src/settings/registry/behaviour-registry.ts`; `packages/contracts/src/fluxnode/spec/options.ts`; `packages/contracts/src/environment-nodes/definition/validate/actions.ts`; `scripts/structure-audit/config.mjs`.
+- Owns (may edit): `packages/contracts/src/settings/registry/option-values/{reasoner-modes,teacher-on-gap-modes,index}.ts`, `packages/contracts/src/settings/registry/option-values/tests/`, `packages/contracts/src/settings/registry/entries/{reasoner,teacher-on-gap,index}.ts`, `packages/contracts/src/settings/registry/behaviour-registry.ts`, `packages/contracts/src/settings/tests/registry.test.ts`, `packages/contracts/src/fluxnode/spec/options.ts`, `packages/contracts/src/fluxnode/spec/tests/options-registry.test.ts`, `packages/contracts/src/environment-nodes/attributes/{declaration,is-attribute-exposed-to-reasoner,index}.ts`, `packages/contracts/src/environment-nodes/attributes/tests/`, `packages/contracts/src/environment-nodes/definition/action/type.ts`, `packages/contracts/src/environment-nodes/definition/validate/{attributes,actions}.ts`, `packages/contracts/src/environment-nodes/definition/tests/reasoner-flags.test.ts`, `packages/fluxiq/src/runtime/connections/index.ts`, `scripts/structure-audit/config.mjs`.
+- Must not touch: `packages/contracts/src/connections/**`, `packages/contracts/package.json`, `packages/fluxiq/src/runtime/connections/benchmarks/**`.
+- Definition of done: Targeted contract tests pass; `node scripts/typecheck-changed.mjs` passes.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/p0-settings-env-audit.md`
+
+### Brief: p0-synthetic-benchmarks
+- Repository: this repository
+- Task: Build 5 diverse domain-neutral synthetic benchmark environments and a deterministic in-memory simulator under `packages/fluxiq/src/runtime/connections/benchmarks/` using `@fluxiq/contracts/environment-nodes` (storefront/catalog/checkout, multi-field form entry, auth-gate detour, paginated directory data extraction, multi-step list triage) with deliberately varied labels/structures, secret attributes, and lasting acts.
+- Required reads: this document's Current State; `packages/contracts/src/environment-nodes/index.ts`.
+- Owns (may edit): `packages/fluxiq/src/runtime/connections/benchmarks/**`.
+- Must not touch: `packages/fluxiq/src/runtime/connections/index.ts`, `packages/contracts/`, `scripts/`.
+- Definition of done: All 5 environments validate via `defineEnvironment`, simulator enforces action/node/secret/lasting rules, tests in `benchmarks/tests/` pass with zero web/DOM vocabulary and zero LLM imports.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/p0-synthetic-benchmarks.md`
+
+---
+
 ## Work Ledger
+
+### 2026-12-23 — Phase 0 complete (guardrails, symbolic IR, settings/env flags, synthetic benchmarks)
+- Agent: supervisor + workers `p0-contracts-ir`, `p0-settings-env-audit`, `p0-synthetic-benchmarks`
+- Changed: `packages/contracts/src/connections/**`, `packages/contracts/src/connections.ts`, `packages/contracts/package.json`, `packages/contracts/src/index.ts`, `packages/contracts/src/settings/registry/**`, `packages/contracts/src/fluxnode/spec/options.ts`, `packages/contracts/src/environment-nodes/{attributes,definition}/**`, `packages/fluxiq/src/runtime/connections/{index.ts,benchmarks/**}`, `scripts/structure-audit/config.mjs`, `docs/working/symbolic-connections-engine-plan.md`, `docs/working/README.md`, and 3 worker reports under `docs/working/symbolic-connections-engine-plan/reports/`.
+- Why: Established mechanically enforced zero-LLM boundary (`connections-zero-llm`), browser-safe symbolic IR + inspector contracts, layered settings/environment flags, and 5 diverse synthetic test environments for Phase 1–5 verification.
+- Validation: `node scripts/typecheck-changed.mjs` -> `89 file(s) in 2 project(s), 0 error(s), 3.3 s`; `pnpm --filter @fluxiq/contracts exec vitest run src/connections src/settings src/fluxnode/spec src/environment-nodes` -> `44 passed (232/232 tests)`; `pnpm --filter fluxiq exec vitest run src/runtime/connections/benchmarks` -> `1 passed (7/7 tests)`; `node scripts/structure-audit.mjs` -> `0 violations` after refreshing `docs/working/README.md`.
+- Outcome: Accepted
+- Follow-up: Start Phase 1 (Global Model v0 + deterministic symbolic engine).
 
 ### 2026-12-23 — Final architecture locked after second consultant review
 - Agent: supervisor

@@ -26,4 +26,11 @@ describe("fluxNodeOptionsSchema and the settings registry", () => {
   it("still refuses an unknown option", () => {
     expect(fluxNodeOptionsSchema.safeParse({ retrys: 4 }).success).toBe(false);
   });
+
+  it("validates reasoner and teacherOnGap options against their declared modes", () => {
+    expect(fluxNodeOptionsSchema.safeParse({ reasoner: "llm", teacherOnGap: "auto" }).success).toBe(true);
+    expect(fluxNodeOptionsSchema.safeParse({ reasoner: "symbolic", teacherOnGap: "off" }).success).toBe(true);
+    expect(fluxNodeOptionsSchema.safeParse({ reasoner: "neural" }).success).toBe(false);
+    expect(fluxNodeOptionsSchema.safeParse({ teacherOnGap: "always" }).success).toBe(false);
+  });
 });

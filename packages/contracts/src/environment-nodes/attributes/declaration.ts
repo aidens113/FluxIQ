@@ -15,6 +15,8 @@ export type EnvironmentNodeAttributeDeclaration = {
   separators?: string;
   /** Shown to the model unless explicitly `false`. */
   showToModel?: boolean;
+  /** Exposed to the symbolic reasoner unless explicitly `false`. Defaults to `true` even when `showToModel` is `false`. */
+  exposeToReasoner?: boolean;
   /**
    * When shown: `name="value"` (default), the value alone (quoted unless it is one plain word), `"value"`, `flag` (the bare name when true, nothing when
    * false), or `node` (the value is another node's `ref`, or a list of them, read as that node's Core id).
