@@ -14,3 +14,6 @@ export * from "./goal-compiler/index.ts";
 export * from "./flow-compiler/index.ts";
 export * from "./adapter/index.ts";
 export * from "./inspector-api/index.ts";
+export * from "./knowledge-gap/index.ts";
+export * from "./learning/index.ts";
+export * from "./chunking/index.ts";

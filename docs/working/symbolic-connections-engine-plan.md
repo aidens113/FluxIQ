@@ -1,7 +1,7 @@
 # Symbolic Connections Engine (Experimental)
 
 Status: Active
-Status detail: Phases 0, 1, and 2 (including Web-Based Symbolic Model Debug Viewer) complete and verified on `exp/connections`; pushing `exp/connections` to `origin` (keeping `dev`/`main` untouched) and proceeding to Phase 3.
+Status detail: Phases 0–5 complete and verified on `exp/connections` (pushed to `origin/exp/connections`; `dev`/`main` untouched); moving to Phase 6 (`@fluxiq/sdk` fine-tuning API, external offline knowledge trainer, and A/B benchmark report).
 Created: 2026-12-23
 Last updated: 2026-12-23
 Owner: Senior supervisor agent
@@ -42,8 +42,14 @@ Related: [AGENTS.md](../../AGENTS.md), [environments.md](../architecture/environ
     - `flow-compiler/` (compiles verified symbolic traces into declarative `AutomationStudioFlowDefinition` stripping raw refs/secrets, offline recording verification, and native-speed 0-decision replay).
     - `adapter/` (`runSymbolicFluxNode` enforcing replay-first, `repeatPolicy` anti-repeat guard, fail-closed `lasting`/`actTargets` permission gate, trace recording capture, and mandatory `offlineEngine: true` failure gate).
     - **Web-Based Symbolic Model Debug Viewer:** read-only `fluxiq/connections/inspector` service (`inspector-api/`), Next.js API routes (`/api/connections/{graph,items/[itemId],proofs}`), and interactive panel UI (`apps/web/src/features/connections-inspector/`, `/connections`, `/connections/[itemId]`) with Web Graph & 2D Multi-Dimensional axis projection across X dimensions, clickable individual Fact/Concept/Lexicon/Rule/Chunk detail pages, and Contrastive Proof Tree panel.
-- **Not done:** Implementation Phases 3–6.
-- **Next step:** Begin Phase 3 (Knowledge-Gap Engine & Symbolic-First / Teacher-LLM-on-Gap Bridge).
+  - **Phase 3 complete (2026-12-23):**
+    - `knowledge-gap/` (open-world gap diagnosis, offline-recording lookup first, fail-closed `explorable: true` non-lasting safe prober, ref/secret-free injected Teacher-LLM-on-Gap bridge, and clean `waiting_for_person` fallback when `teacherOnGap: "off"` — 7/7 tests).
+  - **Phase 4 complete (2026-12-23):**
+    - `learning/` (strict separation of transport faults vs. logical counterexamples, typed LGG anti-unification over 3+ positive samples, counterexample-driven `WHEN`-guard specialization, Static Verifier + Offline Engine held-out recording promotion gate — 8/8 tests) + `framework/persistence/automation/connections/` (L2.5 SQLite workspace store with `// @fluxiq-test-group real-sql` tests — 2/2 tests).
+  - **Phase 5 complete (2026-12-23):**
+    - `chunking/` (Soar-style trace-to-`MethodRule` chunk compiler, input generalization, full recursive derivation expansion with cycle protection, proving Store A -> unseen Store B transfer at 17 vs. 42 evaluations and 0 LLM calls — 4/4 tests).
+- **Not done:** Phase 6 (`@fluxiq/sdk` Client Knowledge Pack & Fine-Tuning API + external offline trainer `tools/knowledge-trainer/` + A/B benchmark report).
+- **Next step:** Begin Phase 6 (`@fluxiq/sdk` fine-tuning API, offline trainer, and A/B benchmark report).
 - **Blockers:** None.
 
 ---
@@ -304,9 +310,44 @@ FluxNode Run (reasoner: "symbolic", teacherOnGap: "auto" | "off")
 - Definition of done: `apps/web` imports ONLY via `fluxiq/connections/inspector` (never `@fluxiq/contracts` directly!), server-client boundaries clean, multi-dimensional graph & scatter lenses + individual item pages + proof trees tested and passing `typecheck-changed`, vitest, and `structure-audit`.
 - Report to: `docs/working/symbolic-connections-engine-plan/reports/p2-web-debug-viewer.md`
 
+### Brief: p3-knowledge-gap-teacher
+- Repository: this repository
+- Task: Implement `runtime/connections/knowledge-gap/` (open-world gap diagnosis, offline-recording lookup first, fail-closed `explorable: true` safe prober, injected Teacher-LLM-on-Gap bridge with ref/secret stripping, and `waiting_for_person` fallback).
+- Required reads: this document's Current State; `packages/contracts/src/connections/gaps/index.ts`; `packages/fluxiq/src/runtime/connections/{working-memory,planner,adapter}/index.ts`.
+- Owns (may edit): `packages/fluxiq/src/runtime/connections/knowledge-gap/**`.
+- Must not touch: `packages/fluxiq/src/runtime/connections/{index.ts,learning,chunking,adapter}/**`, `packages/contracts/`, `packages/fluxiq/src/runtime/{llm,models}/**`.
+- Definition of done: Offline-recording lookup, fail-closed probing (never probes lasting/unannotated actions), teacher gap bridge (zero LLM imports inside core), and `teacherOnGap: "off"` person fallback all tested and passing `vitest`, `typecheck-changed`, and `structure-audit`.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/p3-knowledge-gap-teacher.md`
+
+### Brief: p4-learning-induction
+- Repository: this repository
+- Task: Implement `runtime/connections/learning/` (fault vs. counterexample classifier, typed LGG anti-unification, counterexample `WHEN`-guard specialization, Static-Verifier + Offline-Engine promotion gate) and `framework/persistence/automation/connections/` (L2.5 SQLite workspace store with `// @fluxiq-test-group real-sql` tests).
+- Required reads: this document's Current State; `packages/fluxiq/src/runtime/connections/{knowledge-base,flow-compiler,benchmarks}/index.ts`; `docs/architecture/code-structure.md` (Test groups).
+- Owns (may edit): `packages/fluxiq/src/runtime/connections/learning/**`, `packages/fluxiq/src/framework/persistence/automation/connections/**`.
+- Must not touch: `packages/fluxiq/src/runtime/connections/{index.ts,knowledge-gap,chunking}/**`, `packages/contracts/`, `packages/fluxiq/src/runtime/{llm,models}/**`.
+- Definition of done: Induces generalized `TransitionRule` from 3 positive examples, specializes `WHEN`-guard on 1 logical counterexample, ignores transient transport fault, validates candidates via Static Verifier + offline recordings before promotion, persists L2.5 pack to SQLite; tests, `typecheck-changed`, and `structure-audit` pass.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/p4-learning-induction.md`
+
+### Brief: p5-chunking-hierarchy
+- Repository: this repository
+- Task: Implement `runtime/connections/chunking/` (Soar-style trace-to-`MethodRule` chunk compiler, full primitive derivation expansion, and Store A -> unseen Store B transfer benchmark proof).
+- Required reads: this document's Current State; `packages/contracts/src/connections/rules/method-rule.ts`; `packages/fluxiq/src/runtime/connections/{planner,knowledge-base,benchmarks}/index.ts`.
+- Owns (may edit): `packages/fluxiq/src/runtime/connections/chunking/**`.
+- Must not touch: `packages/fluxiq/src/runtime/connections/{index.ts,knowledge-gap,learning}/**`, `packages/contracts/`, `packages/fluxiq/src/runtime/{llm,models}/**`.
+- Definition of done: Compiles verified Store A trace into 1 reusable `MethodRule` chunk, passes Static Verifier, transfers to unseen Store B with fewer rule evaluations and expandable primitive proof tree; tests, `typecheck-changed`, and `structure-audit` pass.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/p5-chunking-hierarchy.md`
+
 ---
 
 ## Work Ledger
+
+### 2026-12-23 — Phases 3, 4, and 5 complete (Knowledge-Gap, Rule Induction/SQLite L2.5, Soar Chunking)
+- Agent: supervisor + workers `p3-knowledge-gap-teacher`, `p4-learning-induction`, `p5-chunking-hierarchy`
+- Changed: `packages/fluxiq/src/runtime/connections/{index.ts,knowledge-gap/**,learning/**,chunking/**}`, `packages/fluxiq/src/framework/persistence/automation/{index.ts,connections/**}`, `docs/working/symbolic-connections-engine-plan.md`, `docs/working/README.md`, and 3 worker reports under `docs/working/symbolic-connections-engine-plan/reports/`.
+- Why: Completed open-world knowledge-gap resolution with fail-closed probing and ref/secret-free teacher bridge, explainable LGG induction + counterexample specialization + L2.5 SQLite persistence, and Soar-style `MethodRule` chunking transferring across unseen environments (17 vs. 42 evaluations on Store B).
+- Validation: `node scripts/structure-audit.mjs` -> `passed (0 violations)`; `node scripts/typecheck-changed.mjs` -> `0 errors`; `node scripts/vitest-groups.mjs --groups=parallel,real-sql` over `src/runtime/connections` and `src/framework/persistence/automation/connections` -> all passing; pushed `exp/connections` to `origin/exp/connections` (`dev`/`main` untouched).
+- Outcome: Accepted
+- Follow-up: Start Phase 6 (`@fluxiq/sdk` fine-tuning API, external offline trainer, and A/B benchmark report).
 
 ### 2026-12-23 — Phase 2 complete (Flow/Goal compilers, Symbolic FluxNode driver, Web Model Debug Viewer)
 - Agent: supervisor + workers `p2-flow-goal-compiler`, `p2-fluxnode-adapter`, `p2-web-debug-viewer`
