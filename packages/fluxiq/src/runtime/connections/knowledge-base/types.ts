@@ -24,7 +24,10 @@ export type CompiledKnowledgeBase = {
   readonly factsById: ReadonlyMap<string, KnowledgeFact>;
   readonly factsByPredicate: ReadonlyMap<string, readonly KnowledgeFact[]>;
   readonly directParentsByConcept: ReadonlyMap<string, ReadonlySet<string>>;
-  readonly ancestorsByConcept: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Every ancestor of a concept along `is_a`, computed when first asked and remembered. */
+  readonly ancestorsOf: (concept: string) => ReadonlySet<string>;
+  /** Every concept that is a kind of this one along `is_a`, computed when first asked and remembered. */
+  readonly descendantsOf: (concept: string) => ReadonlySet<string>;
   readonly isSubtypeOf: (child: string, ancestor: string) => boolean;
   readonly lexicon: readonly ConceptLexiconEntry[];
   readonly lexiconById: ReadonlyMap<string, ConceptLexiconEntry>;

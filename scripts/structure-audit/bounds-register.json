@@ -1,5 +1,17 @@
 {
   "entries": {
+    "apps/web/src/app/(panel)/connections/[itemId]/page.tsx": {
+      "ITEM_NEIGHBOR_MAX_NODES": {
+        "class": "model-view",
+        "reason": "How many neighbors an item page draws around the item it shows; the model database stays whole and every neighbor is reachable by opening the next item."
+      }
+    },
+    "apps/web/src/app/(panel)/connections/page.tsx": {
+      "LANDMARK_MAX_NODES": {
+        "class": "model-view",
+        "reason": "How many landmark nodes the viewer starts from when the full model database is mounted; it only sizes the first picture, and search or clicking any node loads more from the whole database."
+      }
+    },
     "apps/web/src/app/AuthShell.tsx": {
       "retryAfterMs": {
         "class": "timing",
@@ -64,6 +76,18 @@
       "maxAge": {
         "class": "safety",
         "reason": "A cookie lifetime of zero, which tells the browser to delete the setup cookie now; it is not a limit on anything."
+      }
+    },
+    "apps/web/src/app/api/connections/neighborhood/route.ts": {
+      "NEIGHBORHOOD_MAX_NODES": {
+        "class": "model-view",
+        "reason": "How many nodes one neighborhood answer carries to the viewer; the database stays whole and clicking further nodes loads their neighborhoods in turn."
+      }
+    },
+    "apps/web/src/app/api/connections/search/route.ts": {
+      "SEARCH_LIMIT": {
+        "class": "model-view",
+        "reason": "How many search hits one answer lists for a person to choose from; the database stays whole and a narrower query finds the rest."
       }
     },
     "apps/web/src/app/api/panel/changes/panel-change-stream.ts": {

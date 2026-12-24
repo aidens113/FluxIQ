@@ -11,3 +11,4 @@ export * from "./types.ts";
 export * from "./filter.ts";
 export * from "./service.ts";
 export * from "./default-model.ts";
+export * from "./model-db-source.ts";

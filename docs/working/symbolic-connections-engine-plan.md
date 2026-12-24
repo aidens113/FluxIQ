@@ -54,7 +54,8 @@ Related: [AGENTS.md](../../AGENTS.md), [environments.md](../architecture/environ
   - **Zero-LLM Global Model v1 & 3D Web Debug Viewer Upgrade (2026-12-23):**
     - Deterministic \$0.00 dataset assembly pipeline (`tools/knowledge-trainer/dataset-assembly/`, `assemble-cli.ts`) fetching official **Schema.org JSON-LD** (Apache 2.0) + **Open English WordNet YAML** (CC BY 4.0) with strict domain-neutral filtering -> compiled `FLUXIQ_GLOBAL_MODEL_V1` (`trained-v1.json`, 333.9 KB, **571 facts**, **123 lexicon entries**, **25 L1 rules**, SHA-256 `d61b60178621...`, Static Verifier `ok: true` with 0 errors, 5/5 synthetic environments + unseen WordNet synonym tests PASS at 0.99–1.34 ms median latency, 0 LLM calls).
     - Upgraded `/connections` Web Debug Viewer (`apps/web/src/features/connections-inspector/`) to a zero-dependency **interactive 3D perspective graph** (`3D Constellation` + `3D Dimension Cube` + `2D Dimension Projection`, distinct node shapes, crisp readable floating labels, click-any-node & click-any-edge `DiscoveryDrawer` with 1-hop/2-hop neighborhood focus) + **Plain-English Predicate Translator & collapsible Syntax & Predicate Guide**, now wired directly to `FLUXIQ_GLOBAL_MODEL_V1`.
-- **Not done:** Downstream official web-extension L2 general-website pack validation (owned by the downstream repository) and human merge sign-off before anything touches `dev`/`main`.
+  - **Full-scale Global Model v2 database (2026-12-23):** `node --experimental-transform-types tools/knowledge-trainer/build-global-db-cli.ts` builds `.fluxiq/models/global-model.sqlite` (gitignored, 68.8 MB) from Open English WordNet 2026, Schema.org, units and UI/L1 rules: 101,365 facts, 80,843 lexicon entries, 59 rules, Static Verifier ok, sub-millisecond indexed lookups. `/connections` serves landmarks, neighborhoods, search and item pages from it when present. The planner does not yet query it live (next step).
+- **Not done:** Downstream official web-extension L2 general-website pack validation (owned by the downstream repository), wiring the planner to query the model database live, and human merge sign-off before anything touches `dev`/`main`.
 - **Next step:** Present complete Phase 0–6 summary, Web Debug Viewer instructions (`/connections`), and A/B benchmark report to user for interactive testing and explicit merge decision.
 - **Blockers:** None.
 
@@ -379,9 +380,37 @@ FluxNode Run (reasoner: "symbolic", teacherOnGap: "auto" | "off")
 - Definition of done: Interactive 3D canvas renders distinct shapes, readable labels, 3D axes/constellation modes, node + edge click discovery with 1-hop/2-hop exploration and Fact Page links; `@fluxiq/web` tests, `typecheck-changed`, and `structure-audit` (`bounds-register`, `server-client-boundary`, `imports`, `file-lines`) pass with 0 violations.
 - Report to: `docs/working/symbolic-connections-engine-plan/reports/upgrade-3d-web-viewer.md`
 
+### Brief: sqlite-binary-model-db
+- Repository: this repository
+- Task: Implement zero-dependency binary `.fxb` codec (`packages/fluxiq/src/runtime/connections/binary-codec/`) and 3-layer binary-indexed SQLite Model Database engine (`packages/fluxiq/src/framework/persistence/automation/connections/model-db/`: `global-model.sqlite` read-only + `env-*.sqlite` read-only + `workspace-*.sqlite` read-write WAL) storing packed binary BLOBs + interned uint32 symbol table + covering B-tree & trigger indexes (zero JSON text in SQLite).
+- Required reads: this document's Current State; `packages/fluxiq/src/framework/persistence/automation/connections/store.ts`; `packages/contracts/src/connections/index.ts`.
+- Owns (may edit): `packages/fluxiq/src/runtime/connections/binary-codec/**`, `packages/fluxiq/src/framework/persistence/automation/connections/model-db/**`.
+- Must not touch: `packages/fluxiq/src/runtime/connections/index.ts`, `packages/fluxiq/src/framework/persistence/automation/connections/index.ts`, `tools/`, `apps/web/`, `packages/contracts/`.
+- Definition of done: Binary codec round-trips facts/lexicon/rules/packs with 0 JSON text; SQLite model DB writes bulk batches fast and answers indexed fact/lexicon/rule-trigger/search/neighborhood queries across 3 separate `.sqlite` files in <2 ms; `// @fluxiq-test-group real-sql` tests, `typecheck-changed`, and `structure-audit` pass with 0 violations.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/sqlite-binary-model-db.md`
+
+### Brief: full-oewn-units-sources
+- Repository: this repository
+- Task: Build full-scale $0.00 deterministic extractors under `tools/knowledge-trainer/full-global/` for Open English WordNet 2026 (`english-wordnet-2026-json.zip`, CC BY 4.0 — ~100k+ words, synsets, `is_a`, `part_of`, `negates` antonyms), full domain-neutral Schema.org (Apache 2.0), comprehensive Units/Measurements/Conversions, and expanded UI/Workflow concepts + L1 rules.
+- Required reads: this document's Current State; `tools/knowledge-trainer/dataset-assembly/{domain-filter,schema-org,assemble}.ts`; `packages/fluxiq/src/runtime/connections/global-model/{core-lexicon,l1-rules}.ts`.
+- Owns (may edit): `tools/knowledge-trainer/full-global/**`.
+- Must not touch: `packages/`, `apps/`, `scripts/`, `tools/knowledge-trainer/dataset-assembly/**`.
+- Definition of done: Zero-dependency zip/JSON extractor downloads & parses full OEWN 2026 into domain-neutral facts/lexicon; full Schema.org, Units/Conversions, and UI/L1 modules pass unit tests, `typecheck-changed`, and `structure-audit` with 0 violations.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/full-oewn-units-sources.md`
+
 ---
 
 ## Work Ledger
+
+### 2026-12-23 — Full-scale Global Model v2 as a binary-indexed SQLite model database
+- Agent: supervisor (finished `sqlite-binary-model-db` after its worker hit a quota limit) + worker `full-oewn-units-sources`
+- Changed: `packages/fluxiq/src/runtime/connections/binary-codec/**`, `packages/fluxiq/src/framework/persistence/automation/connections/model-db/**`, `tools/knowledge-trainer/{full-global/**,build-global-db-cli.ts,assemble-cli.ts}`, `packages/fluxiq/src/runtime/connections/knowledge-base/{compile,types}.ts`, `packages/fluxiq/src/runtime/connections/inference/builtins.ts`, `packages/fluxiq/src/runtime/connections/inspector-api/{model-db-source,index}.ts`, `apps/web/src/app/api/connections/{neighborhood,search}/route.ts`, `apps/web/src/app/(panel)/connections/**`, `apps/web/src/features/connections-inspector/**`.
+- Why: The user asked for million-rule scale in a proper binary database instead of JSON text. Layers are separate files (`global-model.sqlite` read-only, `env-*.sqlite`, `workspace-*.sqlite` read-write WAL) behind one layered reader; payloads are binary BLOBs over a uint32 symbol table. Built from full Open English WordNet 2026 + domain-neutral Schema.org + units + UI/L1 rules at $0.00.
+- Root cause fixed: the first build ran out of memory (4 GB). The step log showed download, parse, verify and SQLite write all under 750 MB; the in-memory planner's `compileKnowledgeBase` eagerly built every concept's transitive `is_a` closure. It is now computed on demand and memoized (`ancestorsOf`, `descendantsOf`), and the `is_a` built-in uses a reverse index instead of scanning every concept. No heap limit was raised.
+- Validation: `node --experimental-transform-types tools/knowledge-trainer/build-global-db-cli.ts` -> `101365 facts, 80843 lexicon entries, 59 rules`, `68.8 MB`, `Static Verifier: ok (0 errors)`, lookup medians over 200 runs `factsForConcept=0.227 lexiconByTokens=0.144 isAByArg0=0.066 rulesByTriggers=0.322` ms, `5/5 PASS, median decision 1.617 ms, 0 LLM calls`; connections suites `114/114` parallel + `5/5` real-sql after the lazy-closure change.
+- Known limits: the in-memory planner still reasons over rules plus core/UI/units knowledge; it does not yet query the SQLite database live for WordNet/Schema.org taxonomy (next integration step). Text search over the database is a `LIKE` scan (about 350 ms) and the first lookup after open loads the symbol table (about 0.5 s).
+- Outcome: Accepted
+- Follow-up: wire the planner's taxonomy and lexicon lookups to the layered database; add an indexed text search.
 
 ### 2026-12-23 — Zero-LLM Global Model v1 trained (Schema.org + OEWN) & 3D Web Debug Viewer + Plain-English Glossary shipped
 - Agent: supervisor + workers `zero-llm-global-trainer`, `upgrade-3d-web-viewer`

@@ -8,3 +8,4 @@ export * from "./neighborhood";
 export * from "./hit-test-3d";
 export * from "./format";
 export * from "./predicate-glossary";
+export * from "./graph-merge";

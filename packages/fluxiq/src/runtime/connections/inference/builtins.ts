@@ -88,7 +88,7 @@ function resolveTransitiveIsA(atom: FactAtom, context: UnificationContext): read
     }
     if (ancestorTerm.kind === "variable") {
       const candidates = new Set<string>([child]);
-      for (const ancestor of kb.ancestorsByConcept.get(child) ?? []) {
+      for (const ancestor of kb.ancestorsOf(child)) {
         candidates.add(ancestor);
       }
       for (const ancestor of [...candidates].sort(compareCodeUnits)) {
@@ -101,20 +101,15 @@ function resolveTransitiveIsA(atom: FactAtom, context: UnificationContext): read
 
   if (ancestorTerm.kind === "literal" && typeof ancestorTerm.value === "string") {
     const ancestor = ancestorTerm.value;
-    const allConcepts = new Set<string>([ancestor]);
-    for (const concept of kb.directParentsByConcept.keys()) {
-      allConcepts.add(concept);
-    }
+    const allConcepts = new Set<string>([ancestor, ...kb.descendantsOf(ancestor)]);
     for (const concept of [...allConcepts].sort(compareCodeUnits)) {
-      if (kb.isSubtypeOf(concept, ancestor)) {
-        emitPair(concept, ancestor);
-      }
+      emitPair(concept, ancestor);
     }
     return results;
   }
 
   for (const concept of [...kb.directParentsByConcept.keys()].sort(compareCodeUnits)) {
-    for (const ancestor of [...(kb.ancestorsByConcept.get(concept) ?? [])].sort(compareCodeUnits)) {
+    for (const ancestor of [...kb.ancestorsOf(concept)].sort(compareCodeUnits)) {
       emitPair(concept, ancestor);
     }
   }

@@ -25,31 +25,47 @@ function compareRulePriority(left: ConnectionRule, right: ConnectionRule): numbe
   return compareCodeUnits(left.id, right.id);
 }
 
-function buildTransitiveAncestors(
-  directParentsByConcept: ReadonlyMap<string, ReadonlySet<string>>
-): Map<string, ReadonlySet<string>> {
-  const ancestorsByConcept = new Map<string, ReadonlySet<string>>();
-
-  for (const concept of directParentsByConcept.keys()) {
-    const visited = new Set<string>();
-    const queue: string[] = [...(directParentsByConcept.get(concept) ?? [])];
-    while (queue.length > 0) {
-      const parent = queue.shift();
-      if (parent === undefined || visited.has(parent) || parent === concept) continue;
-      visited.add(parent);
-      const grandParents = directParentsByConcept.get(parent);
-      if (grandParents !== undefined) {
-        for (const gp of grandParents) {
-          if (!visited.has(gp) && gp !== concept) {
-            queue.push(gp);
-          }
-        }
+/**
+ * Ancestors of a concept along `is_a`, computed when first asked and remembered. A full
+ * Global Model holds ~100,000 concepts; building every closure up front cost gigabytes for
+ * answers nobody asked for. Each closure is the union of its parents' memoized closures.
+ */
+function createLazyClosure(
+  edges: ReadonlyMap<string, ReadonlySet<string>>
+): (concept: string) => ReadonlySet<string> {
+  const memo = new Map<string, ReadonlySet<string>>();
+  const inProgress = new Set<string>();
+  const closureOf = (concept: string): ReadonlySet<string> => {
+    const known = memo.get(concept);
+    if (known !== undefined) return known;
+    // A cycle in source data (A is_a B is_a A) must terminate; the partial set is correct for it.
+    if (inProgress.has(concept)) return new Set<string>();
+    inProgress.add(concept);
+    const reached = new Set<string>();
+    for (const next of edges.get(concept) ?? []) {
+      if (next === concept) continue;
+      reached.add(next);
+      for (const beyond of closureOf(next)) {
+        if (beyond !== concept) reached.add(beyond);
       }
     }
-    ancestorsByConcept.set(concept, visited);
-  }
+    inProgress.delete(concept);
+    memo.set(concept, reached);
+    return reached;
+  };
+  return closureOf;
+}
 
-  return ancestorsByConcept;
+function invertEdges(edges: ReadonlyMap<string, ReadonlySet<string>>): Map<string, Set<string>> {
+  const inverted = new Map<string, Set<string>>();
+  for (const [child, parents] of edges) {
+    for (const parent of parents) {
+      const children = inverted.get(parent);
+      if (children !== undefined) children.add(child);
+      else inverted.set(parent, new Set([child]));
+    }
+  }
+  return inverted;
 }
 
 /**
@@ -186,7 +202,8 @@ export function compileKnowledgeBase(
     }
   }
 
-  const ancestorsByConcept = buildTransitiveAncestors(directParentsByConcept);
+  const ancestorsOf = createLazyClosure(directParentsByConcept);
+  const descendantsOf = createLazyClosure(invertEdges(directParentsByConcept));
 
   const stratumMap = new Map<number, FactRule[]>();
   const factRulesByPredicate = new Map<string, FactRule[]>();
@@ -248,7 +265,7 @@ export function compileKnowledgeBase(
 
   const isSubtypeOf = (child: string, ancestor: string): boolean => {
     if (child === ancestor) return true;
-    return ancestorsByConcept.get(child)?.has(ancestor) ?? false;
+    return ancestorsOf(child).has(ancestor);
   };
 
   return {
@@ -260,7 +277,8 @@ export function compileKnowledgeBase(
     factsById,
     factsByPredicate,
     directParentsByConcept,
-    ancestorsByConcept,
+    ancestorsOf,
+    descendantsOf,
     isSubtypeOf,
     lexicon: Object.freeze(lexicon),
     lexiconById,

@@ -91,7 +91,7 @@ function rebaseSharedL2Pack(globalPackId: string): KnowledgePack {
   });
 }
 
-function runFiveEnvironmentVerification(globalPack: KnowledgePack): {
+export function runFiveEnvironmentVerification(globalPack: KnowledgePack): {
   readonly passedCount: number;
   readonly totalCount: number;
   readonly medianDecisionMs: number;

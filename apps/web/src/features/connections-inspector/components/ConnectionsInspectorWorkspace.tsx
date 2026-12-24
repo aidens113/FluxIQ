@@ -23,7 +23,9 @@ import { DiscoveryDrawer } from "./DiscoveryDrawer";
 import { FilterToolbar } from "./FilterToolbar";
 import { ModelGraph3DCanvas } from "./ModelGraph3DCanvas";
 import { ModelGraphCanvas } from "./ModelGraphCanvas";
+import { ModelSearchBox } from "./ModelSearchBox";
 import { ProofTreePanel } from "./ProofTreePanel";
+import { useModelStream, type ModelStreamTotals } from "./useModelStream";
 import "../styles/inspector.css";
 import "../styles/graph.css";
 import "../styles/glossary.css";
@@ -34,15 +36,20 @@ export type ConnectionsInspectorWorkspaceProps = {
   readonly verification: KnowledgeVerificationResult;
   readonly initialTab?: "graph" | "proofs";
   readonly initialProofId?: string;
+  /** Totals of a mounted model database; when present the graph streams neighborhoods on demand. */
+  readonly streaming?: ModelStreamTotals;
 };
 
 export function ConnectionsInspectorWorkspace({
-  initialSnapshot,
+  initialSnapshot: startingSnapshot,
   proofTrees,
   verification,
   initialTab = "graph",
-  initialProofId
+  initialProofId,
+  streaming
 }: ConnectionsInspectorWorkspaceProps) {
+  const stream = useModelStream(startingSnapshot, streaming !== undefined);
+  const initialSnapshot = stream.graph;
   const [activeTab, setActiveTab] = useState<"graph" | "proofs">(initialTab);
   const [viewMode, setViewMode] = useState<GraphViewMode>("3d_web");
   const [filter, setFilter] = useState<GraphFilterState>(INITIAL_FILTER_STATE);
@@ -71,6 +78,12 @@ export function ConnectionsInspectorWorkspace({
 
   const activeNodeIdFor2D =
     hovered2DNodeId ?? (selection?.kind === "node" ? selection.nodeId : null);
+
+  /** Selecting a node also loads its neighborhood from the model database, when one is mounted. */
+  const focusNode = (nodeId: string): void => {
+    setSelection({ kind: "node", nodeId });
+    void stream.expand(nodeId, neighborhoodDepth === 2 ? 2 : 1);
+  };
 
   return (
     <main className="ci-page">
@@ -127,6 +140,15 @@ export function ConnectionsInspectorWorkspace({
 
       {activeTab === "graph" ? (
         <>
+          {streaming !== undefined ? (
+            <ModelSearchBox
+              totals={streaming}
+              loadingId={stream.loadingId}
+              error={stream.error}
+              onSearch={stream.search}
+              onOpen={(hit) => focusNode(hit.id)}
+            />
+          ) : null}
           <FilterToolbar
             filter={filter}
             viewMode={viewMode}
@@ -151,7 +173,7 @@ export function ConnectionsInspectorWorkspace({
                 hoveredNodeId={activeNodeIdFor2D}
                 onChangeProjection={setProjection}
                 onHoverNode={(node) => setHovered2DNodeId(node?.id ?? null)}
-                onPinNode={(node) => setSelection({ kind: "node", nodeId: node.id })}
+                onPinNode={(node) => focusNode(node.id)}
               />
             ) : (
               <ModelGraph3DCanvas
@@ -165,7 +187,7 @@ export function ConnectionsInspectorWorkspace({
                 onChangeProjection={setProjection}
                 onChangeLabelMode={setLabelMode}
                 onChangeNeighborhoodDepth={setNeighborhoodDepth}
-                onSelectNode={(node) => setSelection({ kind: "node", nodeId: node.id })}
+                onSelectNode={(node) => focusNode(node.id)}
                 onSelectEdge={(edge) => setSelection({ kind: "edge", edgeId: edge.id })}
                 onClearSelection={() => setSelection(null)}
               />
@@ -177,7 +199,7 @@ export function ConnectionsInspectorWorkspace({
               neighborhoodDepth={neighborhoodDepth}
               neighborhood={activeNeighborhood}
               onChangeNeighborhoodDepth={setNeighborhoodDepth}
-              onFocusNode={(nodeId) => setSelection({ kind: "node", nodeId })}
+              onFocusNode={(nodeId) => focusNode(nodeId)}
               onSelectEdge={(edgeId) => setSelection({ kind: "edge", edgeId })}
               onClearSelection={() => setSelection(null)}
             />
