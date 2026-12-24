@@ -1,11 +1,11 @@
 # Symbolic Connections Engine (Experimental)
 
 Status: Active
-Status detail: Architecture plan and design pushbacks authored on `exp/connections` (branched from `dev` `3116b3266`); awaiting user sign-off on open design decisions before Phase 0 implementation.
+Status detail: Final architecture locked on `exp/connections` (branched from `dev` `3116b3266`) after user approval of all design pushbacks; ready to begin Phase 0 implementation.
 Created: 2026-12-23
 Last updated: 2026-12-23
 Owner: Senior supervisor agent
-Scope: Experimental zero-LLM, explainable symbolic reasoning, knowledge-gap acquisition, rule induction, and chunking engine inside FluxIQ Core (`exp/connections`), strictly isolated from `dev`/`main` until explicit human sign-off.
+Scope: Experimental explainable symbolic reasoning, layered Global + Client knowledge models, knowledge-gap acquisition, rule induction, chunking, and teacher-LLM-assisted training/gap-resolution inside FluxIQ Core (`exp/connections`), strictly isolated from `dev`/`main` until explicit human sign-off.
 Paired document: none
 Related: [AGENTS.md](../../AGENTS.md), [environments.md](../architecture/environments.md), [fluxnode-only-plan.md](./fluxnode-only-plan.md), [environment-definition-plan.md](./environment-definition-plan.md)
 
@@ -13,198 +13,179 @@ Related: [AGENTS.md](../../AGENTS.md), [environments.md](../architecture/environ
 
 ## Current State
 
-**Planning complete on `exp/connections`; awaiting user sign-off before coding.**
+**Final architecture locked on `exp/connections`; ready for Phase 0.**
 
-- **Git isolation:** Cloned from `https://github.com/aidens113/FluxIQ` into `d:\FluxIQ_Connections_Experimental`. Local `dev` tracks `origin/dev` (`3116b3266`). Experimental branch `exp/connections` is branched from `dev` (`3116b3266`) with `git config merit.auto false`. Nothing has been pushed or merged to `dev` or `main`.
-- **Codebase findings confirmed:**
-  - Core already provides the hard symbolic substrate: `defineEnvironment` + typed `EnvironmentNode` graphs with weighted identity scoring and continuity (`packages/contracts/src/environment-nodes/`, `runtime/environment-nodes/`), deterministic `ExecutableFlow` execution (`engine/automation/`), Flow recordings + zero-LLM Offline State Engine (`framework/environments/offline/`, `service/answer-first/offline-engine/`), and fail-closed `lasting` / `lastingAct` permission & anti-double-act gates (`actTargets`).
-  - All production LLM calls funnel through a single harness (`runAutomationStudioLlmHarness` at `service.ts:1373` -> `ModelProvider.runTask`), and `runAutomationStudioLlmEvidenceLoop` already takes a pluggable `decide(request)` callback plus a non-LLM speculative transition cache (`runtime/next-action-prediction/`).
-- **Done:** Full architecture audit, explicit pushbacks against the consultant proposal, formal symbolic IR and engine design, and a 7-phase implementation plan (Phases 0–6).
-- **Not done:** No runtime code written yet.
-- **Next steps:**
-  1. Review the 8 pushbacks and open decisions below with the user.
-  2. Lock decisions in this document and begin Phase 0 (contracts, `connections-zero-llm` audit rule, and multi-environment synthetic benchmark harness).
-- **Blockers:** Awaiting explicit user sign-off on the proposed pushbacks/changes before starting implementation.
-
----
-
-## Design Pushbacks & Proposed Changes (Consultant Proposal vs. FluxIQ Vision)
-
-Every deviation from the consultant's conversation is surfaced explicitly below for review rather than changed silently.
-
-### 1. Domain-Neutral Core vs. "Website Knowledge Inside Core" (Hard Vision Conflict)
-- **Consultant proposed:** Putting Level 2 "Website" knowledge (links navigate, forms accept inputs, buttons, DOM elements, product pages) inside FluxIQ Core.
-- **Pushback:** Violates FluxIQ's binding rule (`AGENTS.md`, 2026-11-30): Core knows nothing of the web, DOM, browser, page, or click (enforced by `scripts/structure-audit.mjs` `web-vocabulary`).
-- **Proposed change:** Keep the consultant's idea that Level 2 covers an *entire class of environment* ("websites in general", not one site), **but make Level 2 pluggable `KnowledgePack`s registered alongside `defineEnvironment`** (e.g. a downstream web-general pack, Android-general pack, desktop-general pack). Core owns only **Level 1 (Universal)** rules and the generic reasoning/learning engine. Also split persistent target-family learned rules into **Level 2.5 (Workspace / Scope-Family Learned Knowledge)** so app-specific discoveries neither pollute universal Level 2 packs nor vanish at task end.
-
-### 2. "Zero Black Boxes" vs. The Semantic Grounding & Natural-Language Gap
-- **Consultant proposed:** Zero LLMs at runtime, treating natural-language-to-goal translation as an optional minor footnote and assuming rules like `element.text matches "Coffee Mug"` will work broadly.
-- **Pushback:** In symbolic AI (Soar, HTN, Cyc), the real bottleneck is **symbol grounding**: UI labels vary wildly (`"Add to Cart"`, `"Add to Bag"`, `"Buy Now"`, icon-only controls), and free-form English prose (`FluxNodeSpec.goal`) cannot be parsed reliably by brittle ad-hoc regexes.
-- **Proposed change:**
-  - Make a typed, formal **`GoalSpec`** (symbolic predicates, constraints, data extraction schemas, verifiable postconditions bound to `FluxNodeSpec.inputs`) the native input to the Connections Engine.
-  - Keep natural-language-to-`GoalSpec` compilation strictly **outside** the symbolic runtime as an inspectable, cached pre-runtime compiler (developer-authored `GoalSpec`, deterministic grammar, or one-time offline LLM compile saved as static symbolic data).
-  - Add an explicit, inspectable **`ConceptLexicon`** layer inside Knowledge Packs (e.g., deterministic normalized token/phrase/role tables mapping UI text/attributes to symbolic concepts like `concept:add_to_cart`), which external LLMs can bulk-generate offline and humans can audit—zero neural embeddings at runtime.
-
-### 3. "Safe Experiments" & "Execution Budgets" vs. FluxIQ's Safety & No-Symptom-Cap Rules
-- **Consultant proposed:** Letting the Knowledge Acquisition Engine run "permitted, reversible experiments" on unknown buttons and bounding exploration with execution budgets.
-- **Pushback:**
-  - Core cannot guess whether an unknown UI control is reversible (`"Submit"`, `"Confirm"` can mutate state, send messages, or spend money). FluxIQ's `environments.md` already establishes fail-closed `lasting` / `lastingAct` and `actTargets` safety.
-  - `AGENTS.md` (t1056) forbids ending runs on arbitrary call/round counters ("no count of calls or rounds ends a run").
-- **Proposed change:**
-  - **Fail-closed probing:** Autonomous knowledge acquisition may ONLY probe actions declared non-lasting and explicitly `explorable: true` (or `returns: "data"` with `mutates: false`) on `defineEnvironment`. Any lasting or unknown-effect action requires offline recording replay, a sandboxed training harness, or `waiting_for_person` permission/demonstration.
-  - **Offline-first hypothesis testing:** Always test candidate rules against Core's existing **Offline State Engine** and stored recordings *before* touching a live environment.
-  - **Structural termination:** Stop exploration on state-space exhaustion (no unexplored safe actions or unvisited canonical state+goal pairs), cycle detection, clock `timeoutMs`, or user Stop—never an arbitrary hidden step cap.
-
-### 4. "Avoid Numerical Confidence" vs. Noisy Real-World Environments
-- **Consultant proposed:** Confidence-free discrete evidence grades only, avoiding numerical confidence.
-- **Pushback:** Discrete evidence grades (`observed_fact`, `hypothesis`, `corroborated`, `validated`, `promoted`, `needs_refinement`, `refuted`) are vastly more explainable than black-box weights, **but** purely monotonic boolean logic collapses on real-world noise (one transient timeout or A/B-tested page would permanently refute a rule that worked 49 times, and without support counts you cannot distinguish 1 observation from 50 across 20 sites).
-- **Proposed change:** Keep **discrete evidence grades** as the primary decision and promotion gate, backed by **explicit rational provenance counts** (`supportCount`, `distinctContextCount`, `logicalCounterexampleCount`, `environmentErrorCount`). Crucially, separate *environment/transport faults* (unsettled view, timeout, lost answer) from *logical counterexamples* (clean action execution yielding an unexpected post-state), and trigger rule specialization before refutation.
-
-### 5. Build *Inside* FluxNodes, `defineEnvironment`, and the Offline Engine (Not Beside Them)
-- **Consultant missed:** The conversation referenced "processing visual input" and spoke loosely of a parallel runtime beside FluxNodes.
-- **Pushback:**
-  - **Hard Rule (`AGENTS.md`):** *"FLUXNODES ARE THE ONLY WAY TO USE FLUXIQ CORE PERIOD."*
-  - **Hard Rule (`AGENTS.md`):** *"the offline engine is never left out."*
-  - **Hard Rule (`AGENTS.md`):** Clients handle inputs/outputs and send structured `EnvironmentNode` views; Core does no pixel/screenshot/vision perception.
-- **Proposed change:**
-  - Wire the Connections Engine directly inside **FluxNode runs** via the unified 7-layer settings registry (`reasoner: "symbolic" | "llm"`), sharing FluxNode specs, scopes, secrets, `actTargets`, permission prompts, Flow recordings, and `ExecutableFlow` output.
-  - Feed structured `EnvironmentNode` graphs directly into Working Memory (bypassing LLM text-line rendering while still strictly stripping `ref` and `secret` values; clarify attribute visibility via an explicit `exposeToReasoner` or existing attribute declarations).
-  - Keep **compiled `ExecutableFlow`s** as the fast replay artifact: Connections solves, generalizes, repairs, and compiles verified traces into Flows and reusable `MethodRule` chunks.
-
-### 6. Tame Hypothesis-Space Explosion With a Constrained, Stratified Rule IR
-- **Consultant proposed:** General ILP + Soar chunking + HTN planning + Knowledge Acquisition + 10,000 LLM-generated rules all at once.
-- **Pushback:** Unrestricted First-Order Logic / unconstrained ILP suffers catastrophic search blowup and undecidable termination.
-- **Proposed change:** Restrict Core's IR to a **typed, stratified Datalog/Production + STRIPS/HTN subset** with three crisp rule kinds (`FactRule`, `TransitionRule`, `MethodRule`) plus `ConceptLexicon`. Stratified `FactRule`s guarantee polynomial evaluation and termination; typed `TransitionRule`s make Plotkin's Least General Generalization (anti-unification) tractable and fast. Stage delivery in 7 verifiable phases instead of a big-bang rewrite.
-
-### 7. Contrastive Explainability + Static Knowledge Verifier
-- **Consultant noted:** Thousands of interacting rules can still become hard to understand.
-- **Proposed change:** Add two first-class components from Phase 1:
-  - **Contrastive `ProofTree`:** Every decision records not just *why* the winning rule fired (rule ID, tier, bindings, facts, provenance grade), but *why competing candidate rules did not fire* (failed precondition, lower precedence, refuted/blocked).
-  - **Static Knowledge Verifier:** Runs on every `KnowledgePack` load and before any learned rule promotion—checks type validity against `EnvironmentDefinition`, `FactRule` dependency acyclicity (stratification), overlapping conflicting `TransitionRule`s, and dead/subsumed rules.
-
-### 8. Coexistence on `exp/connections` vs. Immediate Rip-Out of `runtime/llm/`
-- **Decision to confirm:** Keep `runtime/llm/` intact on `exp/connections` behind `reasoner: "llm"` while enforcing a strict **`connections-zero-llm` structure-audit rule** forbidding any file under `runtime/connections/` or `@fluxiq/contracts/connections` from transitively importing `runtime/llm` or `runtime/models`.
-- **Why recommended:** Enables direct apples-to-apples A/B benchmarks on identical FluxNodes and environments (symbolic speed/\$0 cost/generalization/explainability vs. LLM baseline) without breaking the monorepo, while mechanically proving zero LLM usage in the symbolic runtime. Existing `runtime/next-action-prediction` stays untouched on the LLM side while its pure signature/template/safety lessons inform `runtime/connections/`.
+- **Git isolation:** Cloned from `https://github.com/aidens113/FluxIQ` into `d:\FluxIQ_Connections_Experimental`. Local `dev` tracks `origin/dev` (`3116b3266`). Branch `exp/connections` is off `dev` (`3116b3266`) with `git config merit.auto false`. Nothing has been pushed or merged to `dev` or `main`, and nothing will be without explicit human sign-off.
+- **Approved design decisions (2026-12-23):**
+  1. **Layered Symbolic Model (domain-neutral Core):** Compact, pre-trained, domain-neutral **FluxIQ Global Model** (`@fluxiq/global-model`) + client-dependent pluggable **Environment-Class Packs** (e.g., general websites, Android, desktop) registered via `defineEnvironment` and fine-tunable per client through `@fluxiq/sdk` + persistent **Workspace L2.5** learned layer + ephemeral **Task L3** working memory.
+  2. **License-clean grounding & Fact/Rule/Observation split:** Strict 3-way separation of timeless **Facts/Taxonomy** (curated Schema.org Apache 2.0 + pruned Open English WordNet CC BY 4.0 — no raw ConceptNet CC-BY-SA or giant Wikidata dumps), deterministic **Rules**, and transient **Observations** (produced via a fast deterministic UI-text, negation/polarity, verb+object, and typed value/unit Grounder).
+  3. **3 constrained rule kinds + multi-dimensional transparent scoring:** `FactRule` (stratified acyclic layers), `TransitionRule` (STRIPS `WHEN / DO / EXPECT`, learned via typed LGG anti-unification), and `MethodRule` (HTN/Soar-style chunks). Discrete evidence grades combined with explicit, inspectable numeric dimensions (`supportCount`, `distinctContextCount`, `specificity`, `recency`, `linguisticMatch`, `logicalCounterexampleCount`) via a deterministic formula printed in every decision trace.
+  4. **Contrastive Proof Trees & Static Knowledge Verifier:** Every decision emits a snapshot-replayable proof tree showing both *why the winner fired* and *why runner-ups did not*; the Static Verifier rejects invalid refs, cycles, conflicts, shadowed dead rules, and safety/secret violations before load or promotion.
+  5. **Symbolic-First + Teacher-LLM-on-Gap + Cached Goal Translation:** Zero LLM imports inside `runtime/connections/` (enforced mechanically by `connections-zero-llm` audit rule). At the FluxNode orchestrator boundary: one-time cached NL `goal` -> `GoalSpec` compilation (skipped when native `goalSpec` is supplied), symbolic execution at CPU speed (\$0.00), and optional Teacher-LLM escalation *only* on `KnowledgeGap`s — compiling new deterministic rules validated in Core's Offline State Engine so cost drops exponentially over time.
+  6. **All battle-tested FluxIQ runtime safeguards preserved unchanged:** FluxNode-only entry, `defineEnvironment`, `repeatPolicy`, `actTargets` anti-double-act, intent-driven lasting-act permissions, lost-answer reconciliation, secrets stripping, Flow recordings, Offline State Engine, `@fluxiq/ui-components`, and `runtime/next-action-prediction` (kept intact on the `reasoner: "llm"` path for A/B benchmarking).
+  7. **Attribute visibility:** Symbolic rules read all declared non-secret attributes by default (`exposeToReasoner?: false` opt-out); `ref` and `secret` values remain strictly stripped.
+- **Done:** Codebase audit, two rounds of consultant critique/pushback, and locked final plan.
+- **Not done:** Implementation Phases 0–6.
+- **Next step:** Begin Phase 0 upon user go-ahead (add `connections-zero-llm` audit rule, `@fluxiq/contracts/connections`, settings entries, and 5-environment synthetic benchmark suite).
+- **Blockers:** None.
 
 ---
 
-## Target Architecture
+## Non-Negotiable Invariants (Mechanically Enforced)
 
-### Non-Negotiable Invariants (Mechanically Enforced)
+1. **Zero black-box execution inside the symbolic core (`connections-zero-llm` audit rule):** `packages/contracts/src/connections/`, `packages/fluxiq/src/runtime/connections/`, and `@fluxiq/global-model` have zero static or dynamic imports of `runtime/llm`, `runtime/models`, or any LLM SDK.
+2. **Domain-neutral Core (`web-vocabulary` audit rule):** Zero web/DOM/browser/selector vocabulary in Core's connections contracts, Global Model, engine, or tests. General-website knowledge ships as an official client/downstream `KnowledgePack`.
+3. **FluxNode-only entry (`engine-entry` audit rule):** Symbolic runs enter exclusively through FluxNode runs (`service/fluxnode/`), preserving scope, secrets, `repeatPolicy`, `actTargets`, intent-driven permissions, and layered settings.
+4. **Offline engine always engaged:** Every exploration or repair run records `EnvironmentView` + action transitions and validates compiled Flows and candidate induced rules through Core's existing Offline State Engine unless explicitly turned off by setting.
+5. **Advisory linguistics, verified execution:** Linguistic/taxonomy inferences carry grade `linguistic_hypothesis` and can propose/rank candidates, never bypass capability checks, lasting-act permission gates, or post-action `StateDiff` verification.
+6. **Bit-for-bit reproducible decisions:** Given identical `(WorkingMemorySnapshot, ModelVersion, GoalStack, History)`, the symbolic engine returns the exact same `(Decision, ContrastiveProofTree)` every time.
 
-1. **Zero black-box execution (`connections-zero-llm` audit rule):** `packages/contracts/src/connections/` and `packages/fluxiq/src/runtime/connections/` have zero static or dynamic imports of `runtime/llm`, `runtime/models`, or external model SDKs.
-2. **Domain-neutral Core (`web-vocabulary` audit rule):** Zero web/DOM/browser/selector vocabulary in Core's connections contracts, engine, or tests. Website-general knowledge ships as an external/downstream `KnowledgePack`.
-3. **FluxNode-only entry (`engine-entry` audit rule):** Symbolic runs start exclusively through FluxNode runs (`service/fluxnode/`), honoring scope, secrets, lasting-act gates, and settings overrides.
-4. **Offline engine always engaged:** Every symbolic exploration or repair run records `EnvironmentView` + action transitions and validates compiled Flows / candidate rules through Core's Offline State Engine unless explicitly disabled by user setting.
-5. **Deterministic snapshot replay:** Given identical `(WorkingMemorySnapshot, KnowledgeBaseVersion, GoalStack, History)`, the engine returns the exact same `(Decision, ProofTree)` bit-for-bit.
+---
 
-### Four-Tier Knowledge Hierarchy
+## Unified Layered Symbolic Model (`FluxIQKnowledgeModel`)
 
-| Tier | Scope | Owner / Storage | Examples |
+Every layer shares the **exact same Knowledge IR, Static Verifier, and Multi-Dimensional Scoring format**, allowing rules to be pre-trained, fine-tuned, specialized, chunked, and promoted seamlessly across layers.
+
+| Layer | Scope | Owner / Storage | Contains |
 | --- | --- | --- | --- |
-| **L1 — Universal** | Every environment | Built into `packages/fluxiq/src/runtime/connections/l1/` | Tree relations (`parent`, `child`, `sibling`), state diffs (`node_added`, `attr_changed`, `context_changed`), affordance checking, goal satisfaction, cycle detection, knowledge-gap triggers |
-| **L2 — Environment Class** | Category of environment (e.g., all websites, all Android apps, all desktop GUIs) | Pluggable `KnowledgePack` registered with `defineEnvironment` (authored or offline-trained) | Interactive control concepts, navigation transitions, form-entry patterns, list/pagination patterns, auth-gate patterns, `ConceptLexicon` synonym tables |
-| **L2.5 — Workspace / Scope Family** | Learned across runs in one project / app family | Persisted in `.fluxiq/domains/<domainId>/connections/` (SQLite) | Validated app-specific `TransitionRule`s, refined constraints, compiled `MethodRule` chunks; promotable to L2 after cross-environment validation |
-| **L3 — Task & Run** | Single FluxNode run | Ephemeral per-run `WorkingMemory` | Current `EnvironmentView` facts, `GoalSpec` bindings & inputs, active subgoal stack, action history, run-local hypotheses |
+| **L1 — Global Model** (`@fluxiq/global-model`) | Universal, domain-neutral (~1–5 MB compiled index) | Pre-trained & shipped with Core | Curated Schema.org (Apache 2.0) taxonomy & relations (`is_a`, `part_of`, `contains`, `indicates`, `negates`, `has_property`), pruned Open English WordNet (CC BY 4.0) task/action lexicon, deterministic UI-text/negation/value grounder, universal L1 `FactRule`/`TransitionRule`/`MethodRule` primitives |
+| **L2 — Environment-Class Pack** | One category of environment (e.g., all websites, all Android apps, all desktop GUIs, custom app class) | Client / official environment repos (`defineEnvironment` + `@fluxiq/sdk` fine-tuning) | Domain-class concepts, UI/interaction patterns (navigation, forms, lists, dialogs, auth gates), domain lexicons, and client-specific fine-tuned rules |
+| **L2.5 — Workspace / Scope-Family Learned Layer** | Learned across runs in one project / app family | Persisted in `.fluxiq/domains/<domainId>/connections/` (SQLite) | Induced `TransitionRule`s, counterexample-refined constraints, compiled `MethodRule` chunks; promotable upward after cross-environment validation |
+| **L3 — Task & Run Working Memory** | Single FluxNode run | Ephemeral per-run memory | Structured `GoalSpec` + bound inputs, live `EnvironmentView` Observations, `StateDiff`, active subgoal stack, action history, run-local hypotheses |
 
-Precedence order (deterministic): `L3 > L2.5 > L2 > L1`, then evidence grade (`observed_fact > promoted > validated > corroborated > hypothesis`), then precondition specificity (count of bound constraints), then stable lexicographic rule ID.
+### Strict Three-Way Knowledge Separation
 
-### Symbolic Representation (`@fluxiq/contracts/connections`)
+1. **Facts & Taxonomy (Timeless, Read-Only Shared Index):** Loaded once in memory and shared across concurrent FluxNode runs (e.g., `is_a(mug, drinkware)`, `is_a(drinkware, product)`, `negates("out of stock", available)`). Never mutated by transient run state.
+2. **Observations (Transient Per-Run State):** Produced by ingesting `EnvironmentView` (all declared non-secret attributes, `ref` and `secret` stripped) through the deterministic **Linguistic & Value Grounder** (`parsed_price(n42, 12.50, USD)`, `phrase_concept(n42, add_to_cart, polarity: positive)`, `node_attr(n42, role, "button")`) plus exact `StateDiff`s (`node_added`, `node_removed`, `attr_changed`, `context_changed`, `data_returned`).
+3. **Rules (Executable Logic — Three Constrained Types):**
+   - **`FactRule` (Stratified, Acyclic Forward Chaining):** `WHEN <observations/facts/relations> -> ASSERT <derived fact>`. Strictly layered so cycles are impossible and evaluation is polynomial/millisecond-fast.
+   - **`TransitionRule` (STRIPS Operator):** `WHEN <preconditions> DO <action(targetVar, paramBindings)> EXPECT <postStateDelta>` with explicit `safety: "read_only" | "reversible" | "lasting"`.
+   - **`MethodRule` (HTN Decomposition / Soar Chunk):** `GOAL <goalPattern> WHEN <guard> -> STEPS [<subgoal | action>...] VERIFY <postcondition>`, retaining full lineage (`derivedFromRules[]`, `derivedFromObservationIds[]`, `compiledFlowId?`) so any chunk expands back to primitive rules.
 
-- **Three-Valued Truth (`TruthValue`):** `"true" | "false" | "unknown"` under Kleene strong K3 logic (`AND`, `OR`, `NOT`). Absence of a fact yields `"unknown"`, never `"false"`.
-- **Fact (`SymbolicFact`):** `{ predicate: string; args: readonly FactTerm[]; truth: TruthValue; source: FactSource; provenance: FactProvenance }`, where `FactTerm` is a typed literal, Core `EnvironmentNode` ID, or variable (`$var`).
-- **Concept Lexicon (`ConceptLexiconEntry`):** Declarative, inspectable mapping from normalized attribute/role patterns to symbolic concepts (e.g. `concept("confirm_action")` matched via normalized label tokens + role + offered actions). Zero embeddings or opaque scorers.
-- **Three Rule Kinds:**
-  1. **`FactRule` (Stratified Inference):** `WHEN <fact/attr/relation patterns> -> ASSERT <derived fact>` (strictly acyclic dependency graph across strata).
-  2. **`TransitionRule` (Action Effect / STRIPS Operator):** `WHEN <preconditions> DO <action(targetVar, paramBindings)> EXPECT <postStateDelta>` with explicit `safety: "read_only" | "reversible" | "lasting"`.
-  3. **`MethodRule` (HTN Decomposition / Soar Chunk):** `GOAL <goalPattern> WHEN <guard> -> STEPS [<subgoal | action>...] VERIFY <postcondition>` retaining `derivedFromRules[]`, `derivedFromObservationIds[]`, `compiledFlowId?`, and expandable back to primitive proof steps.
-- **Evidence Grade & Provenance (`RuleEvidence`):**
-  - `grade`: `"observed_fact" | "hypothesis" | "corroborated" | "validated" | "promoted" | "needs_refinement" | "refuted"`.
-  - `provenance`: `{ origin: "l1_builtin" | "pack" | "induced" | "chunked" | "human"; packId?; supportIds[]; distinctContextKeys[]; logicalCounterexampleIds[]; environmentFaultCount; lastValidatedAtMs }`.
-- **Formal Goal (`GoalSpec`):** Typed symbolic target (`achieve_facts`, `extract_data`, `sequence`, `any_of`) bound to `FluxNodeSpec.inputs`, plus optional verifiable `postconditions`.
+### Three-Valued Open-World Logic & Multi-Dimensional Transparent Scoring
 
-### Runtime Loop Inside a FluxNode Run
+- **Truth values (`K3`):** `"true" | "false" | "unknown"`. Missing evidence evaluates to `"unknown"` (opening a `KnowledgeGap`), never silently `"false"`.
+- **Evidence Grades (Primary Gate):** `"observed_fact" | "promoted" | "validated" | "corroborated" | "hypothesis" | "linguistic_hypothesis" | "needs_refinement" | "refuted"`.
+- **Auditable Numeric Dimensions:** Every rule carries explicit, inspectable metadata:
+  - `supportCount`, `distinctContextCount`, `logicalCounterexampleCount`, `environmentFaultCount` (transport/timeout/unsettled errors kept strictly separate from logical counterexamples!), `specificity` (bound constraints), `recencyMs`, and `linguisticMatchStrength` (for grounded text matches).
+- **Transparent Deterministic Ranking:** Layer tier + evidence grade + explicit named scoring formula over those dimensions + stable lexicographic rule ID tie-breaker. Every term and exact computed score is emitted in the decision's **Contrastive Proof Tree**.
+
+### Contrastive Proof Trees & Static Knowledge Verifier
+
+- **Contrastive `ProofTree`:** Attached to every symbolic decision (and replayable offline from any recorded `EnvironmentView` snapshot):
+  - **Winner:** rule ID, layer, evidence grade, exact numeric score breakdown, bound node IDs/variables, and supporting observation/fact derivation chain.
+  - **Contrastive runner-ups:** why competing rules did not fire (`outranked`, `precondition_unknown`, `precondition_false`, `needs_refinement`, `blocked_by_safety`, `cycle_detected`).
+- **Static Knowledge Verifier:** Runs automatically on every Global Model build, Environment Pack load, SDK fine-tune export, and learning promotion. Rejects:
+  1. Undeclared attribute or action references against `EnvironmentDefinition`.
+  2. Cycles in `FactRule` dependencies (violating stratification).
+  3. Unresolved conflicts between same-layer/same-priority overlapping `TransitionRule`s.
+  4. Dead/shadowed rules permanently eclipsed by a higher-priority rule.
+  5. Safety violations (referencing `secret` attributes, or marking a `lasting` action as `read_only` / auto-explorable).
+
+---
+
+## How LLMs Are Used: Runtime Guidance vs. Pre-Training & Client Fine-Tuning
+
+The symbolic engine (`runtime/connections/`) contains **zero** LLMs or neural black boxes. External LLMs act purely as **compilers, teachers, and knowledge generators** at clearly fenced boundaries so runtime speed stays at CPU speeds and cost drops exponentially over time.
+
+### A. In Runtime (FluxNode Orchestrator Boundary — Shrinking Toward \$0.00)
 
 ```text
-FluxNode Run (reasoner: "symbolic")
-  ├─ 1. Replay fast path: if valid saved ExecutableFlow exists and runs cleanly -> Done
-  ├─ 2. Compile / bind GoalSpec (pre-runtime; no LLM inside loop)
-  └─ 3. Symbolic Solve / Repair Loop (zero LLM calls):
-        a. Working Memory ingests settled EnvironmentView (refs & secrets stripped) + computes StateDiff
-        b. Stratified Forward Chainer evaluates FactRules (L1 -> L2 -> L2.5 -> L3) -> derived facts + ProofTree
-        c. Goal Satisfaction Check:
-             - "true"  -> Compile trace to ExecutableFlow + validate in Offline State Engine -> Done
-             - "false" -> Record logical failure / trigger refinement
-             - "unknown" -> Continue
-        d. HTN / STRIPS Goal Resolver selects next Action or MethodRule decomposition (cycle-checked)
-        e. If applicable action found:
-             - Enforce FluxIQ lasting-act / scope / actTargets permission gate
-             - Dispatch action through client gateway -> observe new EnvironmentView + StateDiff
-             - Compare observed StateDiff vs. TransitionRule EXPECT:
-                 * Match -> Record positive observation (update provenance)
-                 * Mismatch -> Record logical Counterexample -> trigger Constraint Discovery
-        f. If NO applicable action found (Knowledge Gap):
-             - Knowledge Acquisition Engine classifies exact KnowledgeGap
-             - Step 1: Query stored Flow recordings via Offline State Engine
-             - Step 2: Run fail-closed safe read/navigation probe ONLY if environment marks action non-lasting & explorable
-             - Step 3: Otherwise pause with `waiting_for_person` + explainable gap summary
-        g. Post-run Learning & Chunking (offline, deterministic):
-             - Run incremental LGG induction / constraint refinement on new observations
-             - Validate every candidate rule against ALL stored recordings in Offline State Engine
-             - Promote validated rules to L2.5; compile multi-step successes into MethodRule chunks
+FluxNode Run (reasoner: "symbolic", teacherOnGap: "auto" | "off")
+  ├─ 1. Saved ExecutableFlow fast path -> native replay ($0.00, 0 reasoning decisions)
+  ├─ 2. Pre-runtime Goal Compilation -> native GoalSpec ($0.00) OR one-time cached LLM NL -> GoalSpec
+  └─ 3. Symbolic-First Solve / Repair Loop:
+        ├─ Symbolic Core runs all known steps deterministically (ms latency, $0.00)
+        ├─ Every action passes existing FluxIQ guards (repeatPolicy, actTargets, lasting-act permissions)
+        ├─ On KnowledgeGap ("unknown" or unexpected StateDiff):
+        │    1. Check stored Flow recordings via Offline State Engine ($0.00, safe)
+        │    2. Fail-closed safe probe ONLY on non-lasting `explorable: true` actions ($0.00)
+        │    3. If still unresolved AND `teacherOnGap: "auto"` within run purse:
+        │         - Send ONLY the narrow KnowledgeGap + current view + contrastive summary to Teacher LLM
+        │         - Execute teacher's proposed action through the SAME safety/permission/repeat guards
+        │         - Capture observation + StateDiff -> run Learning Engine (LGG / specialization)
+        │         - Validate candidate rule via Static Verifier + Offline State Engine -> promote to L2.5
+        │         - Hand control immediately back to Symbolic Core
+        │    4. If `teacherOnGap: "off"` or purse empty -> pause cleanly as `waiting_for_person`
+        └─ On Goal achieved -> compile verified trace to ExecutableFlow + validate in Offline Engine
 ```
 
-### Module Placement (Following `docs/architecture/code-structure.md`)
+- **Economic curve:** First encounter with a brand-new UI pattern may spend a small targeted teacher call (within FluxIQ's \$0.25 task purse). The resulting generalized `TransitionRule` / `MethodRule` chunk + compiled `ExecutableFlow` make all subsequent similar runs (including across other sites/apps in the same environment class) cost **\$0.00**, paying LLM cost again only if content changes break a rule and need a targeted repair.
 
-- `packages/contracts/src/connections/`: browser-safe schemas & parsers (`truth/`, `facts/`, `rules/`, `lexicon/`, `goals/`, `evidence/`, `packs/`, `proof/`, `gaps/`).
-- `packages/contracts/src/settings/registry/`: add `reasoner` setting (`"llm" | "symbolic"`, default `"llm"` on `exp/connections` until promoted).
+### B. In Offline Pre-Training & Client Fine-Tuning (Core + Official Clients + Third-Party SDK)
+
+1. **Core Global Model Pre-Training (`tools/knowledge-trainer/` — outside `packages/`):**
+   - Ingests license-clean **Schema.org** (Apache 2.0) + curated **Open English WordNet** (CC BY 4.0) + teacher-LLM-synthesized universal action/state/polarity concepts and L1 rules.
+   - Runs the **Static Knowledge Verifier** + multi-environment synthetic **Offline State Engine** benchmark suite to prune noisy, cyclic, conflicting, or unused rules.
+   - Publishes `@fluxiq/global-model` as a compact, versioned, auditable pure-data artifact.
+2. **Official Client Pre-Trained Environment Models (e.g., Official Web Extension, Android, Desktop):**
+   - Maintained in each official client's repository (never inside Core) using the same training pipeline.
+   - Teacher LLMs generate broad **environment-class** knowledge (e.g., *all websites in general*: navigation, search, forms, checkout, dialogs, pagination, login redirects) plus adversarial counterexamples.
+   - Validated statically and against multi-site / multi-app recorded traces in the Offline Engine, then shipped as official versioned `KnowledgePack`s layered on top of `@fluxiq/global-model`.
+3. **Custom Client Fine-Tuning via `@fluxiq/sdk`:**
+   - Developers using FluxIQ load `@fluxiq/global-model` + an official Environment Pack (or start blank), supply their own custom examples, domain vocabulary, and recorded traces, and run `@fluxiq/sdk`'s teacher-LLM fine-tuning workflow.
+   - The SDK outputs a human-readable diff of proposed lexicon entries, facts, and rules, enforces Static Verifier + Offline Engine gates, and exports a signed/versioned fine-tuned client `KnowledgePack` that executes with zero runtime LLM calls.
+
+---
+
+## Module Layout (Following `docs/architecture/code-structure.md`)
+
+- `packages/contracts/src/connections/`: browser-safe IR, Zod schemas & canonical hashing (`truth/`, `facts/`, `observations/`, `lexicon/`, `rules/`, `scoring/`, `goals/`, `packs/`, `proof/`, `gaps/`).
+- `packages/contracts/src/settings/registry/`: add `reasoner` (`"llm" | "symbolic"`, default `"llm"` on `exp/connections`) and `teacherOnGap` (`"auto" | "off"`, default `"auto"`).
+- `packages/contracts/src/environment-nodes/`: add optional `exposeToReasoner?: boolean` (default `true`) on attribute declarations and optional `explorable?: boolean` on action declarations.
+- `packages/global-model/` (`@fluxiq/global-model`): compact pre-trained domain-neutral Global Model pack + loader + curated Schema.org/OEWN/L1 build artifacts.
 - `packages/fluxiq/src/runtime/connections/`:
-  - `working-memory/`: `EnvironmentView` ingestion, indexed fact tables, `StateDiff` calculator.
-  - `knowledge-base/`: L1 builtins, `KnowledgePack` loader, Static Verifier (types, stratification, conflicts, subsumption), rule indexer.
-  - `inference/`: stratified K3 forward chainer with delta evaluation and `ProofTree` construction.
-  - `planner/`: HTN/STRIPS goal resolver, precedence comparator, cycle detector, contrastive explanation builder.
-  - `knowledge-gap/`: gap classifier, offline-recording lookup, fail-closed safe prober, person-question formatter.
-  - `learning/`: typed anti-unification (LGG), counterexample-driven `WHEN`-guard specializer, offline-engine rule validator, Soar-style `MethodRule` chunker.
-  - `flow-compiler/`: compiles verified symbolic action traces into `ExecutableFlow` graphs.
-  - `adapter/`: bridges `runFluxNode` / `attempt/round.ts` into the symbolic loop without loading LLM harness/purse machinery.
+  - `grounding/`: deterministic UI-text lemmatizer, negation/polarity detector, verb+object phrase matcher, typed value/unit extractors.
+  - `working-memory/`: `EnvironmentView` ingestion, indexed Observation store, `StateDiff` calculator.
+  - `knowledge-base/`: layered model loader (Global + Env Pack + L2.5 + L3), shared read-only Fact/Taxonomy index, **Static Knowledge Verifier**, rule indexer.
+  - `inference/`: stratified K3 forward chainer with delta evaluation and derivation tracking.
+  - `planner/`: multi-dimensional transparent scorer, HTN/STRIPS goal resolver, cycle detector, **Contrastive Proof Tree** builder.
+  - `knowledge-gap/`: gap classifier, offline-recording lookup, fail-closed safe prober, teacher-gap request formatter, person-question formatter.
+  - `learning/`: typed anti-unification (LGG), counterexample-driven `WHEN`-guard specializer, fault-vs-counterexample classifier, Offline Engine promotion validator, Soar-style `MethodRule` chunker.
+  - `flow-compiler/`: compiles verified symbolic traces into `ExecutableFlow` graphs.
+  - `adapter/`: bridges `runFluxNode` / `attempt/round.ts` (including optional Teacher-LLM-on-Gap escalation outside `runtime/connections/`).
 - `packages/fluxiq/src/framework/persistence/automation/connections/`: SQLite store for L2.5 learned rules, observations, counterexamples, and chunks (tests marked `// @fluxiq-test-group real-sql`).
-- `tools/knowledge-trainer/` (strictly outside `packages/`): external offline CLI using LLMs + synthetic environments to synthesize & statically validate L2 `KnowledgePack`s.
+- `packages/sdk/src/knowledge/`: client `KnowledgePack` registration, custom example/trace ingestion, teacher-LLM fine-tuning runner, pack diff/export APIs.
+- `tools/knowledge-trainer/` (outside `packages/`): offline builder/trainer for `@fluxiq/global-model` and official Environment Packs.
 
 ---
 
 ## Implementation Phases & Acceptance Gates
 
-### Phase 0 — Guardrails, Contracts & Synthetic Benchmark Suite
-- Add `connections-zero-llm` boundary rule in `scripts/structure-audit/config.mjs`.
-- Create `@fluxiq/contracts/connections` (all core symbolic types, Zod parsers, canonical hashing) and add `reasoner` setting to the 7-layer settings registry.
-- Build a provider-free multi-environment benchmark suite using `createTestEnvironmentClient` (5 distinct simulated environments sharing an abstract domain class—e.g. storefront/catalog/checkout, task board, settings panel, paginated directory, auth-gated portal—with deliberately varied labels, structures, and detours).
-- **Acceptance:** `pnpm structure:check`, `node scripts/typecheck-changed.mjs`, and contract + benchmark fixture tests pass; importing `runtime/llm` from `runtime/connections` fails the audit.
+### Phase 0 — Guardrails, Unified IR & Synthetic Benchmark Suite
+- Add `connections-zero-llm` import-boundary rule in `scripts/structure-audit/config.mjs`.
+- Create `@fluxiq/contracts/connections`, settings entries (`reasoner`, `teacherOnGap`), and additive `defineEnvironment` flags (`exposeToReasoner`, `explorable`).
+- Build 5 diverse domain-neutral synthetic environments using `createTestEnvironmentClient` (storefront/catalog/checkout, form entry, auth redirect detour, paginated directory extraction, multi-step triage) with deliberately varied labels and layouts.
+- **Acceptance:** `pnpm structure:check`, `node scripts/typecheck-changed.mjs`, and contract/benchmark tests pass; any import of `runtime/llm` or `runtime/models` from `runtime/connections` fails the audit.
 
-### Phase 1 — Working Memory, Static Verifier, Inference & Goal Resolver
-- Implement `working-memory/`, `knowledge-base/` (L1 universal rules + L2 pack loader + Static Verifier), `inference/` (stratified K3 forward chainer), and `planner/` (HTN/STRIPS resolver + cycle detection + contrastive `ProofTree`).
-- **Acceptance:** Using ONE shared L2 pack (no per-app rules), the symbolic engine solves multi-step goals across all 5 synthetic environment variants with 0 LLM calls, median decision latency < 10 ms, bit-for-bit identical snapshot replay, and complete contrastive proof trees. Static Verifier rejects cyclic `FactRule`s, conflicting same-precedence `TransitionRule`s, and undeclared attribute references.
+### Phase 1 — Seed Global Model v0 + Deterministic Symbolic Engine
+- Build `@fluxiq/global-model` v0 (curated Schema.org core taxonomy, deterministic Linguistic/Negation/Value Grounder, core UI/action lexicon, universal L1 rules).
+- Implement `grounding/`, `working-memory/`, `knowledge-base/` (with Static Knowledge Verifier), `inference/` (stratified K3), and `planner/` (multi-dimensional transparent scoring + Contrastive Proof Trees).
+- **Acceptance:** Using 1 shared L2 pack, the engine solves multi-step goals across all 5 synthetic environments with 0 LLM calls, median decision latency < 10 ms, bit-for-bit snapshot replay, complete contrastive proof trees with score math, and Static Verifier rejecting cycles, conflicts, dead rules, and safety violations.
 
-### Phase 2 — FluxNode Integration, Offline Engine & Flow Compilation
-- Wire `reasoner: "symbolic"` into `runFluxNode` and `attempt/round.ts` so FluxNode runs execute symbolically with `budgetUsd: 0`, full secret/ref stripping, lasting-act permission gating, `actTargets`, and Flow recording capture.
-- Implement `flow-compiler/` to emit `ExecutableFlow` drafts and validate them through Core's existing Offline State Engine (`offlineEngine: true`).
+### Phase 2 — FluxNode Integration, Offline Engine, Flow Compilation & Cached Goal Compiler
+- Wire `reasoner: "symbolic"` into `runFluxNode` / `attempt/round.ts`, preserving `repeatPolicy`, `actTargets`, lasting-act permissions, secrets stripping, Flow recordings, and Offline State Engine validation.
+- Implement `flow-compiler/` to emit `ExecutableFlow`s validated in the Offline State Engine and replayed at native speed on repeat runs.
+- Add the pre-runtime cached NL `goal` -> `GoalSpec` compiler seam (and native `FluxNodeSpec.goalSpec` support).
 - **Acceptance:** End-to-end FluxNode runs pass offline validation, save Flows at `nodes/<name>`, replay on attempt 2 with 0 reasoning decisions, and refuse unpermitted lasting acts.
 
-### Phase 3 — Knowledge-Gap Detection & Safe Knowledge Acquisition
-- Implement `knowledge-gap/` (open-world `"unknown"` gap diagnosis, offline-recording search first, fail-closed safe probing strictly gated on non-lasting `explorable: true` actions, and `waiting_for_person` escalation for unknown/lasting controls).
-- **Acceptance:** Removing a rule or introducing an unexpected dialog/auth screen triggers explicit `KnowledgeGap` detection and recovery; probes NEVER execute a lasting or unannotated action; cycle detection terminates cleanly when no safe evidence exists.
+### Phase 3 — Knowledge-Gap Engine & Symbolic-First / Teacher-LLM-on-Gap Bridge
+- Implement `knowledge-gap/` (open-world `"unknown"` diagnosis, offline-recording lookup first, fail-closed safe probing on non-lasting `explorable: true` actions only).
+- Wire the orchestrator-level Teacher-LLM-on-Gap bridge (using a scripted teacher in provider-free tests and Haiku in live tests) plus pure-symbolic `teacherOnGap: "off"` -> `waiting_for_person` fallback.
+- **Acceptance:** Removing a rule or adding an unexpected auth/dialog detour triggers exact gap diagnosis, resolves via teacher (or pauses cleanly in `teacherOnGap: "off"`), never probes a lasting/unannotated action, and preserves all existing permission/repeat guards.
 
 ### Phase 4 — Explainable Rule Induction & Counterexample Specialization
-- Implement `learning/` incremental typed anti-unification (LGG), counterexample-driven `WHEN`-guard refinement, environment-fault vs. logical-counterexample separation, offline-engine validation across all stored recordings, and L2.5 SQLite persistence.
-- **Acceptance:** From 3 positive observations across distinct items, the engine induces a generalized `TransitionRule` with exact provenance; 1 logical counterexample (e.g. login redirect) refines its `WHEN` guard instead of thrashing; 1 transient transport error does NOT refute a validated rule; spurious over-generalizations are rejected by held-out offline recordings.
+- Implement `learning/` incremental typed LGG anti-unification, counterexample-driven `WHEN`-guard specialization, transport-fault vs. logical-counterexample separation, Offline State Engine validation gate, and L2.5 SQLite persistence.
+- **Acceptance:** Induces a generalized `TransitionRule` from 3 positive examples (or teacher-resolved gaps), specializes its guard on 1 logical counterexample (e.g., login redirect), ignores 1 transient transport fault without false refutation, rejects over-generalizations on held-out offline recordings, and drops repeat-variant teacher calls to 0.
 
-### Phase 5 — Soar-Style Chunking & Hierarchical Composition
-- Implement `MethodRule` chunk compilation from verified multi-step traces, chunk generalization across inputs, chunk reuse in the planner, and full proof-tree drill-down expanding any chunk back to its primitive supporting rules and observations.
-- **Acceptance:** A multi-step workflow (e.g. locate -> inspect -> add -> verify) compresses into 1 reusable `MethodRule` chunk that transfers to an unseen environment variant, reducing decision evaluations measurably while preserving complete expandable derivation traces.
+### Phase 5 — Soar-Style Chunking & Emergent Hierarchical Composition
+- Implement trace-to-`MethodRule` chunk compilation, input parameterization, chunk reuse in the planner, and full proof-tree drill-down expanding any chunk back to its primitive rules and observations.
+- **Acceptance:** Multi-step workflow compresses into 1 reusable `MethodRule` chunk that transfers to an unseen environment variant with reduced evaluations and complete expandable derivation traces.
 
-### Phase 6 — External Offline Knowledge Trainer & Cross-Website A/B Proof
-- Build `tools/knowledge-trainer/` (outside `packages/fluxiq`) to generate, statically verify, and offline-test L2 `KnowledgePack`s using external LLMs + synthetic environments.
-- Validate a general web-browser L2 pack in the downstream web extension repository against multi-site fixtures, and produce an A/B report comparing `reasoner: "symbolic"` vs. `reasoner: "llm"` on latency, cost (\$0.00 runtime), generalization rate, failure diagnosability, and rule-base size.
-- **Acceptance:** Complete A/B benchmark report ready for human merge review; zero automatic merge or push to `dev`/`main`.
+### Phase 6 — `@fluxiq/sdk` Fine-Tuning API, Expanded Global Model & Cross-Website A/B Proof
+- Build `@fluxiq/sdk` client Knowledge Pack registration and teacher-LLM fine-tuning workflow + `tools/knowledge-trainer/` (Schema.org + pruned Open English WordNet + teacher LLM + Static Verifier).
+- Validate an official general-web L2 pack downstream across multiple website fixtures and deliver a full A/B benchmark report (`reasoner: "symbolic"` vs. `reasoner: "llm"` on speed, cost decay curve, generalization, and explainability) for human merge sign-off.
+- **Acceptance:** Complete A/B report reviewed by user; zero automatic merge or push to `dev`/`main`.
 
 ---
 
@@ -212,30 +193,35 @@ FluxNode Run (reasoner: "symbolic")
 
 | Risk | Likelihood | Mitigation |
 | --- | --- | --- |
-| **Symbol grounding brittleness** on unseen wording/UI layouts | High | `ConceptLexicon` synonym tables (offline-generated, auditable), structural/relational `FactRule`s (not just text matching), and explicit `KnowledgeGap` -> `waiting_for_person` fallback instead of silent wrong clicks |
-| **Hypothesis-space explosion** during rule induction | Medium-High | Typed predicates only, incremental update scoped to affected action/node signatures, complexity bound (max literals per rule, registered in `bounds-register.json`), offline-engine counterexample pruning |
-| **Rule-base sprawl & hidden interactions** at 1,000+ rules | Medium | Static Verifier (stratification + conflict + subsumption checks), strict deterministic precedence order, contrastive `ProofTree` showing why losers did not fire |
-| **Unsafe autonomous probing** during knowledge acquisition | High if unguarded | Fail-closed gate requiring explicit non-lasting + `explorable: true` declaration from `defineEnvironment`; offline recordings searched before any live probe |
-| **Accidental scope leak into `dev`/`main`** | Low | `exp/connections` branch + `git config merit.auto false` + human sign-off required before any merge or push to `dev`/`main` |
+| **Symbol grounding brittleness** on novel UI wording | High | Deterministic Linguistic/Negation/Value Grounder + Schema.org/OEWN lexicon + Teacher-LLM-on-Gap learning new rules on first encounter |
+| **Knowledge bloat slowing lookup** | Medium | Curated domain-neutral Global Model (~1–5 MB), no raw Wikidata/ConceptNet dumps, read-only shared Fact index, modular client L2 packs |
+| **Hypothesis-space explosion** during induction | Medium | Constrained 3-rule IR, typed LGG over changed/common attributes, registered complexity bounds, Offline State Engine counterexample pruning |
+| **Bad LLM-generated rules** during pre-training or client fine-tuning | High if unguarded | Mandatory Static Knowledge Verifier (types, cycles, conflicts, dead rules, safety) + Offline State Engine validation before pack export or promotion |
+| **Unsafe probing or regression of existing safety guards** | High if unguarded | Fail-closed `explorable: true` non-lasting gate; ALL existing `repeatPolicy`, `actTargets`, lasting-act permissions, and secret stripping preserved untouched |
+| **Accidental merge/push to `dev`/`main`** | Low | Isolated `exp/connections` branch + `git config merit.auto false` + explicit human sign-off required |
 
 ---
 
 ## Work Ledger
 
-### 2026-12-23 — Experimental branch setup & architecture plan authored
+### 2026-12-23 — Final architecture locked after second consultant review
 - Agent: supervisor
 - Changed: `docs/working/symbolic-connections-engine-plan.md`, `docs/working/README.md`
-- Why: Cloned FluxIQ from `dev` (`3116b3266`), created isolated `exp/connections` branch (`merit.auto false`), audited Core architecture and LLM seams, formulated 8 explicit design pushbacks against the consultant proposal, and authored the 7-phase Symbolic Connections Engine plan.
-- Validation: `scripts/structure-audit/rules/working-docs.mjs` `update()` + `run()` -> 0 findings on `symbolic-connections-engine-plan.md` and `docs/working/README.md` (12 pre-existing baselined oversized docs elsewhere; full `structure-audit.mjs` requires `pnpm install` for `typescript` in this fresh clone).
+- Why: Incorporated all user-approved updates: layered `@fluxiq/global-model` + client-dependent L2 packs, license-clean Schema.org/OEWN grounding + Facts/Rules/Observations split, multi-dimensional transparent scoring, Contrastive Proof Trees & Static Verifier, Symbolic-First + Teacher-LLM-on-Gap runtime economics, preserved existing runtime protections, and `@fluxiq/sdk` client fine-tuning support.
+- Validation: `scripts/structure-audit/rules/working-docs.mjs` `update()` + `run()` -> 0 findings on `symbolic-connections-engine-plan.md` and `docs/working/README.md` (12 pre-existing baselined oversized docs elsewhere).
 - Outcome: Accepted
-- Follow-up: Present pushbacks, open decisions, and phased plan to user for sign-off before Phase 0 implementation.
+- Follow-up: Present concise final plan and runtime/training LLM breakdown to user; await go-ahead to begin Phase 0.
+
+### 2026-12-23 — Experimental branch setup & initial plan authored
+- Agent: supervisor
+- Changed: `docs/working/symbolic-connections-engine-plan.md`, `docs/working/README.md`
+- Why: Cloned FluxIQ from `dev` (`3116b3266`), created isolated `exp/connections` branch (`merit.auto false`), audited Core architecture and LLM seams, formulated 8 initial design pushbacks, and authored the initial 7-phase plan.
+- Validation: `scripts/structure-audit/rules/working-docs.mjs` `update()` + `run()` -> 0 findings on `symbolic-connections-engine-plan.md` and `docs/working/README.md`.
+- Outcome: Accepted
+- Follow-up: Completed second consultant review and locked final plan above.
 
 ---
 
 ## Open Questions
 
-1. **Coexistence vs. hard rip-out of `runtime/llm/` on `exp/connections` (Pushback #8):** Approve Option A (recommended: keep `runtime/llm/` behind `reasoner: "llm"` for A/B benchmarking while mechanically enforcing zero LLM imports inside `runtime/connections/` via `connections-zero-llm` audit rule), or prefer Option B (immediate hard deletion of `runtime/llm/` on this branch)? Owner: user.
-2. **Attribute visibility for the symbolic reasoner (`defineEnvironment`):** Should Core's symbolic engine read *all declared non-secret attributes* of `EnvironmentNode` (including structural ones marked `showToModel: false` that were only hidden to save LLM tokens, while still strictly hiding `ref` and `secret`), or should `EnvironmentNodeAttributeDeclaration` add an explicit `exposeToReasoner?: boolean`? Recommended: read all declared non-secret attributes by default (with `exposeToReasoner: false` opt-out) since symbolic rules benefit from clean structural attributes without token cost. Owner: user.
-3. **Natural-language `FluxNodeSpec.goal` compilation boundary (Pushback #2):** Confirm whether `FluxNodeSpec` on `exp/connections` should add an optional native `goalSpec: GoalSpec` field (100% pure symbolic, zero LLM anywhere) alongside an explicit external/cached NL-to-`GoalSpec` pre-compiler for legacy string `goal`s. Owner: user.
-4. **Relationship to `runtime/next-action-prediction`:** Confirm keeping `next-action-prediction` untouched on the LLM path for A/B testing while reusing its pure state-signature / template-binding patterns inside `runtime/connections/`. Owner: user.
-5. **Initial benchmark domain for Phases 0–5:** Recommended: start with 5 domain-neutral synthetic environments via `createTestEnvironmentClient` (covering shopping/catalog, form submission, auth redirect detour, paginated data extraction, and multi-step list triage) before wiring a downstream general-web L2 pack in Phase 6. Confirm or specify preferred test scenarios. Owner: user.
+- None blocking Phase 0. Future phase-level tuning choices (exact numeric scoring formula weights, L2.5 promotion thresholds, and SDK fine-tuning CLI flags) will be proposed and validated with benchmarks in Phases 1, 4, and 6.
