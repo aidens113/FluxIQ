@@ -87,6 +87,9 @@ const SAMPLE_BEHAVIOUR_VALUES: Readonly<Record<string, unknown>> = {
   startingHumanness: 20,
   recordings: false,
   offlineEngine: true,
+  prediction: "shadow",
+  reasoner: "symbolic",
+  teacherOnGap: "off",
   prompts: { "explorer.role.task": { mode: "append", text: "Keep answers short." } },
   judgeCriteria: ["Output includes every required field."],
   tools: { "core.run_flow": { mode: "append", text: "Prefer concise steps." } },
@@ -94,6 +97,7 @@ const SAMPLE_BEHAVIOUR_VALUES: Readonly<Record<string, unknown>> = {
   "models.judge": "claude-haiku-5-5",
   "models.repair": "claude-haiku-5-5",
   "deadlines.llmCallMs": 25_000,
+  "deadlines.actionTimeoutMs": 30_000,
   "deadlines.judgeMs": 45_000,
   "deadlines.personWaitMs": 90_000,
   "deadlines.modelSilence.baseMs": 4_000,
@@ -101,7 +105,24 @@ const SAMPLE_BEHAVIOUR_VALUES: Readonly<Record<string, unknown>> = {
   "retryWaits.backoffMs": [200, 800],
   "retryWaits.perNodeMs": 40_000,
   "retryWaits.perRunMs": 180_000,
-  "pace.minStepGapMs": 250
+  "pace.minStepGapMs": 250,
+  "predictionPolicy.minConfidence": 0.9,
+  "predictionPolicy.minObservations": 4,
+  "predictionPolicy.ewmaAlpha": 0.25,
+  "predictionPolicy.decayOnMiss": 0.5,
+  "predictionPolicy.prepMinConfidence": 0.4,
+  "predictionPolicy.maxEntries": 500,
+  "predictionPolicy.ttlMs": 3_600_000,
+  "predictionPolicy.allowInExplore": false,
+  "repeatPolicy.mode": "strict",
+  "repeatPolicy.exactRepeatLimit": 1,
+  "repeatPolicy.nearRepeatAt": 2,
+  "repeatPolicy.sameSuccessAt": 3,
+  "repeatPolicy.sameActAt": 2,
+  "repeatPolicy.singleCycleAt": 3,
+  "repeatPolicy.noProgressWindow": 12,
+  "repeatPolicy.refusalsBeforeChange": 3,
+  "repeatPolicy.allowSameViewActionRepeat": false
 };
 
 const neutralNode = defineFluxNode({

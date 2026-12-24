@@ -13,6 +13,7 @@ export * from "./connection/index.ts";
 export * from "./define/index.ts";
 export * from "./errors/index.ts";
 export * from "./keys/index.ts";
+export * from "./knowledge/index.ts";
 export * from "./node/index.ts";
 export * from "./pipeline/index.ts";
 export * from "./schema/index.ts";
@@ -46,3 +47,20 @@ export type {
   EnvironmentView,
   EnvironmentWords
 } from "@fluxiq/contracts/environment-nodes";
+export { computeKnowledgePackDigest, knowledgePackSchema } from "@fluxiq/contracts/connections";
+export type {
+  ConceptLexiconEntry,
+  ConnectionRule,
+  EvidenceGrade,
+  FactAtom,
+  FactRule,
+  FactTerm,
+  GoalSpec,
+  KnowledgeFact,
+  KnowledgeLayer,
+  KnowledgePack,
+  MethodRule,
+  RuleProvenance,
+  TransitionRule,
+  ViewStateDiff
+} from "@fluxiq/contracts/connections";

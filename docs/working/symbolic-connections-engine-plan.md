@@ -1,7 +1,7 @@
 # Symbolic Connections Engine (Experimental)
 
 Status: Active
-Status detail: Phases 0–5 complete and verified on `exp/connections` (pushed to `origin/exp/connections`; `dev`/`main` untouched); moving to Phase 6 (`@fluxiq/sdk` fine-tuning API, external offline knowledge trainer, and A/B benchmark report).
+Status detail: Phases 0–6 complete and verified on `exp/connections` (pushed to `origin/exp/connections`; `dev`/`main` untouched pending explicit human merge sign-off).
 Created: 2026-12-23
 Last updated: 2026-12-23
 Owner: Senior supervisor agent
@@ -48,8 +48,11 @@ Related: [AGENTS.md](../../AGENTS.md), [environments.md](../architecture/environ
     - `learning/` (strict separation of transport faults vs. logical counterexamples, typed LGG anti-unification over 3+ positive samples, counterexample-driven `WHEN`-guard specialization, Static Verifier + Offline Engine held-out recording promotion gate — 8/8 tests) + `framework/persistence/automation/connections/` (L2.5 SQLite workspace store with `// @fluxiq-test-group real-sql` tests — 2/2 tests).
   - **Phase 5 complete (2026-12-23):**
     - `chunking/` (Soar-style trace-to-`MethodRule` chunk compiler, input generalization, full recursive derivation expansion with cycle protection, proving Store A -> unseen Store B transfer at 17 vs. 42 evaluations and 0 LLM calls — 4/4 tests).
-- **Not done:** Phase 6 (`@fluxiq/sdk` Client Knowledge Pack & Fine-Tuning API + external offline trainer `tools/knowledge-trainer/` + A/B benchmark report).
-- **Next step:** Begin Phase 6 (`@fluxiq/sdk` fine-tuning API, offline trainer, and A/B benchmark report).
+  - **Phase 6 complete (2026-12-23):**
+    - `@fluxiq/sdk` browser-safe Client Knowledge Pack & Teacher-LLM Fine-Tuning API (`packages/sdk/src/knowledge/`: `defineKnowledgePack`, `diffKnowledgePacks`, `fineTuneKnowledgePack`, exported from `.` and `./client` — 11/11 tests + 2/2 browser bundle tests + full `@fluxiq/sdk` parity tests).
+    - External offline knowledge trainer & reproducible A/B benchmark suite (`tools/knowledge-trainer/`, strictly outside `packages/`): curated Apache-2.0 Schema.org / CC-BY-4.0 OEWN source packs, Static-Verifier-gated `runOfflineKnowledgeTrainer`, and `runSymbolicAbBenchmark` / `cli.ts` proving 5/5 environments PASS at 0.845 ms median decision latency, 0 LLM calls, 100% proof coverage, -57.1% rule evaluations on Store A -> unseen Store B chunk transfer (18 vs. 42), 0-decision compiled Flow replay, and 1 -> 0 -> 0 Teacher-on-Gap cost decay.
+- **Not done:** Downstream official web-extension L2 general-website pack validation (owned by the downstream repository) and human merge sign-off before anything touches `dev`/`main`.
+- **Next step:** Present complete Phase 0–6 summary, Web Debug Viewer instructions (`/connections`), and A/B benchmark report to user for interactive testing and explicit merge decision.
 - **Blockers:** None.
 
 ---
@@ -337,9 +340,35 @@ FluxNode Run (reasoner: "symbolic", teacherOnGap: "auto" | "off")
 - Definition of done: Compiles verified Store A trace into 1 reusable `MethodRule` chunk, passes Static Verifier, transfers to unseen Store B with fewer rule evaluations and expandable primitive proof tree; tests, `typecheck-changed`, and `structure-audit` pass.
 - Report to: `docs/working/symbolic-connections-engine-plan/reports/p5-chunking-hierarchy.md`
 
+### Brief: p6-sdk-knowledge-api
+- Repository: this repository
+- Task: Implement `@fluxiq/sdk` client Knowledge Pack & Teacher-LLM fine-tuning API under `packages/sdk/src/knowledge/` (`defineKnowledgePack`, `diffKnowledgePacks`, `fineTuneKnowledgePack`) and export it from `packages/sdk/src/index.ts` and browser-safe `packages/sdk/src/client.ts`.
+- Required reads: this document's Current State; `packages/sdk/package.json`; `packages/sdk/src/index.ts`; `packages/sdk/src/client.ts`; `packages/contracts/src/connections/packs/index.ts`.
+- Owns (may edit): `packages/sdk/src/knowledge/**`, `packages/sdk/src/index.ts`, `packages/sdk/src/client.ts`.
+- Must not touch: `packages/contracts/`, `packages/fluxiq/`, `tools/`, `apps/web/`.
+- Definition of done: Pack definition, canonical diffing, teacher-driven fine-tuning with schema & verifier rejection tracking, and browser-safe client bundle checks pass `vitest`, `typecheck-changed`, and `structure-audit`.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/p6-sdk-knowledge-api.md`
+
+### Brief: p6-offline-trainer-benchmark
+- Repository: this repository
+- Task: Build external offline knowledge trainer & reproducible A/B benchmark runner under `tools/knowledge-trainer/` (strictly outside `packages/`) combining curated Schema.org/OEWN source ingestion, Core's Static Verifier gate, and a full 5-environment A/B benchmark comparing Symbolic Connections (cold L2, chunked Store A->B transfer, compiled Flow replay, teacher-on-gap cost decay) vs. per-step LLM baseline.
+- Required reads: this document's Current State; `packages/fluxiq/src/runtime/connections/index.ts`; `packages/fluxiq/src/runtime/connections/benchmarks/index.ts`; `packages/fluxiq/src/runtime/connections/planner/tests/shared-l2-pack.ts`.
+- Owns (may edit): `tools/knowledge-trainer/**`.
+- Must not touch: `packages/`, `apps/`, `scripts/`.
+- Definition of done: Trainer rejects invalid/cyclic/unsafe teacher proposals via Core's Static Verifier, A/B benchmark runs all 5 environments and prints real measured latency/evaluations/cost-decay markdown table, tests pass cleanly.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/p6-offline-trainer-benchmark.md`
+
 ---
 
 ## Work Ledger
+
+### 2026-12-23 — Phase 6 complete (`@fluxiq/sdk` fine-tuning API, external offline trainer & A/B benchmark suite)
+- Agent: supervisor + workers `p6-sdk-knowledge-api`, `p6-offline-trainer-benchmark`
+- Changed: `packages/sdk/src/{index,client}.ts`, `packages/sdk/src/knowledge/**`, `packages/sdk/src/{define/tests/define-fluxnode,client/tests/run-overrides,connection/tests/checked-client-settings}.test.ts`, `tools/knowledge-trainer/**`, `docs/working/symbolic-connections-engine-plan.md`, `docs/working/README.md`, and 2 worker reports under `docs/working/symbolic-connections-engine-plan/reports/`.
+- Why: Delivered client SDK knowledge-pack definition/diffing/teacher fine-tuning, external license-clean offline training gated by Core's Static Verifier, and reproducible 5-environment A/B benchmarks (0.845 ms median latency, 0 LLM calls, -57.1% chunk transfer evaluations, 0-decision Flow replay, 1 -> 0 -> 0 teacher cost decay).
+- Validation: `node scripts/structure-audit.mjs` -> `passed (0 violations)`; `node scripts/typecheck-changed.mjs` -> `0 errors`; `pnpm --filter @fluxiq/sdk test` -> all passing; `pnpm exec vitest run tools/knowledge-trainer/tests/trainer.test.ts` -> `3/3 passed`; `node --experimental-transform-types tools/knowledge-trainer/cli.ts` -> exit 0; pushed `exp/connections` to `origin/exp/connections` (`dev`/`main` untouched).
+- Outcome: Accepted
+- Follow-up: Present final summary, Web Model Debug Viewer routes, and A/B benchmark report to user; await explicit human sign-off before any merge to `dev`/`main`.
 
 ### 2026-12-23 — Phases 3, 4, and 5 complete (Knowledge-Gap, Rule Induction/SQLite L2.5, Soar Chunking)
 - Agent: supervisor + workers `p3-knowledge-gap-teacher`, `p4-learning-induction`, `p5-chunking-hierarchy`
