@@ -30,6 +30,7 @@ import type {
 export const DEFAULT_PROJECTION_CONFIG: ProjectionConfig = {
   xDimension: "layer",
   yDimension: "degree",
+  zDimension: "specificity",
   colorDimension: "kind",
   sizeDimension: "supportCount"
 };
@@ -61,14 +62,8 @@ function deterministicHashFraction(input: string): number {
   return ((hash >>> 0) % 10_000) / 10_000;
 }
 
-function findDimensionOption(
-  options: readonly DimensionOption[],
-  key: string
-): DimensionOption {
-  return (
-    options.find((option) => option.key === key) ??
-    BUILTIN_DIMENSION_OPTIONS[0]!
-  );
+function findDimensionOption(options: readonly DimensionOption[], key: string): DimensionOption {
+  return options.find((option) => option.key === key) ?? BUILTIN_DIMENSION_OPTIONS[0]!;
 }
 
 function nodeRadiusFor(
@@ -90,13 +85,7 @@ function buildEdgeSegments(
     const source = positionsById.get(edge.sourceId);
     const target = positionsById.get(edge.targetId);
     if (source === undefined || target === undefined) continue;
-    segments.push({
-      edge,
-      x1: source.x,
-      y1: source.y,
-      x2: target.x,
-      y2: target.y
-    });
+    segments.push({ edge, x1: source.x, y1: source.y, x2: target.x, y2: target.y });
   }
   return segments;
 }

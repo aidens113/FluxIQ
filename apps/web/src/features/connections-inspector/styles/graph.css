@@ -1,0 +1,297 @@
+/* Connections Inspector: 3D & 2D Graph Canvas + Discovery Drawer styles.
+   Uses only shared FluxIQ design tokens with zero colour literals. */
+
+.ci-explorer-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: var(--space-lg);
+  align-items: start;
+}
+
+@media (max-width: 1040px) {
+  .ci-explorer-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ci-canvas-shell {
+  display: grid;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  border: var(--border-width) solid var(--divider);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.ci-axis-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+  border-radius: var(--radius-medium);
+  background: var(--surface-muted);
+  border: var(--border-width) solid var(--line);
+}
+
+.ci-control-field {
+  display: grid;
+  gap: var(--space-xxs);
+  font-size: var(--font-size-caption);
+  color: var(--muted);
+}
+
+.ci-svg-viewport {
+  position: relative;
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius-medium);
+  background: var(--canvas);
+  overflow: hidden;
+  min-height: 480px;
+}
+
+.ci-canvas-viewport {
+  min-height: 540px;
+}
+
+.ci-canvas-3d {
+  display: block;
+  width: 100%;
+  height: 540px;
+  touch-action: none;
+  user-select: none;
+}
+
+.ci-cursor-grab {
+  cursor: grab;
+}
+
+.ci-cursor-grabbing {
+  cursor: grabbing;
+}
+
+.ci-cursor-pointer {
+  cursor: pointer;
+}
+
+.ci-canvas-hud {
+  position: absolute;
+  top: var(--space-sm);
+  right: var(--space-sm);
+  padding: var(--space-xxs) var(--space-sm);
+  border-radius: var(--radius-pill);
+  border: var(--border-width) solid var(--line);
+  background: var(--surface-raised);
+  color: var(--text-dim);
+  font-size: var(--font-size-caption);
+  pointer-events: none;
+}
+
+.ci-svg {
+  display: block;
+  width: 100%;
+  height: 520px;
+  user-select: none;
+}
+
+.ci-canvas-edge {
+  stroke: var(--edge);
+  stroke-opacity: 0.45;
+  stroke-width: 1.1;
+  fill: none;
+}
+
+.ci-canvas-edge[data-highlighted="true"] {
+  stroke: var(--accent);
+  stroke-opacity: 0.92;
+  stroke-width: 1.8;
+}
+
+.ci-canvas-gridline {
+  stroke: var(--line);
+  stroke-dasharray: 3 3;
+}
+
+.ci-canvas-axis {
+  stroke: var(--edge);
+  stroke-width: 1.2;
+}
+
+.ci-canvas-tick {
+  fill: var(--text-dim);
+  font-size: 11px;
+  font-family: var(--font-mono);
+}
+
+.ci-canvas-axis-title {
+  fill: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ci-canvas-node {
+  cursor: pointer;
+  transition: opacity var(--motion-fast) var(--motion-easing);
+}
+
+.ci-canvas-node circle {
+  stroke: var(--canvas);
+  stroke-width: 1.5;
+}
+
+.ci-canvas-node[data-active="true"] circle,
+.ci-canvas-node:hover circle {
+  stroke: var(--text);
+  stroke-width: 2.2;
+}
+
+.ci-canvas-node-label {
+  fill: var(--text-soft);
+  font-size: 10.5px;
+  pointer-events: none;
+}
+
+.ci-legend-stack {
+  display: grid;
+  gap: var(--space-xs);
+  padding-top: var(--space-xs);
+  border-top: var(--border-width) solid var(--line);
+}
+
+.ci-legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: var(--font-size-caption);
+  color: var(--muted);
+}
+
+.ci-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.ci-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  display: inline-block;
+  border: var(--border-width) solid var(--edge);
+}
+
+.ci-legend-line {
+  width: 14px;
+  height: 3px;
+  border-radius: var(--radius-pill);
+  display: inline-block;
+}
+
+.ci-shape-glyph {
+  display: inline-block;
+  flex-shrink: 0;
+  color: var(--text-soft);
+}
+
+.ci-tooltip {
+  position: absolute;
+  left: var(--space-md);
+  bottom: var(--space-md);
+  max-width: 360px;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-medium);
+  border: var(--border-width) solid var(--edge);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+  display: grid;
+  gap: var(--space-xxs);
+}
+
+.ci-tooltip-title {
+  font-size: var(--font-size-body-small);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.ci-tooltip-meta {
+  font-size: var(--font-size-caption);
+  color: var(--muted);
+}
+
+.ci-side-card {
+  display: grid;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  border: var(--border-width) solid var(--divider);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.ci-discovery-name {
+  font-size: var(--font-size-body);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.ci-endpoint-card {
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-medium);
+  border: var(--border-width) solid var(--line);
+  background: var(--surface-muted);
+}
+
+.ci-metrics-bars {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.ci-metric-bar-row {
+  display: grid;
+  gap: var(--space-xxs);
+}
+
+.ci-metric-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  font-size: var(--font-size-caption);
+  color: var(--text-soft);
+}
+
+.ci-metric-track {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  border: var(--border-width) solid var(--line);
+  overflow: hidden;
+}
+
+.ci-metric-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+}
+
+.ci-node-jump-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--accent-text);
+  font-size: var(--font-size-compact);
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.ci-node-jump-btn:hover {
+  color: var(--accent-hover);
+}

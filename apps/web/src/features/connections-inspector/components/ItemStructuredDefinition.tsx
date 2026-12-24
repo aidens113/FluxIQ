@@ -8,8 +8,15 @@ import {
   formatFactAtom,
   formatFactTerm,
   formatMethodStep,
-  formatTransitionExpectation
+  formatTransitionExpectation,
+  translateActionSpecToEnglish,
+  translateAtomToEnglish,
+  translateConditionClauseToEnglish,
+  translateMethodStepToEnglish,
+  translateTransitionExpectationToEnglish,
+  translateTruthAssertionToEnglish
 } from "../model";
+import { SymbolicClauseLine } from "./SymbolicClauseLine";
 
 export type ItemStructuredDefinitionProps = {
   readonly payload: InspectorItemPayload;
@@ -17,13 +24,16 @@ export type ItemStructuredDefinitionProps = {
 
 export function ItemStructuredDefinition({ payload }: ItemStructuredDefinitionProps) {
   switch (payload.kind) {
-    case "fact":
+    case "fact": {
+      const atom = { predicate: payload.fact.predicate, args: payload.fact.args };
       return (
         <section className="ci-card" aria-label="Fact definition">
           <h2 className="ci-section-title">Structured Fact Definition</h2>
-          <div className="ci-code-item">
-            {formatFactAtom({ predicate: payload.fact.predicate, args: payload.fact.args })}
-          </div>
+          <SymbolicClauseLine
+            plainEnglish={translateAtomToEnglish(atom)}
+            rawFormula={formatFactAtom(atom)}
+            predicate={atom.predicate}
+          />
           <div className="ci-kv-grid">
             <div className="ci-metric-box">
               <span className="ci-metric-label">Predicate</span>
@@ -50,6 +60,7 @@ export function ItemStructuredDefinition({ payload }: ItemStructuredDefinitionPr
           </div>
         </section>
       );
+    }
 
     case "concept":
       return (
@@ -93,6 +104,9 @@ export function ItemStructuredDefinition({ payload }: ItemStructuredDefinitionPr
       return (
         <section className="ci-card" aria-label="Lexicon entry definition">
           <h2 className="ci-section-title">Lexicon Grounding Definition</h2>
+          <p className="ci-edge-summary">
+            Matches surface text such as {payload.entry.surfaceForms.map((f) => `"${f}"`).join(", ")} to concept &ldquo;{payload.entry.concept}&rdquo; with {payload.entry.polarity} polarity.
+          </p>
           <div className="ci-meta-row">
             <span className="ci-filter-label">Concept</span>
             <a
@@ -157,20 +171,29 @@ export function ItemStructuredDefinition({ payload }: ItemStructuredDefinitionPr
             <p className="ci-subtitle">{payload.rule.description}</p>
           ) : null}
           <div>
-            <h3 className="ci-filter-label">WHEN</h3>
+            <h3 className="ci-filter-label">WHEN (Conditions)</h3>
             <ul className="ci-code-list">
               {payload.rule.when.map((clause, index) => (
-                <li key={index} className="ci-code-item">
-                  {formatConditionClause(clause)}
+                <li key={index}>
+                  <SymbolicClauseLine
+                    plainEnglish={translateConditionClauseToEnglish(clause)}
+                    rawFormula={formatConditionClause(clause)}
+                    predicate={clause.atom.predicate}
+                  />
                 </li>
               ))}
             </ul>
           </div>
           <div>
-            <h3 className="ci-filter-label">ASSERT</h3>
-            <div className="ci-code-item">
-              {formatFactAtom(payload.rule.assert)} = {payload.rule.assertTruth ?? "true"}
-            </div>
+            <h3 className="ci-filter-label">ASSERT (Derived Fact)</h3>
+            <SymbolicClauseLine
+              plainEnglish={translateTruthAssertionToEnglish(
+                payload.rule.assert,
+                payload.rule.assertTruth ?? "true"
+              )}
+              rawFormula={`${formatFactAtom(payload.rule.assert)} = ${payload.rule.assertTruth ?? "true"}`}
+              predicate={payload.rule.assert.predicate}
+            />
           </div>
         </section>
       );
@@ -196,25 +219,38 @@ export function ItemStructuredDefinition({ payload }: ItemStructuredDefinitionPr
             <p className="ci-subtitle">{payload.rule.description}</p>
           ) : null}
           <div>
-            <h3 className="ci-filter-label">WHEN</h3>
+            <h3 className="ci-filter-label">WHEN (Preconditions)</h3>
             <ul className="ci-code-list">
               {payload.rule.when.map((clause, index) => (
-                <li key={index} className="ci-code-item">
-                  {formatConditionClause(clause)}
+                <li key={index}>
+                  <SymbolicClauseLine
+                    plainEnglish={translateConditionClauseToEnglish(clause)}
+                    rawFormula={formatConditionClause(clause)}
+                    predicate={clause.atom.predicate}
+                  />
                 </li>
               ))}
             </ul>
           </div>
           <div>
-            <h3 className="ci-filter-label">DO</h3>
-            <div className="ci-code-item">{formatActionSpec(payload.rule.do)}</div>
+            <h3 className="ci-filter-label">DO (Action)</h3>
+            <SymbolicClauseLine
+              plainEnglish={translateActionSpecToEnglish(payload.rule.do)}
+              rawFormula={formatActionSpec(payload.rule.do)}
+            />
           </div>
           <div>
-            <h3 className="ci-filter-label">EXPECT</h3>
+            <h3 className="ci-filter-label">EXPECT (Verified Post-State)</h3>
             <ul className="ci-code-list">
               {payload.rule.expect.map((expectation, index) => (
-                <li key={index} className="ci-code-item">
-                  {formatTransitionExpectation(expectation)}
+                <li key={index}>
+                  <SymbolicClauseLine
+                    plainEnglish={translateTransitionExpectationToEnglish(expectation)}
+                    rawFormula={formatTransitionExpectation(expectation)}
+                    {...(expectation.kind === "fact"
+                      ? { predicate: expectation.atom.predicate }
+                      : {})}
+                  />
                 </li>
               ))}
             </ul>
@@ -238,14 +274,22 @@ export function ItemStructuredDefinition({ payload }: ItemStructuredDefinitionPr
           ) : null}
           <div>
             <h3 className="ci-filter-label">GOAL</h3>
-            <div className="ci-code-item">{formatFactAtom(payload.rule.goal)}</div>
+            <SymbolicClauseLine
+              plainEnglish={translateAtomToEnglish(payload.rule.goal)}
+              rawFormula={formatFactAtom(payload.rule.goal)}
+              predicate={payload.rule.goal.predicate}
+            />
           </div>
           <div>
             <h3 className="ci-filter-label">WHEN Guard</h3>
             <ul className="ci-code-list">
               {payload.rule.when.map((clause, index) => (
-                <li key={index} className="ci-code-item">
-                  {formatConditionClause(clause)}
+                <li key={index}>
+                  <SymbolicClauseLine
+                    plainEnglish={translateConditionClauseToEnglish(clause)}
+                    rawFormula={formatConditionClause(clause)}
+                    predicate={clause.atom.predicate}
+                  />
                 </li>
               ))}
             </ul>
@@ -254,8 +298,13 @@ export function ItemStructuredDefinition({ payload }: ItemStructuredDefinitionPr
             <h3 className="ci-filter-label">STEPS ({payload.rule.steps.length})</h3>
             <ul className="ci-code-list">
               {payload.rule.steps.map((step, index) => (
-                <li key={index} className="ci-code-item">
-                  {index + 1}. {formatMethodStep(step)}
+                <li key={index}>
+                  <SymbolicClauseLine
+                    indexPrefix={`${index + 1}.`}
+                    plainEnglish={translateMethodStepToEnglish(step)}
+                    rawFormula={formatMethodStep(step)}
+                    {...(step.kind === "subgoal" ? { predicate: step.goal.predicate } : {})}
+                  />
                 </li>
               ))}
             </ul>
@@ -264,8 +313,12 @@ export function ItemStructuredDefinition({ payload }: ItemStructuredDefinitionPr
             <h3 className="ci-filter-label">VERIFY</h3>
             <ul className="ci-code-list">
               {payload.rule.verify.map((clause, index) => (
-                <li key={index} className="ci-code-item">
-                  {formatConditionClause(clause)}
+                <li key={index}>
+                  <SymbolicClauseLine
+                    plainEnglish={translateConditionClauseToEnglish(clause)}
+                    rawFormula={formatConditionClause(clause)}
+                    predicate={clause.atom.predicate}
+                  />
                 </li>
               ))}
             </ul>

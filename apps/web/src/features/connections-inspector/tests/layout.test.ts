@@ -42,6 +42,7 @@ describe("connections-inspector layout and projection model", () => {
       {
         xDimension: "evidenceGrade",
         yDimension: "supportCount",
+        zDimension: "specificity",
         colorDimension: "layer",
         sizeDimension: "specificity"
       },
@@ -64,6 +65,7 @@ describe("connections-inspector layout and projection model", () => {
       {
         xDimension: "degree",
         yDimension: "distinctContextCount",
+        zDimension: "stratum",
         colorDimension: "logicalCounterexampleCount",
         sizeDimension: "stratum"
       },

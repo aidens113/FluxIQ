@@ -1,7 +1,7 @@
 # Symbolic Connections Engine (Experimental)
 
 Status: Active
-Status detail: Phases 0–6 complete and verified on `exp/connections` (pushed to `origin/exp/connections`; `dev`/`main` untouched pending explicit human merge sign-off).
+Status detail: Phases 0–6 plus \$0.00 trained Global Model v1 (`FLUXIQ_GLOBAL_MODEL_V1`, 571 facts / 123 lexicon entries / 25 L1 rules) and 3D Interactive Web Debug Viewer with Plain-English Predicate Glossary complete and verified on `exp/connections` (`dev`/`main` untouched pending human sign-off).
 Created: 2026-12-23
 Last updated: 2026-12-23
 Owner: Senior supervisor agent
@@ -51,6 +51,9 @@ Related: [AGENTS.md](../../AGENTS.md), [environments.md](../architecture/environ
   - **Phase 6 complete (2026-12-23):**
     - `@fluxiq/sdk` browser-safe Client Knowledge Pack & Teacher-LLM Fine-Tuning API (`packages/sdk/src/knowledge/`: `defineKnowledgePack`, `diffKnowledgePacks`, `fineTuneKnowledgePack`, exported from `.` and `./client` — 11/11 tests + 2/2 browser bundle tests + full `@fluxiq/sdk` parity tests).
     - External offline knowledge trainer & reproducible A/B benchmark suite (`tools/knowledge-trainer/`, strictly outside `packages/`): curated Apache-2.0 Schema.org / CC-BY-4.0 OEWN source packs, Static-Verifier-gated `runOfflineKnowledgeTrainer`, and `runSymbolicAbBenchmark` / `cli.ts` proving 5/5 environments PASS at 0.845 ms median decision latency, 0 LLM calls, 100% proof coverage, -57.1% rule evaluations on Store A -> unseen Store B chunk transfer (18 vs. 42), 0-decision compiled Flow replay, and 1 -> 0 -> 0 Teacher-on-Gap cost decay.
+  - **Zero-LLM Global Model v1 & 3D Web Debug Viewer Upgrade (2026-12-23):**
+    - Deterministic \$0.00 dataset assembly pipeline (`tools/knowledge-trainer/dataset-assembly/`, `assemble-cli.ts`) fetching official **Schema.org JSON-LD** (Apache 2.0) + **Open English WordNet YAML** (CC BY 4.0) with strict domain-neutral filtering -> compiled `FLUXIQ_GLOBAL_MODEL_V1` (`trained-v1.json`, 333.9 KB, **571 facts**, **123 lexicon entries**, **25 L1 rules**, SHA-256 `d61b60178621...`, Static Verifier `ok: true` with 0 errors, 5/5 synthetic environments + unseen WordNet synonym tests PASS at 0.99–1.34 ms median latency, 0 LLM calls).
+    - Upgraded `/connections` Web Debug Viewer (`apps/web/src/features/connections-inspector/`) to a zero-dependency **interactive 3D perspective graph** (`3D Constellation` + `3D Dimension Cube` + `2D Dimension Projection`, distinct node shapes, crisp readable floating labels, click-any-node & click-any-edge `DiscoveryDrawer` with 1-hop/2-hop neighborhood focus) + **Plain-English Predicate Translator & collapsible Syntax & Predicate Guide**, now wired directly to `FLUXIQ_GLOBAL_MODEL_V1`.
 - **Not done:** Downstream official web-extension L2 general-website pack validation (owned by the downstream repository) and human merge sign-off before anything touches `dev`/`main`.
 - **Next step:** Present complete Phase 0–6 summary, Web Debug Viewer instructions (`/connections`), and A/B benchmark report to user for interactive testing and explicit merge decision.
 - **Blockers:** None.
@@ -358,9 +361,35 @@ FluxNode Run (reasoner: "symbolic", teacherOnGap: "auto" | "off")
 - Definition of done: Trainer rejects invalid/cyclic/unsafe teacher proposals via Core's Static Verifier, A/B benchmark runs all 5 environments and prints real measured latency/evaluations/cost-decay markdown table, tests pass cleanly.
 - Report to: `docs/working/symbolic-connections-engine-plan/reports/p6-offline-trainer-benchmark.md`
 
+### Brief: zero-llm-global-trainer
+- Repository: this repository
+- Task: Build deterministic zero-LLM scripts (`tools/knowledge-trainer/dataset-assembly/` + `tools/knowledge-trainer/assemble-cli.ts`) fetching official Schema.org JSON-LD (Apache 2.0) and Open English WordNet YAML (CC BY 4.0), filtering out web/DOM/browser terms and noise, compiling a verified rich `FLUXIQ_GLOBAL_MODEL_V1` pack into `packages/fluxiq/src/runtime/connections/global-model/trained-v1.json` + `global-model-v1.ts`, and running tests/benchmarks proving 0 verifier issues and unseen-synonym generalization at $0.00.
+- Required reads: this document's Current State; `packages/fluxiq/src/runtime/connections/global-model/{global-model,taxonomy-facts,core-lexicon,l1-rules}.ts`; `tools/knowledge-trainer/{sources,train-pack,benchmark-ab}.ts`.
+- Owns (may edit): `tools/knowledge-trainer/dataset-assembly/**`, `tools/knowledge-trainer/assemble-cli.ts`, `packages/fluxiq/src/runtime/connections/global-model/trained-v1.json`, `packages/fluxiq/src/runtime/connections/global-model/global-model-v1.ts`, `packages/fluxiq/src/runtime/connections/global-model/tests/global-model-v1.test.ts`.
+- Must not touch: `packages/fluxiq/src/runtime/connections/global-model/index.ts`, `packages/fluxiq/src/runtime/connections/inspector-api/`, `apps/web/`, `packages/contracts/`.
+- Definition of done: `assemble-cli.ts` builds real verified `trained-v1.json` (hundreds+ real Schema.org & OEWN facts/lexicon entries + L1 rules) with 0 LLM calls, 0 Static Verifier issues, 0 `web-vocabulary`/`bounds-register` audit violations, and `global-model-v1.test.ts` proves all 5 benchmarks + unseen WordNet synonym generalization pass.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/zero-llm-global-trainer.md`
+
+### Brief: upgrade-3d-web-viewer
+- Repository: this repository
+- Task: Upgrade `apps/web/src/features/connections-inspector/` from flat nondescript dots into an interactive **3D perspective graph** (orbit drag, zoom, pan, 3D Constellation + 3D X/Y/Z Multi-Dimensional Axis Cube, distinct shapes per node kind, crisp readable floating labels, hit-testing on BOTH nodes AND edges) with a **Discovery Drawer** supporting 1-hop/2-hop neighborhood focus, edge connection inspection, click-to-jump neighbor traversal, and direct links to `/connections/[itemId]` Fact Pages.
+- Required reads: this document's Current State; `apps/web/src/features/connections-inspector/index.ts`; `apps/web/src/features/connections-inspector/components/ConnectionsInspectorWorkspace.tsx`; `apps/web/src/features/connections-inspector/model/{dimensions,layout}.ts`.
+- Owns (may edit): `apps/web/src/features/connections-inspector/**`, `apps/web/src/app/(panel)/connections/**`, `apps/web/src/app/api/connections/**`.
+- Must not touch: `packages/`, `tools/`, `scripts/`.
+- Definition of done: Interactive 3D canvas renders distinct shapes, readable labels, 3D axes/constellation modes, node + edge click discovery with 1-hop/2-hop exploration and Fact Page links; `@fluxiq/web` tests, `typecheck-changed`, and `structure-audit` (`bounds-register`, `server-client-boundary`, `imports`, `file-lines`) pass with 0 violations.
+- Report to: `docs/working/symbolic-connections-engine-plan/reports/upgrade-3d-web-viewer.md`
+
 ---
 
 ## Work Ledger
+
+### 2026-12-23 — Zero-LLM Global Model v1 trained (Schema.org + OEWN) & 3D Web Debug Viewer + Plain-English Glossary shipped
+- Agent: supervisor + workers `zero-llm-global-trainer`, `upgrade-3d-web-viewer`
+- Changed: `tools/knowledge-trainer/{assemble-cli.ts,dataset-assembly/**}`, `packages/fluxiq/src/runtime/connections/global-model/{trained-v1.json,global-model-v1.ts,index.ts,tests/global-model-v1.test.ts}`, `packages/fluxiq/src/runtime/connections/inspector-api/default-model.ts`, `apps/web/src/features/connections-inspector/**`, `docs/working/symbolic-connections-engine-plan.md`, `docs/working/README.md`, and 2 worker reports.
+- Why: Built deterministic \$0.00 training scripts assembling official Schema.org + Open English WordNet into verified `FLUXIQ_GLOBAL_MODEL_V1` (571 facts, 123 lexicon entries, 25 L1 rules), wired it into the default Web Debug Viewer, upgraded `/connections` to an interactive 3D graph with node/edge discovery, and added Plain-English Predicate Translations + Syntax & Predicate Guide.
+- Validation: `node --experimental-transform-types tools/knowledge-trainer/assemble-cli.ts` -> exit 0 (`571 facts, 123 lexicon, 25 L1 rules, 0 errors, 5/5 PASS`); `node scripts/structure-audit.mjs` -> `passed (0 violations)`; `node scripts/typecheck-changed.mjs` -> `0 errors`; Vitest across `global-model`, `inspector-api`, `dataset-assembly`, and `@fluxiq/web` (`connections-inspector` + API routes) -> all passing; pushed `exp/connections` to `origin/exp/connections` (`dev`/`main` untouched).
+- Outcome: Accepted
+- Follow-up: Await user interactive testing of the 3D `/connections` viewer and direction on next steps (no merge to `dev`/`main` without sign-off).
 
 ### 2026-12-23 — Phase 6 complete (`@fluxiq/sdk` fine-tuning API, external offline trainer & A/B benchmark suite)
 - Agent: supervisor + workers `p6-sdk-knowledge-api`, `p6-offline-trainer-benchmark`

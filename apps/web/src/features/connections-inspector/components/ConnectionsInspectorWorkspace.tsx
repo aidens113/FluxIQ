@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import type {
   ContrastiveProofTree,
   InspectorEdgeKind,
-  InspectorGraphNode,
   InspectorGraphSnapshot,
   KnowledgeVerificationResult
 } from "fluxiq/connections/inspector";
@@ -12,15 +11,22 @@ import {
   DEFAULT_PROJECTION_CONFIG,
   INITIAL_FILTER_STATE,
   applyClientGraphFilter,
+  computeNeighborhood,
   type GraphFilterState,
   type GraphViewMode,
+  type InspectorSelection,
+  type LabelDisplayMode,
+  type NeighborhoodDepth,
   type ProjectionConfig
 } from "../model";
+import { DiscoveryDrawer } from "./DiscoveryDrawer";
 import { FilterToolbar } from "./FilterToolbar";
+import { ModelGraph3DCanvas } from "./ModelGraph3DCanvas";
 import { ModelGraphCanvas } from "./ModelGraphCanvas";
 import { ProofTreePanel } from "./ProofTreePanel";
-import { QuickInspectCard } from "./QuickInspectCard";
 import "../styles/inspector.css";
+import "../styles/graph.css";
+import "../styles/glossary.css";
 
 export type ConnectionsInspectorWorkspaceProps = {
   readonly initialSnapshot: InspectorGraphSnapshot;
@@ -38,11 +44,13 @@ export function ConnectionsInspectorWorkspace({
   initialProofId
 }: ConnectionsInspectorWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<"graph" | "proofs">(initialTab);
-  const [viewMode, setViewMode] = useState<GraphViewMode>("web");
+  const [viewMode, setViewMode] = useState<GraphViewMode>("3d_web");
   const [filter, setFilter] = useState<GraphFilterState>(INITIAL_FILTER_STATE);
   const [projection, setProjection] = useState<ProjectionConfig>(DEFAULT_PROJECTION_CONFIG);
-  const [hoveredNode, setHoveredNode] = useState<InspectorGraphNode | null>(null);
-  const [pinnedNode, setPinnedNode] = useState<InspectorGraphNode | null>(null);
+  const [selection, setSelection] = useState<InspectorSelection>(null);
+  const [hovered2DNodeId, setHovered2DNodeId] = useState<string | null>(null);
+  const [labelMode, setLabelMode] = useState<LabelDisplayMode>("smart");
+  const [neighborhoodDepth, setNeighborhoodDepth] = useState<NeighborhoodDepth>(1);
 
   const availableEdgeKinds = useMemo<readonly InspectorEdgeKind[]>(() => {
     const kinds = new Set<InspectorEdgeKind>();
@@ -55,7 +63,14 @@ export function ConnectionsInspectorWorkspace({
     [initialSnapshot, filter]
   );
 
-  const inspectedNode = hoveredNode ?? pinnedNode;
+  const activeNeighborhood = useMemo(() => {
+    if (selection?.kind !== "node") return null;
+    const hopDepth: 1 | 2 = neighborhoodDepth === 2 ? 2 : 1;
+    return computeNeighborhood(filteredSnapshot, selection.nodeId, hopDepth);
+  }, [filteredSnapshot, selection, neighborhoodDepth]);
+
+  const activeNodeIdFor2D =
+    hovered2DNodeId ?? (selection?.kind === "node" ? selection.nodeId : null);
 
   return (
     <main className="ci-page">
@@ -63,7 +78,7 @@ export function ConnectionsInspectorWorkspace({
         <div className="ci-title-group">
           <h1 className="ci-title">Symbolic Connections Inspector</h1>
           <p className="ci-subtitle">
-            Explore layered facts, concepts, lexicon entries, rules, chunks, and contrastive proof trees in any dimensions.
+            Explore layered facts, concepts, lexicon entries, rules, chunks, and contrastive proof trees in interactive 3D or multi-dimensional views.
           </p>
           <div className="ci-meta-row">
             <span className="ci-pill ci-mono">
@@ -121,25 +136,50 @@ export function ConnectionsInspectorWorkspace({
             filteredEdgeCount={filteredSnapshot.edges.length}
             onChangeFilter={setFilter}
             onChangeViewMode={setViewMode}
-            onReset={() => setFilter(INITIAL_FILTER_STATE)}
+            onReset={() => {
+              setFilter(INITIAL_FILTER_STATE);
+              setSelection(null);
+            }}
           />
 
           <div className="ci-explorer-grid">
-            <ModelGraphCanvas
-              snapshot={filteredSnapshot}
-              viewMode={viewMode}
-              projection={projection}
-              hoveredNodeId={hoveredNode?.id ?? pinnedNode?.id ?? null}
-              onChangeProjection={setProjection}
-              onHoverNode={setHoveredNode}
-              onPinNode={setPinnedNode}
-            />
+            {viewMode === "projection" ? (
+              <ModelGraphCanvas
+                snapshot={filteredSnapshot}
+                viewMode={viewMode}
+                projection={projection}
+                hoveredNodeId={activeNodeIdFor2D}
+                onChangeProjection={setProjection}
+                onHoverNode={(node) => setHovered2DNodeId(node?.id ?? null)}
+                onPinNode={(node) => setSelection({ kind: "node", nodeId: node.id })}
+              />
+            ) : (
+              <ModelGraph3DCanvas
+                snapshot={filteredSnapshot}
+                viewMode={viewMode}
+                projection={projection}
+                selection={selection}
+                labelMode={labelMode}
+                neighborhoodDepth={neighborhoodDepth}
+                neighborhood={activeNeighborhood}
+                onChangeProjection={setProjection}
+                onChangeLabelMode={setLabelMode}
+                onChangeNeighborhoodDepth={setNeighborhoodDepth}
+                onSelectNode={(node) => setSelection({ kind: "node", nodeId: node.id })}
+                onSelectEdge={(edge) => setSelection({ kind: "edge", edgeId: edge.id })}
+                onClearSelection={() => setSelection(null)}
+              />
+            )}
 
-            <QuickInspectCard
-              node={inspectedNode}
-              edges={filteredSnapshot.edges}
-              fallbackNodes={filteredSnapshot.nodes}
-              onSelectFallback={(node) => setPinnedNode(node)}
+            <DiscoveryDrawer
+              snapshot={filteredSnapshot}
+              selection={selection}
+              neighborhoodDepth={neighborhoodDepth}
+              neighborhood={activeNeighborhood}
+              onChangeNeighborhoodDepth={setNeighborhoodDepth}
+              onFocusNode={(nodeId) => setSelection({ kind: "node", nodeId })}
+              onSelectEdge={(edgeId) => setSelection({ kind: "edge", edgeId })}
+              onClearSelection={() => setSelection(null)}
             />
           </div>
         </>

@@ -9,7 +9,7 @@ import {
   type MethodRule,
   type TransitionRule
 } from "@fluxiq/contracts/connections";
-import { FLUXIQ_GLOBAL_MODEL_V0 } from "../global-model/index.ts";
+import { FLUXIQ_GLOBAL_MODEL_V1 } from "../global-model/index.ts";
 import { compileKnowledgeBase } from "../knowledge-base/index.ts";
 import { scoreCandidateRule } from "../planner/index.ts";
 import { createConnectionsInspectorService } from "./service.ts";
@@ -236,7 +236,7 @@ const SAMPLE_L2_PACK = buildSignedPack({
   description:
     "Domain-neutral sample environment-class transition rules demonstrating symbolic model inspection across layers and dimensions.",
   layer: "l2_environment",
-  dependsOn: [FLUXIQ_GLOBAL_MODEL_V0.id],
+  dependsOn: [FLUXIQ_GLOBAL_MODEL_V1.id],
   license: "Apache-2.0",
   facts: [],
   lexicon: [],
@@ -251,7 +251,7 @@ const SAMPLE_L2_5_PACK = buildSignedPack({
   description:
     "Sample workspace-layer learned rules and compiled MethodRule chunk illustrating multi-dimensional provenance, counterexamples, and hierarchical decomposition.",
   layer: "l2_5_workspace",
-  dependsOn: [FLUXIQ_GLOBAL_MODEL_V0.id, SAMPLE_L2_PACK.id],
+  dependsOn: [FLUXIQ_GLOBAL_MODEL_V1.id, SAMPLE_L2_PACK.id],
   license: "Apache-2.0",
   facts: [],
   lexicon: [],
@@ -460,11 +460,12 @@ let cachedDefaultService: ConnectionsInspectorService | undefined;
 
 /**
  * Creates (and caches) a ready-to-inspect symbolic model service preloaded with
- * `FLUXIQ_GLOBAL_MODEL_V0`, sample L2/L2.5 packs, and scored contrastive proof trees.
+ * `FLUXIQ_GLOBAL_MODEL_V1` (571 Schema.org + Open English WordNet + L1 facts,
+ * 123 lexicon entries, 25 L1 rules), sample L2/L2.5 packs, and scored contrastive proof trees.
  */
 export function createDefaultConnectionsInspectorService(): ConnectionsInspectorService {
   if (cachedDefaultService === undefined) {
-    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0, SAMPLE_L2_PACK, SAMPLE_L2_5_PACK]);
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V1, SAMPLE_L2_PACK, SAMPLE_L2_5_PACK]);
     const proofTrees = buildSampleProofTrees(kb.modelDigest);
     cachedDefaultService = createConnectionsInspectorService({
       kb,

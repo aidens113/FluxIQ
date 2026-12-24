@@ -1,0 +1,130 @@
+/* Connections Inspector: Plain-English Clause & Syntax/Predicate Guide styles.
+   Uses only shared FluxIQ design tokens with zero colour literals. */
+
+.ci-clause-card {
+  display: grid;
+  gap: var(--space-xxs);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-medium);
+  border: var(--border-width) solid var(--line);
+  background: var(--surface-muted);
+}
+
+.ci-clause-english {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  font-size: var(--font-size-body-small);
+  font-weight: var(--font-weight-medium);
+  color: var(--text);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.ci-clause-index {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-compact);
+  color: var(--accent-text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.ci-clause-meta {
+  display: grid;
+  gap: var(--space-xxs);
+}
+
+.ci-symbolic-raw {
+  display: inline-block;
+  padding: var(--space-xxs) var(--space-xs);
+  border-radius: var(--radius-control);
+  border: var(--border-width) solid var(--line);
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.ci-predicate-chip {
+  font-size: var(--font-size-caption);
+  color: var(--muted);
+  cursor: help;
+}
+
+.ci-guide-details {
+  border: var(--border-width) solid var(--divider);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.ci-guide-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  cursor: pointer;
+  font-size: var(--font-size-body-small);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text);
+  background: var(--surface-raised);
+}
+
+.ci-guide-summary:hover {
+  background: var(--hover);
+}
+
+.ci-guide-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-md);
+  padding: var(--space-md);
+  border-top: var(--border-width) solid var(--line);
+}
+
+.ci-guide-compact {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ci-guide-row {
+  display: grid;
+  gap: var(--space-xxs);
+  padding: var(--space-sm);
+  border-radius: var(--radius-medium);
+  border: var(--border-width) solid var(--line);
+  background: var(--surface-muted);
+}
+
+.ci-guide-row-active {
+  border-color: var(--accent-edge);
+  background: var(--accent-soft);
+}
+
+.ci-guide-example {
+  font-size: var(--font-size-caption);
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.ci-edge-summary {
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-medium);
+  border: var(--border-width) solid var(--accent-edge);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--font-size-body-small);
+  font-weight: var(--font-weight-medium);
+}
+
+.ci-connection-section {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.ci-scroll-list {
+  max-height: 400px;
+  overflow-y: auto;
+}

@@ -72,6 +72,11 @@ export function buildItemHref(itemId: string): string {
   return `/connections/${encodeURIComponent(itemId)}`;
 }
 
+export function formatCompactNodeLabel(label: string): string {
+  const segments = label.split(".");
+  return segments.length > 2 ? segments[segments.length - 1] ?? label : label;
+}
+
 export function formatFactTerm(term: FactTerm): string {
   if (term.kind === "literal") {
     return typeof term.value === "string" ? `"${term.value}"` : String(term.value);

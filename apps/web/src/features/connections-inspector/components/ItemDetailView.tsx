@@ -2,7 +2,8 @@
 
 import type {
   InspectorGraphNode,
-  InspectorItemDetailResponse
+  InspectorItemDetailResponse,
+  InspectorItemPayload
 } from "fluxiq/connections/inspector";
 import {
   buildItemHref,
@@ -14,7 +15,32 @@ import {
   formatRunnerUpReasonLabel
 } from "../model";
 import { ItemStructuredDefinition } from "./ItemStructuredDefinition";
+import { SyntaxPredicateGuide } from "./SyntaxPredicateGuide";
 import "../styles/inspector.css";
+import "../styles/glossary.css";
+
+function collectUsedPredicates(payload: InspectorItemPayload): readonly string[] {
+  const used = new Set<string>();
+  if (payload.kind === "fact") {
+    used.add(payload.fact.predicate);
+  } else if (payload.kind === "fact_rule") {
+    for (const clause of payload.rule.when) used.add(clause.atom.predicate);
+    used.add(payload.rule.assert.predicate);
+  } else if (payload.kind === "transition_rule") {
+    for (const clause of payload.rule.when) used.add(clause.atom.predicate);
+    for (const exp of payload.rule.expect) {
+      if (exp.kind === "fact") used.add(exp.atom.predicate);
+    }
+  } else if (payload.kind === "method_rule") {
+    used.add(payload.rule.goal.predicate);
+    for (const clause of payload.rule.when) used.add(clause.atom.predicate);
+    for (const step of payload.rule.steps) {
+      if (step.kind === "subgoal") used.add(step.goal.predicate);
+    }
+    for (const clause of payload.rule.verify) used.add(clause.atom.predicate);
+  }
+  return [...used];
+}
 
 export type ItemDetailViewProps = {
   readonly response: InspectorItemDetailResponse;
@@ -126,6 +152,8 @@ export function ItemDetailView({ response }: ItemDetailViewProps) {
           ) : null}
         </section>
       </div>
+
+      <SyntaxPredicateGuide highlightedPredicates={collectUsedPredicates(payload)} />
 
       <div className="ci-detail-grid">
         <section className="ci-card" aria-label="Incoming connections">

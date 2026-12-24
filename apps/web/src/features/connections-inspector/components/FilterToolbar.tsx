@@ -68,11 +68,21 @@ export function FilterToolbar({
             type="button"
             role="tab"
             className="ci-tab"
-            aria-selected={viewMode === "web"}
-            data-active={viewMode === "web"}
-            onClick={() => onChangeViewMode("web")}
+            aria-selected={viewMode === "3d_web"}
+            data-active={viewMode === "3d_web"}
+            onClick={() => onChangeViewMode("3d_web")}
           >
-            Web Graph
+            3D Constellation
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className="ci-tab"
+            aria-selected={viewMode === "3d_axes"}
+            data-active={viewMode === "3d_axes"}
+            onClick={() => onChangeViewMode("3d_axes")}
+          >
+            3D Dimension Cube
           </button>
           <button
             type="button"
