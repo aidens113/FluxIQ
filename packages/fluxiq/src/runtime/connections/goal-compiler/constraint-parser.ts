@@ -462,90 +462,94 @@ export function parseGoalConstraints(
     pushConstraint(c, undefined, false);
   }
 
+  const hasDigit = /\d/.test(primaryText);
+
   // 3. Rating ranges & bounds (only 0..5 star ratings; high counts like `1,000 stars` already claimed above).
-  for (const match of primaryText.matchAll(RATING_RANGE_RE)) {
-    const start = match.index;
-    if (start === undefined || isClaimed(start, start + match[0].length)) continue;
-    const low = Number.parseFloat(match[1] ?? "");
-    const high = Number.parseFloat(match[2] ?? "");
-    if (!Number.isFinite(low) || !Number.isFinite(high)) continue;
-    pushConstraint({ field: "rating", operator: "gte", value: literal(low) });
-    pushConstraint({ field: "rating", operator: "lte", value: literal(high) });
-    claim(start, start + match[0].length);
-  }
-  for (const [operator, pattern] of [
-    ["gte", RATING_GTE_RE],
-    ["gt", RATING_GT_RE],
-    ["lte", RATING_LTE_RE],
-    ["lt", RATING_LT_RE]
-  ] as const) {
-    for (const match of primaryText.matchAll(pattern)) {
+  if (hasDigit) {
+    for (const match of primaryText.matchAll(RATING_RANGE_RE)) {
       const start = match.index;
       if (start === undefined || isClaimed(start, start + match[0].length)) continue;
-      const rawVal = match[1] ?? match[2] ?? match[3];
-      if (rawVal === undefined) continue;
-      const val = Number.parseFloat(rawVal);
-      if (!Number.isFinite(val)) continue;
-      pushConstraint({ field: "rating", operator, value: literal(val) });
+      const low = Number.parseFloat(match[1] ?? "");
+      const high = Number.parseFloat(match[2] ?? "");
+      if (!Number.isFinite(low) || !Number.isFinite(high)) continue;
+      pushConstraint({ field: "rating", operator: "gte", value: literal(low) });
+      pushConstraint({ field: "rating", operator: "lte", value: literal(high) });
       claim(start, start + match[0].length);
     }
-  }
-  const residualForRatings = buildResidualText(primaryText, consumedRanges);
-  for (const rating of extractRatings(residualForRatings)) {
-    const idx = residualForRatings.indexOf(rating.raw);
-    if (idx < 0 || isClaimed(idx, idx + rating.raw.length)) continue;
-    pushConstraint({ field: "rating", operator: "gte", value: literal(rating.value) });
-    claim(idx, idx + rating.raw.length, rating.raw);
-  }
+    for (const [operator, pattern] of [
+      ["gte", RATING_GTE_RE],
+      ["gt", RATING_GT_RE],
+      ["lte", RATING_LTE_RE],
+      ["lt", RATING_LT_RE]
+    ] as const) {
+      for (const match of primaryText.matchAll(pattern)) {
+        const start = match.index;
+        if (start === undefined || isClaimed(start, start + match[0].length)) continue;
+        const rawVal = match[1] ?? match[2] ?? match[3];
+        if (rawVal === undefined) continue;
+        const val = Number.parseFloat(rawVal);
+        if (!Number.isFinite(val)) continue;
+        pushConstraint({ field: "rating", operator, value: literal(val) });
+        claim(start, start + match[0].length);
+      }
+    }
+    const residualForRatings = buildResidualText(primaryText, consumedRanges);
+    for (const rating of extractRatings(residualForRatings)) {
+      const idx = residualForRatings.indexOf(rating.raw);
+      if (idx < 0 || isClaimed(idx, idx + rating.raw.length)) continue;
+      pushConstraint({ field: "rating", operator: "gte", value: literal(rating.value) });
+      claim(idx, idx + rating.raw.length, rating.raw);
+    }
 
-  // 4. Price ranges & single-sided price bounds (never hijack metric nouns!).
-  for (const match of primaryText.matchAll(PRICE_RANGE_RE)) {
-    const start = match.index;
-    if (start === undefined || isClaimed(start, start + match[0].length)) continue;
-    const lowRaw = match[1] ?? match[3];
-    const highRaw = match[2] ?? match[4];
-    if (lowRaw === undefined || highRaw === undefined) continue;
-    const low = parseSingleAmount(lowRaw, currencyCodes);
-    const high = parseSingleAmount(highRaw, currencyCodes);
-    if (low === undefined || high === undefined) continue;
-    const curr = detectCurrencyCode(lowRaw, currencyCodes) ?? detectCurrencyCode(highRaw, currencyCodes);
-    pushConstraint(
-      { field: "price", operator: "gte", value: literal(low) },
-      `constraint:price>=${String(low)}${curr !== undefined ? ` ${curr}` : ""}`
-    );
-    pushConstraint(
-      { field: "price", operator: "lte", value: literal(high) },
-      `constraint:price<=${String(high)}${curr !== undefined ? ` ${curr}` : ""}`
-    );
-    if (curr !== undefined) inputBindings.currency = curr;
-    claim(start, start + match[0].length);
-  }
-
-  for (const [operator, pattern] of [
-    ["lt", PRICE_LT_RE],
-    ["lte", PRICE_LTE_RE],
-    ["lte", PRICE_OR_LESS_RE],
-    ["gt", PRICE_GT_RE],
-    ["gte", PRICE_GTE_RE],
-    ["gte", PRICE_OR_MORE_RE],
-    ["eq", PRICE_EQ_RE]
-  ] as const) {
-    for (const match of primaryText.matchAll(pattern)) {
+    // 4. Price ranges & single-sided price bounds (never hijack metric nouns!).
+    for (const match of primaryText.matchAll(PRICE_RANGE_RE)) {
       const start = match.index;
       if (start === undefined || isClaimed(start, start + match[0].length)) continue;
-      const rawAmount = match[1] ?? match[2];
-      if (rawAmount === undefined) continue;
-      const amount = parseSingleAmount(rawAmount, currencyCodes);
-      if (amount === undefined) continue;
-      const curr = detectCurrencyCode(rawAmount, currencyCodes);
+      const lowRaw = match[1] ?? match[3];
+      const highRaw = match[2] ?? match[4];
+      if (lowRaw === undefined || highRaw === undefined) continue;
+      const low = parseSingleAmount(lowRaw, currencyCodes);
+      const high = parseSingleAmount(highRaw, currencyCodes);
+      if (low === undefined || high === undefined) continue;
+      const curr = detectCurrencyCode(lowRaw, currencyCodes) ?? detectCurrencyCode(highRaw, currencyCodes);
       pushConstraint(
-        { field: "price", operator, value: literal(amount) },
-        `constraint:price ${operator} ${String(amount)}${curr !== undefined ? ` ${curr}` : ""}`
+        { field: "price", operator: "gte", value: literal(low) },
+        `constraint:price>=${String(low)}${curr !== undefined ? ` ${curr}` : ""}`
       );
-      if (curr !== undefined && inputBindings.currency === undefined) {
-        inputBindings.currency = curr;
-      }
+      pushConstraint(
+        { field: "price", operator: "lte", value: literal(high) },
+        `constraint:price<=${String(high)}${curr !== undefined ? ` ${curr}` : ""}`
+      );
+      if (curr !== undefined) inputBindings.currency = curr;
       claim(start, start + match[0].length);
+    }
+
+    for (const [operator, pattern] of [
+      ["lt", PRICE_LT_RE],
+      ["lte", PRICE_LTE_RE],
+      ["lte", PRICE_OR_LESS_RE],
+      ["gt", PRICE_GT_RE],
+      ["gte", PRICE_GTE_RE],
+      ["gte", PRICE_OR_MORE_RE],
+      ["eq", PRICE_EQ_RE]
+    ] as const) {
+      for (const match of primaryText.matchAll(pattern)) {
+        const start = match.index;
+        if (start === undefined || isClaimed(start, start + match[0].length)) continue;
+        const rawAmount = match[1] ?? match[2];
+        if (rawAmount === undefined) continue;
+        const amount = parseSingleAmount(rawAmount, currencyCodes);
+        if (amount === undefined) continue;
+        const curr = detectCurrencyCode(rawAmount, currencyCodes);
+        pushConstraint(
+          { field: "price", operator, value: literal(amount) },
+          `constraint:price ${operator} ${String(amount)}${curr !== undefined ? ` ${curr}` : ""}`
+        );
+        if (curr !== undefined && inputBindings.currency === undefined) {
+          inputBindings.currency = curr;
+        }
+        claim(start, start + match[0].length);
+      }
     }
   }
 
@@ -573,42 +577,43 @@ export function parseGoalConstraints(
   if (sawPositiveAvail) pushConstraint({ field: "available", operator: "eq", value: literal(true) });
   if (sawNegativeAvail) pushConstraint({ field: "available", operator: "eq", value: literal(false) });
 
-  // 6. Quantity binding.
-  const qtyMatch = QUANTITY_RE.exec(primaryText);
-  if (qtyMatch?.index !== undefined && !isClaimed(qtyMatch.index, qtyMatch.index + qtyMatch[0].length)) {
-    const parsedQty = Number.parseInt(qtyMatch[1] ?? qtyMatch[2] ?? "", 10);
-    if (Number.isInteger(parsedQty) && parsedQty > 0) {
-      inputBindings.quantity = parsedQty;
-      trace.push(`binding:quantity=${String(parsedQty)}`);
-      claim(qtyMatch.index, qtyMatch.index + qtyMatch[0].length);
+  // 6. Quantity binding & 7. ISO dates (before / after / on).
+  if (hasDigit) {
+    const qtyMatch = QUANTITY_RE.exec(primaryText);
+    if (qtyMatch?.index !== undefined && !isClaimed(qtyMatch.index, qtyMatch.index + qtyMatch[0].length)) {
+      const parsedQty = Number.parseInt(qtyMatch[1] ?? qtyMatch[2] ?? "", 10);
+      if (Number.isInteger(parsedQty) && parsedQty > 0) {
+        inputBindings.quantity = parsedQty;
+        trace.push(`binding:quantity=${String(parsedQty)}`);
+        claim(qtyMatch.index, qtyMatch.index + qtyMatch[0].length);
+      }
     }
-  }
 
-  // 7. ISO dates (before / after / on).
-  for (const [operator, pattern] of [
-    ["lt", DATE_BEFORE_RE],
-    ["gt", DATE_AFTER_RE],
-    ["eq", DATE_ON_RE]
-  ] as const) {
-    for (const match of primaryText.matchAll(pattern)) {
-      const start = match.index;
-      if (start === undefined || isClaimed(start, start + match[0].length)) continue;
-      const dateVal = extractIsoDates(match[1] ?? "")[0]?.isoDate;
-      if (dateVal === undefined) continue;
-      pushConstraint({ field: "date", operator, value: literal(dateVal) });
-      claim(start, start + match[0].length);
+    for (const [operator, pattern] of [
+      ["lt", DATE_BEFORE_RE],
+      ["gt", DATE_AFTER_RE],
+      ["eq", DATE_ON_RE]
+    ] as const) {
+      for (const match of primaryText.matchAll(pattern)) {
+        const start = match.index;
+        if (start === undefined || isClaimed(start, start + match[0].length)) continue;
+        const dateVal = extractIsoDates(match[1] ?? "")[0]?.isoDate;
+        if (dateVal === undefined) continue;
+        pushConstraint({ field: "date", operator, value: literal(dateVal) });
+        claim(start, start + match[0].length);
+      }
     }
   }
 
   // 8. Structured & quoted input bindings.
-  const emailMatch = EMAIL_BINDING_RE.exec(primaryText);
+  const emailMatch = primaryText.includes("@") ? EMAIL_BINDING_RE.exec(primaryText) : null;
   if (emailMatch?.index !== undefined && emailMatch[1] !== undefined && !isClaimed(emailMatch.index, emailMatch.index + emailMatch[0].length)) {
     inputBindings.email = emailMatch[1];
     trace.push("binding:email");
     excludedDescriptorWords.add(emailMatch[1].toLowerCase());
     claim(emailMatch.index, emailMatch.index + emailMatch[0].length);
   }
-  const phoneMatch = PHONE_BINDING_RE.exec(primaryText);
+  const phoneMatch = hasDigit ? PHONE_BINDING_RE.exec(primaryText) : null;
   if (phoneMatch?.index !== undefined && phoneMatch[1] !== undefined && !isClaimed(phoneMatch.index, phoneMatch.index + phoneMatch[0].length)) {
     inputBindings.phone = phoneMatch[1].trim();
     trace.push("binding:phone");

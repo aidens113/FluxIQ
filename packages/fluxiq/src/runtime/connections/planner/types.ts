@@ -59,6 +59,7 @@ export type SymbolicGoalRunState = {
   readonly latchedStepIndices?: ReadonlySet<number> | undefined;
   readonly batchesRead?: number | undefined;
   readonly hasNextBatchControl?: boolean | undefined;
+  readonly hasDataExtractionAction?: boolean | undefined;
   readonly visitedItemIds?: ReadonlySet<string> | undefined;
   readonly forEachResults?: readonly JsonObject[] | undefined;
 };

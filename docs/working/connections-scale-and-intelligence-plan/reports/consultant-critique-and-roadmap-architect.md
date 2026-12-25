@@ -198,7 +198,7 @@ FluxIQ Core **already implemented** the sharper **4-tier knowledge stack** in [k
 Adding more rules, chunks, and facts makes retrieval and matching slower until match overhead destroys the speed advantage of symbolic planning (Doorenbos / Tambe / Newell's classic Soar chunk-swamping problem).
 
 **This is no longer theoretical on `exp/connections`:**
-- [connections-search-performance-plan.md](../../connections-search-performance-plan.md) documents that scaling L1 to 323,361 facts / 1,032,676 symbols pushed naive search to `1.35–2.17 s` (still `1.97–6.88 ms` warm p50 and `1.01–2.03 s` cold symbol stream even after FTS5 trigram optimization, missing the `<2 ms` gate).
+- `connections-search-performance-plan.md` documents that scaling L1 to 323,361 facts / 1,032,676 symbols pushed naive search to `1.35–2.17 s` (still `1.97–6.88 ms` warm p50 and `1.01–2.03 s` cold symbol stream even after FTS5 trigram optimization, missing the `<2 ms` gate).
 - [global-knowledge-expansion-plan.md](../../global-knowledge-expansion-plan.md) explicitly notes the 5/5 benchmark still compiles only the **compact reasoning core**, *not* the 323k-fact SQLite database.
 
 **Required architectural fix:** Before adding more facts or accumulating L2.5 chunks, enforce:
@@ -240,7 +240,7 @@ A 3D game character or robot arm requires **20–60 Hz continuous control** (ste
 | [fluxnode-only-plan.md](../../fluxnode-only-plan.md) | Phases A–C (`t1114`, `2026-12-01`) merged on `dev` | Follow-ups (`t1125`), Docs (Phase D), 7-layer Settings completion (Phase E; note `exp/connections` already added `reasoner` & `teacherOnGap`) |
 | [symbolic-connections-engine-plan.md](../../symbolic-connections-engine-plan.md) | Phases 0–6, Global Model v1 (571 facts), 3D Web Debug Viewer, 5/5 synthetic benchmarks (`0.85–1.58 ms`, 0 LLM calls) complete on `exp/connections` | Downstream official web-extension L2 pack validation; live DB wiring into planner; human sign-off before touching `dev`/`main` |
 | [global-knowledge-expansion-plan.md](../../global-knowledge-expansion-plan.md) | All 7 requested expansions normalized into `.fluxiq/models/global-model.sqlite` (323,361 facts, 215,009 lexicon entries, 59 rules, 27,618 Wikidata entities — ~8% below 30k anchor, 241.6 MB with FTS5 trigram) | Full-corpus planner wiring; semantic quality audit of corpus facts; 7 candidate next expansions (temporal, error/recovery, typed IDs, lifecycles, spatial/topology, multilingual, calibrated confidence) |
-| [connections-search-performance-plan.md](../../connections-search-performance-plan.md) | Path map complete; partial FTS5 trigram fix cut warm search from `1.35–2.17 s` → `2–9 ms` (still misses `<2 ms` gate); cold symbol stream still `1.01–2.03 s` | Single covering search projection + eliminating cold 1M-symbol JS stream + landmark load `<250 ms` (feeds directly into `db-billion-scale-architect`!) |
+| `connections-search-performance-plan.md` | Path map complete; partial FTS5 trigram fix cut warm search from `1.35–2.17 s` → `2–9 ms` (still misses `<2 ms` gate); cold symbol stream still `1.01–2.03 s` | Single covering search projection + eliminating cold 1M-symbol JS stream + landmark load `<250 ms` (feeds directly into `db-billion-scale-architect`!) |
 
 ### Dependency-Ordered Unified Roadmap (Parallelized Where Files Are Disjoint)
 

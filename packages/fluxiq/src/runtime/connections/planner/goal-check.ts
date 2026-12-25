@@ -12,6 +12,7 @@ export type GoalEvaluationRunState = {
   readonly latchedStepIndices?: ReadonlySet<number> | undefined;
   readonly batchesRead?: number | undefined;
   readonly hasNextBatchControl?: boolean | undefined;
+  readonly hasDataExtractionAction?: boolean | undefined;
   readonly visitedItemIds?: ReadonlySet<string> | undefined;
   readonly forEachResults?: readonly JsonObject[] | undefined;
 };
@@ -21,6 +22,7 @@ function stripSequenceLatches(runState: GoalEvaluationRunState | undefined): Goa
   return {
     ...(runState.batchesRead !== undefined ? { batchesRead: runState.batchesRead } : {}),
     ...(runState.hasNextBatchControl !== undefined ? { hasNextBatchControl: runState.hasNextBatchControl } : {}),
+    ...(runState.hasDataExtractionAction !== undefined ? { hasDataExtractionAction: runState.hasDataExtractionAction } : {}),
     ...(runState.visitedItemIds !== undefined ? { visitedItemIds: runState.visitedItemIds } : {}),
     ...(runState.forEachResults !== undefined ? { forEachResults: runState.forEachResults } : {})
   };
@@ -68,6 +70,16 @@ function evaluateExtractDataGoal(
   }
 
   const effectiveBatchesRead = Math.max(runState?.batchesRead ?? 0, shaped.batchesObserved);
+  if (
+    shaped.usedWorkingMemoryFallback &&
+    effectiveBatchesRead === 0 &&
+    runState?.hasDataExtractionAction === true
+  ) {
+    return {
+      truth: "unknown",
+      details: "Working-memory fallback deferred while a data-returning extraction action is available and unread."
+    };
+  }
   const batchLimit = goal.extraction?.batchLimit;
   const rowLimit = goal.extraction?.rowLimit ?? goal.select?.limit;
   const reachedBatchLimit = batchLimit !== undefined && effectiveBatchesRead >= batchLimit;

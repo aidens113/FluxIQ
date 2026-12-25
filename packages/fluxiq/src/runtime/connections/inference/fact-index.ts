@@ -276,7 +276,7 @@ export class FactIndex {
     if (existingIndex !== undefined) {
       insertIntoPredicateIndex(existingIndex, {
         id: fact.id,
-        atom: { predicate: fact.predicate, args: fact.args },
+        atom: { predicate: fact.predicate, args: [...fact.args] },
         truth: fact.truth,
         ...(fact.matchStrength !== undefined ? { matchStrength: fact.matchStrength } : {}),
         derivationStep: fact.derivationStep
@@ -435,7 +435,7 @@ export class FactIndex {
       for (const fact of derived) {
         insertIntoPredicateIndex(index, {
           id: fact.id,
-          atom: { predicate: fact.predicate, args: fact.args },
+          atom: { predicate: fact.predicate, args: [...fact.args] },
           truth: fact.truth,
           ...(fact.matchStrength !== undefined ? { matchStrength: fact.matchStrength } : {}),
           derivationStep: fact.derivationStep

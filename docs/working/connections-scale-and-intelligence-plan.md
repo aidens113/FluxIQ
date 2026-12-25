@@ -7,7 +7,7 @@ Last updated: 2026-12-25
 Owner: Senior supervisor agent
 Scope: Future architecture plan covering sub-1ms billion-entry model storage redesign (`FXKM`), live planner DB integration, further knowledge training and domain-neutral abstract-concept primitives (web, desktop, mobile, 2D/3D games, robotics), and technical pushbacks on external consultant proposals.
 Paired document: none
-Related: [symbolic-connections-engine-plan.md](./symbolic-connections-engine-plan.md), [global-knowledge-expansion-plan.md](./global-knowledge-expansion-plan.md), [connections-search-performance-plan.md](./connections-search-performance-plan.md), [environment-definition-plan.md](./environment-definition-plan.md), [fluxnode-only-plan.md](./fluxnode-only-plan.md), [AGENTS.md](../../AGENTS.md)
+Related: [symbolic-connections-engine-plan.md](./symbolic-connections-engine-plan.md), [global-knowledge-expansion-plan.md](./global-knowledge-expansion-plan.md), [environment-definition-plan.md](./environment-definition-plan.md), [fluxnode-only-plan.md](./fluxnode-only-plan.md), [AGENTS.md](../../AGENTS.md)
 
 ---
 

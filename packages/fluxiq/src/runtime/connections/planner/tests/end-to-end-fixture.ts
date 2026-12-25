@@ -2,6 +2,7 @@ import { computeKnowledgePackDigest } from "@fluxiq/contracts/connections";
 import type {
   ActionSafetyLevel,
   ConditionClause,
+  ConnectionRule,
   FactAtom,
   FactTerm,
   KnowledgePack,
@@ -74,7 +75,7 @@ export function makeTrans(
   };
 }
 
-export function makePack(rules: readonly TransitionRule[]): KnowledgePack {
+export function makePack(rules: readonly ConnectionRule[]): KnowledgePack {
   const payload: KnowledgePackDigestInput = {
     schemaVersion: "1.0.0",
     id: "iter3.planner.e2e",

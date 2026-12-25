@@ -475,7 +475,7 @@ export function isNodeGroundedWithConcept(
   return matchedPositive;
 }
 
-/** Detects whether the current view exposes an enabled, available `next_batch` control. */
+/** Detects whether the current view exposes an enabled, available `next_batch` control or action. */
 export function hasNextBatchControlInView(
   workingMemory: WorkingMemoryState,
   inferenceState: InferenceState
@@ -490,8 +490,34 @@ export function hasNextBatchControlInView(
     if (node.attributes.disabled === true || node.attributes.hidden === true) continue;
     if (unavailableNodes.has(node.nodeId)) continue;
     if (node.actions.length === 0) continue;
-    if (isNodeGroundedWithConcept(workingMemory, node.nodeId, "next_batch")) {
+    if (
+      isNodeGroundedWithConcept(workingMemory, node.nodeId, "next_batch") ||
+      node.actions.some((act) => inferenceState.kb.isSubtypeOf(act, "next_batch"))
+    ) {
       return true;
+    }
+  }
+  return false;
+}
+
+/** Detects whether the current view exposes an enabled, available data-returning extraction action. */
+export function hasDataExtractionActionInView(
+  workingMemory: WorkingMemoryState,
+  inferenceState: InferenceState,
+  environment: ResolveSymbolicStepInput["environment"]
+): boolean {
+  if (environment === undefined) return false;
+  const unavailableNodes = new Set<string>();
+  for (const fact of inferenceState.derivedFactsByPredicate.get("control_unavailable") ?? []) {
+    if (fact.truth !== "true") continue;
+    const arg = fact.args[0];
+    if (arg?.kind === "nodeId") unavailableNodes.add(arg.nodeId);
+  }
+  for (const node of workingMemory.nodes.values()) {
+    if (node.attributes.disabled === true || node.attributes.hidden === true) continue;
+    if (unavailableNodes.has(node.nodeId)) continue;
+    for (const act of node.actions) {
+      if (environment.actions[act]?.returns === "data") return true;
     }
   }
   return false;
@@ -637,6 +663,19 @@ export function isCandidateReturnControl(
   workingMemory: WorkingMemoryState
 ): boolean {
   if (RETURN_ACTION_NAMES.has(candidate.action.action)) return true;
+  if (
+    candidate.derivationStep.children?.some(
+      (child) =>
+        child.atom.predicate === "input_binding" &&
+        child.truth === "true" &&
+        child.atom.args[0]?.kind === "literal" &&
+        child.atom.args[0].value === "returnToList" &&
+        child.atom.args[1]?.kind === "literal" &&
+        child.atom.args[1].value === true
+    ) === true
+  ) {
+    return true;
+  }
   return isNodeGroundedWithConcept(workingMemory, candidate.action.targetNodeId, "previous_batch");
 }
 

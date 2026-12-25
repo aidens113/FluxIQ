@@ -218,9 +218,9 @@ describe("symbolic inference engine (unification + stratified K3 forward chainin
     expect(workingMemory.observations.length).toBe(obsCountBefore);
     expect(kb.facts.length).toBe(factCountBefore);
 
-    // Stratum 0 -> container_price & item_available; Stratum 1 -> control_unavailable; Stratum 2 -> container_purchasable
-    expect(first.derivedFactsByPredicate.get("container_price")?.length).toBe(1);
-    expect(first.derivedFactsByPredicate.get("item_available")?.length).toBe(2);
+    // Stratum 0 -> container_price & item_available (each on parent container + repeating-group owner); Stratum 1 -> control_unavailable; Stratum 2 -> container_purchasable
+    expect(first.derivedFactsByPredicate.get("container_price")?.length).toBe(2);
+    expect(first.derivedFactsByPredicate.get("item_available")?.length).toBe(4);
     expect(first.derivedFactsByPredicate.get("control_unavailable")?.length).toBe(1);
 
     const purchasable = first.derivedFactsByPredicate.get("container_purchasable") ?? [];

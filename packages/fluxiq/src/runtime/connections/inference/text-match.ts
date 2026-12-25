@@ -123,17 +123,17 @@ function contextValueMatches(contextValue: string, query: string): boolean {
 }
 
 function getNodeTextIndex(workingMemory: WorkingMemoryState): NodeTextIndex {
-  let index = nodeTextIndexCache.get(workingMemory);
-  if (index === undefined) {
-    index = {
-      workingMemory,
-      textTokensByNode: undefined,
-      allEntries: undefined,
-      groupedByNode: undefined,
-      groupedByNodeAttr: undefined
-    };
-    nodeTextIndexCache.set(workingMemory, index);
-  }
+  const existing = nodeTextIndexCache.get(workingMemory);
+  if (existing !== undefined) return existing;
+  const index: NodeTextIndex = {
+    workingMemory,
+    textTokensByNode: undefined,
+    entriesByNode: new Map(),
+    allEntries: undefined,
+    groupedByNode: undefined,
+    groupedByNodeAttr: undefined
+  };
+  nodeTextIndexCache.set(workingMemory, index);
   return index;
 }
 

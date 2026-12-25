@@ -11,7 +11,7 @@ import {
 import type { JsonValue } from "@fluxiq/contracts/core";
 import { defineEnvironment, type Environment } from "@fluxiq/contracts/environment-nodes";
 import { CORE_LEXICON_ENTRIES } from "../global-model/index.ts";
-import { analyzeText, groundAttributeText } from "../grounding/index.ts";
+import { analyzeText, matchLexicon } from "../grounding/index.ts";
 import { normalizeGoalText } from "./cache-key.ts";
 import { extractExclusionClauses, parseGoalConstraints } from "./constraint-parser.ts";
 import {
@@ -149,40 +149,23 @@ function collectLexiconIntents(
   lexicon: readonly ConceptLexiconEntry[],
   kb?: PlainEnglishGoalCompileInput["kb"]
 ): { readonly intents: CanonicalGoalIntent[]; readonly trace: string[] } {
-  const observations = groundAttributeText({ nodeId: "goal", attribute: "instruction", text, lexicon });
+  const matches = matchLexicon(text, lexicon);
   const intents: CanonicalGoalIntent[] = [];
   const trace: string[] = [];
   const seenConcepts = new Set<string>();
   const seenIntents = new Set<CanonicalGoalIntent>();
 
-  for (const obs of observations) {
-    if (obs.predicate === "phrase_concept") {
-      const conceptArg = obs.args[1];
-      const polarityArg = obs.args[2];
-      if (conceptArg?.kind !== "literal" || typeof conceptArg.value !== "string") continue;
-      const concept = conceptArg.value;
-      const polarity = polarityArg?.kind === "literal" ? String(polarityArg.value) : "neutral";
-      if (!seenConcepts.has(concept)) {
-        seenConcepts.add(concept);
-        trace.push(`lexicon:${concept}(${polarity})`);
-      }
-      const mapped = resolveConceptToIntent(concept, kb);
-      if (mapped !== undefined && !seenIntents.has(mapped)) {
-        seenIntents.add(mapped);
-        intents.push(mapped);
-        trace.push(`intent_from_lexicon:${concept}->${mapped}`);
-      }
-    } else if (obs.predicate === "parsed_currency") {
-      const amount = obs.args[1]?.kind === "literal" ? String(obs.args[1].value) : "";
-      const currency = obs.args[2]?.kind === "literal" ? String(obs.args[2].value) : "";
-      trace.push(`ground:currency=${amount} ${currency}`.trim());
-    } else if (obs.predicate === "parsed_rating") {
-      const value = obs.args[1]?.kind === "literal" ? String(obs.args[1].value) : "";
-      const scale = obs.args[2]?.kind === "literal" ? String(obs.args[2].value) : "";
-      trace.push(`ground:rating=${value}/${scale}`);
-    } else if (obs.predicate === "parsed_date") {
-      const dateVal = obs.args[1]?.kind === "literal" ? String(obs.args[1].value) : "";
-      trace.push(`ground:date=${dateVal}`);
+  for (const match of matches) {
+    const { concept, polarity } = match;
+    if (!seenConcepts.has(concept)) {
+      seenConcepts.add(concept);
+      trace.push(`lexicon:${concept}(${polarity})`);
+    }
+    const mapped = resolveConceptToIntent(concept, kb);
+    if (mapped !== undefined && !seenIntents.has(mapped)) {
+      seenIntents.add(mapped);
+      intents.push(mapped);
+      trace.push(`intent_from_lexicon:${concept}->${mapped}`);
     }
   }
   return { intents, trace };

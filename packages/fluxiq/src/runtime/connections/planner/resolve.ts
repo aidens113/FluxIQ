@@ -14,8 +14,9 @@ import type { CompiledKnowledgeBase } from "../knowledge-base/index.ts";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
 import {
   buildBatchReadContextFacts, collectBatchReadFactKeys, compareScoredCandidates,
-  evaluateCandidateMatchesForRule, extractForEachSourceItems, hasNextBatchControlInView,
-  isCandidateReturnControl, isNodeGroundedWithConcept, scoreCandidateForForEachItem
+  evaluateCandidateMatchesForRule, extractForEachSourceItems, hasDataExtractionActionInView,
+  hasNextBatchControlInView, isCandidateReturnControl, isNodeGroundedWithConcept,
+  scoreCandidateForForEachItem
 } from "./candidate-eval.ts";
 import type { ForEachSourceItem, ScoredCandidate } from "./candidate-eval.ts";
 import {
@@ -242,6 +243,8 @@ function compareCandidatesWithGoalAlignment(
   return compareScoredCandidates(left, right);
 }
 
+function mergeActiveGoal<T extends GoalSpec>(parent: GoalSpec, subgoal: T): T;
+function mergeActiveGoal(parent: GoalSpec, subgoal: GoalSpec | undefined): GoalSpec;
 function mergeActiveGoal(parent: GoalSpec, subgoal: GoalSpec | undefined): GoalSpec {
   if (subgoal === undefined || subgoal === parent) return parent;
   const mergedInputs: Record<string, JsonValue> = { ...(parent.inputBindings ?? {}), ...(subgoal.inputBindings ?? {}) };
@@ -432,6 +435,8 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
   const readCollectionKeys = collectBatchReadFactKeys(inferenceState, workingMemory, input.trackingState);
   const batchReadStateKeys = input.trackingState?.batchReadStateKeys;
   const hasNextBatchControl = input.runState?.hasNextBatchControl ?? hasNextBatchControlInView(workingMemory, inferenceState);
+  const hasDataExtractionAction =
+    input.runState?.hasDataExtractionAction ?? hasDataExtractionActionInView(workingMemory, inferenceState, input.environment);
   const batchesRead = input.runState?.batchesRead ?? input.trackingState?.batchesRead ?? 0;
   const visitedItemIds = input.runState?.visitedItemIds ?? input.trackingState?.visitedItemIds;
   const forEachResults = input.runState?.forEachResults ?? input.trackingState?.forEachResults;
@@ -441,7 +446,7 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
       : (input.runState?.latchedStepIndices ?? input.trackingState?.latchedStepIndices ?? [])
   );
   const baseRunState: GoalEvaluationRunState = {
-    batchesRead, hasNextBatchControl,
+    batchesRead, hasNextBatchControl, hasDataExtractionAction,
     ...(visitedItemIds !== undefined ? { visitedItemIds } : {}),
     ...(forEachResults !== undefined ? { forEachResults } : {})
   };
@@ -685,8 +690,12 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
       if (activeGoal.kind === "extract_data") {
         const leftReads = input.environment?.actions[left.action.action]?.returns === "data";
         const rightReads = input.environment?.actions[right.action.action]?.returns === "data";
-        const leftNext = isNodeGroundedWithConcept(workingMemory, left.action.targetNodeId, "next_batch");
-        const rightNext = isNodeGroundedWithConcept(workingMemory, right.action.targetNodeId, "next_batch");
+        const leftNext =
+          isNodeGroundedWithConcept(workingMemory, left.action.targetNodeId, "next_batch") ||
+          kb.isSubtypeOf(left.action.action, "next_batch");
+        const rightNext =
+          isNodeGroundedWithConcept(workingMemory, right.action.targetNodeId, "next_batch") ||
+          kb.isSubtypeOf(right.action.action, "next_batch");
         if (!alreadyReadThisView) {
           if (leftReads && rightNext) return -1;
           if (rightReads && leftNext) return 1;
