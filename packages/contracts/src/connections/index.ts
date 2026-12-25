@@ -9,3 +9,7 @@ export * from "./packs/index.ts";
 export * from "./proof/index.ts";
 export * from "./gaps/index.ts";
 export * from "./inspector/index.ts";
+export * from "./recovery/index.ts";
+export * from "./lifecycle/index.ts";
+export * from "./spatial/index.ts";
+export * from "./temporal/index.ts";

@@ -1,3 +1,4 @@
+import type { NativeFxkmStore } from "@fluxiq/fxkm";
 import type {
   ConceptLexiconEntry,
   ConnectionRule,
@@ -12,7 +13,7 @@ import type {
   TransitionRule
 } from "@fluxiq/contracts/connections";
 
-/** Summary metadata stored in a binary-indexed SQLite Model Database. */
+/** Summary metadata describing a mounted `.fxkm` Model Database layer. */
 export interface ModelDbMeta {
   readonly filePath: string;
   readonly formatVersion: number;
@@ -73,8 +74,9 @@ export type ModelDbItemRecord =
       readonly lexiconEntryIds: readonly string[];
     };
 
-/** Indexed trigger filter for querying matching rules via `rule_triggers`. */
+/** Role-split trigger filter for querying matching rules from `[S6]`. */
 export interface ModelDbRuleTriggerQuery {
+  readonly goalPreds?: readonly string[];
   readonly actions?: readonly string[];
   readonly predicates?: readonly string[];
   readonly concepts?: readonly string[];
@@ -98,10 +100,14 @@ export interface ModelDbSearchHit {
   readonly evidenceGrade: EvidenceGrade;
 }
 
-/** Paginated search result returned by `searchItems`. */
+/** Paginated search result returned by `searchItems` with explicit billion-scale truncation metadata. */
 export interface ModelDbSearchResult {
   readonly items: readonly ModelDbSearchHit[];
   readonly totalCount: number;
+  readonly totalCountEstimate?: number;
+  readonly isTruncated?: boolean;
+  readonly mode?: string;
+  readonly elapsedUs?: number;
 }
 
 /** Parameters for projecting a 1-hop or 2-hop neighborhood subgraph around a focus item. */
@@ -119,14 +125,18 @@ export interface ModelDbLandmarkInput {
   readonly search?: string;
 }
 
-/** Input for bulk-writing a complete `KnowledgePack` to a binary-indexed SQLite file. */
+/** Input for bulk-writing a complete `KnowledgePack` into an immutable `.fxkm` file. */
 export interface WriteKnowledgePackToModelDbInput {
   readonly filePath: string;
   readonly pack: KnowledgePack;
   readonly bulkMode?: boolean;
+  readonly withTrigram?: boolean;
+  readonly withProvenance?: boolean;
+  readonly cyclesQuarantined?: boolean;
+  readonly scratchDir?: string;
 }
 
-/** Optional initial metadata when opening a writable incremental WAL Model Database. */
+/** Optional initial metadata when opening a writable incremental L2.5 WAL Model Database. */
 export interface OpenModelDbWriterOptions {
   readonly packId?: string;
   readonly version?: string;
@@ -137,7 +147,7 @@ export interface OpenModelDbWriterOptions {
   readonly license?: string;
 }
 
-/** Incremental WAL writer handle for workspace or mutable Model Databases. */
+/** Incremental L2.5 WAL writer handle with semantic-key dedup, tombstones, and compaction. */
 export interface ModelDbWriter {
   upsertFact(fact: KnowledgeFact): Promise<void>;
   upsertLexicon(entry: ConceptLexiconEntry): Promise<void>;
@@ -145,16 +155,17 @@ export interface ModelDbWriter {
   deleteFact(id: string): Promise<boolean>;
   deleteLexicon(id: string): Promise<boolean>;
   deleteRule(id: string): Promise<boolean>;
+  compact(): Promise<string>;
   setMeta(entries: Readonly<Record<string, string>>): Promise<void>;
   close(): Promise<void>;
 }
 
-/** Options for opening a single-file Model Database reader. */
+/** Options for opening a single-layer `.fxkm` Model Database reader. */
 export interface OpenModelDbReaderOptions {
   readonly readonly?: boolean;
 }
 
-/** High-speed binary-indexed reader for a single SQLite Model Database file. */
+/** Zero-copy `mmap` reader for a single `.fxkm` file or L2.5 workspace store. */
 export interface ModelDbReader {
   getMeta(): Promise<ModelDbMeta>;
   lookupFactsByPredicateAndArg0(predicate: string, arg0: string): Promise<KnowledgeFact[]>;
@@ -166,10 +177,11 @@ export interface ModelDbReader {
   searchItems(query: ModelDbSearchQuery): Promise<ModelDbSearchResult>;
   getNeighborhoodSubgraph(input: ModelDbNeighborhoodInput): Promise<InspectorGraphSnapshot>;
   getLandmarkSubgraph(input: ModelDbLandmarkInput): Promise<InspectorGraphSnapshot>;
+  getNativeStore(): NativeFxkmStore;
   close(): Promise<void>;
 }
 
-/** Input paths for opening a 3-layer Model Database (`L1 Global + L2 Env + L2.5 Workspace`). */
+/** Input paths for opening a multi-layer `.fxkm` Model Database (`L1 + L2[] + L2.5`). */
 export interface OpenLayeredModelDatabaseInput {
   readonly globalPath: string;
   readonly envPaths?: readonly string[];
@@ -186,9 +198,10 @@ export interface LayeredModelStats {
   readonly totalFileSizeBytes: number;
   readonly packIds: readonly string[];
   readonly combinedDigest: string;
+  readonly workspaceEpoch?: number;
 }
 
-/** Unified multi-file query interface merging L3 > L2.5 > L2 > L1 binary-indexed SQLite DBs. */
+/** Unified multi-layer query interface merging `L3 > L2.5 > L2 > L1` inside `@fluxiq/fxkm`. */
 export interface LayeredModelDatabase {
   getStats(): Promise<LayeredModelStats>;
   lookupFactsByPredicateAndArg0(predicate: string, arg0: string): Promise<KnowledgeFact[]>;
@@ -200,5 +213,6 @@ export interface LayeredModelDatabase {
   searchItems(query: ModelDbSearchQuery): Promise<ModelDbSearchResult>;
   getNeighborhoodSubgraph(input: ModelDbNeighborhoodInput): Promise<InspectorGraphSnapshot>;
   getLandmarkSubgraph(input: ModelDbLandmarkInput): Promise<InspectorGraphSnapshot>;
+  getNativeStore(): NativeFxkmStore;
   close(): Promise<void>;
 }

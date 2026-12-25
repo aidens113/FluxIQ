@@ -1,6 +1,21 @@
-import type { ConceptLexiconEntry, Polarity } from "@fluxiq/contracts/connections";
+import type {
+  ConceptLexiconEntry,
+  EvidenceGrade,
+  KnowledgeLayer,
+  LexiconPartOfSpeech,
+  Polarity
+} from "@fluxiq/contracts/connections";
 import { findNegatedTokenIndices, flipPolarity } from "./negation.ts";
 import { analyzeText } from "./normalize.ts";
+
+/** Optional context signals used for deterministic word sense disambiguation (WSD). */
+export interface LexiconMatchContext {
+  readonly role?: string;
+  readonly offeredActions?: readonly string[];
+  readonly coOccurringConcepts?: readonly string[];
+  readonly preferredLayers?: readonly KnowledgeLayer[];
+  readonly maxSensesPerSpan?: number;
+}
 
 export interface LexiconMatch {
   readonly concept: string;
@@ -17,15 +32,248 @@ interface SpanMatch {
   readonly phraseLength: number;
 }
 
+interface ScoredCandidate {
+  readonly match: LexiconMatch;
+  readonly spanStart: number;
+  readonly spanLength: number;
+  readonly wsdScore: number;
+  readonly isCuratedOrDomain: boolean;
+  readonly isGenericDictionary: boolean;
+  readonly hasContextAlignment: boolean;
+  readonly negatedTargets: readonly LexiconMatch[];
+}
+
+interface PreparedWsdContext {
+  readonly roleTokens: ReadonlySet<string>;
+  readonly actionExact: ReadonlySet<string>;
+  readonly actionTokens: ReadonlySet<string>;
+  readonly conceptExact: ReadonlySet<string>;
+  readonly conceptTokens: ReadonlySet<string>;
+  readonly preferredLayerIndex: ReadonlyMap<KnowledgeLayer, number>;
+  readonly isActionableRole: boolean;
+  readonly isDisplayOrContainerRole: boolean;
+  readonly isNavigationRole: boolean;
+  readonly hasOfferedActions: boolean;
+  readonly maxSensesPerSpan?: number;
+}
+
 const EXACT_FULL_STRENGTH = 1;
 const LEMMA_DISCOUNT = 0.9;
 const GAPPED_DISCOUNT = 0.75;
 const STRENGTH_PRECISION = 1000;
+const SCORE_PRECISION = 1_000_000;
+const DICTIONARY_NOISE_MARGIN = 0.35;
+
+const LAYER_RANK: Readonly<Record<KnowledgeLayer, number>> = {
+  l1_global: 0,
+  l2_environment: 1,
+  l2_5_workspace: 2,
+  l3_task: 3
+};
+
+const EVIDENCE_GRADE_RANK: Readonly<Record<EvidenceGrade, number>> = {
+  refuted: 0,
+  needs_refinement: 1,
+  linguistic_hypothesis: 2,
+  hypothesis: 3,
+  corroborated: 4,
+  validated: 5,
+  promoted: 6,
+  observed_fact: 7
+};
+
+const ACTIONABLE_ROLE_TOKENS = new Set([
+  "button",
+  "action",
+  "control",
+  "trigger",
+  "command",
+  "menuitem",
+  "submit",
+  "operator",
+  "tool",
+  "activator",
+  "switch",
+  "toggle"
+]);
+
+const DISPLAY_ROLE_TOKENS = new Set([
+  "label",
+  "heading",
+  "title",
+  "status",
+  "badge",
+  "metric",
+  "summary",
+  "card",
+  "item",
+  "panel",
+  "section",
+  "container",
+  "group",
+  "dialog",
+  "region",
+  "field",
+  "input",
+  "textbox",
+  "cell",
+  "row",
+  "column",
+  "list",
+  "option",
+  "indicator",
+  "banner"
+]);
+
+const NAVIGATION_ROLE_TOKENS = new Set([
+  "navigation",
+  "nav",
+  "switch",
+  "toggle",
+  "breadcrumb",
+  "stepper"
+]);
+
+const IGNORED_IDENTIFIER_TOKENS = new Set([
+  "l1",
+  "l2",
+  "l3",
+  "lex",
+  "wn",
+  "oewn",
+  "synset",
+  "wordnet",
+  "wiktionary",
+  "gloss",
+  "n",
+  "v",
+  "a",
+  "r",
+  "s"
+]);
+
+const CURATED_SOURCE_PATTERN = /\b(curated|workflow|domain|core|manual|taught|verified|pack)\b/iu;
+const DICTIONARY_SOURCE_PATTERN =
+  /\b(wordnet|wiktionary|dictionary|synset|conceptnet|omw|gloss)\b/iu;
+const RAW_OEWN_SOURCE_PATTERN = /^oewn(?:$|[-_](?!curated))/iu;
+const SYNSET_ID_OR_CONCEPT_PATTERN =
+  /(?:^|[._-])(?:wn|oewn|synset|wordnet|wiktionary|gloss)(?:[._-]|$)|[._-][nvars][._-]\d{2,}$/iu;
 
 function clampStrength(value: number): number {
   if (value <= 0) return 0;
   if (value >= 1) return 1;
   return Math.round(value * STRENGTH_PRECISION) / STRENGTH_PRECISION;
+}
+
+function roundScore(value: number): number {
+  return Math.round(value * SCORE_PRECISION) / SCORE_PRECISION;
+}
+
+function compareStrings(left: string, right: string): number {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
+}
+
+function extractSemanticTokens(raw: string): string[] {
+  const spaced = raw
+    .replace(/([a-z0-9])([A-Z])/gu, "$1 $2")
+    .replace(/[._:/-]+/gu, " ");
+  const analyzed = analyzeText(spaced);
+  const out = new Set<string>();
+  for (const token of analyzed.tokens) {
+    if (token.length <= 1 || /^\d+$/u.test(token) || IGNORED_IDENTIFIER_TOKENS.has(token)) {
+      continue;
+    }
+    out.add(token);
+  }
+  for (const lemma of analyzed.lemmas) {
+    if (lemma.length <= 1 || /^\d+$/u.test(lemma) || IGNORED_IDENTIFIER_TOKENS.has(lemma)) {
+      continue;
+    }
+    out.add(lemma);
+  }
+  return [...out];
+}
+
+function classifyEntrySource(entry: ConceptLexiconEntry): {
+  readonly isCuratedOrDomain: boolean;
+  readonly isGenericDictionary: boolean;
+} {
+  if (entry.layer !== "l1_global") {
+    return { isCuratedOrDomain: true, isGenericDictionary: false };
+  }
+  const source = entry.source?.trim();
+  if (source !== undefined && source.length > 0) {
+    if (CURATED_SOURCE_PATTERN.test(source)) {
+      return { isCuratedOrDomain: true, isGenericDictionary: false };
+    }
+    if (DICTIONARY_SOURCE_PATTERN.test(source) || RAW_OEWN_SOURCE_PATTERN.test(source)) {
+      return { isCuratedOrDomain: false, isGenericDictionary: true };
+    }
+  }
+  if (SYNSET_ID_OR_CONCEPT_PATTERN.test(entry.id) || SYNSET_ID_OR_CONCEPT_PATTERN.test(entry.concept)) {
+    return { isCuratedOrDomain: false, isGenericDictionary: true };
+  }
+  return { isCuratedOrDomain: false, isGenericDictionary: false };
+}
+
+function prepareWsdContext(context: LexiconMatchContext | undefined): PreparedWsdContext {
+  const roleTokens = new Set<string>();
+  if (context?.role !== undefined) {
+    for (const token of extractSemanticTokens(context.role)) {
+      roleTokens.add(token);
+    }
+  }
+
+  const actionExact = new Set<string>();
+  const actionTokens = new Set<string>();
+  for (const action of context?.offeredActions ?? []) {
+    const normalized = action.trim().toLowerCase();
+    if (normalized.length > 0) actionExact.add(normalized);
+    for (const token of extractSemanticTokens(action)) {
+      actionTokens.add(token);
+    }
+  }
+
+  const conceptExact = new Set<string>();
+  const conceptTokens = new Set<string>();
+  for (const concept of context?.coOccurringConcepts ?? []) {
+    const normalized = concept.trim().toLowerCase();
+    if (normalized.length > 0) conceptExact.add(normalized);
+    for (const token of extractSemanticTokens(concept)) {
+      conceptTokens.add(token);
+    }
+  }
+
+  const preferredLayerIndex = new Map<KnowledgeLayer, number>();
+  context?.preferredLayers?.forEach((layer, index) => {
+    if (!preferredLayerIndex.has(layer)) {
+      preferredLayerIndex.set(layer, index);
+    }
+  });
+
+  const isActionableRole = [...roleTokens].some((token) => ACTIONABLE_ROLE_TOKENS.has(token));
+  const isDisplayOrContainerRole = [...roleTokens].some((token) => DISPLAY_ROLE_TOKENS.has(token));
+  const isNavigationRole = [...roleTokens].some((token) => NAVIGATION_ROLE_TOKENS.has(token));
+  const maxSensesPerSpan =
+    context?.maxSensesPerSpan !== undefined && Number.isFinite(context.maxSensesPerSpan)
+      ? Math.max(1, Math.floor(context.maxSensesPerSpan))
+      : undefined;
+
+  return {
+    roleTokens,
+    actionExact,
+    actionTokens,
+    conceptExact,
+    conceptTokens,
+    preferredLayerIndex,
+    isActionableRole,
+    isDisplayOrContainerRole,
+    isNavigationRole,
+    hasOfferedActions: actionExact.size > 0,
+    ...(maxSensesPerSpan !== undefined ? { maxSensesPerSpan } : {})
+  };
 }
 
 function findContiguousSpan(
@@ -130,29 +378,185 @@ function computeMatchStrength(
   return clampStrength(coverageFactor * modeFactor * entryWeight);
 }
 
-function compareStrings(left: string, right: string): number {
-  if (left < right) return -1;
-  if (left > right) return 1;
-  return 0;
+function computeSpecificityScore(span: SpanMatch, isSynonym: boolean): number {
+  if (!span.contiguous) {
+    return isSynonym ? 0.48 : 0.55;
+  }
+  if (span.phraseLength > 1) {
+    const multiWordBonus = Math.min(0.4, (span.phraseLength - 1) * 0.15);
+    if (!isSynonym) {
+      return (span.exactTokens ? 1.0 : 0.94) + multiWordBonus;
+    }
+    return (span.exactTokens ? 0.88 : 0.82) + multiWordBonus * 0.8;
+  }
+  if (!isSynonym) {
+    return span.exactTokens ? 0.85 : 0.75;
+  }
+  return span.exactTokens ? 0.65 : 0.58;
 }
 
-function isBetterCandidate(candidate: LexiconMatch, current: LexiconMatch): boolean {
-  if (candidate.strength !== current.strength) {
-    return candidate.strength > current.strength;
+function computeLayerScore(layer: KnowledgeLayer, prepared: PreparedWsdContext): number {
+  let score = LAYER_RANK[layer] * 0.45;
+  const preferredIdx = prepared.preferredLayerIndex.get(layer);
+  if (preferredIdx !== undefined) {
+    const total = Math.max(1, prepared.preferredLayerIndex.size);
+    score += 1.4 + ((total - preferredIdx) / total) * 0.4;
   }
-  if (candidate.matchedPhrase.length !== current.matchedPhrase.length) {
-    return candidate.matchedPhrase.length > current.matchedPhrase.length;
+  return score;
+}
+
+function computeEvidenceScore(grade: EvidenceGrade): number {
+  if (grade === "refuted") return -0.5;
+  return EVIDENCE_GRADE_RANK[grade] * 0.05;
+}
+
+function computePosAlignment(
+  partOfSpeech: LexiconPartOfSpeech | undefined,
+  prepared: PreparedWsdContext
+): number {
+  if (partOfSpeech === undefined) return 0;
+  let score = 0;
+
+  if (prepared.isActionableRole) {
+    if (partOfSpeech === "verb" || partOfSpeech === "phrase") score += 0.22;
+    else if (partOfSpeech === "adjective" || partOfSpeech === "adverb") score -= 0.08;
+  } else if (prepared.isDisplayOrContainerRole) {
+    if (partOfSpeech === "noun" || partOfSpeech === "adjective" || partOfSpeech === "phrase") {
+      score += 0.18;
+    } else if (partOfSpeech === "verb" && !prepared.hasOfferedActions) {
+      score -= 0.05;
+    }
+  } else if (prepared.isNavigationRole) {
+    if (partOfSpeech === "verb" || partOfSpeech === "phrase" || partOfSpeech === "noun") {
+      score += 0.14;
+    } else if (partOfSpeech === "adjective" || partOfSpeech === "adverb") {
+      score -= 0.06;
+    }
   }
-  return compareStrings(candidate.entryId, current.entryId) < 0;
+
+  if (prepared.hasOfferedActions && !prepared.isDisplayOrContainerRole) {
+    if (partOfSpeech === "verb" || partOfSpeech === "phrase") score += 0.12;
+  }
+
+  return score;
+}
+
+function countDiscriminatingOverlap(
+  candidateTokens: readonly string[],
+  targetTokens: ReadonlySet<string>,
+  spanTokens: ReadonlySet<string>
+): number {
+  let count = 0;
+  for (const token of candidateTokens) {
+    if (spanTokens.has(token)) continue;
+    if (targetTokens.has(token)) count += 1;
+  }
+  return count;
+}
+
+function computeContextAlignment(
+  entry: ConceptLexiconEntry,
+  spanTokens: ReadonlySet<string>,
+  prepared: PreparedWsdContext
+): { readonly score: number; readonly aligned: boolean } {
+  if (
+    prepared.roleTokens.size === 0 &&
+    prepared.actionExact.size === 0 &&
+    prepared.conceptExact.size === 0
+  ) {
+    return { score: 0, aligned: false };
+  }
+
+  let score = 0;
+  let strongMatch = false;
+
+  const normalizedConcept = entry.concept.trim().toLowerCase();
+  if (prepared.conceptExact.has(normalizedConcept) || prepared.actionExact.has(normalizedConcept)) {
+    score += 0.8;
+    strongMatch = true;
+  }
+
+  const conceptTokens = extractSemanticTokens(entry.concept);
+  const actionConceptOverlap = countDiscriminatingOverlap(
+    conceptTokens,
+    prepared.actionTokens,
+    spanTokens
+  );
+  if (actionConceptOverlap > 0) {
+    score += Math.min(0.7, actionConceptOverlap * 0.35);
+    strongMatch = true;
+  }
+
+  const coConceptOverlap = countDiscriminatingOverlap(
+    conceptTokens,
+    prepared.conceptTokens,
+    spanTokens
+  );
+  if (coConceptOverlap > 0) {
+    score += Math.min(0.75, coConceptOverlap * 0.3);
+    strongMatch = true;
+  }
+
+  const roleConceptOverlap = countDiscriminatingOverlap(
+    conceptTokens,
+    prepared.roleTokens,
+    spanTokens
+  );
+  if (roleConceptOverlap > 0) {
+    score += Math.min(0.45, roleConceptOverlap * 0.3);
+    strongMatch = true;
+  }
+
+  const glossTokens = new Set<string>();
+  for (const form of entry.surfaceForms) {
+    for (const token of extractSemanticTokens(form)) glossTokens.add(token);
+  }
+  for (const synonym of entry.synonyms ?? []) {
+    for (const token of extractSemanticTokens(synonym)) glossTokens.add(token);
+  }
+  const glossTokenList = [...glossTokens];
+
+  const glossOverlapCount =
+    countDiscriminatingOverlap(glossTokenList, prepared.actionTokens, spanTokens) +
+    countDiscriminatingOverlap(glossTokenList, prepared.conceptTokens, spanTokens) +
+    countDiscriminatingOverlap(glossTokenList, prepared.roleTokens, spanTokens);
+  if (glossOverlapCount > 0) {
+    score += Math.min(0.5, glossOverlapCount * 0.2);
+    strongMatch = true;
+  }
+
+  const posScore = computePosAlignment(entry.partOfSpeech, prepared);
+  score += posScore;
+
+  return { score, aligned: strongMatch };
+}
+
+function compareCandidates(left: ScoredCandidate, right: ScoredCandidate): number {
+  if (left.wsdScore !== right.wsdScore) {
+    return right.wsdScore - left.wsdScore;
+  }
+  if (left.match.strength !== right.match.strength) {
+    return right.match.strength - left.match.strength;
+  }
+  if (left.match.matchedPhrase.length !== right.match.matchedPhrase.length) {
+    return right.match.matchedPhrase.length - left.match.matchedPhrase.length;
+  }
+  const conceptOrder = compareStrings(left.match.concept, right.match.concept);
+  if (conceptOrder !== 0) return conceptOrder;
+  const polarityOrder = compareStrings(left.match.polarity, right.match.polarity);
+  if (polarityOrder !== 0) return polarityOrder;
+  return compareStrings(left.match.entryId, right.match.entryId);
 }
 
 /**
  * Matches normalized text and lemmas against lexicon entries deterministically,
- * applying clause-scoped negation polarity flipping and declared `negatesConcepts`.
+ * applying clause-scoped negation polarity flipping, declared `negatesConcepts`,
+ * and optional context-aware word sense disambiguation (WSD) ranking and polysemy capping.
  */
 export function matchLexicon(
   text: string,
-  lexicon: readonly ConceptLexiconEntry[]
+  lexicon: readonly ConceptLexiconEntry[],
+  context?: LexiconMatchContext
 ): readonly LexiconMatch[] {
   const analyzed = analyzeText(text);
   if (analyzed.tokens.length === 0 || lexicon.length === 0) {
@@ -160,24 +564,37 @@ export function matchLexicon(
   }
 
   const negatedIndices = findNegatedTokenIndices(text);
-  const bestByKey = new Map<string, LexiconMatch>();
+  const prepared = prepareWsdContext(context);
+  const bestPrimaryByKey = new Map<string, ScoredCandidate>();
 
-  const recordCandidate = (candidate: LexiconMatch): void => {
-    const key = `${candidate.concept}::${candidate.polarity}`;
-    const existing = bestByKey.get(key);
-    if (existing === undefined || isBetterCandidate(candidate, existing)) {
-      bestByKey.set(key, candidate);
+  const recordPrimary = (candidate: ScoredCandidate): void => {
+    const key = `${candidate.match.concept}::${candidate.match.polarity}`;
+    const existing = bestPrimaryByKey.get(key);
+    if (existing === undefined || compareCandidates(candidate, existing) < 0) {
+      bestPrimaryByKey.set(key, candidate);
     }
   };
 
   for (const entry of lexicon) {
     const entryWeight = entry.matchWeight ?? EXACT_FULL_STRENGTH;
-    const phrases =
-      entry.synonyms !== undefined && entry.synonyms.length > 0
-        ? [...entry.surfaceForms, ...entry.synonyms]
-        : entry.surfaceForms;
+    const sourceClass = classifyEntrySource(entry);
+    const domainPrior = sourceClass.isCuratedOrDomain
+      ? 0.45
+      : sourceClass.isGenericDictionary
+        ? -0.25
+        : 0;
+    const layerScore = computeLayerScore(entry.layer, prepared);
+    const evidenceScore = computeEvidenceScore(entry.evidenceGrade);
 
-    for (const phrase of phrases) {
+    const candidatePhrases: Array<{ readonly phrase: string; readonly isSynonym: boolean }> = [];
+    for (const form of entry.surfaceForms) {
+      candidatePhrases.push({ phrase: form, isSynonym: false });
+    }
+    for (const synonym of entry.synonyms ?? []) {
+      candidatePhrases.push({ phrase: synonym, isSynonym: true });
+    }
+
+    for (const { phrase, isSynonym } of candidatePhrases) {
       const analyzedPhrase = analyzeText(phrase);
       if (analyzedPhrase.tokens.length === 0) continue;
 
@@ -195,18 +612,23 @@ export function matchLexicon(
         : entry.polarity;
       const strength = computeMatchStrength(span, analyzed.tokens.length, entryWeight);
 
-      recordCandidate({
-        concept: entry.concept,
-        polarity: effectivePolarity,
-        strength,
-        matchedPhrase: analyzedPhrase.normalized,
-        entryId: entry.id
-      });
+      const spanTokens = new Set<string>([...analyzedPhrase.tokens, ...analyzedPhrase.lemmas]);
+      const specificityScore = computeSpecificityScore(span, isSynonym);
+      const contextAlignment = computeContextAlignment(entry, spanTokens, prepared);
+      const wsdScore = roundScore(
+        strength +
+          specificityScore +
+          layerScore +
+          evidenceScore +
+          domainPrior +
+          contextAlignment.score
+      );
 
+      const negatedTargets: LexiconMatch[] = [];
       if (entry.negatesConcepts !== undefined) {
         const impliedPolarity: Polarity = externallyNegated ? "positive" : "negative";
         for (const negatedConcept of entry.negatesConcepts) {
-          recordCandidate({
+          negatedTargets.push({
             concept: negatedConcept,
             polarity: impliedPolarity,
             strength,
@@ -215,15 +637,110 @@ export function matchLexicon(
           });
         }
       }
+
+      recordPrimary({
+        match: {
+          concept: entry.concept,
+          polarity: effectivePolarity,
+          strength,
+          matchedPhrase: analyzedPhrase.normalized,
+          entryId: entry.id
+        },
+        spanStart: span.startIndex,
+        spanLength: span.phraseLength,
+        wsdScore,
+        isCuratedOrDomain: sourceClass.isCuratedOrDomain,
+        isGenericDictionary: sourceClass.isGenericDictionary,
+        hasContextAlignment: contextAlignment.aligned,
+        negatedTargets
+      });
     }
   }
 
-  return [...bestByKey.values()].sort((left, right) => {
-    if (left.strength !== right.strength) return right.strength - left.strength;
-    const conceptOrder = compareStrings(left.concept, right.concept);
-    if (conceptOrder !== 0) return conceptOrder;
-    const polarityOrder = compareStrings(left.polarity, right.polarity);
-    if (polarityOrder !== 0) return polarityOrder;
-    return compareStrings(left.entryId, right.entryId);
-  });
+  // Group primary candidates by covered token span for deterministic per-span WSD pruning.
+  const candidatesBySpan = new Map<string, ScoredCandidate[]>();
+  for (const candidate of bestPrimaryByKey.values()) {
+    const spanKey = `${String(candidate.spanStart)}:${String(candidate.spanLength)}`;
+    const bucket = candidatesBySpan.get(spanKey);
+    if (bucket !== undefined) bucket.push(candidate);
+    else candidatesBySpan.set(spanKey, [candidate]);
+  }
+
+  const strongSpans: Array<{ readonly start: number; readonly end: number; readonly length: number }> = [];
+  for (const bucket of candidatesBySpan.values()) {
+    bucket.sort(compareCandidates);
+    const top = bucket[0];
+    if (top !== undefined && (top.isCuratedOrDomain || top.hasContextAlignment)) {
+      strongSpans.push({
+        start: top.spanStart,
+        end: top.spanStart + top.spanLength,
+        length: top.spanLength
+      });
+    }
+  }
+
+  const finalByKey = new Map<string, { readonly match: LexiconMatch; readonly wsdScore: number }>();
+  const recordFinal = (match: LexiconMatch, wsdScore: number): void => {
+    const key = `${match.concept}::${match.polarity}`;
+    const existing = finalByKey.get(key);
+    if (
+      existing === undefined ||
+      wsdScore > existing.wsdScore ||
+      (wsdScore === existing.wsdScore &&
+        (match.strength > existing.match.strength ||
+          (match.strength === existing.match.strength &&
+            compareStrings(match.entryId, existing.match.entryId) < 0)))
+    ) {
+      finalByKey.set(key, { match, wsdScore });
+    }
+  };
+
+  for (const bucket of candidatesBySpan.values()) {
+    const top = bucket[0];
+    if (top === undefined) continue;
+
+    const spanEnd = top.spanStart + top.spanLength;
+    const subsumedByStrongerPhrase = strongSpans.some(
+      (enclosing) =>
+        enclosing.length > top.spanLength &&
+        enclosing.start <= top.spanStart &&
+        enclosing.end >= spanEnd
+    );
+    const topIsStrong = top.isCuratedOrDomain || top.hasContextAlignment;
+    const applyDictionaryPruning = context !== undefined || bucket.length >= 4;
+
+    let emittedForSpan = 0;
+    for (const candidate of bucket) {
+      if (prepared.maxSensesPerSpan !== undefined && emittedForSpan >= prepared.maxSensesPerSpan) {
+        break;
+      }
+
+      if (applyDictionaryPruning && candidate.isGenericDictionary && !candidate.hasContextAlignment) {
+        if (subsumedByStrongerPhrase) continue;
+        if (topIsStrong && top.wsdScore - candidate.wsdScore >= DICTIONARY_NOISE_MARGIN) {
+          continue;
+        }
+      }
+
+      emittedForSpan += 1;
+      recordFinal(candidate.match, candidate.wsdScore);
+      for (const negatedTarget of candidate.negatedTargets) {
+        recordFinal(negatedTarget, candidate.wsdScore);
+      }
+    }
+  }
+
+  return [...finalByKey.values()]
+    .sort((left, right) => {
+      if (left.wsdScore !== right.wsdScore) return right.wsdScore - left.wsdScore;
+      if (left.match.strength !== right.match.strength) {
+        return right.match.strength - left.match.strength;
+      }
+      const conceptOrder = compareStrings(left.match.concept, right.match.concept);
+      if (conceptOrder !== 0) return conceptOrder;
+      const polarityOrder = compareStrings(left.match.polarity, right.match.polarity);
+      if (polarityOrder !== 0) return polarityOrder;
+      return compareStrings(left.match.entryId, right.match.entryId);
+    })
+    .map((entry) => entry.match);
 }

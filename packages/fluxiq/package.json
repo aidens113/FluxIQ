@@ -242,6 +242,7 @@
   },
   "dependencies": {
     "@fluxiq/contracts": "workspace:*",
+    "@fluxiq/fxkm": "workspace:*",
     "@fluxiq/sdk": "workspace:*",
     "qrcode": "^1.5.4",
     "re2js": "2.10.0",

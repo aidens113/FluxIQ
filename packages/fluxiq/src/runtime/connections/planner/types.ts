@@ -1,6 +1,7 @@
 import type {
   ActionSafetyLevel,
   ContrastiveProofTree,
+  FactAtom,
   GoalSpec,
   KnowledgeGap,
   TruthValue
@@ -8,7 +9,12 @@ import type {
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import type { Environment, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { Bindings, InferenceState } from "../inference/index.ts";
-import type { CompiledKnowledgeBase } from "../knowledge-base/index.ts";
+import type {
+  CompiledKnowledgeBase,
+  KBQueryProvider,
+  SnapshotKnowledgeSlice,
+  WorkingSetBudget
+} from "../knowledge-base/index.ts";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
 
 /** Contextual inputs for multi-dimensional transparent rule scoring. */
@@ -63,8 +69,10 @@ export type SymbolicDecision = {
 };
 
 /** Inputs required to compute the next symbolic decision on a single working-memory snapshot. */
-export type ResolveSymbolicStepInput = {
-  readonly kb: CompiledKnowledgeBase;
+export type ResolveSymbolicStepInput = (
+  | { readonly kb: CompiledKnowledgeBase; readonly slice?: SnapshotKnowledgeSlice }
+  | { readonly kb?: CompiledKnowledgeBase; readonly slice: SnapshotKnowledgeSlice }
+) & {
   readonly workingMemory: WorkingMemoryState;
   readonly inferenceState: InferenceState;
   readonly goal: GoalSpec;
@@ -74,6 +82,7 @@ export type ResolveSymbolicStepInput = {
   readonly allowLasting?: boolean;
   readonly blockLasting?: boolean;
   readonly environment?: Environment;
+  readonly isAtomComplete?: (atom: FactAtom) => boolean;
 };
 
 /** Step execution result returned by an environment world adapter during benchmark runs. */
@@ -111,13 +120,41 @@ export type SymbolicSessionStatus =
   | "permission_required";
 
 /** Inputs for `runSymbolicBenchmarkLoop`. */
-export type SymbolicBenchmarkLoopInput = {
+export type SymbolicBenchmarkLoopInput = (
+  | {
+      readonly kb: CompiledKnowledgeBase;
+      readonly slice?: SnapshotKnowledgeSlice;
+      readonly resolveSlice?: (view: EnvironmentView, stepIndex: number) => SnapshotKnowledgeSlice;
+    }
+  | {
+      readonly kb?: CompiledKnowledgeBase;
+      readonly slice: SnapshotKnowledgeSlice;
+      readonly resolveSlice?: (view: EnvironmentView, stepIndex: number) => SnapshotKnowledgeSlice;
+    }
+  | {
+      readonly kb?: CompiledKnowledgeBase;
+      readonly slice?: SnapshotKnowledgeSlice;
+      readonly resolveSlice: (view: EnvironmentView, stepIndex: number) => SnapshotKnowledgeSlice;
+    }
+) & {
   readonly environment: Environment;
   readonly world: SymbolicSessionWorld;
-  readonly kb: CompiledKnowledgeBase;
   readonly goal: GoalSpec;
   readonly maxCycleSafeSteps?: number;
   readonly allowLasting?: boolean;
+  readonly isAtomComplete?: (atom: FactAtom) => boolean;
+};
+
+/** Inputs for `runSymbolicSliceLoop` backed by a live two-phase `KBQueryProvider`. */
+export type SymbolicSliceLoopInput = {
+  readonly environment: Environment;
+  readonly world: SymbolicSessionWorld;
+  readonly provider: KBQueryProvider;
+  readonly goal: GoalSpec;
+  readonly budget?: WorkingSetBudget;
+  readonly maxCycleSafeSteps?: number;
+  readonly allowLasting?: boolean;
+  readonly isAtomComplete?: (atom: FactAtom) => boolean;
 };
 
 /** Complete execution trace and timing summary returned by `runSymbolicBenchmarkLoop`. */

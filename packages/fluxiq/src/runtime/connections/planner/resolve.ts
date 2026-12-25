@@ -8,6 +8,7 @@ import type {
 } from "@fluxiq/contracts/connections";
 import type { JsonValue } from "@fluxiq/contracts/core";
 import {
+  attachInferenceCompleteness,
   buildUnificationContext,
   evaluateConditionClauses,
   substituteAtom,
@@ -67,7 +68,16 @@ function compareRunnerUps(left: ContrastiveRunnerUp, right: ContrastiveRunnerUp)
  * Pure and snapshot-replayable: identical inputs always produce bit-for-bit identical output.
  */
 export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): SymbolicDecision {
-  const { kb, workingMemory, inferenceState, goal } = input;
+  const kb = input.slice?.kb ?? input.kb;
+  if (kb === undefined) {
+    throw new Error("planner.resolve.missing_knowledge_base");
+  }
+  const isAtomComplete = input.isAtomComplete ?? input.slice?.isAtomComplete;
+  const { workingMemory, goal } = input;
+  const inferenceState =
+    isAtomComplete !== undefined
+      ? attachInferenceCompleteness(input.inferenceState, isAtomComplete)
+      : input.inferenceState;
   const decidedAtMs = input.nowMs ?? workingMemory.observedAtMs;
   const proofTreeId = `proof_${String(workingMemory.stepIndex)}_${workingMemory.snapshotId}_${kb.modelDigest.slice(0, 8)}`;
 
@@ -84,7 +94,7 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
       goal.kind === "achieve_facts"
         ? evaluateConditionClauses(
             goal.facts,
-            buildUnificationContext(inferenceState, workingMemory, goal.inputBindings)
+            buildUnificationContext(inferenceState, workingMemory, goal.inputBindings, isAtomComplete)
           ).matches[0]?.derivationSteps ?? []
         : [];
     const proofTree: ContrastiveProofTree = {
@@ -111,7 +121,12 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
     ...(activeGoal.inputBindings ?? {})
   });
 
-  const baseContext = buildUnificationContext(inferenceState, workingMemory, mergedInputs);
+  const baseContext = buildUnificationContext(
+    inferenceState,
+    workingMemory,
+    mergedInputs,
+    isAtomComplete
+  );
   const evalContext: UnificationContext = {
     ...baseContext,
     extraFacts: [...baseContext.extraFacts, buildGoalContextFact(activeGoal)]

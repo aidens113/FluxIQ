@@ -117,6 +117,10 @@ function evaluateClauseForMatch(
         return { truth: "false", nextMatches: [] };
       }
     }
+    const atomIsComplete = context.isAtomComplete?.(substituted) ?? true;
+    if (!atomIsComplete) {
+      return { truth: "unknown", nextMatches: [] };
+    }
     return { truth: "true", nextMatches: [incoming] };
   }
 

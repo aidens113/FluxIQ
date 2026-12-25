@@ -1,7 +1,9 @@
 import type {
   FactTerm,
   GoalConstraint,
-  GoalSelection
+  GoalSelection,
+  KnowledgeLayer,
+  TruthValue
 } from "@fluxiq/contracts/connections";
 import type { JsonValue } from "@fluxiq/contracts/core";
 import { analyzeText } from "../grounding/index.ts";
@@ -9,31 +11,190 @@ import { substituteTerm } from "../inference/index.ts";
 import type { Bindings, InferenceState } from "../inference/index.ts";
 import type { WorkingMemoryNodeSnapshot, WorkingMemoryState } from "../working-memory/index.ts";
 
-function resolveNodeAvailability(
-  nodeId: string,
-  inferenceState: InferenceState,
-  workingMemory: WorkingMemoryState
-): boolean | undefined {
-  const derived = inferenceState.derivedFactsByPredicate.get("item_available") ?? [];
-  for (const fact of derived) {
-    const arg = fact.args[0];
-    if (arg?.kind === "nodeId" && arg.nodeId === nodeId) {
-      if (fact.truth === "false") return false;
-      if (fact.truth === "true") return true;
+export const FIELD_PROJECTION_PREDICATE = "field_projection";
+
+export const FIELD_PROJECTION_MODES = [
+  "truth",
+  "truth_or_phrase",
+  "number",
+  "string",
+  "boolean",
+  "literal"
+] as const;
+
+export type FieldProjectionMode = (typeof FIELD_PROJECTION_MODES)[number];
+
+/** Declarative mapping from a constraint/selection field name to a derived predicate projection. */
+export type FieldProjectionSpec = {
+  readonly fieldName: string;
+  readonly derivedPredicate: string;
+  readonly argIndex: number;
+  readonly mode: FieldProjectionMode;
+};
+
+/** Default L1 projections preserved when no declarative `field_projection` overrides the field. */
+export const DEFAULT_FIELD_PROJECTIONS: ReadonlyMap<string, FieldProjectionSpec> = new Map([
+  ["available", { fieldName: "available", derivedPredicate: "item_available", argIndex: 0, mode: "truth_or_phrase" }],
+  ["price", { fieldName: "price", derivedPredicate: "container_price", argIndex: 1, mode: "number" }]
+]);
+
+const FIELD_PROJECTION_MODE_SET = new Set<string>(FIELD_PROJECTION_MODES);
+const LAYER_PRECEDENCE: Readonly<Record<KnowledgeLayer, number>> = {
+  l3_task: 4,
+  l2_5_workspace: 3,
+  l2_environment: 2,
+  l1_global: 1
+};
+
+type ProjectionCandidateFact = {
+  readonly args: readonly FactTerm[];
+  readonly truth: TruthValue;
+};
+
+function parseFieldProjectionArgs(args: readonly FactTerm[]): FieldProjectionSpec | undefined {
+  if (args.length < 4) return undefined;
+  const [fieldArg, predicateArg, argIndexArg, modeArg] = args;
+  if (fieldArg?.kind !== "literal" || typeof fieldArg.value !== "string" || fieldArg.value.length === 0) return undefined;
+  if (predicateArg?.kind !== "literal" || typeof predicateArg.value !== "string" || predicateArg.value.length === 0) return undefined;
+  if (argIndexArg?.kind !== "literal" || typeof argIndexArg.value !== "number" || !Number.isInteger(argIndexArg.value) || argIndexArg.value < 0) return undefined;
+  if (modeArg?.kind !== "literal" || typeof modeArg.value !== "string" || !FIELD_PROJECTION_MODE_SET.has(modeArg.value)) return undefined;
+  return {
+    fieldName: fieldArg.value,
+    derivedPredicate: predicateArg.value,
+    argIndex: argIndexArg.value,
+    mode: modeArg.value as FieldProjectionMode
+  };
+}
+
+/**
+ * Resolves declarative `field_projection(fieldName, derivedPredicate, argIndex, mode)` rules
+ * from derived facts, extra facts, and KB facts (in `L3 > L2.5 > L2 > L1` order), falling back
+ * to `DEFAULT_FIELD_PROJECTIONS` when no declarative projection is defined for `field`.
+ */
+export function resolveFieldProjections(
+  field: string,
+  inferenceState: InferenceState
+): readonly FieldProjectionSpec[] {
+  const declarative: FieldProjectionSpec[] = [];
+  const seenKeys = new Set<string>();
+
+  const pushIfMatches = (args: readonly FactTerm[], truth: TruthValue | undefined) => {
+    if (truth !== undefined && truth !== "true") return;
+    const spec = parseFieldProjectionArgs(args);
+    if (spec === undefined || spec.fieldName !== field) return;
+    const key = `${spec.derivedPredicate}\u0000${spec.argIndex}\u0000${spec.mode}`;
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    declarative.push(spec);
+  };
+
+  for (const derived of inferenceState.derivedFactsByPredicate.get(FIELD_PROJECTION_PREDICATE) ?? []) {
+    pushIfMatches(derived.args, derived.truth);
+  }
+
+  for (const extra of inferenceState.extraFacts) {
+    if (extra.predicate !== FIELD_PROJECTION_PREDICATE) continue;
+    pushIfMatches(extra.args, extra.truth);
+  }
+
+  const kbProjections = inferenceState.kb.factsByPredicate.get(FIELD_PROJECTION_PREDICATE) ?? [];
+  if (kbProjections.length > 0) {
+    const ordered = [...kbProjections].sort(
+      (a, b) => LAYER_PRECEDENCE[b.layer] - LAYER_PRECEDENCE[a.layer]
+    );
+    for (const fact of ordered) {
+      pushIfMatches(fact.args, fact.truth);
     }
   }
 
-  const phrases = workingMemory.observationsByNodeId.get(nodeId) ?? [];
+  if (declarative.length > 0) {
+    return declarative;
+  }
+
+  const fallback = DEFAULT_FIELD_PROJECTIONS.get(field);
+  return fallback === undefined ? [] : [fallback];
+}
+
+function collectPredicateFacts(
+  predicate: string,
+  inferenceState: InferenceState
+): readonly ProjectionCandidateFact[] {
+  const derived = inferenceState.derivedFactsByPredicate.get(predicate) ?? [];
+  const extras = inferenceState.extraFacts.filter((fact) => fact.predicate === predicate);
+  if (extras.length === 0) {
+    return derived;
+  }
+  return [
+    ...derived,
+    ...extras.map((fact) => ({ args: fact.args, truth: fact.truth ?? ("true" as const) }))
+  ];
+}
+
+function resolvePhraseConceptTruth(
+  nodeId: string,
+  conceptName: string,
+  workingMemory: WorkingMemoryState
+): boolean | undefined {
+  const observations = workingMemory.observationsByNodeId.get(nodeId) ?? [];
   let sawPositive = false;
-  for (const obs of phrases) {
+  for (const obs of observations) {
     if (obs.predicate !== "phrase_concept") continue;
     const conceptArg = obs.args[1];
     const polarityArg = obs.args[2];
-    if (conceptArg?.kind !== "literal" || conceptArg.value !== "available") continue;
+    if (conceptArg?.kind !== "literal" || conceptArg.value !== conceptName) continue;
     if (polarityArg?.kind === "literal" && polarityArg.value === "negative") return false;
     if (polarityArg?.kind === "literal" && polarityArg.value === "positive") sawPositive = true;
   }
   return sawPositive ? true : undefined;
+}
+
+function evaluateFieldProjection(
+  nodeId: string,
+  spec: FieldProjectionSpec,
+  inferenceState: InferenceState,
+  workingMemory: WorkingMemoryState
+): JsonValue | undefined {
+  const facts = collectPredicateFacts(spec.derivedPredicate, inferenceState);
+
+  if (spec.mode === "truth" || spec.mode === "truth_or_phrase") {
+    for (const fact of facts) {
+      const targetArg = fact.args[spec.argIndex];
+      if (targetArg?.kind === "nodeId" && targetArg.nodeId === nodeId) {
+        if (fact.truth === "false") return false;
+        if (fact.truth === "true") return true;
+      }
+    }
+    if (spec.mode === "truth_or_phrase") {
+      return resolvePhraseConceptTruth(nodeId, spec.fieldName, workingMemory);
+    }
+    return undefined;
+  }
+
+  if (spec.mode === "boolean" && spec.argIndex === 0) {
+    for (const fact of facts) {
+      const targetArg = fact.args[0];
+      if (targetArg?.kind === "nodeId" && targetArg.nodeId === nodeId) {
+        if (fact.truth === "false") return false;
+        if (fact.truth === "true") return true;
+      }
+    }
+    return undefined;
+  }
+
+  for (const fact of facts) {
+    if (fact.truth !== "true") continue;
+    const nodeArg = fact.args[0];
+    if (nodeArg?.kind !== "nodeId" || nodeArg.nodeId !== nodeId) continue;
+    const valueArg = fact.args[spec.argIndex];
+    if (valueArg?.kind !== "literal") continue;
+    const value = valueArg.value;
+    if (spec.mode === "number" && typeof value === "number") return value;
+    if (spec.mode === "string" && typeof value === "string") return value;
+    if (spec.mode === "boolean" && typeof value === "boolean") return value;
+    if (spec.mode === "literal") return value;
+  }
+
+  return undefined;
 }
 
 function resolveNodeFieldValue(
@@ -45,23 +206,15 @@ function resolveNodeFieldValue(
   if (Object.hasOwn(node.attributes, field)) {
     return node.attributes[field];
   }
-  if (field === "available") {
-    return resolveNodeAvailability(node.nodeId, inferenceState, workingMemory);
-  }
-  if (field === "price") {
-    const prices = inferenceState.derivedFactsByPredicate.get("container_price") ?? [];
-    for (const fact of prices) {
-      if (
-        fact.truth === "true" &&
-        fact.args[0]?.kind === "nodeId" &&
-        fact.args[0].nodeId === node.nodeId &&
-        fact.args[1]?.kind === "literal" &&
-        typeof fact.args[1].value === "number"
-      ) {
-        return fact.args[1].value;
-      }
+
+  const projections = resolveFieldProjections(field, inferenceState);
+  for (const spec of projections) {
+    const projected = evaluateFieldProjection(node.nodeId, spec, inferenceState, workingMemory);
+    if (projected !== undefined) {
+      return projected;
     }
   }
+
   return undefined;
 }
 

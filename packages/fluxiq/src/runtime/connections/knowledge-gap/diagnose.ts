@@ -15,7 +15,7 @@ const GROUNDING_PREDICATES = new Set<string>([
   "phrase_concept",
   "text_tokens",
   "matches_query",
-  "parsed_price",
+  "parsed_currency",
   "parsed_rating",
   "parsed_percent",
   "parsed_count",

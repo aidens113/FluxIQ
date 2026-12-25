@@ -1,6 +1,6 @@
-// Serves the Connections Inspector from a binary-indexed SQLite model database when one has
+// Serves the Connections Inspector from a zero-copy `.fxkm` model database when one has
 // been built (`tools/knowledge-trainer/build-global-db-cli.ts`). A full-scale model holds
-// ~100,000 facts, far too many to ship to a browser at once, so the viewer starts from a
+// ~100,000+ facts, far too many to ship to a browser at once, so the viewer starts from a
 // landmark slice and asks for neighborhoods, search hits and item pages on demand.
 
 import { existsSync } from "node:fs";
@@ -32,7 +32,7 @@ export type ConnectionsModelDbSource = {
 /**
  * Where the Global Model database lives: `FLUXIQ_GLOBAL_MODEL_DB` when set, else under
  * `FLUXIQ_ROOT` / `FLUXIQ_HOST_ROOT` / `FLUXIQ_IMPORTER_ROOT`, else the nearest ancestor
- * of `cwd` containing `.fluxiq/models/global-model.sqlite` (handles workspace apps such
+ * of `cwd` containing `.fluxiq/models/global-model.fxkm` (handles workspace apps such
  * as `apps/web` whose `process.cwd()` is a subdirectory of the repository root).
  */
 export function resolveGlobalModelDbPath(env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): string {
@@ -40,17 +40,17 @@ export function resolveGlobalModelDbPath(env: NodeJS.ProcessEnv = process.env, c
   if (explicit !== undefined && explicit.length > 0) return path.resolve(explicit);
   const root = env.FLUXIQ_ROOT?.trim() || env.FLUXIQ_HOST_ROOT?.trim() || env.FLUXIQ_IMPORTER_ROOT?.trim();
   if (root !== undefined && root.length > 0) {
-    return path.resolve(root, ".fluxiq", "models", "global-model.sqlite");
+    return path.resolve(root, ".fluxiq", "models", "global-model.fxkm");
   }
   let dir = path.resolve(cwd);
   for (;;) {
-    const candidate = path.join(dir, ".fluxiq", "models", "global-model.sqlite");
+    const candidate = path.join(dir, ".fluxiq", "models", "global-model.fxkm");
     if (existsSync(candidate)) return candidate;
     const parent = path.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
-  return path.resolve(cwd, ".fluxiq", "models", "global-model.sqlite");
+  return path.resolve(cwd, ".fluxiq", "models", "global-model.fxkm");
 }
 
 async function fileExists(filePath: string): Promise<boolean> {

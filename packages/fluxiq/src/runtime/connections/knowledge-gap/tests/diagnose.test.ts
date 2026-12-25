@@ -148,4 +148,80 @@ describe("knowledge-gap diagnosis", () => {
     expect(missingDecompGap.recoverableBySafeProbe).toBe(false);
     expect(() => knowledgeGapSchema.parse(missingDecompGap)).not.toThrow();
   });
+
+  it("classifies missing parsed_currency in both runner-up conditions and goal predicates as missing_entity_grounding", () => {
+    const env = createProbeTestEnvironment();
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0], env);
+    const view: EnvironmentView = {
+      settled: true,
+      context: { screen: "catalog_view" },
+      nodes: [
+        {
+          ref: "r-item",
+          attributes: { role: "item", label: "Unpriced Item", status: "ready" },
+          actions: ["unannotated_activate"]
+        }
+      ]
+    };
+    const wm = ingestWithGrounding(env, view, 1);
+    const inferenceState = runStratifiedInference({ kb, workingMemory: wm });
+    const baseGoal = buildScreenGoal("goal-price-check", "price_verified");
+
+    const runnerUpProof = buildMinimalProofTree(wm.snapshotId, 1, [
+      {
+        ruleId: "rule-check-currency",
+        ruleKind: "transition",
+        layer: "l2_environment",
+        evidenceGrade: "validated",
+        reason: "precondition_unknown",
+        failedConditions: [
+          {
+            atom: {
+              predicate: "parsed_currency",
+              args: [
+                { kind: "variable", name: "n" },
+                { kind: "variable", name: "amount" },
+                { kind: "literal", value: "USD" }
+              ]
+            }
+          }
+        ]
+      }
+    ]);
+
+    const runnerUpGap = diagnoseKnowledgeGap({
+      goal: baseGoal,
+      workingMemory: wm,
+      inferenceState,
+      proofTree: runnerUpProof,
+      environment: env
+    });
+    expect(runnerUpGap.kind).toBe("missing_entity_grounding");
+    expect(() => knowledgeGapSchema.parse(runnerUpGap)).not.toThrow();
+
+    const currencyGoal: GoalSpec = {
+      id: "goal-currency-fact",
+      kind: "achieve_facts",
+      facts: [
+        {
+          atom: {
+            predicate: "parsed_currency",
+            args: [
+              { kind: "variable", name: "n" },
+              { kind: "variable", name: "amount" },
+              { kind: "literal", value: "USD" }
+            ]
+          }
+        }
+      ]
+    };
+    const directGoalGap = diagnoseKnowledgeGap({
+      goal: currencyGoal,
+      workingMemory: wm,
+      inferenceState,
+      environment: env
+    });
+    expect(directGoalGap.kind).toBe("missing_entity_grounding");
+    expect(() => knowledgeGapSchema.parse(directGoalGap)).not.toThrow();
+  });
 });

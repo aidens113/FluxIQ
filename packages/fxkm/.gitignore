@@ -1,0 +1,5 @@
+/target
+/dist
+*.tsbuildinfo
+*.fxkm.tmp
+*.json.tmp

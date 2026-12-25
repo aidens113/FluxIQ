@@ -1,0 +1,568 @@
+import type { NativeFxkmStore } from "@fluxiq/fxkm";
+import type {
+  ConceptLexiconEntry,
+  ConditionClause,
+  ConnectionRule,
+  FactAtom,
+  FactRule,
+  KnowledgeFact
+} from "@fluxiq/contracts/connections";
+import { analyzeText } from "../../../../../runtime/connections/grounding/index.ts";
+import {
+  KB_SLICE_RETRIEVAL_POLICY_VERSION,
+  computeSliceDigest,
+  formatArg0BoundKey,
+  formatArg1BoundKey,
+  isAtomCompleteInManifest,
+  normalizeConditionClauses,
+  type ActionRiskClassification,
+  type FactLookupKey,
+  type KBQueryProvider,
+  type MaterializeWorkingSetInput,
+  type MountedLayerDigest,
+  type SliceManifest,
+  type SnapshotKnowledgeSlice
+} from "../../../../../runtime/connections/knowledge-base/index.ts";
+import {
+  decodeFactFromFxkm,
+  decodeLexiconFromFxkm,
+  decodeRuleFromFxkm
+} from "./codec.ts";
+import { compareCodeUnits } from "./indexing.ts";
+import {
+  addBoundKey,
+  buildMountedLayerDigests,
+  buildSliceKnowledgeBase,
+  collectAtomTerms,
+  compareRulePriority,
+  factTermsMatch,
+  literalStringAt,
+  ruleMatchesActiveContext,
+  summarizeGoal,
+  termLookupKey,
+  uniqueSorted
+} from "./slice-builder.ts";
+import type { LayeredModelDatabase } from "./types.ts";
+
+const BUILTIN_PREDICATES = new Set(["is_a", "input_binding", "text_contains", "matches_query"]);
+const EXACT_SAFETY_PREDICATES = new Set(["action_alias", "action_risk"]);
+
+/** Optional settings for `createFxkmKbQueryProvider`. */
+export interface FxkmKbQueryProviderOptions {
+  readonly ownsStore?: boolean;
+  readonly lexiconLimitPerToken?: number;
+  readonly factLimitPerLookup?: number;
+  readonly packIds?: readonly string[];
+}
+
+function unwrapNativeStore(db: NativeFxkmStore | LayeredModelDatabase): NativeFxkmStore {
+  return "getNativeStore" in db ? db.getNativeStore() : db;
+}
+
+/**
+ * Live two-phase `KBQueryProvider` directly over Rust `@fluxiq/fxkm` zero-copy `mmap`:
+ * - Exact, unbudgeted safety/risk (`action_alias`, `action_risk`)
+ * - Single batched FFI lexicon lookup + epoch-cached currency symbols
+ * - Role-split rule trigger lookup (`[S6]`)
+ * - Sub-microsecond `isSubtypeOf` via `[S7]` Tarjan SCC + Euler-tour + BFL-128 oracle
+ * - Exact bound rule-body fact retrieval with K3 fail-closed `SliceManifest` completeness
+ */
+export function createFxkmKbQueryProvider(
+  db: NativeFxkmStore | LayeredModelDatabase,
+  options: FxkmKbQueryProviderOptions = {}
+): KBQueryProvider {
+  const store = unwrapNativeStore(db);
+  const ownsStore = options.ownsStore ?? false;
+  const requestedLexPerToken = options.lexiconLimitPerToken;
+  const requestedFactsPerKey = options.factLimitPerLookup;
+
+  let cachedKey = "";
+  let cachedCurrencyEntries: ConceptLexiconEntry[] = [];
+  let cachedFactRules: FactRule[] = [];
+  let cachedFactRulePredicates = new Set<string>();
+
+  function ensureEpochCache(): {
+    readonly workspaceEpoch: number;
+    readonly mountedLayers: readonly MountedLayerDigest[];
+  } {
+    const stats = store.getStats();
+    const key = `${stats.l1DigestHex}|${stats.l2DigestHexes.join(",")}|${stats.l25BaseDigestHex ?? ""}|${String(stats.workspaceEpoch)}`;
+    const mountedLayers = buildMountedLayerDigests(store);
+    if (key === cachedKey) {
+      return { workspaceEpoch: stats.workspaceEpoch, mountedLayers };
+    }
+
+    const currencyFacts = store.lookupFacts("currency_kind", undefined, 512).map(decodeFactFromFxkm);
+    const currencyCodes = uniqueSorted(
+      currencyFacts
+        .map((fact) => literalStringAt(fact, 0))
+        .filter((code): code is string => code !== undefined && /^[A-Z]{3}$/u.test(code))
+    );
+    const currencyMap = new Map<string, ConceptLexiconEntry>();
+    for (const code of currencyCodes) {
+      for (const raw of store.lookupLexiconByConcept(code, 8)) {
+        const entry = decodeLexiconFromFxkm(raw);
+        if (entry.partOfSpeech === "symbol") {
+          currencyMap.set(entry.id, entry);
+        }
+      }
+    }
+    cachedCurrencyEntries = [...currencyMap.values()];
+
+    const allRules = store.getAllRules(false).map(decodeRuleFromFxkm);
+    cachedFactRules = allRules
+      .filter((rule): rule is FactRule => rule.kind === "fact")
+      .sort((a, b) => (a.stratum !== b.stratum ? a.stratum - b.stratum : compareRulePriority(a, b)));
+    cachedFactRulePredicates = new Set(cachedFactRules.map((rule) => rule.assert.predicate));
+    cachedKey = key;
+    return { workspaceEpoch: stats.workspaceEpoch, mountedLayers };
+  }
+
+  async function materializeWorkingSet(
+    input: MaterializeWorkingSetInput
+  ): Promise<SnapshotKnowledgeSlice> {
+    const { workspaceEpoch, mountedLayers } = ensureEpochCache();
+    const goalSummary = summarizeGoal(input.goal);
+
+    const offeredActions = new Set<string>();
+    for (const action of input.offeredActions) {
+      if (Object.hasOwn(input.environment.actions, action)) offeredActions.add(action);
+    }
+    for (const [actionName, declaration] of Object.entries(input.environment.actions)) {
+      if (declaration.offeredOn === "shown") offeredActions.add(actionName);
+    }
+
+    const activeTokens = new Set<string>();
+    const activeLemmas = new Set<string>();
+    const activeConcepts = new Set<string>(goalSummary.concepts);
+    for (const hint of input.previousSliceHints ?? []) {
+      if (hint.length > 0) activeConcepts.add(hint);
+    }
+
+    const addTextSeeds = (raw: string): void => {
+      const trimmed = raw.trim();
+      if (trimmed.length === 0) return;
+      if (!/\s/u.test(trimmed)) {
+        activeConcepts.add(trimmed);
+        const lowered = trimmed.toLowerCase();
+        if (lowered !== trimmed) activeConcepts.add(lowered);
+      }
+      const analyzed = analyzeText(raw);
+      for (const token of analyzed.tokens) {
+        activeTokens.add(token);
+        activeConcepts.add(token);
+      }
+      for (const lemma of analyzed.lemmas) {
+        activeLemmas.add(lemma);
+        activeConcepts.add(lemma);
+      }
+    };
+    for (const item of input.viewNodeTexts) addTextSeeds(item.text);
+    for (const value of input.viewContextValues) addTextSeeds(value);
+
+    // Phase 1A: Single batched FFI lexicon lookup + epoch-cached currency symbol entries.
+    const selectedLexiconMap = new Map<string, ConceptLexiconEntry>();
+    for (const entry of cachedCurrencyEntries) {
+      selectedLexiconMap.set(entry.id, entry);
+    }
+    const queryTokens = uniqueSorted([...activeTokens, ...activeLemmas]);
+    if (queryTokens.length > 0) {
+      const grouped = store.lookupLexiconByTokens(queryTokens, requestedLexPerToken);
+      for (const entries of Object.values(grouped)) {
+        for (const raw of entries) {
+          if (selectedLexiconMap.has(raw.id)) continue;
+          const entry = decodeLexiconFromFxkm(raw);
+          const forms = entry.synonyms !== undefined ? [...entry.surfaceForms, ...entry.synonyms] : entry.surfaceForms;
+          const matched = forms.some((form) => {
+            const analyzed = analyzeText(form);
+            if (analyzed.tokens.length === 0) return false;
+            return (
+              analyzed.tokens.every((token) => activeTokens.has(token)) ||
+              analyzed.lemmas.every((lemma) => activeLemmas.has(lemma))
+            );
+          });
+          if (matched) {
+            selectedLexiconMap.set(entry.id, entry);
+          }
+        }
+      }
+    }
+
+    const selectedLexicon = [...selectedLexiconMap.values()].sort((left, right) =>
+      compareCodeUnits(left.id, right.id)
+    );
+    const activeLexiconConcepts = new Set<string>();
+    for (const entry of selectedLexicon) {
+      activeLexiconConcepts.add(entry.concept);
+      activeConcepts.add(entry.concept);
+      for (const negated of entry.negatesConcepts ?? []) {
+        activeLexiconConcepts.add(negated);
+        activeConcepts.add(negated);
+      }
+    }
+
+    // Phase 1B: Exact, unbudgeted triggered rules via `[S6]` role-split triggers.
+    const selectedRulesMap = new Map<string, ConnectionRule>();
+    const activeRuleClauses: ConditionClause[] = [...goalSummary.goalClauses];
+    const safetyActionNames = new Set<string>(offeredActions);
+
+    const triggeredRaw = store.lookupRulesByTriggers(
+      [...goalSummary.goalPredicates],
+      [],
+      [...offeredActions],
+      uniqueSorted([...activeConcepts, ...activeLexiconConcepts])
+    );
+    for (const rawRule of triggeredRaw) {
+      const rule = decodeRuleFromFxkm(rawRule);
+      if (rule.enabled === false) continue;
+      if (rule.kind === "method") {
+        if (!goalSummary.goalPredicates.has(rule.goal.predicate)) continue;
+        selectedRulesMap.set(rule.id, rule);
+        activeRuleClauses.push(...rule.when, ...rule.verify);
+        collectAtomTerms(rule.goal, activeConcepts);
+        for (const clause of [...rule.when, ...rule.verify]) collectAtomTerms(clause.atom, activeConcepts);
+        for (const step of rule.steps) {
+          if (step.kind === "action") safetyActionNames.add(step.action.action);
+          else collectAtomTerms(step.goal, activeConcepts);
+        }
+      } else if (rule.kind === "transition") {
+        if (!offeredActions.has(rule.do.action)) continue;
+        if (!ruleMatchesActiveContext(rule.when, offeredActions, activeLexiconConcepts, goalSummary.goalKinds)) continue;
+        selectedRulesMap.set(rule.id, rule);
+        safetyActionNames.add(rule.do.action);
+        activeRuleClauses.push(...rule.when);
+        for (const clause of rule.when) collectAtomTerms(clause.atom, activeConcepts);
+      }
+    }
+
+    const producedByActiveFactRules = new Set<string>();
+    for (const rule of cachedFactRules) {
+      if (rule.enabled === false || rule.evidenceGrade === "refuted" || rule.evidenceGrade === "needs_refinement") continue;
+      if (!ruleMatchesActiveContext(rule.when, offeredActions, activeLexiconConcepts, goalSummary.goalKinds)) continue;
+      const missingDerivedDep = rule.when.some((clause) => {
+        if ((clause.expectedTruth ?? "true") === "unknown") return false;
+        const pred = clause.atom.predicate;
+        if (BUILTIN_PREDICATES.has(pred)) return false;
+        return (
+          cachedFactRulePredicates.has(pred) &&
+          store.isPredicateSparseOrAbsent(pred) &&
+          store.lookupFacts(pred, undefined, 1).length === 0 &&
+          !producedByActiveFactRules.has(pred)
+        );
+      });
+      if (missingDerivedDep) continue;
+      selectedRulesMap.set(rule.id, rule);
+      producedByActiveFactRules.add(rule.assert.predicate);
+      activeRuleClauses.push(...rule.when);
+      collectAtomTerms(rule.assert, activeConcepts);
+      for (const clause of rule.when) collectAtomTerms(clause.atom, activeConcepts);
+    }
+
+    const selectedRules = [...selectedRulesMap.values()].sort((left, right) =>
+      compareCodeUnits(left.id, right.id)
+    );
+    const selectedFactsMap = new Map<string, KnowledgeFact>();
+    const completePredicates = new Set<string>();
+    const completeBoundKeys = new Map<string, Set<string>>();
+
+    // Phase 1C: Exact, unbudgeted safety/risk lookups (`action_alias`, `action_risk`).
+    const sortedSafetyActions = uniqueSorted([...safetyActionNames]);
+    const safetyConcepts = new Set<string>(sortedSafetyActions);
+    for (const actionName of sortedSafetyActions) {
+      for (const raw of store.lookupFacts("action_alias", actionName, requestedFactsPerKey)) {
+        const fact = decodeFactFromFxkm(raw);
+        selectedFactsMap.set(fact.id, fact);
+        const aliased = literalStringAt(fact, 1);
+        if (aliased !== undefined) {
+          safetyConcepts.add(aliased);
+          activeConcepts.add(aliased);
+        }
+      }
+      addBoundKey(completeBoundKeys, "action_alias", formatArg0BoundKey({ kind: "literal", value: actionName }));
+    }
+    for (const concept of uniqueSorted([...safetyConcepts])) {
+      for (const raw of store.lookupFacts("action_risk", concept, requestedFactsPerKey)) {
+        const fact = decodeFactFromFxkm(raw);
+        selectedFactsMap.set(fact.id, fact);
+      }
+      addBoundKey(completeBoundKeys, "action_risk", formatArg0BoundKey({ kind: "literal", value: concept }));
+    }
+
+    // Phase 1D: Exact, unbudgeted `is_a` ancestor closure (cycle-safe iterative BFS).
+    const visitedConcepts = new Set<string>();
+    const queue = uniqueSorted([...activeConcepts]);
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (current === undefined || visitedConcepts.has(current)) continue;
+      visitedConcepts.add(current);
+      for (const raw of store.lookupFacts("is_a", current, requestedFactsPerKey)) {
+        const fact = decodeFactFromFxkm(raw);
+        selectedFactsMap.set(fact.id, fact);
+        const parent = literalStringAt(fact, 1);
+        if (parent !== undefined && !visitedConcepts.has(parent)) queue.push(parent);
+      }
+      addBoundKey(completeBoundKeys, "is_a", formatArg0BoundKey({ kind: "literal", value: current }));
+    }
+
+    // Phase 1E: Exact bound rule-body & goal fact lookups (K3 fail-closed completeness).
+    const truncatedPredicates = new Set<string>();
+    for (const clause of activeRuleClauses) {
+      const pred = clause.atom.predicate;
+      if (BUILTIN_PREDICATES.has(pred) || EXACT_SAFETY_PREDICATES.has(pred)) continue;
+      const arg0 = clause.atom.args[0];
+      const arg1 = clause.atom.args[1];
+      if (arg0 !== undefined && arg0.kind !== "variable") {
+        const key = termLookupKey(arg0);
+        if (key !== undefined) {
+          const probeLimit = requestedFactsPerKey !== undefined ? requestedFactsPerKey + 1 : undefined;
+          const rows = store.lookupFacts(pred, key, probeLimit);
+          if (requestedFactsPerKey !== undefined && rows.length > requestedFactsPerKey) {
+            truncatedPredicates.add(pred);
+          } else {
+            for (const raw of rows) {
+              const fact = decodeFactFromFxkm(raw);
+              if (fact.args[0] !== undefined && factTermsMatch(fact.args[0], arg0)) {
+                selectedFactsMap.set(fact.id, fact);
+              }
+            }
+            if (!completePredicates.has(pred) && !truncatedPredicates.has(pred)) {
+              addBoundKey(completeBoundKeys, pred, formatArg0BoundKey(arg0));
+            }
+          }
+        }
+      } else if (arg1 !== undefined && arg1.kind !== "variable") {
+        const key = termLookupKey(arg1);
+        if (key !== undefined) {
+          const probeLimit = requestedFactsPerKey !== undefined ? requestedFactsPerKey + 1 : undefined;
+          const rows = store.lookupFactsForConcept(key, "in", pred, probeLimit);
+          if (requestedFactsPerKey !== undefined && rows.length > requestedFactsPerKey) {
+            truncatedPredicates.add(pred);
+          } else {
+            for (const raw of rows) {
+              const fact = decodeFactFromFxkm(raw);
+              if (fact.args[1] !== undefined && factTermsMatch(fact.args[1], arg1)) {
+                selectedFactsMap.set(fact.id, fact);
+              }
+            }
+            if (!completePredicates.has(pred) && !truncatedPredicates.has(pred)) {
+              addBoundKey(completeBoundKeys, pred, formatArg1BoundKey(arg1));
+            }
+          }
+        }
+      } else if (store.isPredicateSparseOrAbsent(pred)) {
+        const rows = store.lookupFacts(pred, undefined, 4096);
+        for (const raw of rows) {
+          const fact = decodeFactFromFxkm(raw);
+          selectedFactsMap.set(fact.id, fact);
+        }
+        completePredicates.add(pred);
+      } else {
+        truncatedPredicates.add(pred);
+      }
+    }
+
+    // Phase 1F: Optional bounded advisory expansion (strictly isolated & marked truncated).
+    const advisoryFacts: KnowledgeFact[] = [];
+    const advisoryFactIds = new Set<string>();
+    let activationHopsUsed = 0;
+
+    if (input.budget.maxAdvisoryFacts > 0 && input.budget.maxActivationHops > 0) {
+      const sortedSeeds = uniqueSorted([...activeConcepts]);
+      const seedLimit = input.budget.maxAdvisorySeeds ?? sortedSeeds.length;
+      let frontier = sortedSeeds.slice(0, Math.max(0, seedLimit));
+      const visitedAdvisory = new Set<string>(frontier);
+
+      for (let hop = 0; hop < input.budget.maxActivationHops && frontier.length > 0; hop += 1) {
+        const hopCandidates = new Map<string, KnowledgeFact>();
+        for (const concept of frontier) {
+          const remaining = Math.max(1, input.budget.maxAdvisoryFacts - advisoryFacts.length + 8);
+          for (const raw of store.lookupFactsForConcept(concept, "both", undefined, remaining)) {
+            if (selectedFactsMap.has(raw.id) || advisoryFactIds.has(raw.id)) continue;
+            if (completePredicates.has(raw.predicate)) continue;
+            hopCandidates.set(raw.id, decodeFactFromFxkm(raw));
+          }
+        }
+        const sortedCandidates = [...hopCandidates.values()].sort((left, right) =>
+          compareCodeUnits(left.id, right.id)
+        );
+        if (sortedCandidates.length === 0) break;
+
+        activationHopsUsed += 1;
+        const nextFrontier = new Set<string>();
+        for (const fact of sortedCandidates) {
+          truncatedPredicates.add(fact.predicate);
+          if (advisoryFacts.length >= input.budget.maxAdvisoryFacts) continue;
+          advisoryFacts.push(fact);
+          advisoryFactIds.add(fact.id);
+          for (const arg of fact.args) {
+            if (
+              arg.kind === "literal" &&
+              typeof arg.value === "string" &&
+              arg.value.length > 0 &&
+              !visitedAdvisory.has(arg.value)
+            ) {
+              visitedAdvisory.add(arg.value);
+              nextFrontier.add(arg.value);
+            }
+          }
+        }
+        frontier = uniqueSorted([...nextFrontier]);
+      }
+
+      for (const pred of truncatedPredicates) {
+        completePredicates.delete(pred);
+        completeBoundKeys.delete(pred);
+      }
+    }
+
+    const selectedFacts = [...selectedFactsMap.values()].sort((left, right) =>
+      compareCodeUnits(left.id, right.id)
+    );
+    const frozenCompletePredicates = Object.freeze(uniqueSorted([...completePredicates]));
+    const frozenTruncatedPredicates = Object.freeze(uniqueSorted([...truncatedPredicates]));
+    const frozenBoundKeys = new Map<string, readonly string[]>();
+    for (const pred of uniqueSorted([...completeBoundKeys.keys()])) {
+      const keys = completeBoundKeys.get(pred);
+      if (keys === undefined || keys.size === 0) continue;
+      frozenBoundKeys.set(pred, Object.freeze(uniqueSorted([...keys])));
+    }
+
+    const sliceDigest = computeSliceDigest({
+      retrievalPolicyVersion: KB_SLICE_RETRIEVAL_POLICY_VERSION,
+      mountedLayerDigests: mountedLayers,
+      workspaceEpoch,
+      factIds: selectedFacts.map((fact) => fact.id),
+      lexiconIds: selectedLexicon.map((entry) => entry.id),
+      ruleIds: selectedRules.map((rule) => rule.id),
+      advisoryFactIds: advisoryFacts.map((fact) => fact.id),
+      completePredicates: frozenCompletePredicates,
+      completeBoundKeys: frozenBoundKeys,
+      truncatedPredicates: frozenTruncatedPredicates
+    });
+
+    const manifest: SliceManifest = Object.freeze({
+      retrievalPolicyVersion: KB_SLICE_RETRIEVAL_POLICY_VERSION,
+      mountedLayerDigests: mountedLayers,
+      workspaceEpoch,
+      sliceDigest,
+      completePredicates: frozenCompletePredicates,
+      completeBoundKeys: frozenBoundKeys,
+      truncatedPredicates: frozenTruncatedPredicates,
+      budgetUsed: Object.freeze({
+        facts: selectedFacts.length,
+        lexicon: selectedLexicon.length,
+        rules: selectedRules.length,
+        activationHops: activationHopsUsed
+      })
+    });
+
+    const packIds = options.packIds ?? mountedLayers.map((layer) => layer.packId);
+    const kbSlice = buildSliceKnowledgeBase(
+      sliceDigest,
+      packIds,
+      selectedFacts,
+      selectedLexicon,
+      selectedRules,
+      (child, ancestor) => store.isSubtypeOf(child, ancestor)
+    );
+
+    return Object.freeze({
+      kb: kbSlice,
+      manifest,
+      advisoryFacts: Object.freeze(advisoryFacts),
+      isAtomComplete: (atom: FactAtom) => isAtomCompleteInManifest(manifest, atom)
+    });
+  }
+
+  async function lookupExactFacts(
+    queries: readonly FactLookupKey[]
+  ): Promise<readonly KnowledgeFact[]> {
+    const matched = new Map<string, KnowledgeFact>();
+    for (const query of queries) {
+      const rows =
+        query.arg0 !== undefined && query.arg0.kind !== "variable"
+          ? store.lookupFacts(query.predicate, termLookupKey(query.arg0), requestedFactsPerKey)
+          : query.arg1 !== undefined && query.arg1.kind !== "variable"
+            ? store.lookupFactsForConcept(termLookupKey(query.arg1) ?? "", "in", query.predicate, requestedFactsPerKey)
+            : store.lookupFacts(query.predicate, undefined, 4096);
+      for (const raw of rows) {
+        const fact = decodeFactFromFxkm(raw);
+        if (query.arg0 !== undefined && (fact.args[0] === undefined || !factTermsMatch(fact.args[0], query.arg0))) continue;
+        if (query.arg1 !== undefined && (fact.args[1] === undefined || !factTermsMatch(fact.args[1], query.arg1))) continue;
+        matched.set(fact.id, fact);
+      }
+    }
+    return [...matched.values()].sort((left, right) => compareCodeUnits(left.id, right.id));
+  }
+
+  async function lookupExactActionRisk(
+    actionNames: readonly string[]
+  ): Promise<ReadonlyMap<string, ActionRiskClassification>> {
+    const result = new Map<string, ActionRiskClassification>();
+    for (const actionName of uniqueSorted(actionNames)) {
+      const aliasRaw = store.lookupFacts("action_alias", actionName, 8)[0];
+      const aliasFact = aliasRaw !== undefined ? decodeFactFromFxkm(aliasRaw) : undefined;
+      const concept = literalStringAt(aliasFact, 1) ?? actionName;
+      const riskRaw = store.lookupFacts("action_risk", concept, 8)[0];
+      const riskFact = riskRaw !== undefined ? decodeFactFromFxkm(riskRaw) : undefined;
+      const risk = literalStringAt(riskFact, 1);
+      if (risk === undefined) continue;
+      const reqPermTerm = riskFact?.args[3];
+      result.set(actionName, {
+        actionName,
+        concept,
+        risk,
+        requiresPermission: reqPermTerm?.kind === "literal" && reqPermTerm.value === true,
+        ...(riskFact !== undefined ? { factId: riskFact.id } : {})
+      });
+    }
+    return result;
+  }
+
+  async function lookupRulesForIncrementalVerify(
+    rule: ConnectionRule
+  ): Promise<readonly ConnectionRule[]> {
+    const matched = new Map<string, ConnectionRule>();
+    if (rule.kind === "fact") {
+      const targetPred = rule.assert.predicate;
+      for (const raw of store.lookupRulesByTriggers([targetPred], [targetPred], [], [])) {
+        const candidate = decodeRuleFromFxkm(raw);
+        matched.set(candidate.id, candidate);
+      }
+    } else if (rule.kind === "transition") {
+      const whenPreds = rule.when.map((clause) => clause.atom.predicate);
+      const { signature: whenSig } = normalizeConditionClauses(rule.when);
+      for (const raw of store.lookupRulesByTriggers([], whenPreds, [rule.do.action], [])) {
+        const candidate = decodeRuleFromFxkm(raw);
+        if (
+          candidate.id === rule.id ||
+          (candidate.kind === "transition" &&
+            (candidate.do.action === rule.do.action ||
+              normalizeConditionClauses(candidate.when).signature === whenSig))
+        ) {
+          matched.set(candidate.id, candidate);
+        }
+      }
+    } else {
+      for (const raw of store.lookupRulesByTriggers([rule.goal.predicate], [], [], [])) {
+        const candidate = decodeRuleFromFxkm(raw);
+        matched.set(candidate.id, candidate);
+      }
+    }
+    return [...matched.values()].sort((left, right) => compareCodeUnits(left.id, right.id));
+  }
+
+  return {
+    epoch: async () => store.getStats().workspaceEpoch,
+    materializeWorkingSet,
+    lookupExactFacts,
+    lookupExactActionRisk,
+    lookupRulesForIncrementalVerify,
+    checkIsA: async (child: string, ancestor: string) => store.isSubtypeOf(child, ancestor),
+    close: async () => {
+      if (ownsStore) {
+        store.close();
+      }
+    }
+  };
+}

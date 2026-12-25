@@ -64,6 +64,11 @@ export type UnificationContext = {
   readonly derivedFactsByPredicate: ReadonlyMap<string, readonly DerivedFact[]>;
   readonly extraFacts: readonly KnowledgeFact[];
   readonly inputBindings: Readonly<Record<string, JsonValue>>;
+  /**
+   * Optional K3 completeness guard from a materialized `SnapshotKnowledgeSlice`.
+   * When omitted, all predicates are treated as complete (`true`) so full-KB callers stay unchanged.
+   */
+  readonly isAtomComplete?: (atom: FactAtom) => boolean;
 };
 
 /** Single matched grounding of an atom or condition sequence with derivation lineage. */

@@ -16,6 +16,28 @@ export interface GroundAttributeTextInput {
   readonly observedAtMs?: number;
 }
 
+const CURRENCY_CODE_PATTERN = /^[A-Z]{3}$/u;
+const currencyCodeCache = new WeakMap<readonly ConceptLexiconEntry[], readonly string[]>();
+
+/** Extracts and caches 3-letter ISO currency codes declared as `symbol` entries in a lexicon. */
+export function extractCurrencyCodes(
+  lexicon: readonly ConceptLexiconEntry[]
+): readonly string[] {
+  const cached = currencyCodeCache.get(lexicon);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const codes: string[] = [];
+  for (const entry of lexicon) {
+    if (entry.partOfSpeech === "symbol" && CURRENCY_CODE_PATTERN.test(entry.concept)) {
+      codes.push(entry.concept);
+    }
+  }
+  const frozen = Object.freeze(codes);
+  currencyCodeCache.set(lexicon, frozen);
+  return frozen;
+}
+
 function nodeIdTerm(nodeId: string): FactTerm {
   return { kind: "nodeId", nodeId };
 }
@@ -69,9 +91,7 @@ export function groundAttributeText(input: GroundAttributeTextInput): SymbolicOb
     source: "grounder:normalize"
   });
 
-  const currencyCodes = lexicon
-    .filter((entry) => entry.partOfSpeech === "symbol" && /^[A-Z]{3}$/u.test(entry.concept))
-    .map((entry) => entry.concept);
+  const currencyCodes = extractCurrencyCodes(lexicon);
   const values = extractTypedValues(text, { currencyCodes });
 
   values.currencies.forEach((currency, index) => {

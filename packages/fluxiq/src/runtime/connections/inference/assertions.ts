@@ -35,16 +35,17 @@ export function collectCandidateAssertions(
   if (kbFacts !== undefined) {
     for (const fact of kbFacts) {
       const factAtom: FactAtom = { predicate: fact.predicate, args: fact.args };
+      const truth = fact.truth ?? "true";
       pushCandidate({
         id: fact.id,
         atom: factAtom,
-        truth: "true",
+        truth,
         derivationStep: {
           id: `drv_fact_${fact.id}`,
           kind: "fact",
           sourceId: fact.id,
           atom: factAtom,
-          truth: "true",
+          truth,
           layer: fact.layer,
           evidenceGrade: fact.evidenceGrade
         }
@@ -55,16 +56,17 @@ export function collectCandidateAssertions(
   for (const fact of context.extraFacts) {
     if (fact.predicate !== atom.predicate) continue;
     const factAtom: FactAtom = { predicate: fact.predicate, args: fact.args };
+    const truth = fact.truth ?? "true";
     pushCandidate({
       id: fact.id,
       atom: factAtom,
-      truth: "true",
+      truth,
       derivationStep: {
         id: `drv_extra_${fact.id}`,
         kind: "fact",
         sourceId: fact.id,
         atom: factAtom,
-        truth: "true",
+        truth,
         layer: fact.layer,
         evidenceGrade: fact.evidenceGrade
       }

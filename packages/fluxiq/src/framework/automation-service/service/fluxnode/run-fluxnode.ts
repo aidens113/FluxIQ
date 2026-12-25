@@ -55,7 +55,7 @@
 // interpreting it cost and its data processing. A person's run is paid by that person (`run.payer`), and it
 // runs in the environment it was admitted to (`runtimeOf`, `./runtime-view/`), on every call.
 
-import { FLUXNODE_MIN_RETRIES, fillFluxNodeGoal, fluxNodeJudgeDigest, fluxNodeOverridesDigest, fluxNodeSecretInputs, type FluxNodeResolvedOverrides, type FluxNodeRunResult, type FluxNodeSpec } from "@fluxiq/contracts/fluxnode";
+import { FLUXNODE_MIN_RETRIES, fillFluxNodeGoal, fluxNodeJudgeDigest, fluxNodeOverridesDigest, fluxNodeSecretInputs, type FluxNodeReasonerMode, type FluxNodeResolvedOptions, type FluxNodeResolvedOverrides, type FluxNodeRunResult, type FluxNodeSpec, type FluxNodeTeacherOnGapMode } from "@fluxiq/contracts/fluxnode";
 import type { JsonValue } from "../../../../core/index.ts";
 import type { AutomationStudioRuntimeView } from "../../../../runtime/automation-runtimes/index.ts";
 import type { AutomationStudioLlmModelCaller } from "../../../../runtime/llm/index.ts";
@@ -87,7 +87,10 @@ import { fluxNodeCallerSettingsLayers, fluxNodeResolvedSettingsView, fluxNodeRun
 import { fluxNodeAttemptRequest, fluxNodeNoteConversation } from "./run-context/index.ts";
 import { fluxNodeSessionRuns } from "./run-control/index.ts";
 import { fluxNodeInputsWithoutSecrets, fluxNodeSecretGoalInputs } from "./secrets/index.ts";
+import { runFluxNodeSymbolic, type FluxNodeSymbolicRuntimeBinding, type FluxNodeSymbolicRuntimePort, type FluxNodeSymbolicRuntimeRequest } from "./symbolic/index.ts";
 import type { FluxNodeHostPool } from "./hosts/index.ts";
+
+export type { FluxNodeSymbolicRuntimeBinding, FluxNodeSymbolicRuntimePort, FluxNodeSymbolicRuntimeRequest };
 
 /** Why a run Core closed under stopped, beside the words its result waits with. */
 const CORE_CLOSING = "FluxIQ is closing.";
@@ -113,6 +116,8 @@ export type FluxNodeRunContext = {
   hosts?: Pick<FluxNodeHostPool, "domainId" | "run"> | undefined;
   /** The environment a spec's runtime runs in (`./runtime-view/`): a view, or nothing for the bound one. Throws for a runtime nothing serves. */
   runtimeOf?: ((spec: FluxNodeSpec) => AutomationStudioRuntimeView | undefined) | undefined;
+  /** Optional symbolic Connections Engine host; required when `reasoner` resolves to `"symbolic"`. */
+  symbolic?: FluxNodeSymbolicRuntimePort | undefined;
   /** Aborted when this FluxNode service closes, stopping attempts it started without closing the shared AutomationStudioService. */
   closing?: AbortSignal | undefined;
   now: () => number;
@@ -178,6 +183,11 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
     })
   );
   const { options, rawRetries, overrides: resolvedOverrides, hasOverrides } = fluxNodeResolvedSettingsView(resolvedSettings, { specOverrides: spec.overrides, runOverrides: run.carried.overrides });
+  const resolvedReasoner = resolvedSettings["reasoner"]?.value;
+  const reasoner: FluxNodeReasonerMode = resolvedReasoner === "symbolic" || resolvedReasoner === "llm" ? resolvedReasoner : (options.reasoner ?? "llm");
+  const resolvedTeacherOnGap = resolvedSettings["teacherOnGap"]?.value;
+  const teacherOnGap: FluxNodeTeacherOnGapMode = resolvedTeacherOnGap === "auto" || resolvedTeacherOnGap === "off" ? resolvedTeacherOnGap : (options.teacherOnGap ?? "auto");
+  const symbolicOptions: FluxNodeResolvedOptions = { ...options, reasoner, teacherOnGap };
   run.budgetUsd = options.budgetUsd;
   const digest = await fluxNodeOverridesDigest(resolvedOverrides);
   const judgeDigest = await fluxNodeJudgeDigest(resolvedOverrides);
@@ -220,6 +230,30 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
   const runSettings = fluxNodeRunSettingsProvenance(resolvedSettings, applied);
   run.settings = runSettings;
   const settings = fluxNodeOfflineSettingsOf(runSettings);
+  if (reasoner === "symbolic") {
+    return await runFluxNodeSymbolic({
+      context,
+      run,
+      registered,
+      on,
+      spec,
+      goalText: goal.value,
+      strippedInputs: fluxNodeInputsWithoutSecrets(inputs, secrets.names),
+      secretNames: secrets.names,
+      secretValues: secrets.values,
+      callerLayers,
+      resolvedSettings,
+      frame,
+      options: symbolicOptions,
+      resolvedOverrides,
+      actScope,
+      runtime,
+      offlineSettings: settings,
+      pinned,
+      resumeHandle,
+      judgeDigest
+    });
+  }
   // The clients the run may act in: the one it names, and only a person's own (`runtime/client-gateway-transport.ts`).
   const acting = { ...(asked?.clientSessionId === undefined ? {} : { sessionId: asked.clientSessionId }), ...(run.owner.principal === "person" ? { operatorUserId: run.owner.actorUserId } : {}) };
   const attempt = { over: false };

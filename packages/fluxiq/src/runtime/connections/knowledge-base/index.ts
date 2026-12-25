@@ -4,3 +4,6 @@ export * from "./clause-signature.ts";
 export * from "./compile.ts";
 export * from "./verifier.ts";
 export * from "./inspector.ts";
+export * from "./slice-completeness.ts";
+export * from "./query-provider.ts";
+export * from "./in-memory-provider.ts";

@@ -16,9 +16,19 @@ import {
   type SchemaOrgGraphDocument
 } from "../../dataset-assembly/index.ts";
 import {
+  assembleGlobalModelPack,
+  buildGlobalModelLicense,
+  CONCEPTNET_OPT_IN_CLI_FLAG,
+  parseBuildGlobalDbCliArgs,
+  PERMISSIVE_GLOBAL_MODEL_LICENSE_EXPRESSION
+} from "../../build-global-db-cli.ts";
+import {
   buildUiWorkflowPack,
   buildUnitsAndMeasurements,
+  CONCEPTNET_5_7_SOURCE,
+  CONCEPTNET_LICENSE,
   createZipBuffer,
+  OEWN_2026_SOURCE,
   openZipBuffer,
   parseOewnArchiveBuffer,
   parseOewnJson,
@@ -385,5 +395,91 @@ describe("schema-org-full", () => {
     for (const fact of result.facts) {
       expect(isDomainNeutralFact(fact)).toBe(true);
     }
+  });
+});
+
+describe("build-global-db-cli permissive defaults and is_a cycle quarantine", () => {
+  it("defaults to permissive-only without ConceptNet CC-BY-SA-4.0 and requires explicit opt-in flag", () => {
+    const defaultArgs = parseBuildGlobalDbCliArgs([]);
+    expect(defaultArgs.includeShareAlikeConceptNet).toBe(false);
+    expect(defaultArgs.forceRefresh).toBe(false);
+
+    const optInArgs = parseBuildGlobalDbCliArgs([CONCEPTNET_OPT_IN_CLI_FLAG, "--refresh"]);
+    expect(optInArgs.includeShareAlikeConceptNet).toBe(true);
+    expect(optInArgs.forceRefresh).toBe(true);
+
+    const permissiveLicense = buildGlobalModelLicense();
+    expect(permissiveLicense).toContain(PERMISSIVE_GLOBAL_MODEL_LICENSE_EXPRESSION);
+    expect(permissiveLicense).not.toContain(CONCEPTNET_LICENSE);
+    expect(permissiveLicense.toLowerCase()).not.toContain("by-sa");
+    expect(permissiveLicense.toLowerCase()).not.toContain("conceptnet");
+
+    const shareAlikeLicense = buildGlobalModelLicense(true);
+    expect(shareAlikeLicense).toContain(PERMISSIVE_GLOBAL_MODEL_LICENSE_EXPRESSION);
+    expect(shareAlikeLicense).toContain(CONCEPTNET_LICENSE);
+    expect(shareAlikeLicense).toContain(CONCEPTNET_5_7_SOURCE);
+  });
+
+  it("quarantines is_a cycles during pack assembly and emits clean permissive license metadata", () => {
+    const curatedGood: KnowledgeFact = {
+      id: "l1.curated.mug-vessel",
+      predicate: "is_a",
+      args: [
+        { kind: "literal", value: "mug" },
+        { kind: "literal", value: "vessel" }
+      ],
+      layer: "l1_global",
+      evidenceGrade: "validated",
+      source: OEWN_2026_SOURCE,
+      license: "CC-BY-4.0"
+    };
+    const noisyBackEdge: KnowledgeFact = {
+      id: "l1.noisy.vessel-mug",
+      predicate: "is_a",
+      args: [
+        { kind: "literal", value: "vessel" },
+        { kind: "literal", value: "mug" }
+      ],
+      layer: "l1_global",
+      evidenceGrade: "validated",
+      source: "wikidata-practical-entities",
+      license: "CC0-1.0"
+    };
+    const selfLoop: KnowledgeFact = {
+      id: "l1.noisy.self-loop",
+      predicate: "is_a",
+      args: [
+        { kind: "literal", value: "vessel" },
+        { kind: "literal", value: "vessel" }
+      ],
+      layer: "l1_global",
+      evidenceGrade: "validated",
+      source: "wikidata-practical-entities",
+      license: "CC0-1.0"
+    };
+
+    const assembled = assembleGlobalModelPack([
+      { name: "open-english-wordnet-2026", facts: [curatedGood], lexicon: [], rules: [] },
+      { name: "Wikidata-practical", facts: [noisyBackEdge, selfLoop], lexicon: [], rules: [] }
+    ]);
+
+    expect(assembled.pack.license).toBeDefined();
+    expect(assembled.pack.license).toContain(PERMISSIVE_GLOBAL_MODEL_LICENSE_EXPRESSION);
+    expect(assembled.pack.license).not.toContain(CONCEPTNET_LICENSE);
+    expect(assembled.pack.license?.toLowerCase()).not.toContain("by-sa");
+
+    expect(assembled.isACycleStats).toEqual({
+      totalIsAFacts: 3,
+      selfLoopsRemoved: 1,
+      cycleEdgesRemoved: 1,
+      sccCountBefore: 1,
+      largestSccBefore: 2,
+      remainingCycles: 0
+    });
+    expect(assembled.quarantinedIsAFacts.map((f) => f.id)).toEqual([
+      "l1.noisy.vessel-mug",
+      "l1.noisy.self-loop"
+    ]);
+    expect(assembled.pack.facts.map((f) => f.id)).toEqual(["l1.curated.mug-vessel"]);
   });
 });

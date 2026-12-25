@@ -1,4 +1,4 @@
-// Builds the normalized Global/L1 model into one SQLite file with zero LLM calls. Public
+// Builds the normalized Global/L1 model into one `.fxkm` binary file with zero LLM calls. Public
 // corpora and standards are consumed by this offline training tool only; every stored record
 // is converted to FluxIQ's internal fact, lexicon and rule contracts with source provenance.
 //
@@ -42,6 +42,7 @@ import {
   fetchOewnArchive,
   fetchVerbNetArchive,
   fetchWikidataPracticalEntities,
+  filterCyclicIsAFacts,
   loadFullSchemaOrg,
   loadConceptNetAssertions,
   parseVerbNetArchiveBuffer,
@@ -55,11 +56,15 @@ import {
   VERBNET_3_4_SOURCE,
   VERBNET_3_X_LICENSE,
   WIKIDATA_PRACTICAL_SOURCE,
-  WIKIDATA_STRUCTURED_DATA_LICENSE
+  WIKIDATA_STRUCTURED_DATA_LICENSE,
+  type IsACycleFilterStats
 } from "./full-global/index.ts";
 
 export const GLOBAL_MODEL_DB_PACK_ID = "fluxiq.global-model.v2";
-export const DEFAULT_GLOBAL_MODEL_DB_PATH = path.resolve(process.cwd(), ".fluxiq", "models", "global-model.sqlite");
+export const DEFAULT_GLOBAL_MODEL_DB_PATH = path.resolve(process.cwd(), ".fluxiq", "models", "global-model.fxkm");
+export const PERMISSIVE_GLOBAL_MODEL_LICENSE_EXPRESSION =
+  "Apache-2.0 AND CC-BY-4.0 AND CC0-1.0 AND VerbNet-3.x" as const;
+export const CONCEPTNET_OPT_IN_CLI_FLAG = "--include-conceptnet-cc-by-sa" as const;
 
 /** How many lookups each latency probe runs, so a median means something. */
 const LOOKUP_PROBE_ROUNDS = 200;
@@ -80,6 +85,8 @@ export type BuildGlobalDbResult = {
   readonly pack: KnowledgePack;
   readonly sources: Readonly<Record<string, SourceCounts>>;
   readonly duplicatesMerged: { readonly facts: number; readonly lexicon: number; readonly rules: number };
+  readonly isACycleStats: IsACycleFilterStats;
+  readonly includeShareAlikeConceptNet: boolean;
   readonly verifierErrors: number;
   readonly fileSizeBytes: number;
   readonly timingsMs: Readonly<Record<string, number>>;
@@ -122,14 +129,14 @@ async function timeLookups(run: (round: number) => Promise<unknown>): Promise<nu
   return Math.round(median(samples) * 1000) / 1000;
 }
 
-type MergeInput = {
+export type GlobalModelMergeInput = {
   readonly name: string;
   readonly facts: readonly KnowledgeFact[];
   readonly lexicon: readonly ConceptLexiconEntry[];
   readonly rules: readonly ConnectionRule[];
 };
 
-function mergeSources(inputs: readonly MergeInput[]): {
+function mergeSources(inputs: readonly GlobalModelMergeInput[]): {
   readonly facts: KnowledgeFact[];
   readonly lexicon: ConceptLexiconEntry[];
   readonly rules: ConnectionRule[];
@@ -222,12 +229,85 @@ function mergeSources(inputs: readonly MergeInput[]): {
 export type BuildGlobalDbOptions = {
   readonly outputPath?: string;
   readonly forceRefresh?: boolean;
+  readonly includeShareAlikeConceptNet?: boolean;
   readonly write?: (text: string) => void;
 };
+
+/** Builds the combined L1 license string; strictly permissive by default unless ConceptNet is explicitly opted in. */
+export function buildGlobalModelLicense(includeShareAlikeConceptNet = false): string {
+  const permissiveAttributions = [
+    `SPDX-License-Expression: ${PERMISSIVE_GLOBAL_MODEL_LICENSE_EXPRESSION}`,
+    `${VERBNET_3_4_SOURCE}: VerbNet 3.0/3.X Copyright 2009 by University of Colorado. All rights reserved. THIS SOFTWARE AND DATABASE IS PROVIDED \"AS IS\" AND THE UNIVERSITY OF COLORADO MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR IMPLIED. BY WAY OF EXAMPLE, BUT NOT LIMITATION, UNIVERSITY OF COLORADO MAKES NO REPRESENTATIONS OR WARRANTIES OF MERCHANTABILITY OR FITNESS FOR ANY PARTICULAR PURPOSE OR THAT THE USE OF THE LICENSED SOFTWARE, DATABASE OR DOCUMENTATION WILL NOT INFRINGE ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR OTHER RIGHTS. Reference: Karin Kipper, Anna Korhonen, Neville Ryant, Martha Palmer, A Large-scale Classification of English Verbs, Language Resources and Evaluation Journal, 42(1), 21-40, 2008. ${VERBNET_3_X_LICENSE}: https://verbs.colorado.edu/verbnet_downloads/downloads.html`,
+    `${WIKIDATA_PRACTICAL_SOURCE}: structured data ${WIKIDATA_STRUCTURED_DATA_LICENSE} (https://creativecommons.org/publicdomain/zero/1.0/). ${ISO_4217_LIST_ONE_SOURCE}: ${ISO_4217_LIST_ONE_LICENSE}; https://www.six-group.com/en/products-services/financial-information/market-reference-data/data-standards.html`,
+    "Open English WordNet: CC-BY-4.0 (https://github.com/globalwordnet/english-wordnet). Schema.org and FluxIQ-curated data: Apache-2.0 (https://schema.org/docs/terms.html). WAI-ARIA role and state names: W3C document terms at https://www.w3.org/policies/#copyright."
+  ];
+  if (!includeShareAlikeConceptNet) {
+    return permissiveAttributions.join("\n");
+  }
+  return [
+    `SPDX-License-Expression: ${PERMISSIVE_GLOBAL_MODEL_LICENSE_EXPRESSION} AND ${CONCEPTNET_LICENSE}`,
+    `${CONCEPTNET_5_7_SOURCE}: ConceptNet contributors, https://conceptnet.io, ${CONCEPTNET_LICENSE} (https://creativecommons.org/licenses/by-sa/4.0/); ConceptNet-derived facts and the combined knowledge database retain the share-alike terms.`,
+    ...permissiveAttributions.slice(1)
+  ].join("\n");
+}
+
+export function parseBuildGlobalDbCliArgs(
+  argv: readonly string[]
+): Pick<BuildGlobalDbOptions, "forceRefresh" | "includeShareAlikeConceptNet" | "outputPath"> {
+  const outIndex = argv.indexOf("--out");
+  const outputPath = outIndex >= 0 ? argv[outIndex + 1] : undefined;
+  return {
+    forceRefresh: argv.includes("--refresh"),
+    includeShareAlikeConceptNet: argv.includes(CONCEPTNET_OPT_IN_CLI_FLAG),
+    ...(outputPath !== undefined ? { outputPath: path.resolve(outputPath) } : {})
+  };
+}
+
+export type AssembledGlobalModelPack = {
+  readonly payload: KnowledgePackDigestInput;
+  readonly pack: KnowledgePack;
+  readonly sources: Readonly<Record<string, SourceCounts>>;
+  readonly duplicatesMerged: { readonly facts: number; readonly lexicon: number; readonly rules: number };
+  readonly isACycleStats: IsACycleFilterStats;
+  readonly quarantinedIsAFacts: readonly KnowledgeFact[];
+};
+
+/** Merges sources, quarantines any `is_a` cycles, assigns clean license metadata, and computes the pack digest. */
+export function assembleGlobalModelPack(
+  inputs: readonly GlobalModelMergeInput[],
+  options: { readonly includeShareAlikeConceptNet?: boolean } = {}
+): AssembledGlobalModelPack {
+  const includeShareAlikeConceptNet = options.includeShareAlikeConceptNet ?? false;
+  const merged = mergeSources(inputs);
+  const cycleFiltered = filterCyclicIsAFacts(merged.facts);
+  const payload: KnowledgePackDigestInput = {
+    schemaVersion: FLUXIQ_GLOBAL_MODEL_V1.schemaVersion,
+    id: GLOBAL_MODEL_DB_PACK_ID,
+    version: "2.0.0",
+    name: "FluxIQ Global Model v2 (full scale)",
+    description:
+      "One normalized, domain-neutral FluxIQ node model per layer. External data is used only as offline training/testing input; the runtime receives internal facts and relations from this FXKM model.",
+    layer: "l1_global",
+    license: buildGlobalModelLicense(includeShareAlikeConceptNet),
+    facts: [...cycleFiltered.keptFacts],
+    lexicon: merged.lexicon,
+    rules: merged.rules
+  };
+  const pack = knowledgePackSchema.parse({ ...payload, digest: computeKnowledgePackDigest(payload) });
+  return {
+    payload,
+    pack,
+    sources: merged.sources,
+    duplicatesMerged: merged.duplicatesMerged,
+    isACycleStats: cycleFiltered.stats,
+    quarantinedIsAFacts: cycleFiltered.quarantinedFacts
+  };
+}
 
 /** Downloads, merges, verifies, writes and benchmarks the full-scale Global Model database. */
 export async function buildGlobalModelDatabase(options: BuildGlobalDbOptions = {}): Promise<BuildGlobalDbResult> {
   const outputPath = options.outputPath ?? DEFAULT_GLOBAL_MODEL_DB_PATH;
+  const includeShareAlikeConceptNet = options.includeShareAlikeConceptNet ?? false;
   const log = options.write ?? ((text: string) => void process.stdout.write(`${text}\n`));
   const refresh = options.forceRefresh !== undefined ? { forceRefresh: options.forceRefresh } : {};
   const timingsMs: Record<string, number> = {};
@@ -241,7 +321,7 @@ export async function buildGlobalModelDatabase(options: BuildGlobalDbOptions = {
   const [oewnZip, schemaOrg, conceptNetPath, verbNetZip, wikidataEntities, isoXml] = await Promise.all([
     fetchOewnArchive(refresh),
     loadFullSchemaOrg(refresh),
-    fetchConceptNetAssertions(refresh),
+    includeShareAlikeConceptNet ? fetchConceptNetAssertions(refresh) : Promise.resolve(undefined),
     fetchVerbNetArchive(refresh),
     fetchWikidataPracticalEntities(refresh),
     fetchIso4217ListOne(refresh)
@@ -250,7 +330,7 @@ export async function buildGlobalModelDatabase(options: BuildGlobalDbOptions = {
 
   startedAt = performance.now();
   const oewn = parseOewnArchiveBuffer(oewnZip);
-  const conceptNet = await loadConceptNetAssertions(conceptNetPath);
+  const conceptNet = conceptNetPath !== undefined ? await loadConceptNetAssertions(conceptNetPath) : undefined;
   const verbNet = parseVerbNetArchiveBuffer(verbNetZip);
   const wikidata = buildWikidataPracticalPack(wikidataEntities);
   const countryNodeByName = new Map<string, string>();
@@ -267,7 +347,7 @@ export async function buildGlobalModelDatabase(options: BuildGlobalDbOptions = {
   mark("parse", startedAt);
 
   startedAt = performance.now();
-  const merged = mergeSources([
+  const mergeInputs: GlobalModelMergeInput[] = [
     { name: "core-v1", facts: FLUXIQ_GLOBAL_MODEL_V1.facts, lexicon: FLUXIQ_GLOBAL_MODEL_V1.lexicon, rules: FLUXIQ_GLOBAL_MODEL_V1.rules },
     { name: "ui-workflow", facts: ui.facts, lexicon: ui.lexicon, rules: ui.allGlobalRules },
     { name: "units", facts: units.facts, lexicon: units.lexicon, rules: [] },
@@ -277,29 +357,14 @@ export async function buildGlobalModelDatabase(options: BuildGlobalDbOptions = {
     { name: "VerbNet-3.4", facts: verbNet.facts, lexicon: verbNet.lexicon, rules: [] },
     { name: "Wikidata-practical", facts: wikidata.facts, lexicon: wikidata.lexicon, rules: [] },
     { name: "schema-org", facts: schemaOrg.facts, lexicon: schemaOrg.lexicon, rules: [] },
-    { name: "open-english-wordnet-2026", facts: oewn.facts, lexicon: oewn.lexicon, rules: [] },
-    { name: "ConceptNet-5.7.0", facts: conceptNet.facts, lexicon: conceptNet.lexicon, rules: [] }
-  ]);
-  const payload: KnowledgePackDigestInput = {
-    schemaVersion: FLUXIQ_GLOBAL_MODEL_V1.schemaVersion,
-    id: GLOBAL_MODEL_DB_PACK_ID,
-    version: "2.0.0",
-    name: "FluxIQ Global Model v2 (full scale)",
-    description:
-      "One normalized, domain-neutral FluxIQ node model per layer. External data is used only as offline training/testing input; the runtime receives internal facts and relations from this SQLite model.",
-    layer: "l1_global",
-    license: [
-      `${CONCEPTNET_5_7_SOURCE}: ConceptNet contributors, https://conceptnet.io, ${CONCEPTNET_LICENSE} (https://creativecommons.org/licenses/by-sa/4.0/); ConceptNet-derived facts and the combined knowledge database retain the share-alike terms.`,
-      `${VERBNET_3_4_SOURCE}: VerbNet 3.0/3.X Copyright 2009 by University of Colorado. All rights reserved. THIS SOFTWARE AND DATABASE IS PROVIDED \"AS IS\" AND THE UNIVERSITY OF COLORADO MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR IMPLIED. BY WAY OF EXAMPLE, BUT NOT LIMITATION, UNIVERSITY OF COLORADO MAKES NO REPRESENTATIONS OR WARRANTIES OF MERCHANTABILITY OR FITNESS FOR ANY PARTICULAR PURPOSE OR THAT THE USE OF THE LICENSED SOFTWARE, DATABASE OR DOCUMENTATION WILL NOT INFRINGE ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR OTHER RIGHTS. Reference: Karin Kipper, Anna Korhonen, Neville Ryant, Martha Palmer, A Large-scale Classification of English Verbs, Language Resources and Evaluation Journal, 42(1), 21-40, 2008. ${VERBNET_3_X_LICENSE}: https://verbs.colorado.edu/verbnet_downloads/downloads.html`,
-      `${WIKIDATA_PRACTICAL_SOURCE}: structured data ${WIKIDATA_STRUCTURED_DATA_LICENSE} (https://creativecommons.org/publicdomain/zero/1.0/). ${ISO_4217_LIST_ONE_SOURCE}: ${ISO_4217_LIST_ONE_LICENSE}; https://www.six-group.com/en/products-services/financial-information/market-reference-data/data-standards.html`,
-      "Open English WordNet: CC BY 4.0 (https://github.com/globalwordnet/english-wordnet). Schema.org and FluxIQ-curated data: Apache-2.0 (https://schema.org/docs/terms.html). WAI-ARIA role and state names: W3C document terms at https://www.w3.org/policies/#copyright."
-    ].join("\n"),
-    facts: merged.facts,
-    lexicon: merged.lexicon,
-    rules: merged.rules
-  };
-  const pack = knowledgePackSchema.parse({ ...payload, digest: computeKnowledgePackDigest(payload) });
-  mark("mergeAndDigest", startedAt);
+    { name: "open-english-wordnet-2026", facts: oewn.facts, lexicon: oewn.lexicon, rules: [] }
+  ];
+  if (conceptNet !== undefined) {
+    mergeInputs.push({ name: "ConceptNet-5.7.0", facts: conceptNet.facts, lexicon: conceptNet.lexicon, rules: [] });
+  }
+  const assembled = assembleGlobalModelPack(mergeInputs, { includeShareAlikeConceptNet });
+  const { payload, pack, sources, duplicatesMerged, isACycleStats } = assembled;
+  mark("mergeCycleFilterAndDigest", startedAt);
 
   startedAt = performance.now();
   const verification = verifyKnowledgeBase([pack], SHARED_BENCHMARK_ENVIRONMENT);
@@ -311,12 +376,12 @@ export async function buildGlobalModelDatabase(options: BuildGlobalDbOptions = {
   }
 
   // The benchmark compiles the compact reasoning sources; the database stores the complete
-  // model while the large corpus facts remain available through indexed SQLite lookups.
+  // model while the large corpus facts remain available through indexed FXKM lookups.
   const reasoningCore = knowledgePackSchema.parse({
     ...payload,
     id: `${GLOBAL_MODEL_DB_PACK_ID}.reasoning-core`,
-    facts: merged.facts.filter((fact) => ![...LOOKUP_ONLY_SOURCES].some((source) => sourceIncludes(fact.source, source))),
-    lexicon: merged.lexicon.filter((entry) => ![...LOOKUP_ONLY_SOURCES].some((source) => sourceIncludes(entry.source, source))),
+    facts: pack.facts.filter((fact) => ![...LOOKUP_ONLY_SOURCES].some((source) => sourceIncludes(fact.source, source))),
+    lexicon: pack.lexicon.filter((entry) => ![...LOOKUP_ONLY_SOURCES].some((source) => sourceIncludes(entry.source, source))),
     digest: undefined
   });
 
@@ -329,26 +394,37 @@ export async function buildGlobalModelDatabase(options: BuildGlobalDbOptions = {
   }
 
   startedAt = performance.now();
-  const stagedOutputPath = `${outputPath}.building-${String(process.pid)}.sqlite`;
+  const stagedOutputPath = `${outputPath}.building-${String(process.pid)}.fxkm`;
   let fileSizeBytes = 0;
   const lookupMedianMs: Record<string, number> = {};
   let databasePromoted = false;
   try {
-    await writeKnowledgePackToModelDb({ filePath: stagedOutputPath, pack, bulkMode: true });
-    mark("writeStagedSqlite", startedAt);
+    await writeKnowledgePackToModelDb({
+      filePath: stagedOutputPath,
+      pack,
+      bulkMode: true,
+      cyclesQuarantined: true
+    });
+    mark("writeStagedFxkm", startedAt);
     fileSizeBytes = (await stat(stagedOutputPath)).size;
 
     startedAt = performance.now();
     const db = await openLayeredModelDatabase({ globalPath: stagedOutputPath });
-    mark("openReadOnly", startedAt);
+    mark("coldOpenMmap", startedAt);
     startedAt = performance.now();
     try {
+      const nativeStore = db.getNativeStore();
       const concepts = ["mug", "cup", "vessel", "purchase", "delete", "available", "order", "invoice"];
       const tokenSets = [["buy"], ["sold", "out"], ["procure"], ["discard"], ["checkout"], ["flask"]];
       lookupMedianMs.factsForConcept = await timeLookups((round) => db.lookupFactsForConcept(concepts[round % concepts.length] ?? "mug", 50));
       lookupMedianMs.lexiconByTokens = await timeLookups((round) => db.lookupLexiconByTokens(tokenSets[round % tokenSets.length] ?? ["buy"]));
       lookupMedianMs.isAByArg0 = await timeLookups((round) => db.lookupFactsByPredicateAndArg0("is_a", concepts[round % concepts.length] ?? "mug"));
+      lookupMedianMs.isSubtypeOracle = await timeLookups(async (round) => nativeStore.isSubtypeOf(concepts[round % concepts.length] ?? "mug", "entity"));
       lookupMedianMs.rulesByTriggers = await timeLookups(() => db.lookupRulesByTriggers({ predicates: ["phrase_concept", "child_of"] }));
+      lookupMedianMs.searchExact = await timeLookups(async (round) => nativeStore.search(concepts[round % concepts.length] ?? "mug", 20, 0));
+      lookupMedianMs.searchPrefix = await timeLookups(async () => nativeStore.search("act*", 20, 0));
+      lookupMedianMs.searchTrigram = await timeLookups(async () => nativeStore.search("*ing*", 20, 0));
+      lookupMedianMs.landmarks = await timeLookups(async () => nativeStore.getLandmarks(64, 256));
     } finally {
       await db.close();
     }
@@ -357,27 +433,29 @@ export async function buildGlobalModelDatabase(options: BuildGlobalDbOptions = {
     startedAt = performance.now();
     await rename(stagedOutputPath, outputPath);
     databasePromoted = true;
-    mark("promoteVerifiedSqlite", startedAt);
+    mark("promoteVerifiedFxkm", startedAt);
   } finally {
     if (!databasePromoted) {
-      await Promise.all([
-        rm(stagedOutputPath, { force: true }),
-        rm(`${stagedOutputPath}-wal`, { force: true }),
-        rm(`${stagedOutputPath}-shm`, { force: true })
-      ]);
+      await rm(stagedOutputPath, { force: true });
     }
   }
 
-  log("=== FluxIQ Global Model v2: full-scale SQLite model database ($0.00, 0 LLM calls) ===");
+  log("=== FluxIQ Global Model v2: full-scale FXKM model database ($0.00, 0 LLM calls) ===");
   log(`Output:            ${outputPath}`);
+  log(`License profile:   ${includeShareAlikeConceptNet ? `open-sharealike (${PERMISSIVE_GLOBAL_MODEL_LICENSE_EXPRESSION} AND ${CONCEPTNET_LICENSE})` : `permissive-only (${PERMISSIVE_GLOBAL_MODEL_LICENSE_EXPRESSION})`}`);
   log(`File size:         ${(fileSizeBytes / 1048576).toFixed(1)} MB`);
   log(`Totals:            ${String(pack.facts.length)} facts, ${String(pack.lexicon.length)} lexicon entries, ${String(pack.rules.length)} rules`);
-  for (const [name, counts] of Object.entries(merged.sources)) {
+  for (const [name, counts] of Object.entries(sources)) {
     log(`  ${name.padEnd(26)} +${String(counts.facts)} facts, +${String(counts.lexicon)} lexicon, +${String(counts.rules)} rules`);
   }
-  log(`Duplicates merged: ${String(merged.duplicatesMerged.facts)} facts, ${String(merged.duplicatesMerged.lexicon)} lexicon, ${String(merged.duplicatesMerged.rules)} rules`);
+  log(`Duplicates merged: ${String(duplicatesMerged.facts)} facts, ${String(duplicatesMerged.lexicon)} lexicon, ${String(duplicatesMerged.rules)} rules`);
+  log(`is_a cycle filter: ${String(isACycleStats.totalIsAFacts)} is_a facts, ${String(isACycleStats.selfLoopsRemoved)} self-loops removed, ${String(isACycleStats.cycleEdgesRemoved)} cycle edges quarantined (${String(isACycleStats.sccCountBefore)} SCCs before, largest ${String(isACycleStats.largestSccBefore)}), ${String(isACycleStats.remainingCycles)} remaining cycles`);
   log(`OEWN 2026:         ${String(oewn.stats.totalWords)} words, ${String(oewn.stats.totalSynsets)} synsets`);
-  log(`ConceptNet:        ${String(conceptNet.stats.matchedAssertions)} assertions, ${String(conceptNet.stats.facts)} normalized facts`);
+  if (conceptNet !== undefined) {
+    log(`ConceptNet:        ${String(conceptNet.stats.matchedAssertions)} assertions, ${String(conceptNet.stats.facts)} normalized facts`);
+  } else {
+    log(`ConceptNet:        skipped (permissive-only default; pass ${CONCEPTNET_OPT_IN_CLI_FLAG} to include ${CONCEPTNET_LICENSE})`);
+  }
   log(`VerbNet 3.4:       ${String(verbNet.stats.classes)} classes, ${String(verbNet.stats.frames)} frames, ${String(verbNet.stats.members)} verb members`);
   log(`Wikidata subset:   ${String(wikidata.stats.entities)} entities, ${String(wikidata.stats.countryCodes)} countries, ${String(wikidata.stats.regionCodes)} regions, ${String(wikidata.stats.fileFormats)} file formats`);
   log(`ISO 4217 List One: ${String(iso4217.stats.codes)} currency/fund codes, ${String(iso4217.stats.countries)} countries, published ${iso4217.stats.published ?? "unknown"}`);
@@ -389,8 +467,10 @@ export async function buildGlobalModelDatabase(options: BuildGlobalDbOptions = {
   return {
     outputPath,
     pack,
-    sources: merged.sources,
-    duplicatesMerged: merged.duplicatesMerged,
+    sources,
+    duplicatesMerged,
+    isACycleStats,
+    includeShareAlikeConceptNet,
     verifierErrors,
     fileSizeBytes,
     timingsMs,
@@ -401,10 +481,5 @@ export async function buildGlobalModelDatabase(options: BuildGlobalDbOptions = {
 
 const invokedPath = process.argv[1];
 if (invokedPath !== undefined && import.meta.url === pathToFileURL(invokedPath).href) {
-  const outIndex = process.argv.indexOf("--out");
-  const outputPath = outIndex >= 0 ? process.argv[outIndex + 1] : undefined;
-  await buildGlobalModelDatabase({
-    forceRefresh: process.argv.includes("--refresh"),
-    ...(outputPath !== undefined ? { outputPath: path.resolve(outputPath) } : {})
-  });
+  await buildGlobalModelDatabase(parseBuildGlobalDbCliArgs(process.argv.slice(2)));
 }

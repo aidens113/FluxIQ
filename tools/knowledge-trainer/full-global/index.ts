@@ -10,3 +10,4 @@ export * from "./interaction-taxonomy.ts";
 export * from "./ui-workflow-lexicon.ts";
 export * from "./universal-l1-rules.ts";
 export * from "./ui-workflow-pack.ts";
+export * from "./is-a-cycle-filter.ts";

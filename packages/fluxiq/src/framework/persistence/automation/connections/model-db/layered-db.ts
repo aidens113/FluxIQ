@@ -1,301 +1,205 @@
+import { existsSync, statSync } from "node:fs";
+import path from "node:path";
+import { openFxkmLayeredStore, type NativeFxkmStore } from "@fluxiq/fxkm";
 import type {
   ConceptLexiconEntry,
   ConnectionRule,
   InspectorGraphSnapshot,
-  KnowledgeFact,
-  KnowledgeLayer
+  KnowledgeFact
 } from "@fluxiq/contracts/connections";
 import {
-  compareCodeUnits,
-  compareLayerPrecedenceDesc,
-  getLayerPrecedenceWeight
-} from "./indexing.ts";
-import { mergeInspectorSnapshots } from "./projection.ts";
-import { openModelDbReader } from "./reader.ts";
+  buildLayeredStatsFromFxkm,
+  buildSnapshotFromFxkmGraph,
+  decodeFactFromFxkm,
+  decodeLexiconFromFxkm,
+  decodeRuleFromFxkm,
+  findRuleRecordById,
+  mapItemDetailFromFxkm,
+  mapSearchHitFromFxkm,
+  resolveWorkspaceDirPath
+} from "./codec.ts";
+import { expandQueryLexiconTokens } from "./indexing.ts";
 import type {
   LayeredModelDatabase,
   LayeredModelStats,
   ModelDbItemRecord,
   ModelDbLandmarkInput,
-  ModelDbMeta,
   ModelDbNeighborhoodInput,
-  ModelDbReader,
   ModelDbRuleTriggerQuery,
-  ModelDbSearchHit,
   ModelDbSearchQuery,
   ModelDbSearchResult,
   OpenLayeredModelDatabaseInput
 } from "./types.ts";
 
-interface MountedLayer {
-  readonly mountOrder: number;
-  readonly reader: ModelDbReader;
-}
-
-function mergeByPrecedence<T extends { readonly id: string; readonly layer: KnowledgeLayer }>(
-  batches: readonly (readonly T[])[]
-): T[] {
-  const chosen = new Map<string, { readonly item: T; readonly mountIndex: number }>();
-
-  for (let mountIndex = 0; mountIndex < batches.length; mountIndex += 1) {
-    const batch = batches[mountIndex];
-    if (batch === undefined) continue;
-    for (const item of batch) {
-      const existing = chosen.get(item.id);
-      if (existing === undefined) {
-        chosen.set(item.id, { item, mountIndex });
-        continue;
-      }
-      const nextWeight = getLayerPrecedenceWeight(item.layer);
-      const prevWeight = getLayerPrecedenceWeight(existing.item.layer);
-      if (nextWeight > prevWeight || (nextWeight === prevWeight && mountIndex < existing.mountIndex)) {
-        chosen.set(item.id, { item, mountIndex });
-      }
-    }
-  }
-
-  return [...chosen.values()]
-    .map((entry) => entry.item)
-    .sort((left, right) => {
-      const layerDiff = compareLayerPrecedenceDesc(left.layer, right.layer);
-      if (layerDiff !== 0) return layerDiff;
-      return compareCodeUnits(left.id, right.id);
-    });
-}
-
 /**
- * Opens separate SQLite Model Database files (`global-model.sqlite` READONLY, optional
- * `env-*.sqlite` READONLY, optional `workspace-*.sqlite` READWRITE) and merges indexed
- * queries in strict layer precedence order (`L3 > L2.5 > L2 > L1`).
+ * Opens a multi-layer `@fluxiq/fxkm` store (`L1 .fxkm + L2 .fxkm[] + L2.5 .fxkm/WAL`)
+ * inside ONE native Rust handle with zero-copy `mmap`, strict `L3 > L2.5 > L2 > L1`
+ * precedence, semantic-key deduplication, and explicit tombstones.
  */
 export async function openLayeredModelDatabase(
   input: OpenLayeredModelDatabaseInput
 ): Promise<LayeredModelDatabase> {
-  const openedReaders: ModelDbReader[] = [];
+  const globalPath = path.resolve(input.globalPath);
+  const envPaths = (input.envPaths ?? []).map((entry) => path.resolve(entry));
+  const l2Paths = [...envPaths];
 
-  try {
-    const mounts: MountedLayer[] = [];
-
-    if (input.workspacePath !== undefined) {
-      const workspaceReader = await openModelDbReader(input.workspacePath, { readonly: false });
-      openedReaders.push(workspaceReader);
-      mounts.push({ mountOrder: mounts.length, reader: workspaceReader });
-    }
-
-    const envPaths = input.envPaths ?? [];
-    for (let index = envPaths.length - 1; index >= 0; index -= 1) {
-      const envPath = envPaths[index];
-      if (envPath === undefined) continue;
-      const envReader = await openModelDbReader(envPath, { readonly: true });
-      openedReaders.push(envReader);
-      mounts.push({ mountOrder: mounts.length, reader: envReader });
-    }
-
-    const globalReader = await openModelDbReader(input.globalPath, { readonly: true });
-    openedReaders.push(globalReader);
-    mounts.push({ mountOrder: mounts.length, reader: globalReader });
-
-    async function getStats(): Promise<LayeredModelStats> {
-      const metas: ModelDbMeta[] = await Promise.all(
-        mounts.map((mount) => mount.reader.getMeta())
-      );
-      const sortedMetas = [...metas].sort((left, right) =>
-        compareLayerPrecedenceDesc(left.layer, right.layer)
-      );
-
-      let totalFacts = 0;
-      let totalLexicon = 0;
-      let totalRules = 0;
-      let totalSymbols = 0;
-      let totalFileSizeBytes = 0;
-      const packIds: string[] = [];
-      const digestParts: string[] = [];
-
-      for (const meta of sortedMetas) {
-        totalFacts += meta.factCount;
-        totalLexicon += meta.lexiconCount;
-        totalRules += meta.ruleCount;
-        totalSymbols += meta.symbolCount;
-        totalFileSizeBytes += meta.fileSizeBytes;
-        packIds.push(meta.packId);
-        digestParts.push(`${meta.packId}:${meta.digest}`);
+  let workspaceDir: string | undefined;
+  if (input.workspacePath !== undefined) {
+    const resolvedWs = path.resolve(input.workspacePath);
+    if (existsSync(resolvedWs) && statSync(resolvedWs).isFile()) {
+      // Mount immutable L2.5 `.fxkm` pack last in `l2Paths` so `layers_desc` prioritizes it over L2 & L1.
+      l2Paths.push(resolvedWs);
+      const companionWal = resolveWorkspaceDirPath(resolvedWs);
+      if (existsSync(companionWal)) {
+        workspaceDir = companionWal;
       }
-
-      return {
-        layers: sortedMetas,
-        totalFacts,
-        totalLexicon,
-        totalRules,
-        totalSymbols,
-        totalFileSizeBytes,
-        packIds,
-        combinedDigest: digestParts.join("|")
-      };
+    } else {
+      workspaceDir = resolveWorkspaceDirPath(resolvedWs);
     }
-
-    async function lookupFactsByPredicateAndArg0(
-      predicate: string,
-      arg0: string
-    ): Promise<KnowledgeFact[]> {
-      const batches = await Promise.all(
-        mounts.map((mount) => mount.reader.lookupFactsByPredicateAndArg0(predicate, arg0))
-      );
-      return mergeByPrecedence(batches);
-    }
-
-    async function lookupFactsForConcept(
-      concept: string,
-      limit?: number
-    ): Promise<KnowledgeFact[]> {
-      const batches = await Promise.all(
-        mounts.map((mount) => mount.reader.lookupFactsForConcept(concept, limit))
-      );
-      const merged = mergeByPrecedence(batches);
-      return limit !== undefined && limit >= 0 ? merged.slice(0, Math.floor(limit)) : merged;
-    }
-
-    async function lookupLexiconByTokens(
-      tokens: readonly string[]
-    ): Promise<ConceptLexiconEntry[]> {
-      const batches = await Promise.all(
-        mounts.map((mount) => mount.reader.lookupLexiconByTokens(tokens))
-      );
-      return mergeByPrecedence(batches);
-    }
-
-    async function lookupRulesByTriggers(
-      query: ModelDbRuleTriggerQuery
-    ): Promise<ConnectionRule[]> {
-      const batches = await Promise.all(
-        mounts.map((mount) => mount.reader.lookupRulesByTriggers(query))
-      );
-      return mergeByPrecedence(batches);
-    }
-
-    async function getAllRules(): Promise<ConnectionRule[]> {
-      const batches = await Promise.all(mounts.map((mount) => mount.reader.getAllRules()));
-      return mergeByPrecedence(batches);
-    }
-
-    async function getItemById(id: string): Promise<ModelDbItemRecord | undefined> {
-      const results = await Promise.all(mounts.map((mount) => mount.reader.getItemById(id)));
-      const found = results.filter((item): item is ModelDbItemRecord => item !== undefined);
-      if (found.length === 0) return undefined;
-
-      const conceptRecords = found.filter(
-        (item): item is Extract<ModelDbItemRecord, { readonly kind: "concept" }> =>
-          item.kind === "concept"
-      );
-      if (conceptRecords.length === found.length && conceptRecords.length > 0) {
-        const sortedConcepts = [...conceptRecords].sort((left, right) =>
-          compareLayerPrecedenceDesc(left.layer, right.layer)
-        );
-        const primary = sortedConcepts[0];
-        if (primary === undefined) return undefined;
-        const factIds = new Set<string>();
-        const lexiconIds = new Set<string>();
-        for (const rec of sortedConcepts) {
-          for (const factId of rec.relatedFactIds) factIds.add(factId);
-          for (const lexId of rec.lexiconEntryIds) lexiconIds.add(lexId);
-        }
-        return {
-          kind: "concept",
-          id: primary.id,
-          layer: primary.layer,
-          evidenceGrade: primary.evidenceGrade,
-          concept: primary.concept,
-          relatedFactIds: [...factIds].sort(compareCodeUnits),
-          lexiconEntryIds: [...lexiconIds].sort(compareCodeUnits)
-        };
-      }
-
-      const sortedItems = [...found].sort((left, right) =>
-        compareLayerPrecedenceDesc(left.layer, right.layer)
-      );
-      return sortedItems[0];
-    }
-
-    async function searchItems(query: ModelDbSearchQuery): Promise<ModelDbSearchResult> {
-      const limit = Math.max(0, Math.floor(query.limit));
-      const offset = Math.max(0, Math.floor(query.offset ?? 0));
-      const perLayerLimit = Math.max(1, limit + offset);
-
-      const results = await Promise.all(
-        mounts.map((mount) =>
-          mount.reader.searchItems({
-            ...query,
-            limit: perLayerLimit,
-            offset: 0
-          })
-        )
-      );
-
-      const merged = mergeByPrecedence<ModelDbSearchHit>(results.map((result) => result.items));
-      return {
-        items: merged.slice(offset, offset + limit),
-        totalCount: merged.length
-      };
-    }
-
-    async function getNeighborhoodSubgraph(
-      query: ModelDbNeighborhoodInput
-    ): Promise<InspectorGraphSnapshot> {
-      const [stats, snapshots] = await Promise.all([
-        getStats(),
-        Promise.all(mounts.map((mount) => mount.reader.getNeighborhoodSubgraph(query)))
-      ]);
-      const focusNodeId = query.focusId.startsWith("concept:")
-        ? query.focusId
-        : `concept:${query.focusId}`;
-      return mergeInspectorSnapshots({
-        snapshots,
-        maxNodes: query.maxNodes,
-        combinedDigest: stats.combinedDigest,
-        packIds: stats.packIds,
-        priorityNodeIds: [query.focusId, focusNodeId]
-      });
-    }
-
-    async function getLandmarkSubgraph(
-      query: ModelDbLandmarkInput
-    ): Promise<InspectorGraphSnapshot> {
-      const [stats, snapshots] = await Promise.all([
-        getStats(),
-        Promise.all(mounts.map((mount) => mount.reader.getLandmarkSubgraph(query)))
-      ]);
-      return mergeInspectorSnapshots({
-        snapshots,
-        maxNodes: query.maxNodes,
-        combinedDigest: stats.combinedDigest,
-        packIds: stats.packIds
-      });
-    }
-
-    async function close(): Promise<void> {
-      const outcomes = await Promise.allSettled(mounts.map((mount) => mount.reader.close()));
-      const rejected = outcomes.find(
-        (outcome): outcome is PromiseRejectedResult => outcome.status === "rejected"
-      );
-      if (rejected !== undefined) {
-        throw rejected.reason;
-      }
-    }
-
-    return {
-      getStats,
-      lookupFactsByPredicateAndArg0,
-      lookupFactsForConcept,
-      lookupLexiconByTokens,
-      lookupRulesByTriggers,
-      getAllRules,
-      getItemById,
-      searchItems,
-      getNeighborhoodSubgraph,
-      getLandmarkSubgraph,
-      close
-    };
-  } catch (error) {
-    await Promise.allSettled(openedReaders.map((reader) => reader.close()));
-    throw error;
   }
+
+  const store: NativeFxkmStore = openFxkmLayeredStore({
+    l1Path: globalPath,
+    ...(l2Paths.length > 0 ? { l2Paths } : {}),
+    ...(workspaceDir !== undefined ? { workspaceDir } : {})
+  });
+
+  async function getStats(): Promise<LayeredModelStats> {
+    return buildLayeredStatsFromFxkm({
+      globalPath: input.globalPath,
+      envPaths: input.envPaths ?? [],
+      ...(input.workspacePath !== undefined ? { workspacePath: input.workspacePath } : {}),
+      stats: store.getStats()
+    });
+  }
+
+  async function lookupFactsByPredicateAndArg0(
+    predicate: string,
+    arg0: string
+  ): Promise<KnowledgeFact[]> {
+    return store.lookupFacts(predicate, arg0, 256).map(decodeFactFromFxkm);
+  }
+
+  async function lookupFactsForConcept(concept: string, limit?: number): Promise<KnowledgeFact[]> {
+    return store.lookupFactsForConcept(concept, "both", undefined, limit).map(decodeFactFromFxkm);
+  }
+
+  async function lookupLexiconByTokens(
+    tokens: readonly string[]
+  ): Promise<ConceptLexiconEntry[]> {
+    const expanded = expandQueryLexiconTokens(tokens);
+    if (expanded.length === 0) return [];
+    const grouped = store.lookupLexiconByTokens([...expanded], 64);
+    const seen = new Set<string>();
+    const out: ConceptLexiconEntry[] = [];
+    for (const entries of Object.values(grouped)) {
+      for (const raw of entries) {
+        if (seen.has(raw.id)) continue;
+        seen.add(raw.id);
+        out.push(decodeLexiconFromFxkm(raw));
+      }
+    }
+    return out;
+  }
+
+  async function lookupRulesByTriggers(
+    query: ModelDbRuleTriggerQuery
+  ): Promise<ConnectionRule[]> {
+    return store
+      .lookupRulesByTriggers(
+        [...(query.goalPreds ?? [])],
+        [...(query.predicates ?? [])],
+        [...(query.actions ?? [])],
+        [...(query.concepts ?? [])]
+      )
+      .map(decodeRuleFromFxkm);
+  }
+
+  async function getAllRules(): Promise<ConnectionRule[]> {
+    return store.getAllRules(false).map(decodeRuleFromFxkm);
+  }
+
+  async function getItemById(id: string): Promise<ModelDbItemRecord | undefined> {
+    const detail = store.getItemDetail(id);
+    if (detail === null) {
+      return findRuleRecordById(store.getAllRules(true), id);
+    }
+    if (detail.kind === "concept") {
+      const concept = id.startsWith("concept:") ? id.slice("concept:".length) : id;
+      const relatedFactIds = [
+        ...detail.incoming.map((edge) => edge.id),
+        ...detail.outgoing.map((edge) => edge.id)
+      ];
+      const lexIds = store.lookupLexiconByConcept(concept, 128).map((entry) => entry.id);
+      return mapItemDetailFromFxkm(detail, relatedFactIds, lexIds);
+    }
+    return mapItemDetailFromFxkm(detail);
+  }
+
+  async function searchItems(query: ModelDbSearchQuery): Promise<ModelDbSearchResult> {
+    const text = (query.text ?? "").trim();
+    const limit = Math.max(0, Math.floor(query.limit));
+    const offset = Math.max(0, Math.floor(query.offset ?? 0));
+    const response = await store.searchAsync(text, limit, offset);
+    const kindSet = query.kinds !== undefined ? new Set(query.kinds) : undefined;
+    const layerSet = query.layers !== undefined ? new Set(query.layers) : undefined;
+    const items = response.hits
+      .map(mapSearchHitFromFxkm)
+      .filter((hit) => (kindSet === undefined || kindSet.has(hit.kind)) && (layerSet === undefined || layerSet.has(hit.layer)));
+    return {
+      items,
+      totalCount: items.length,
+      totalCountEstimate: response.totalCountEstimate,
+      isTruncated: response.isTruncated,
+      mode: response.mode,
+      elapsedUs: response.elapsedUs
+    };
+  }
+
+  async function getNeighborhoodSubgraph(
+    query: ModelDbNeighborhoodInput
+  ): Promise<InspectorGraphSnapshot> {
+    const concept = query.focusId.startsWith("concept:")
+      ? query.focusId.slice("concept:".length)
+      : query.focusId;
+    const hood = store.getNeighborhood(concept, query.depth, query.maxNodes);
+    const stats = await getStats();
+    return buildSnapshotFromFxkmGraph({
+      modelDigest: stats.combinedDigest,
+      packIds: stats.packIds,
+      nodes: hood.nodes,
+      edges: hood.edges
+    });
+  }
+
+  async function getLandmarkSubgraph(
+    query: ModelDbLandmarkInput
+  ): Promise<InspectorGraphSnapshot> {
+    const maxEdges = Math.max(query.maxNodes * 4, 128);
+    const lm = store.getLandmarks(query.maxNodes, maxEdges);
+    const stats = await getStats();
+    return buildSnapshotFromFxkmGraph({
+      modelDigest: stats.combinedDigest,
+      packIds: stats.packIds,
+      nodes: lm.nodes,
+      edges: lm.edges
+    });
+  }
+
+  return {
+    getStats,
+    lookupFactsByPredicateAndArg0,
+    lookupFactsForConcept,
+    lookupLexiconByTokens,
+    lookupRulesByTriggers,
+    getAllRules,
+    getItemById,
+    searchItems,
+    getNeighborhoodSubgraph,
+    getLandmarkSubgraph,
+    getNativeStore: () => store,
+    close: async () => {
+      store.close();
+    }
+  };
 }

@@ -11,7 +11,15 @@ import {
   normalizeText,
   tokenizeText
 } from "../../../../../runtime/connections/grounding/index.ts";
-import { RULE_TRIGGER_KIND, type RuleTriggerKindCode } from "./schema.ts";
+
+/** Numeric codes identifying rule trigger categories. */
+export const RULE_TRIGGER_KIND = {
+  action: 1,
+  predicate: 2,
+  concept: 3
+} as const;
+
+export type RuleTriggerKindCode = (typeof RULE_TRIGGER_KIND)[keyof typeof RULE_TRIGGER_KIND];
 
 const LAYER_PRECEDENCE_WEIGHT: Readonly<Record<KnowledgeLayer, number>> = {
   l1_global: 1,
@@ -68,16 +76,11 @@ export interface IndexedLexiconToken {
   readonly isPhrase: 0 | 1;
 }
 
-function addSurfaceTokenVariants(
-  surface: string,
-  target: Map<string, 0 | 1>
-): void {
+function addSurfaceTokenVariants(surface: string, target: Map<string, 0 | 1>): void {
   const normalized = normalizeText(surface);
   if (normalized.length === 0) return;
-
   const tokens = tokenizeText(normalized);
   if (tokens.length === 0) return;
-
   const lemmas = lemmatizeTokens(tokens);
   if (tokens.length === 1) {
     const word = tokens[0];
@@ -87,7 +90,6 @@ function addSurfaceTokenVariants(
     if (normalized !== word) target.set(normalized, 0);
     return;
   }
-
   const tokenPhrase = tokens.join(" ");
   const lemmaPhrase = lemmas.join(" ");
   target.set(tokenPhrase, 1);
@@ -115,7 +117,7 @@ export function extractLexiconTokenKeys(
   return result;
 }
 
-/** Expands caller query tokens into normalized and lemmatized token/phrase candidates. */
+/** Expands caller query tokens into normalized lowercase and lemmatized token candidates. */
 export function expandQueryLexiconTokens(tokens: readonly string[]): readonly string[] {
   const expanded = new Set<string>();
   for (const raw of tokens) {
@@ -125,86 +127,78 @@ export function expandQueryLexiconTokens(tokens: readonly string[]): readonly st
     const parts = tokenizeText(normalized);
     if (parts.length === 0) continue;
     const lemmas = lemmatizeTokens(parts);
-    expanded.add(parts.join(" "));
-    expanded.add(lemmas.join(" "));
+    for (const part of parts) {
+      if (part.length > 0) expanded.add(part);
+    }
+    for (const lemma of lemmas) {
+      if (lemma.length > 0) expanded.add(lemma);
+    }
   }
   return [...expanded];
 }
 
-export interface IndexedRuleTrigger {
-  readonly triggerKind: RuleTriggerKindCode;
-  readonly symbol: string;
+export interface RoleSplitRuleTriggers {
+  readonly goalPreds: readonly string[];
+  readonly whenPreds: readonly string[];
+  readonly actions: readonly string[];
+  readonly concepts: readonly string[];
 }
 
-function collectAtomTriggers(
-  atom: FactAtom,
-  seen: Set<string>,
-  output: IndexedRuleTrigger[]
-): void {
-  const predKey = `${String(RULE_TRIGGER_KIND.predicate)}:${atom.predicate}`;
-  if (!seen.has(predKey)) {
-    seen.add(predKey);
-    output.push({ triggerKind: RULE_TRIGGER_KIND.predicate, symbol: atom.predicate });
-  }
+function collectAtomConcepts(atom: FactAtom, concepts: Set<string>): void {
   for (const arg of atom.args) {
     if (arg.kind === "literal" && typeof arg.value === "string" && arg.value.length > 0) {
-      const conceptKey = `${String(RULE_TRIGGER_KIND.concept)}:${arg.value}`;
-      if (!seen.has(conceptKey)) {
-        seen.add(conceptKey);
-        output.push({ triggerKind: RULE_TRIGGER_KIND.concept, symbol: arg.value });
-      }
+      concepts.add(arg.value);
     }
   }
 }
 
-function addActionTrigger(
-  action: string,
-  seen: Set<string>,
-  output: IndexedRuleTrigger[]
-): void {
-  const key = `${String(RULE_TRIGGER_KIND.action)}:${action}`;
-  if (!seen.has(key)) {
-    seen.add(key);
-    output.push({ triggerKind: RULE_TRIGGER_KIND.action, symbol: action });
-  }
-}
-
-/** Extracts all action, predicate, and concept triggers from a `ConnectionRule` for indexed lookup. */
-export function extractRuleTriggers(rule: ConnectionRule): readonly IndexedRuleTrigger[] {
-  const seen = new Set<string>();
-  const triggers: IndexedRuleTrigger[] = [];
+/** Splits a `ConnectionRule` into role-specific trigger arrays matching FXKM section `[S6]`. */
+export function extractRoleSplitRuleTriggers(rule: ConnectionRule): RoleSplitRuleTriggers {
+  const goalPreds = new Set<string>();
+  const whenPreds = new Set<string>();
+  const actions = new Set<string>();
+  const concepts = new Set<string>();
 
   for (const clause of rule.when) {
-    collectAtomTriggers(clause.atom, seen, triggers);
+    whenPreds.add(clause.atom.predicate);
+    collectAtomConcepts(clause.atom, concepts);
   }
 
   if (rule.kind === "fact") {
-    collectAtomTriggers(rule.assert, seen, triggers);
-    return triggers;
-  }
-
-  if (rule.kind === "transition") {
-    addActionTrigger(rule.do.action, seen, triggers);
+    goalPreds.add(rule.assert.predicate);
+    collectAtomConcepts(rule.assert, concepts);
+  } else if (rule.kind === "transition") {
+    actions.add(rule.do.action);
     for (const expectation of rule.expect) {
       if (expectation.kind === "fact") {
-        collectAtomTriggers(expectation.atom, seen, triggers);
+        whenPreds.add(expectation.atom.predicate);
+        collectAtomConcepts(expectation.atom, concepts);
       } else if (expectation.kind === "node_added" && expectation.nodePattern !== undefined) {
-        collectAtomTriggers(expectation.nodePattern, seen, triggers);
+        whenPreds.add(expectation.nodePattern.predicate);
+        collectAtomConcepts(expectation.nodePattern, concepts);
       }
     }
-    return triggers;
-  }
-
-  collectAtomTriggers(rule.goal, seen, triggers);
-  for (const step of rule.steps) {
-    if (step.kind === "action") {
-      addActionTrigger(step.action.action, seen, triggers);
-    } else {
-      collectAtomTriggers(step.goal, seen, triggers);
+  } else {
+    goalPreds.add(rule.goal.predicate);
+    collectAtomConcepts(rule.goal, concepts);
+    for (const step of rule.steps) {
+      if (step.kind === "action") {
+        actions.add(step.action.action);
+      } else {
+        goalPreds.add(step.goal.predicate);
+        collectAtomConcepts(step.goal, concepts);
+      }
+    }
+    for (const clause of rule.verify) {
+      whenPreds.add(clause.atom.predicate);
+      collectAtomConcepts(clause.atom, concepts);
     }
   }
-  for (const clause of rule.verify) {
-    collectAtomTriggers(clause.atom, seen, triggers);
-  }
-  return triggers;
+
+  return {
+    goalPreds: [...goalPreds],
+    whenPreds: [...whenPreds],
+    actions: [...actions],
+    concepts: [...concepts]
+  };
 }

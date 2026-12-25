@@ -1,4 +1,4 @@
-import type { DerivationStep, FactRule, TruthValue } from "@fluxiq/contracts/connections";
+import type { DerivationStep, FactAtom, FactRule, TruthValue } from "@fluxiq/contracts/connections";
 import type { JsonValue } from "@fluxiq/contracts/core";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
 import { buildAtomKey, isGroundAtom, sortBindings, substituteAtom } from "./terms.ts";
@@ -9,6 +9,33 @@ import type {
   UnificationContext
 } from "./types.ts";
 import { evaluateConditionClauses } from "./unify.ts";
+
+/** Input accepted by `runStratifiedInference`, extending `StratifiedInferenceInput` with an optional K3 slice guard. */
+export type StratifiedForwardChainInput = StratifiedInferenceInput & {
+  /**
+   * Optional K3 completeness guard from a materialized `SnapshotKnowledgeSlice`.
+   * Forwarded into forward-chaining unification and retained for downstream `buildUnificationContext` calls.
+   */
+  readonly isAtomComplete?: (atom: FactAtom) => boolean;
+};
+
+const completenessByInferenceState = new WeakMap<InferenceState, (atom: FactAtom) => boolean>();
+
+/**
+ * Returns an `InferenceState` associated with `isAtomComplete` so downstream callers
+ * (including `evaluateGoalSatisfaction`) enforce truncated-slice K3 soundness without mutating `state`.
+ */
+export function attachInferenceCompleteness(
+  state: InferenceState,
+  isAtomComplete: (atom: FactAtom) => boolean
+): InferenceState {
+  if (completenessByInferenceState.get(state) === isAtomComplete) {
+    return state;
+  }
+  const bound: InferenceState = { ...state };
+  completenessByInferenceState.set(bound, isAtomComplete);
+  return bound;
+}
 
 function isFactRuleActive(rule: FactRule): boolean {
   if (rule.enabled === false) return false;
@@ -31,8 +58,8 @@ function averageMatchStrength(values: readonly number[]): number | undefined {
  * Runs stratified K3 forward chaining over `kb.factRulesByStratum` in ascending stratum order.
  * Pure and deterministic: never mutates `kb` or `workingMemory`.
  */
-export function runStratifiedInference(input: StratifiedInferenceInput): InferenceState {
-  const { kb, workingMemory } = input;
+export function runStratifiedInference(input: StratifiedForwardChainInput): InferenceState {
+  const { kb, workingMemory, isAtomComplete } = input;
   const extraFacts = input.extraFacts !== undefined ? [...input.extraFacts] : [];
   const inputBindings: Readonly<Record<string, JsonValue>> =
     input.inputBindings !== undefined ? Object.freeze({ ...input.inputBindings }) : Object.freeze({});
@@ -54,7 +81,8 @@ export function runStratifiedInference(input: StratifiedInferenceInput): Inferen
         [...derivedFactsByPredicate.entries()].map(([pred, list]) => [pred, [...list]])
       ),
       extraFacts,
-      inputBindings
+      inputBindings,
+      ...(isAtomComplete !== undefined ? { isAtomComplete } : {})
     };
 
     const stratumDerived: DerivedFact[] = [];
@@ -125,7 +153,7 @@ export function runStratifiedInference(input: StratifiedInferenceInput): Inferen
     }
   }
 
-  return {
+  const state: InferenceState = {
     snapshotId: workingMemory.snapshotId,
     modelDigest: kb.modelDigest,
     stepIndex: workingMemory.stepIndex,
@@ -137,24 +165,31 @@ export function runStratifiedInference(input: StratifiedInferenceInput): Inferen
     inputBindings,
     kb
   };
+  if (isAtomComplete !== undefined) {
+    completenessByInferenceState.set(state, isAtomComplete);
+  }
+  return state;
 }
 
 /** Builds a read-only UnificationContext from a completed InferenceState and WorkingMemoryState. */
 export function buildUnificationContext(
   inferenceState: InferenceState,
   workingMemory: WorkingMemoryState,
-  overrideInputBindings?: Readonly<Record<string, JsonValue>>
+  overrideInputBindings?: Readonly<Record<string, JsonValue>>,
+  isAtomComplete?: (atom: FactAtom) => boolean
 ): UnificationContext {
   const mergedInputs: Record<string, JsonValue> = {
     ...inferenceState.inputBindings,
     ...(overrideInputBindings ?? {})
   };
+  const resolvedCompleteness = isAtomComplete ?? completenessByInferenceState.get(inferenceState);
   return {
     kb: inferenceState.kb,
     workingMemory,
     derivedFacts: inferenceState.derivedFacts,
     derivedFactsByPredicate: inferenceState.derivedFactsByPredicate,
     extraFacts: inferenceState.extraFacts,
-    inputBindings: Object.freeze(mergedInputs)
+    inputBindings: Object.freeze(mergedInputs),
+    ...(resolvedCompleteness !== undefined ? { isAtomComplete: resolvedCompleteness } : {})
   };
 }

@@ -47,4 +47,29 @@ describe("facts contracts", () => {
       }).success
     ).toBe(false);
   });
+
+  it("supports optional K3 truth on KnowledgeFact while preserving default-omitted facts", () => {
+    const baseFact = {
+      id: "fact.policy.can_archive",
+      predicate: "allows_transition",
+      args: [{ kind: "literal", value: "archive_record" }],
+      layer: "l1_global",
+      evidenceGrade: "promoted"
+    } as const;
+
+    const omitted = knowledgeFactSchema.parse(baseFact);
+    expect(omitted.truth).toBeUndefined();
+
+    for (const truth of ["true", "false", "unknown"] as const) {
+      const parsed = knowledgeFactSchema.parse({ ...baseFact, truth });
+      expect(parsed.truth).toBe(truth);
+    }
+
+    expect(
+      knowledgeFactSchema.safeParse({
+        ...baseFact,
+        truth: "maybe"
+      }).success
+    ).toBe(false);
+  });
 });

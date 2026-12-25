@@ -153,6 +153,9 @@ importers:
       '@fluxiq/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@fluxiq/fxkm':
+        specifier: workspace:*
+        version: link:../fxkm
       '@fluxiq/sdk':
         specifier: workspace:*
         version: link:../sdk
@@ -181,6 +184,15 @@ importers:
       vitest:
         specifier: ^2.1.0
         version: 2.1.9(@types/node@22.20.1)
+
+  packages/fxkm:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.1
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
 
   packages/sdk:
     dependencies:

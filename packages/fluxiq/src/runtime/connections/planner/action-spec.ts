@@ -39,7 +39,21 @@ export function isActionCycle(
   );
 }
 
-/** Derives effective safety level, upgrading to `lasting` whenever the Environment declares one. */
+const SAFETY_RANK: Readonly<Record<ActionSafetyLevel, number>> = {
+  read_only: 0,
+  reversible: 1,
+  lasting: 2
+};
+
+function maxSafetyLevel(left: ActionSafetyLevel, right: ActionSafetyLevel): ActionSafetyLevel {
+  return SAFETY_RANK[right] > SAFETY_RANK[left] ? right : left;
+}
+
+/**
+ * Derives effective safety level monotonically (`read_only < reversible < lasting`),
+ * upgrading whenever the Environment or learned `action_risk` facts require higher safety
+ * and never downgrading `declaredSafety`.
+ */
 export function resolveEffectiveSafety(
   declaredSafety: ActionSafetyLevel,
   actionName: string,
@@ -51,9 +65,23 @@ export function resolveEffectiveSafety(
     return "lasting";
   }
   const modelRisk = modelActionRisk(knowledgeBase, actionName);
-  if (modelRisk?.requiresPermission === true || modelRisk?.risk === "irreversible" || modelRisk?.risk === "high_stakes") return "lasting";
-  if (modelRisk?.risk === "read_only") return "read_only";
-  if (modelRisk?.risk === "reversible") return "reversible";
+  if (modelRisk === undefined) {
+    return declaredSafety;
+  }
+  if (
+    modelRisk.requiresPermission === true ||
+    modelRisk.risk === "irreversible" ||
+    modelRisk.risk === "high_stakes" ||
+    modelRisk.risk === "lasting"
+  ) {
+    return "lasting";
+  }
+  if (modelRisk.risk === "reversible") {
+    return maxSafetyLevel(declaredSafety, "reversible");
+  }
+  if (modelRisk.risk === "read_only") {
+    return maxSafetyLevel(declaredSafety, "read_only");
+  }
   return declaredSafety;
 }
 

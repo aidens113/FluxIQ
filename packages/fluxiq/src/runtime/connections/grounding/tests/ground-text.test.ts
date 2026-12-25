@@ -1,7 +1,8 @@
 import { symbolicObservationSchema } from "@fluxiq/contracts/connections";
+import type { ConceptLexiconEntry } from "@fluxiq/contracts/connections";
 import { describe, expect, it } from "vitest";
 import { CORE_LEXICON_ENTRIES } from "../../global-model/index.ts";
-import { groundAttributeText } from "../index.ts";
+import { extractCurrencyCodes, groundAttributeText } from "../index.ts";
 
 describe("grounding/ground-text", () => {
   it("emits strictly valid deterministic observations for all grounded predicates", () => {
@@ -102,5 +103,129 @@ describe("grounding/ground-text", () => {
         lexicon: CORE_LEXICON_ENTRIES
       })
     ).toEqual([]);
+  });
+
+  it("caches extracted currency codes per lexicon reference without cross-lexicon bleed", () => {
+    let elementReadCount = 0;
+    const rawLexiconA: ConceptLexiconEntry[] = [
+      {
+        id: "currency-bgn",
+        concept: "BGN",
+        surfaceForms: ["BGN"],
+        polarity: "neutral",
+        partOfSpeech: "symbol",
+        layer: "l1_global",
+        evidenceGrade: "promoted"
+      },
+      {
+        id: "non-symbol",
+        concept: "USD",
+        surfaceForms: ["USD"],
+        polarity: "neutral",
+        partOfSpeech: "noun",
+        layer: "l1_global",
+        evidenceGrade: "promoted"
+      },
+      {
+        id: "invalid-len-symbol",
+        concept: "EURO",
+        surfaceForms: ["EURO"],
+        polarity: "neutral",
+        partOfSpeech: "symbol",
+        layer: "l1_global",
+        evidenceGrade: "promoted"
+      }
+    ];
+    const trackedLexiconA = new Proxy(rawLexiconA, {
+      get(target, prop, receiver) {
+        if (prop === "0" || prop === "1" || prop === "2") {
+          elementReadCount += 1;
+        }
+        return Reflect.get(target, prop, receiver);
+      }
+    });
+
+    const lexiconB: readonly ConceptLexiconEntry[] = [
+      {
+        id: "currency-czk",
+        concept: "CZK",
+        surfaceForms: ["CZK"],
+        polarity: "neutral",
+        partOfSpeech: "symbol",
+        layer: "l1_global",
+        evidenceGrade: "promoted"
+      },
+      {
+        id: "currency-pln",
+        concept: "PLN",
+        surfaceForms: ["PLN"],
+        polarity: "neutral",
+        partOfSpeech: "symbol",
+        layer: "l1_global",
+        evidenceGrade: "promoted"
+      }
+    ];
+
+    const firstCodesA = extractCurrencyCodes(trackedLexiconA);
+    const readsAfterFirst = elementReadCount;
+    const secondCodesA = extractCurrencyCodes(trackedLexiconA);
+    expect(firstCodesA).toEqual(["BGN"]);
+    expect(secondCodesA).toBe(firstCodesA);
+    expect(elementReadCount).toBe(readsAfterFirst);
+
+    const codesB = extractCurrencyCodes(lexiconB);
+    expect(codesB).toEqual(["CZK", "PLN"]);
+    expect(extractCurrencyCodes(lexiconB)).toBe(codesB);
+    expect(codesB).not.toBe(firstCodesA);
+
+    const groundedA1 = groundAttributeText({
+      nodeId: "node-a1",
+      attribute: "label",
+      text: "BGN 19.50",
+      lexicon: trackedLexiconA
+    });
+    const groundedA2 = groundAttributeText({
+      nodeId: "node-a2",
+      attribute: "label",
+      text: "BGN 42.00",
+      lexicon: trackedLexiconA
+    });
+    const groundedB = groundAttributeText({
+      nodeId: "node-b1",
+      attribute: "label",
+      text: "CZK 250.00",
+      lexicon: lexiconB
+    });
+
+    expect(
+      groundedA1.some(
+        (obs) =>
+          obs.predicate === "parsed_currency" &&
+          obs.args[1]?.kind === "literal" &&
+          obs.args[1].value === 19.5 &&
+          obs.args[2]?.kind === "literal" &&
+          obs.args[2].value === "BGN"
+      )
+    ).toBe(true);
+    expect(
+      groundedA2.some(
+        (obs) =>
+          obs.predicate === "parsed_currency" &&
+          obs.args[1]?.kind === "literal" &&
+          obs.args[1].value === 42 &&
+          obs.args[2]?.kind === "literal" &&
+          obs.args[2].value === "BGN"
+      )
+    ).toBe(true);
+    expect(
+      groundedB.some(
+        (obs) =>
+          obs.predicate === "parsed_currency" &&
+          obs.args[1]?.kind === "literal" &&
+          obs.args[1].value === 250 &&
+          obs.args[2]?.kind === "literal" &&
+          obs.args[2].value === "CZK"
+      )
+    ).toBe(true);
   });
 });
