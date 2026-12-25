@@ -11,6 +11,7 @@ import {
   DEFAULT_PROJECTION_CONFIG,
   INITIAL_FILTER_STATE,
   applyClientGraphFilter,
+  buildItemHref,
   computeNeighborhood,
   type GraphFilterState,
   type GraphViewMode,
@@ -146,7 +147,13 @@ export function ConnectionsInspectorWorkspace({
               loadingId={stream.loadingId}
               error={stream.error}
               onSearch={stream.search}
-              onOpen={(hit) => focusNode(hit.id)}
+              onOpen={(hit) => {
+                if (hit.kind === "concept") {
+                  focusNode(hit.id);
+                } else if (typeof window !== "undefined") {
+                  window.location.assign(buildItemHref(hit.id));
+                }
+              }}
             />
           ) : null}
           <FilterToolbar

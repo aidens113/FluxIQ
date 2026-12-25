@@ -22,13 +22,14 @@ use crate::format::{
     Polarity, RuleKind, SectionDirEntry, TruthValue, FLAG_CYCLES_QUARANTINED, FLAG_HAS_PROVENANCE,
     FLAG_HAS_TRIGRAM, FXKM_DIR_ENTRY_SIZE, FXKM_DIR_HEADER_SIZE, FXKM_FORMAT_VERSION,
     FXKM_HEADER_SIZE, FXKM_PAGE_ALIGN, FXKM_TRAILER_MAGIC, NONE_U32, SECTION_DICT,
-    SECTION_FACTS_CSR, SECTION_LEXICON_CSR, SECTION_PROVENANCE, SECTION_RULES, SECTION_SUMMARY,
-    SECTION_TAXONOMY, SECTION_TRIGRAM_INDEX, SECTION_WORD_INDEX, TRIGRAM_MAX_TAIL,
+    SECTION_FACTS_CSR, SECTION_FILTERS, SECTION_LEXICON_CSR, SECTION_PROVENANCE, SECTION_RULES,
+    SECTION_SUMMARY, SECTION_TAXONOMY, SECTION_TRIGRAM_INDEX, SECTION_WORD_INDEX, TRIGRAM_MAX_TAIL,
 };
 use crate::inverted::{build_trigram_index_streaming, build_word_index_streaming};
 use crate::lexicon::{build_lexicon_section_streaming, write_slim_lex_record, LexiconBuildRecord};
 use crate::provenance::{assemble_provenance_section_streaming, ProvenanceFrameStream};
 use crate::rules::{build_rules_section, RuleRecord};
+use crate::runtime::filters::build_filters_section_streaming;
 use crate::summary::{
     build_summary_section, compute_importance, ConceptSummary, LandmarkEdge, LandmarkNode,
     LandmarkSnapshot, CONCEPT_SUMMARY_SIZE,
@@ -43,6 +44,7 @@ pub struct BuildOptions {
     pub layer: KnowledgeLayer,
     pub with_trigram: bool,
     pub with_provenance: bool,
+    pub with_filters: bool,
     pub trigram_max_tail: usize,
     pub mem_budget_bytes: usize,
     pub scratch_dir: Option<PathBuf>,
@@ -57,6 +59,7 @@ impl Default for BuildOptions {
             layer: KnowledgeLayer::L1Global,
             with_trigram: true,
             with_provenance: true,
+            with_filters: true,
             trigram_max_tail: TRIGRAM_MAX_TAIL,
             mem_budget_bytes: 512 * 1024 * 1024,
             scratch_dir: None,
@@ -361,17 +364,21 @@ impl StreamingBuilder {
                 &self.work_dir,
                 &s1_path,
                 "s1",
-            )? as usize
+            )
+            .map_err(|e| format!("[pass1-dict-mem] {e}"))? as usize
         } else {
             self.spill_sym_run()?;
-            let runs = reduce_sym_runs(std::mem::take(&mut self.sym_run_paths), &self.work_dir)?;
-            let mut merger = SymMerger::open(&runs)?;
+            let runs = reduce_sym_runs(std::mem::take(&mut self.sym_run_paths), &self.work_dir)
+                .map_err(|e| format!("[pass1-sym-reduce] {e}"))?;
+            let mut merger =
+                SymMerger::open(&runs).map_err(|e| format!("[pass1-sym-open] {e}"))?;
             let cnt = build_dict_section_streaming(
                 || merger.next_unique(),
                 &self.work_dir,
                 &s1_path,
                 "s1",
-            )? as usize;
+            )
+            .map_err(|e| format!("[pass1-dict-stream] {e}"))? as usize;
             drop(merger);
             for p in runs {
                 let _ = fs::remove_file(p);
@@ -447,12 +454,21 @@ impl StreamingBuilder {
                 Vec::with_capacity(max_edge_items.min(2_000_000));
 
             for seq in 0..self.fact_count {
-                let pred_s = read_str(&mut r)?;
-                let arg0_s = read_str(&mut r)?;
+                let pred_s = read_str(&mut r).map_err(|e| format!("[pass2-fact-pred seq={seq}] {e}"))?;
+                let arg0_s = read_str(&mut r).map_err(|e| format!("[pass2-fact-arg0 seq={seq}] {e}"))?;
                 let mut has_a1 = [0u8; 1];
-                r.read_exact(&mut has_a1).map_err(|e| e.to_string())?;
+                r.read_exact(&mut has_a1).map_err(|e| format!("[pass2-fact-a1flag seq={seq}] {e}"))?;
                 let arg1_s = if has_a1[0] != 0 {
-                    Some(read_str(&mut r)?)
+                    Some(read_str(&mut r).map_err(|e| {
+                        let fsize = fs::metadata(self.work_dir.join("facts.bin"))
+                            .map(|m| m.len())
+                            .unwrap_or(0);
+                        let pos = r.stream_position().unwrap_or(0);
+                        format!(
+                            "[pass2-fact-arg1 seq={seq}/{} pred={pred_s:?} arg0={arg0_s:?} pos={pos} fsize={fsize}] {e}",
+                            self.fact_count
+                        )
+                    })?)
                 } else {
                     None
                 };
@@ -579,8 +595,8 @@ impl StreamingBuilder {
                 File::create(&lex_slim_path).map_err(|e| e.to_string())?,
             );
             for seq in 0..self.lex_count {
-                let concept_s = read_str(&mut r)?;
-                let surface_forms = read_str_vec(&mut r)?;
+                let concept_s = read_str(&mut r).map_err(|e| format!("[pass2-lex-con seq={seq}] {e}"))?;
+                let surface_forms = read_str_vec(&mut r).map_err(|e| format!("[pass2-lex-sf seq={seq}] {e}"))?;
                 let mut m = [0u8; 5];
                 r.read_exact(&mut m).map_err(|e| e.to_string())?;
                 let polarity = Polarity::from_u8(m[0]);
@@ -640,7 +656,7 @@ impl StreamingBuilder {
                 File::open(self.work_dir.join("rules.bin")).map_err(|e| e.to_string())?,
             );
             for seq in 0..self.rule_count {
-                let rule_id = read_str(&mut r)?;
+                let rule_id = read_str(&mut r).map_err(|e| format!("[pass2-rule-id seq={seq}] {e}"))?;
                 let name = read_str(&mut r)?;
                 let mut m = [0u8; 4];
                 r.read_exact(&mut m).map_err(|e| e.to_string())?;
@@ -777,6 +793,46 @@ impl StreamingBuilder {
                 },
             });
         }
+        // Build optional `[S10]` skip filters (`T0-Pred`, `T0-L1-Hot`, `T1-L1-All`) while `lex_cnt` and `s1_mmap` are live.
+        let s10_path = if self.options.with_filters {
+            let mut pred_hashes = Vec::with_capacity(pred_counts.len());
+            let mut hot_flags = vec![false; sym_count];
+            let mut name_buf = Vec::with_capacity(64);
+            for &psym in pred_counts.keys() {
+                if (psym as usize) < sym_count {
+                    hot_flags[psym as usize] = true;
+                }
+                if let Some(s) = dict.read_into(psym, &mut name_buf) {
+                    pred_hashes.push(crate::format::hash64(s.as_bytes()));
+                }
+            }
+            for (idx, &lc) in lex_cnt.iter().enumerate() {
+                if lc > 0 {
+                    hot_flags[idx] = true;
+                }
+            }
+            if let Ok(f_isa) = File::open(&s7_isa_path) {
+                let mut r_isa = BufReader::with_capacity(256 * 1024, f_isa);
+                let mut b8 = [0u8; 8];
+                while r_isa.read_exact(&mut b8).is_ok() {
+                    let c = u32::from_le_bytes([b8[0], b8[1], b8[2], b8[3]]) as usize;
+                    let p = u32::from_le_bytes([b8[4], b8[5], b8[6], b8[7]]) as usize;
+                    if c < sym_count {
+                        hot_flags[c] = true;
+                    }
+                    if p < sym_count {
+                        hot_flags[p] = true;
+                    }
+                }
+            }
+            let p = self.work_dir.join("s10.bin");
+            build_filters_section_streaming(&dict, pred_hashes, &hot_flags, &self.work_dir, &p)
+                .map_err(|e| format!("[pass2-s10-filters] {e}"))?;
+            Some(p)
+        } else {
+            None
+        };
+
         drop(deg_in);
         drop(deg_out);
         drop(lex_cnt);
@@ -821,7 +877,8 @@ impl StreamingBuilder {
             &s4_extras_blob_path,
             &self.work_dir,
             &s4_path,
-        )?;
+        )
+        .map_err(|e| format!("[pass3-s4-facts] {e}"))?;
         let _ = fs::remove_file(&s4_seq_arg0_path);
         let _ = fs::remove_file(&s4_extras_blob_path);
         drop(pred_counts);
@@ -876,7 +933,8 @@ impl StreamingBuilder {
             &self.work_dir,
             run_budget,
             &s5_path,
-        )?;
+        )
+        .map_err(|e| format!("[pass4-s5-lexicon] {e}"))?;
         let _ = fs::remove_file(&lex_slim_path);
 
         // Build `[S7]` Compact Taxonomy Oracle.
@@ -957,6 +1015,9 @@ impl StreamingBuilder {
         stream_section(SECTION_SUMMARY, &s8_path)?;
         if let Some(ref p) = s9_path {
             stream_section(SECTION_PROVENANCE, p)?;
+        }
+        if let Some(ref p) = s10_path {
+            stream_section(SECTION_FILTERS, p)?;
         }
 
         let build_digest: [u8; 32] = digest_hasher.finalize().into();
@@ -1174,10 +1235,14 @@ fn write_str<W: Write>(w: &mut W, s: &str) -> Result<(), String> {
 
 fn read_str<R: Read>(r: &mut R) -> Result<String, String> {
     let mut lb = [0u8; 4];
-    r.read_exact(&mut lb).map_err(|e| e.to_string())?;
+    r.read_exact(&mut lb).map_err(|e| format!("len_hdr: {e}"))?;
     let len = u32::from_le_bytes(lb) as usize;
+    if len > 16 * 1024 * 1024 {
+        return Err(format!("corrupt_str_len={len} (raw={lb:?})"));
+    }
     let mut buf = vec![0u8; len];
-    r.read_exact(&mut buf).map_err(|e| e.to_string())?;
+    r.read_exact(&mut buf)
+        .map_err(|e| format!("body(len={len}, raw={lb:?}): {e}"))?;
     String::from_utf8(buf).map_err(|e| e.to_string())
 }
 

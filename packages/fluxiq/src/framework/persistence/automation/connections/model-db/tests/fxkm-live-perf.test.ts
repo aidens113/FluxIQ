@@ -445,6 +445,18 @@ describe("connections fast grounding & live FXKM performance", () => {
       ];
 
       const stats = await layered.getStats();
+      expect(await timedProvider.checkIsA("mug", "drinkware")).toBe(true);
+      expect(await timedProvider.checkIsA("drinkware", "mug")).toBe(false);
+      const probeSlice = await timedProvider.materializeWorkingSet({
+        environment: createCatalogStoreABenchmark().environment,
+        viewNodeTexts: [{ nodeId: "r1", attribute: "label", text: "Ceramic Mug" }],
+        offeredActions: ["activate"],
+        viewContextValues: ["catalog"],
+        goal: catalogGoal,
+        budget: { maxAdvisoryFacts: 0, maxActivationHops: 0 }
+      });
+      expect(probeSlice.kb.isSubtypeOf("mug", "product")).toBe(true);
+      expect(probeSlice.isAtomComplete(atom("is_a", lit("mug"), lit("drinkware")))).toBe(true);
       const allStepDurationsMs: number[] = [];
       const perScenarioSummary: Array<{
         readonly id: string;
@@ -514,6 +526,8 @@ describe("connections fast grounding & live FXKM performance", () => {
           scenarios: perScenarioSummary
         })
       );
+      expect(Math.max(0, ...sliceFactSizes)).toBeLessThan(1500);
+      expect(median(matTimes)).toBeLessThan(6);
     } finally {
       await timedProvider.close();
       await layered.close();

@@ -6,6 +6,7 @@ import { createDefaultConnectionsInspectorService } from "fluxiq/connections/ins
 import {
   ConnectionsInspectorWorkspace,
   ItemDetailView,
+  ModelSearchBox,
   ProofTreePanel
 } from "..";
 
@@ -157,5 +158,53 @@ describe("connections-inspector components", () => {
     expect(chunkMarkup).toContain("MethodRule Chunk Definition");
     expect(chunkMarkup).toContain("nodes/acquire-available-drinkware");
     expect(chunkMarkup).toContain("Derived From Primitive Rules");
+
+    // Verify lexicon provenance (source & license) renders cleanly for typed DB items
+    const lexDetail = service.getItemDetail("l1.lex.add_to_cart");
+    if (lexDetail !== undefined) {
+      const lexMarkup = renderToStaticMarkup(createElement(ItemDetailView, { response: lexDetail }));
+      expect(lexMarkup).toContain("Lexicon Grounding Definition");
+    }
+  });
+
+  it("renders ModelSearchBox truncation estimates, mode, latency, and direct detail links", async () => {
+    const renderer = render(
+      createElement(ModelSearchBox, {
+        totals: { totalFacts: 210_668, totalLexicon: 116_052, totalRules: 85 },
+        loadingId: null,
+        error: null,
+        onSearch: async () => ({
+          items: [
+            { id: "concept:checkout", kind: "concept", label: "checkout", layer: "l1_global" },
+            { id: "l1:f:0", kind: "fact", label: "is_a(mug, drinkware)", layer: "l1_global" }
+          ],
+          totalCount: 2,
+          totalCountEstimate: 4800,
+          isTruncated: true,
+          mode: "trigram",
+          elapsedUs: 120
+        }),
+        onOpen: () => {}
+      })
+    );
+
+    const input = renderer.root.findByType("input");
+    act(() => {
+      input.props.onChange({ target: { value: "ing" } });
+    });
+
+    const form = renderer.root.findByType("form");
+    await act(async () => {
+      await form.props.onSubmit({ preventDefault: () => {} });
+    });
+
+    const serialized = JSON.stringify(renderer.toJSON());
+    expect(serialized).toContain("210,668");
+    expect(serialized).toContain("116,052");
+    expect(serialized).toContain("4,800");
+    expect(serialized).toContain("truncated slice");
+    expect(serialized).toContain("trigram");
+    expect(serialized).toContain("0.12 ms");
+    expect(serialized).toContain("/connections/l1%3Af%3A0");
   });
 });

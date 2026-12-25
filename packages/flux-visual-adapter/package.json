@@ -1,0 +1,38 @@
+{
+  "name": "@fluxiq/visual-adapter",
+  "version": "0.1.0",
+  "description": "Standalone change-driven client visual perception adapter emitting domain-neutral FluxIQ EnvironmentNodes and 3-tier symbolic visual knowledge packs.",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node ../../node_modules/typescript/bin/tsc -p tsconfig.build.json && node ../../scripts/rewrite-declaration-imports.mjs dist",
+    "check": "node ../../node_modules/typescript/bin/tsc --noEmit",
+    "test": "node ../../node_modules/vitest/vitest.mjs run"
+  },
+  "dependencies": {
+    "@fluxiq/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aidens113/FluxIQ.git",
+    "directory": "packages/flux-visual-adapter"
+  }
+}

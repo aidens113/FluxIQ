@@ -790,6 +790,36 @@ impl<'a> TaxonomyView<'a> {
         self.scc_count
     }
 
+    pub fn core_count(&self) -> u32 {
+        self.core_count
+    }
+
+    /// Public SCC lookup for session handle caching (`UnifiedSymHandle.tax_scc_l1`).
+    #[inline]
+    pub fn scc_of_pub(&self, sym_id: u32) -> u32 {
+        self.scc_of(sym_id)
+    }
+
+    /// Computes a 256-bit Bloom filter over `hub_sccs` once on open so non-hub
+    /// ancestor checks skip binary search in 1 CPU cycle.
+    pub fn compute_hub_bloom(&self) -> [u64; 4] {
+        let mut bloom = [0u64; 4];
+        for i in 0..self.hub_count {
+            let scc = read_u32(self.bytes, self.hub_sccs_off + i * 6);
+            let h = mix64(scc as u64 ^ 0x51a7_7ab1_3c6e_f372u64);
+            let bit = (h & 255) as usize;
+            bloom[bit >> 6] |= 1u64 << (bit & 63);
+        }
+        bloom
+    }
+
+    #[inline]
+    fn hub_bloom_may_contain(bloom: [u64; 4], core_scc: u32) -> bool {
+        let h = mix64(core_scc as u64 ^ 0x51a7_7ab1_3c6e_f372u64);
+        let bit = (h & 255) as usize;
+        ((bloom[bit >> 6] >> (bit & 63)) & 1) != 0
+    }
+
     #[inline]
     fn scc_of(&self, sym_id: u32) -> u32 {
         if sym_id >= self.sym_count || self.scc_count == 0 {
@@ -880,25 +910,48 @@ impl<'a> TaxonomyView<'a> {
     }
 
     #[inline]
-    fn core_is_subtype_of(&self, su: u32, sv: u32) -> bool {
+    fn core_is_subtype_of(&self, su: u32, sv: u32, hub_bloom: Option<[u64; 4]>) -> bool {
         if su == sv {
             return true;
         }
         if self.euler_contains(sv, su) {
             return true;
         }
-        if let Some(slot) = self.find_hub_slot(sv) {
-            let word = self.root_bits_word(su, slot >> 6);
-            return ((word >> (slot & 63)) & 1) != 0;
+        let check_hub = match hub_bloom {
+            Some(bloom) => Self::hub_bloom_may_contain(bloom, sv),
+            None => true,
+        };
+        if check_hub {
+            if let Some(slot) = self.find_hub_slot(sv) {
+                let word = self.root_bits_word(su, slot >> 6);
+                return ((word >> (slot & 63)) & 1) != 0;
+            }
         }
         if !self.bfl_may_reach(su, sv) {
             return false;
         }
-        let mut stack = vec![su];
-        let mut small_visited: Vec<u32> = Vec::with_capacity(16);
+        // Stack-allocated DFS for zero heap allocation on typical diamond traversals.
+        let mut stack = [0u32; 64];
+        let mut stack_len = 1usize;
+        stack[0] = su;
+        let mut visited = [0u32; 64];
+        let mut vis_len = 1usize;
+        visited[0] = su;
+        let mut big_stack: Option<Vec<u32>> = None;
         let mut big_visited: Option<HashSet<u32>> = None;
-        small_visited.push(su);
-        while let Some(cur) = stack.pop() {
+
+        loop {
+            let cur = if let Some(ref mut bs) = big_stack {
+                match bs.pop() {
+                    Some(v) => v,
+                    None => return false,
+                }
+            } else if stack_len > 0 {
+                stack_len -= 1;
+                stack[stack_len]
+            } else {
+                return false;
+            };
             let lo = read_u32(self.bytes, self.cp_indptr_off + cur as usize * 4) as usize;
             let hi = read_u32(self.bytes, self.cp_indptr_off + (cur as usize + 1) * 4) as usize;
             for p_pos in lo..hi {
@@ -909,21 +962,107 @@ impl<'a> TaxonomyView<'a> {
                 if self.bfl_may_reach(par, sv) {
                     let is_new = if let Some(ref mut set) = big_visited {
                         set.insert(par)
-                    } else if small_visited.contains(&par) {
+                    } else if visited[..vis_len].contains(&par) {
                         false
+                    } else if vis_len < 64 {
+                        visited[vis_len] = par;
+                        vis_len += 1;
+                        true
                     } else {
-                        small_visited.push(par);
-                        if small_visited.len() > 16 {
-                            let mut set: HashSet<u32> = small_visited.iter().copied().collect();
-                            set.insert(par);
-                            big_visited = Some(set);
-                        }
+                        let mut set: HashSet<u32> = visited[..vis_len].iter().copied().collect();
+                        set.insert(par);
+                        big_visited = Some(set);
                         true
                     };
                     if is_new {
-                        stack.push(par);
+                        if let Some(ref mut bs) = big_stack {
+                            bs.push(par);
+                        } else if stack_len < 64 {
+                            stack[stack_len] = par;
+                            stack_len += 1;
+                        } else {
+                            let mut bs = Vec::with_capacity(128);
+                            bs.extend_from_slice(&stack[..stack_len]);
+                            bs.push(par);
+                            big_stack = Some(bs);
+                        }
                     }
                 }
+            }
+        }
+    }
+
+    /// Exact `is_a` reachability using pre-cached SCC IDs and a pre-computed `hub_bloom`.
+    #[inline]
+    pub fn is_subtype_of_cached(
+        &self,
+        child_sym: u32,
+        su: u32,
+        ancestor_sym: u32,
+        sv: u32,
+        hub_bloom: [u64; 4],
+    ) -> bool {
+        if child_sym == ancestor_sym {
+            return true;
+        }
+        if self.scc_count == 0 || su == NONE_U32 || sv == NONE_U32 {
+            return false;
+        }
+        if su == sv {
+            return true;
+        }
+        if sv >= self.core_count {
+            return false;
+        }
+        if su < self.core_count {
+            return self.core_is_subtype_of(su, sv, Some(hub_bloom));
+        }
+        self.leaf_is_subtype_of(su, sv, Some(hub_bloom))
+    }
+
+    /// Exact `is_a` reachability directly on SCC IDs (for scoped tombstone checks).
+    #[inline]
+    pub fn is_scc_subtype_of(&self, su: u32, sv: u32, hub_bloom: [u64; 4]) -> bool {
+        if self.scc_count == 0 || su == NONE_U32 || sv == NONE_U32 {
+            return false;
+        }
+        if su == sv {
+            return true;
+        }
+        if sv >= self.core_count {
+            return false;
+        }
+        if su < self.core_count {
+            return self.core_is_subtype_of(su, sv, Some(hub_bloom));
+        }
+        self.leaf_is_subtype_of(su, sv, Some(hub_bloom))
+    }
+
+    #[inline]
+    fn leaf_is_subtype_of(&self, su: u32, sv: u32, hub_bloom: Option<[u64; 4]>) -> bool {
+        let leaf_idx = su - self.core_count;
+        if leaf_idx < self.single_leaf_count {
+            let p = read_width_u32(
+                self.bytes,
+                self.sl_off + leaf_idx as usize * self.core_bytes as usize,
+                self.core_bytes,
+            );
+            return p == sv || self.core_is_subtype_of(p, sv, hub_bloom);
+        }
+        let mi = (leaf_idx - self.single_leaf_count) as usize;
+        if mi >= self.multi_leaf_count as usize {
+            return false;
+        }
+        let lo = read_u32(self.bytes, self.ml_indptr_off + mi * 4) as usize;
+        let hi = read_u32(self.bytes, self.ml_indptr_off + (mi + 1) * 4) as usize;
+        for pos in lo..hi {
+            let p = read_width_u32(
+                self.bytes,
+                self.ml_parents_off + pos * self.core_bytes as usize,
+                self.core_bytes,
+            );
+            if p == sv || self.core_is_subtype_of(p, sv, hub_bloom) {
+                return true;
             }
         }
         false
@@ -951,33 +1090,8 @@ impl<'a> TaxonomyView<'a> {
             return false;
         }
         if su < self.core_count {
-            return self.core_is_subtype_of(su, sv);
+            return self.core_is_subtype_of(su, sv, None);
         }
-        let leaf_idx = su - self.core_count;
-        if leaf_idx < self.single_leaf_count {
-            let p = read_width_u32(
-                self.bytes,
-                self.sl_off + leaf_idx as usize * self.core_bytes as usize,
-                self.core_bytes,
-            );
-            return p == sv || self.core_is_subtype_of(p, sv);
-        }
-        let mi = (leaf_idx - self.single_leaf_count) as usize;
-        if mi >= self.multi_leaf_count as usize {
-            return false;
-        }
-        let lo = read_u32(self.bytes, self.ml_indptr_off + mi * 4) as usize;
-        let hi = read_u32(self.bytes, self.ml_indptr_off + (mi + 1) * 4) as usize;
-        for pos in lo..hi {
-            let p = read_width_u32(
-                self.bytes,
-                self.ml_parents_off + pos * self.core_bytes as usize,
-                self.core_bytes,
-            );
-            if p == sv || self.core_is_subtype_of(p, sv) {
-                return true;
-            }
-        }
-        false
+        self.leaf_is_subtype_of(su, sv, None)
     }
 }

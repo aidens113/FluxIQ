@@ -112,7 +112,8 @@ export function buildInteractionTaxonomy(layer: KnowledgeLayer = "l1_global"): I
 
   for (const [role, forms, states] of CONTROL_ROLES) {
     addLexicon(role, "neutral", ROLE_POS, forms, []);
-    addFact(`role.${role}.control`, "is_a", [role, "interactive_control"]);
+    const roleParent = role === "dialog" ? "container" : "interactive_control";
+    addFact(`role.${role}.control`, "is_a", [role, roleParent]);
     for (const state of states) addFact(`role.${role}.state.${state}`, "supports_state", [role, state]);
   }
   addFact("state.expanded.collapsed", "negates", ["expanded", "collapsed"]);

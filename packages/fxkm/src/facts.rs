@@ -1132,6 +1132,24 @@ impl<'a> FactsView<'a> {
         self.fact_count
     }
 
+    pub fn sym_count(&self) -> u32 {
+        self.sym_count
+    }
+
+    pub fn num_preds(&self) -> usize {
+        self.num_preds
+    }
+
+    #[inline]
+    pub fn pred_sym_at(&self, pred_idx: usize) -> u32 {
+        self.pred_sym_of(pred_idx as u32)
+    }
+
+    #[inline]
+    pub fn find_pred_idx_pub(&self, pred_sym: u32) -> Option<u32> {
+        self.find_pred_idx(pred_sym)
+    }
+
     #[inline]
     fn pred_sym_of(&self, pred_idx: u32) -> u32 {
         read_u32(self.bytes, self.pred_table_off + pred_idx as usize * 4)
@@ -1610,6 +1628,167 @@ impl<'a> FactsView<'a> {
             out.len() < limit
         });
         out
+    }
+
+    /// Zero-allocation outgoing edge visitor by `(arg0, optional pred_sym)`.
+    /// Returns `true` if truncated by `visit` returning `false`.
+    #[inline]
+    pub fn visit_out<F: FnMut(FactEdge) -> bool>(&self, arg0: u32, pred: Option<u32>, mut visit: F) -> bool {
+        if arg0 >= self.sym_count {
+            return false;
+        }
+        let pred_idx_filter = match pred {
+            Some(ps) => match self.find_pred_idx(ps) {
+                Some(pi) => Some(pi),
+                None => return false,
+            },
+            None => None,
+        };
+        self.visit_out_by_pred_idx(arg0, pred_idx_filter, &mut visit)
+    }
+
+    /// Zero-allocation outgoing edge visitor using pre-resolved dense `pred_idx`.
+    #[inline]
+    pub fn visit_out_by_pred_idx<F: FnMut(FactEdge) -> bool>(
+        &self,
+        arg0: u32,
+        pred_idx_filter: Option<u32>,
+        mut visit: F,
+    ) -> bool {
+        if arg0 >= self.sym_count {
+            return false;
+        }
+        let payload = self.out_payload(arg0);
+        if payload.is_empty() {
+            return false;
+        }
+        let mut stopped = false;
+        self.decode_symbol_payload(payload, pred_idx_filter, true, |pi, et, m, s| {
+            let (layer, grade, truth, has_extra) = unpack_fact_meta(m);
+            let keep = visit(FactEdge {
+                seq: s,
+                arg0,
+                pred: self.pred_sym_of(pi),
+                arg1: self.decode_target(et),
+                layer,
+                grade,
+                truth,
+                has_extra,
+            });
+            if !keep {
+                stopped = true;
+            }
+            keep
+        });
+        stopped
+    }
+
+    /// Fast incoming lookup skipping `find_seq_in_out` (`seq = NONE_U32` for non-hub edges).
+    /// Eliminates 2x random DRAM misses on hot rule unification and relational closures.
+    pub fn lookup_in_fast(&self, arg1: u32, pred: Option<u32>, limit: usize) -> Vec<FactEdge> {
+        if arg1 >= self.sym_count || limit == 0 {
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity(limit.min(32));
+        self.visit_in_fast(arg1, pred, |e| {
+            out.push(e);
+            out.len() < limit
+        });
+        out
+    }
+
+    /// Zero-allocation fast incoming edge visitor skipping `find_seq_in_out`.
+    /// Returns `true` if truncated by `visit` returning `false`.
+    #[inline]
+    pub fn visit_in_fast<F: FnMut(FactEdge) -> bool>(&self, arg1: u32, pred: Option<u32>, mut visit: F) -> bool {
+        if arg1 >= self.sym_count {
+            return false;
+        }
+        if pred.is_none() {
+            if let Some((data_off, len)) = self.find_hub_topk(arg1) {
+                for i in 0..len {
+                    let eoff = self.hub_topk_data_off + data_off + i * HUB_TOPK_ENTRY_SIZE;
+                    let ps = read_u32(self.bytes, eoff);
+                    let a0 = read_u32(self.bytes, eoff + 4);
+                    let seq = read_u32(self.bytes, eoff + 8);
+                    let (layer, grade, truth, has_extra) = unpack_fact_meta(self.bytes[eoff + 12]);
+                    if !visit(FactEdge {
+                        seq,
+                        arg0: a0,
+                        pred: ps,
+                        arg1,
+                        layer,
+                        grade,
+                        truth,
+                        has_extra,
+                    }) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+        let pred_idx_filter = match pred {
+            Some(ps) => match self.find_pred_idx(ps) {
+                Some(pi) => Some(pi),
+                None => return false,
+            },
+            None => None,
+        };
+        let payload = self.in_payload(arg1);
+        if payload.is_empty() {
+            return false;
+        }
+        let mut stopped = false;
+        self.decode_symbol_payload(payload, pred_idx_filter, false, |pi, enc_a0, m, _| {
+            let (layer, grade, truth, has_extra) = unpack_fact_meta(m);
+            let keep = visit(FactEdge {
+                seq: NONE_U32,
+                arg0: self.decode_target(enc_a0),
+                pred: self.pred_sym_of(pi),
+                arg1,
+                layer,
+                grade,
+                truth,
+                has_extra,
+            });
+            if !keep {
+                stopped = true;
+            }
+            keep
+        });
+        stopped
+    }
+
+    /// Zero-allocation sparse predicate visitor. Returns `None` if dense (fail-closed signal).
+    pub fn visit_sparse_pred<F: FnMut(FactEdge) -> bool>(&self, pred: u32, mut visit: F) -> Option<bool> {
+        let mut lo = 0usize;
+        let mut hi = self.sparse_count;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let p = read_u32(self.bytes, self.sparse_meta_off + mid * 16);
+            match p.cmp(&pred) {
+                Ordering::Less => lo = mid + 1,
+                Ordering::Greater => hi = mid,
+                Ordering::Equal => {
+                    let data_off = read_u64(self.bytes, self.sparse_meta_off + mid * 16 + 4) as usize;
+                    let raw_len = read_u32(self.bytes, self.sparse_meta_off + mid * 16 + 12);
+                    if raw_len == NONE_U32 {
+                        return None;
+                    }
+                    for i in 0..(raw_len as usize) {
+                        let seq = read_u32(self.bytes, self.sparse_data_off + data_off + i * 4);
+                        if let Some(e) = self.get_by_seq(seq) {
+                            if !visit(e) {
+                                return Some(true);
+                            }
+                        }
+                    }
+                    return Some(false);
+                }
+            }
+        }
+        Some(false)
     }
 
     /// Fast incoming lookup; mega-hub `pred == None` serves pre-sorted top-64 heads directly.

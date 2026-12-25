@@ -15,7 +15,7 @@ type ConnectionsPageProps = {
 
 /**
  * Interactive Symbolic Model Debug Viewer. With a built model database
- * (`.fluxiq/models/global-model.sqlite`) it starts from a landmark slice and streams
+ * (`.fluxiq/models/global-model.fxkm`) it starts from a landmark slice and streams
  * neighborhoods on demand; without one it shows the bundled in-memory model whole.
  */
 export default async function ConnectionsRoute({ searchParams }: ConnectionsPageProps) {

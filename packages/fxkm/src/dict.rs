@@ -704,9 +704,57 @@ impl<'a> DictView<'a> {
         unsafe { std::str::from_utf8_unchecked(buf.as_slice()) }
     }
 
-    /// O(1) exact lookup via partitioned CHD MPHF + front-coded block verify.
+    /// O(1) exact lookup via partitioned CHD MPHF + front-coded block verify
+    /// with a zero-allocation stack `[u8; 128]` fast path.
     #[inline]
     pub fn lookup(&self, key: &str) -> Option<u32> {
+        let kb = key.as_bytes();
+        let (h1, h2) = hash128(kb);
+        self.lookup_prehashed(key, h1, h2)
+    }
+
+    /// O(1) exact lookup reusing caller-computed `hash128(key.as_bytes())`.
+    #[inline]
+    pub fn lookup_prehashed(&self, key: &str, h1: u64, h2: u64) -> Option<u32> {
+        if self.num_parts == 0 || self.sym_count == 0 {
+            return None;
+        }
+        let p = (h1 as usize) % self.num_parts;
+        let meta = self.part_meta_off + p * PART_META_SIZE;
+        let bucket_off = read_u32(self.bytes, meta) as usize;
+        let num_buckets = read_u32(self.bytes, meta + 4) as usize;
+        let slot_off = read_u32(self.bytes, meta + 8) as usize;
+        let slot_cap = read_u32(self.bytes, meta + 12) as usize;
+        if num_buckets == 0 || slot_cap == 0 {
+            return None;
+        }
+        let b = (mix64(h1) as usize) % num_buckets;
+        let pilot = read_u16(self.bytes, self.pilots_off + (bucket_off + b) * 2);
+
+        let sym_id = if pilot == CHD_OVERFLOW_SENTINEL {
+            self.lookup_overflow(h1, h2)?
+        } else {
+            let p64 = pilot as u64;
+            let sl =
+                (mix64(h2.wrapping_add(p64.wrapping_mul(0x9e37_79b9_7f4a_7c15u64))) as usize)
+                    % slot_cap;
+            let cand = read_u32(self.bytes, self.slots_off + (slot_off + sl) * 4);
+            if cand == NONE_U32 {
+                return None;
+            }
+            cand
+        };
+
+        if self.verify_sym_bytes(sym_id, key.as_bytes()) {
+            Some(sym_id)
+        } else {
+            None
+        }
+    }
+
+    /// O(1) exact lookup reusing caller-owned scratch buffer.
+    #[inline]
+    pub fn lookup_with_buf(&self, key: &str, scratch: &mut Vec<u8>) -> Option<u32> {
         if self.num_parts == 0 || self.sym_count == 0 {
             return None;
         }
@@ -738,12 +786,95 @@ impl<'a> DictView<'a> {
             cand
         };
 
-        let mut buf = Vec::with_capacity(kb.len() + 8);
-        if self.read_into(sym_id, &mut buf)? == key {
+        if self.read_into(sym_id, scratch)? == key {
             Some(sym_id)
         } else {
             None
         }
+    }
+
+    /// Zero-allocation symbol verification using a 128-byte stack buffer (heap fallback if exceeded).
+    #[inline]
+    pub fn verify_sym_bytes(&self, sym_id: u32, key: &[u8]) -> bool {
+        if sym_id >= self.sym_count {
+            return false;
+        }
+        let block = (sym_id as usize) / DICT_BLOCK_SIZE;
+        let target_slot = (sym_id as usize) % DICT_BLOCK_SIZE;
+        let bo = read_u64(self.bytes, self.block_offsets_off + block * 8) as usize;
+        let bend = read_u64(self.bytes, self.block_offsets_off + (block + 1) * 8) as usize;
+        let slice = &self.bytes[self.block_data_off + bo..self.block_data_off + bend];
+        let mut stack = [0u8; 128];
+        let mut cur_len = 0usize;
+        let mut pos = 0usize;
+        for slot in 0..=target_slot {
+            if slot == 0 {
+                let len = read_varint(slice, &mut pos) as usize;
+                if len > stack.len() {
+                    let mut heap = Vec::with_capacity(len.max(key.len()) + 16);
+                    return self.read_into(sym_id, &mut heap).map(|s| s.as_bytes() == key).unwrap_or(false);
+                }
+                stack[..len].copy_from_slice(&slice[pos..pos + len]);
+                cur_len = len;
+                pos += len;
+            } else {
+                let shared = slice[pos] as usize;
+                pos += 1;
+                let suffix_len = read_varint(slice, &mut pos) as usize;
+                let next_len = shared + suffix_len;
+                if next_len > stack.len() {
+                    let mut heap = Vec::with_capacity(next_len.max(key.len()) + 16);
+                    return self.read_into(sym_id, &mut heap).map(|s| s.as_bytes() == key).unwrap_or(false);
+                }
+                stack[shared..next_len].copy_from_slice(&slice[pos..pos + suffix_len]);
+                cur_len = next_len;
+                pos += suffix_len;
+            }
+        }
+        &stack[..cur_len] == key
+    }
+
+    /// Streams every `(sym_id, &str)` sequentially across all front-coded blocks (zero per-sym alloc).
+    pub fn for_each_symbol<F: FnMut(u32, &[u8])>(&self, mut visit: F) {
+        let mut buf = Vec::with_capacity(128);
+        for b in 0..(self.num_blocks as usize) {
+            let b_start = b * DICT_BLOCK_SIZE;
+            let b_end = (b_start + DICT_BLOCK_SIZE).min(self.sym_count as usize);
+            let bo = read_u64(self.bytes, self.block_offsets_off + b * 8) as usize;
+            let bend = read_u64(self.bytes, self.block_offsets_off + (b + 1) * 8) as usize;
+            let slice = &self.bytes[self.block_data_off + bo..self.block_data_off + bend];
+            let mut pos = 0usize;
+            buf.clear();
+            for offset in 0..(b_end - b_start) {
+                if offset == 0 {
+                    let len = read_varint(slice, &mut pos) as usize;
+                    buf.extend_from_slice(&slice[pos..pos + len]);
+                    pos += len;
+                } else {
+                    let shared = slice[pos] as usize;
+                    pos += 1;
+                    let suffix_len = read_varint(slice, &mut pos) as usize;
+                    buf.truncate(shared);
+                    buf.extend_from_slice(&slice[pos..pos + suffix_len]);
+                    pos += suffix_len;
+                }
+                visit((b_start + offset) as u32, &buf);
+            }
+        }
+    }
+
+    /// Returns `(byte_offset_start, byte_offset_end)` within `[S1]` for MPHF metadata
+    /// (`part_meta + pilots + slots + overflow + block_offsets`) for OS hot-set prefetching.
+    pub fn hot_metadata_ranges(&self) -> [(usize, usize); 2] {
+        let block_off_end = self.block_offsets_off + (self.num_blocks as usize + 1) * 8;
+        let mphf_meta_start = self.part_meta_off.saturating_sub(16);
+        let mphf_meta_end = self.bytes.len();
+        [(0, block_off_end.min(self.bytes.len())), (mphf_meta_start, mphf_meta_end)]
+    }
+
+    /// Returns `(blocks_start, blocks_end)` for optional front-coded block prefetching.
+    pub fn blocks_range(&self) -> (usize, usize) {
+        (self.block_data_off, self.block_data_off + self.block_data_len)
     }
 
     fn lookup_overflow(&self, h1: u64, h2: u64) -> Option<u32> {

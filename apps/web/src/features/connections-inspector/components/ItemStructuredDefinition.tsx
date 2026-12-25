@@ -157,6 +157,22 @@ export function ItemStructuredDefinition({ payload }: ItemStructuredDefinitionPr
               </div>
             </div>
           ) : null}
+          {payload.entry.source !== undefined || payload.entry.license !== undefined ? (
+            <div className="ci-kv-grid">
+              {payload.entry.source !== undefined ? (
+                <div className="ci-metric-box">
+                  <span className="ci-metric-label">Source</span>
+                  <span className="ci-metric-value">{payload.entry.source}</span>
+                </div>
+              ) : null}
+              {payload.entry.license !== undefined ? (
+                <div className="ci-metric-box">
+                  <span className="ci-metric-label">License</span>
+                  <span className="ci-metric-value">{payload.entry.license}</span>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </section>
       );
 

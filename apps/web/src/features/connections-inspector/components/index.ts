@@ -1,5 +1,7 @@
 export { ConnectionsInspectorWorkspace } from "./ConnectionsInspectorWorkspace";
 export type { ConnectionsInspectorWorkspaceProps } from "./ConnectionsInspectorWorkspace";
+export { ModelSearchBox } from "./ModelSearchBox";
+export type { ModelSearchBoxProps } from "./ModelSearchBox";
 export { FilterToolbar } from "./FilterToolbar";
 export type { FilterToolbarProps } from "./FilterToolbar";
 export { ModelGraphCanvas } from "./ModelGraphCanvas";

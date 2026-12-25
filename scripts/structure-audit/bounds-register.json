@@ -78,16 +78,52 @@
         "reason": "A cookie lifetime of zero, which tells the browser to delete the setup cookie now; it is not a limit on anything."
       }
     },
-    "apps/web/src/app/api/connections/neighborhood/route.ts": {
-      "NEIGHBORHOOD_MAX_NODES": {
+    "apps/web/src/app/api/connections/graph/route.ts": {
+      "DEFAULT_LANDMARK_MAX_NODES": {
         "class": "model-view",
-        "reason": "How many nodes one neighborhood answer carries to the viewer; the database stays whole and clicking further nodes loads their neighborhoods in turn."
+        "reason": "Default landmark node count returned by the /api/connections/graph viewer endpoint; the model database remains whole."
+      },
+      "MIN_LANDMARK_MAX_NODES": {
+        "class": "wire",
+        "reason": "Minimum validated maxNodes query parameter for /api/connections/graph."
+      },
+      "MAX_LANDMARK_MAX_NODES": {
+        "class": "wire",
+        "reason": "Upper clamp on maxNodes query parameter for /api/connections/graph to protect browser rendering and HTTP payload size."
+      }
+    },
+    "apps/web/src/app/api/connections/items/[itemId]/route.ts": {
+      "ITEM_NEIGHBOR_MAX_NODES": {
+        "class": "model-view",
+        "reason": "How many neighbor nodes an item detail API response includes around the focused item; clicking any neighbor opens its full detail."
+      }
+    },
+    "apps/web/src/app/api/connections/neighborhood/route.ts": {
+      "DEFAULT_NEIGHBORHOOD_MAX_NODES": {
+        "class": "model-view",
+        "reason": "Default node count for a 1-2 hop neighborhood projection around a focused item."
+      },
+      "MIN_NEIGHBORHOOD_MAX_NODES": {
+        "class": "wire",
+        "reason": "Minimum validated maxNodes query parameter for /api/connections/neighborhood."
+      },
+      "MAX_NEIGHBORHOOD_MAX_NODES": {
+        "class": "wire",
+        "reason": "Maximum validated maxNodes query parameter for /api/connections/neighborhood."
       }
     },
     "apps/web/src/app/api/connections/search/route.ts": {
-      "SEARCH_LIMIT": {
+      "DEFAULT_SEARCH_LIMIT": {
         "class": "model-view",
-        "reason": "How many search hits one answer lists for a person to choose from; the database stays whole and a narrower query finds the rest."
+        "reason": "Default hit count returned by /api/connections/search; narrower queries or higher limit fetch further hits."
+      },
+      "MIN_SEARCH_LIMIT": {
+        "class": "wire",
+        "reason": "Minimum validated limit query parameter for /api/connections/search."
+      },
+      "MAX_SEARCH_LIMIT": {
+        "class": "wire",
+        "reason": "Maximum validated limit query parameter for /api/connections/search."
       }
     },
     "apps/web/src/app/api/panel/changes/panel-change-stream.ts": {
@@ -2146,6 +2182,84 @@
         "reason": "character limit on a stored text field of a task attempt record at validation"
       }
     },
+    "packages/flux-visual-adapter/src/prototype-hash.ts": {
+      "EDGE_BIN_COUNT": {
+        "class": "numeric",
+        "reason": "Number of quantized orientation bins (8 directions, 45 deg each) in the compact client-side edge-orientation histogram."
+      },
+      "quantizeColorBuckets:min:7": {
+        "class": "numeric",
+        "reason": "3-bit color quantization clamp (0..7) for compact position-invariant visual prototype hashing."
+      },
+      "maxX": {
+        "class": "numeric",
+        "reason": "Clamps sampling index within the 9x8 downsampled dHash grid bounds."
+      },
+      "maxY": {
+        "class": "numeric",
+        "reason": "Clamps sampling index within the 9x8 downsampled dHash grid bounds."
+      },
+      "computeVisualPrototype:min:10": {
+        "class": "numeric",
+        "reason": "Quantization clamp for normalized contrast bucket in the visual prototype signature."
+      },
+      "computeVisualPrototype:min:7": {
+        "class": "numeric",
+        "reason": "Quantization clamp for dominant edge-orientation bin index (0..7) in the visual prototype signature."
+      }
+    },
+    "packages/flux-visual-adapter/src/region-classifier.ts": {
+      "estimateDominantColor:min:6": {
+        "class": "numeric",
+        "reason": "Minimum RGB sampling grid step for fast dominant-color estimation inside a visual region."
+      },
+      "measureRegionMetrics:min:4": {
+        "class": "numeric",
+        "reason": "Minimum interior sampling stride for border/text/edge visual metric extraction."
+      }
+    },
+    "packages/flux-visual-adapter/src/region-extractor.ts": {
+      "DEFAULT_MIN_REGION_SIDE": {
+        "class": "threshold",
+        "reason": "Minimum pixel width/height for a connected component to qualify as a candidate UI/scene region rather than single-pixel noise."
+      },
+      "DEFAULT_MIN_REGION_AREA": {
+        "class": "threshold",
+        "reason": "Minimum pixel area for a connected component to qualify as a candidate UI/scene region."
+      },
+      "DEFAULT_MAX_NEST_DEPTH": {
+        "class": "numeric",
+        "reason": "Maximum recursive containment nesting depth when extracting nested sub-regions inside a dirty bounding box."
+      }
+    },
+    "packages/flux-visual-adapter/src/symbolic-trainer.ts": {
+      "minIoUForLabelMatch": {
+        "class": "threshold",
+        "reason": "Minimum Intersection-over-Union overlap threshold to associate an offline privileged ground-truth box with an extracted visual entity."
+      },
+      "stepIndex": {
+        "class": "numeric",
+        "reason": "Logical episode step index used when synthesizing offline training observations."
+      },
+      "maxBodyLiterals": {
+        "class": "numeric",
+        "reason": "Hypothesis body-literal bound forwarded to Core Popper-inspired relational ILP during offline visual training."
+      },
+      "maxVariables": {
+        "class": "numeric",
+        "reason": "Hypothesis variable bound forwarded to Core Popper-inspired relational ILP during offline visual training."
+      }
+    },
+    "packages/flux-visual-adapter/src/tile-diff.ts": {
+      "DEFAULT_TILE_SIZE": {
+        "class": "numeric",
+        "reason": "Default 32x32 pixel tile dimension for O(dirty-tiles) incremental frame change detection."
+      },
+      "DEFAULT_MAX_SHIFT_TILES": {
+        "class": "numeric",
+        "reason": "Maximum tile search radius for coarse luma cross-correlation global pan/scroll shift detection."
+      }
+    },
     "packages/fluxiq/src/client-gateway/service/action-progress/reading.ts": {
       "MAX_SECONDS": {
         "class": "safety",
@@ -3646,6 +3760,20 @@
         "reason": "a name arriving in a request is refused when longer than this; it is input validation of text a person types, far above any real name"
       }
     },
+    "packages/fluxiq/src/framework/persistence/automation/connections/model-db/fxkm-kb-provider.ts": {
+      "MAX_ISA_DIRECT_PER_CONCEPT": {
+        "class": "model-view",
+        "reason": "Bounds direct is_a edge materialization into JS per concept because exact transitive isSubtypeOf is served directly by Rust FXKM [S7] in 2 us."
+      },
+      "MAX_ISA_SLICE_FACTS": {
+        "class": "model-view",
+        "reason": "Bounds total materialized is_a facts copied into a JS slice; exact taxonomy subsumption remains unbudgeted via FXKM [S7]."
+      },
+      "probeIsALimit": {
+        "class": "model-view",
+        "reason": "Bound used when probing whether a concept has more direct is_a parents than materialized into JS."
+      }
+    },
     "packages/fluxiq/src/framework/persistence/automation/ownership/owner-records.ts": {
       "MAX_PROJECT_ID_LENGTH": {
         "class": "safety",
@@ -5134,6 +5262,12 @@
       "MAX_ENUMERATED_PAIRS": {
         "class": "safety",
         "reason": "Enumeration cap only on fully unbound (v, v) relational queries to prevent quadratic memory blowup; ground and half-bound queries are exact."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/inspector-api/model-db-source.ts": {
+      "maxNodes": {
+        "class": "model-view",
+        "reason": "Default neighbor count returned when projecting a typed FXKM record detail response for the web inspector."
       }
     },
     "packages/fluxiq/src/runtime/connections/learning/mdl-abstraction.ts": {

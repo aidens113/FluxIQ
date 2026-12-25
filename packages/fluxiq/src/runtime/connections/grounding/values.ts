@@ -48,6 +48,10 @@ const CURRENCY_SYMBOL_TO_CODE: Readonly<Record<string, string>> = {
   "\u00A5": "JPY"
 };
 
+const CURRENCY_AMOUNT_SOURCE = "(\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)";
+const CURRENCY_CODE_PATTERN = /^[A-Z]{3}$/u;
+const OFFSET_ZONE_SIGN_PATTERN = /^[+-]/u;
+const DIGITS_ONLY_PATTERN = /^\d+$/u;
 const SYMBOL_CURRENCY_PATTERN = /([$€£¥])\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)/g;
 
 const FRACTION_RATING_PATTERN =
@@ -68,6 +72,52 @@ const ISO_DATE_PATTERN = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
 const ISO_DATETIME_PATTERN = /\b(\d{4}-\d{2}-\d{2})[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:\d{2})?\b/g;
 const FILE_EXTENSION_PATTERN = /(?<![\w.])([\w-]+)\.([a-z0-9]{1,10})\b/giu;
 const DEFAULT_CURRENCY_CODES = ["USD", "EUR", "GBP", "CAD", "AUD", "JPY", "CHF", "NZD", "INR"] as const;
+const DEFAULT_CURRENCY_CODE_SET: ReadonlySet<string> = new Set(DEFAULT_CURRENCY_CODES);
+
+interface CurrencyCodePatterns {
+  readonly prefix: RegExp;
+  readonly suffix: RegExp;
+}
+
+function compileCurrencyCodePatterns(codeAlternation: string): CurrencyCodePatterns {
+  // Consumed strictly via `String.prototype.matchAll`, which leaves `lastIndex` at 0.
+  return {
+    prefix: new RegExp(`\\b(${codeAlternation})\\s*${CURRENCY_AMOUNT_SOURCE}\\b`, "giu"),
+    suffix: new RegExp(`\\b${CURRENCY_AMOUNT_SOURCE}\\s*(${codeAlternation})\\b`, "giu")
+  };
+}
+
+const DEFAULT_CURRENCY_PATTERNS: CurrencyCodePatterns = compileCurrencyCodePatterns(
+  [...DEFAULT_CURRENCY_CODES].sort().join("|")
+);
+const currencyPatternCache = new Map<string, CurrencyCodePatterns>();
+
+function getCurrencyCodePatterns(knownCurrencyCodes: readonly string[]): CurrencyCodePatterns {
+  if (knownCurrencyCodes === DEFAULT_CURRENCY_CODES || knownCurrencyCodes.length === 0) {
+    return DEFAULT_CURRENCY_PATTERNS;
+  }
+
+  let extraCodes: Set<string> | undefined;
+  for (const rawCode of knownCurrencyCodes) {
+    const code = rawCode.toUpperCase();
+    if (!CURRENCY_CODE_PATTERN.test(code) || DEFAULT_CURRENCY_CODE_SET.has(code)) continue;
+    extraCodes ??= new Set(DEFAULT_CURRENCY_CODES);
+    extraCodes.add(code);
+  }
+  if (extraCodes === undefined) {
+    return DEFAULT_CURRENCY_PATTERNS;
+  }
+
+  const codeAlternation = [...extraCodes].sort().join("|");
+  const cached = currencyPatternCache.get(codeAlternation);
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  const compiled = compileCurrencyCodePatterns(codeAlternation);
+  currencyPatternCache.set(codeAlternation, compiled);
+  return compiled;
+}
 
 const STANDARD_STAR_SCALE = Number("5");
 
@@ -98,10 +148,7 @@ export function extractCurrencies(text: string, knownCurrencyCodes: readonly str
     record(index, match[0], parseNumericLiteral(amountRaw), currency);
   }
 
-  const currencyCodes = [...new Set([...DEFAULT_CURRENCY_CODES, ...knownCurrencyCodes.map((code) => code.toUpperCase())].filter((code) => /^[A-Z]{3}$/u.test(code)))].sort();
-  const codeAlternation = currencyCodes.join("|");
-  const prefixPattern = new RegExp(`\\b(${codeAlternation})\\s*(\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)\\b`, "giu");
-  const suffixPattern = new RegExp(`\\b(\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)\\s*(${codeAlternation})\\b`, "giu");
+  const { prefix: prefixPattern, suffix: suffixPattern } = getCurrencyCodePatterns(knownCurrencyCodes);
 
   for (const match of text.matchAll(prefixPattern)) {
     const code = match[1];
@@ -267,7 +314,7 @@ function extractIsoDateTimes(text: string): readonly { readonly isoDateTime: str
     const second = secondRaw === undefined ? 0 : Number(secondRaw);
     if (date === undefined || hourRaw === undefined || minuteRaw === undefined) continue;
     if (extractIsoDates(date).length === 0 || hour > 23 || minute > 59 || second > 59) continue;
-    if (/^[+-]/u.test(zone)) {
+    if (OFFSET_ZONE_SIGN_PATTERN.test(zone)) {
       const [offsetHour, offsetMinute] = zone.slice(1).split(":").map(Number);
       if (offsetHour === undefined || offsetMinute === undefined || offsetHour > 23 || offsetMinute > 59) continue;
     }
@@ -283,7 +330,7 @@ function extractFileExtensions(text: string): readonly { readonly extension: str
   for (const match of text.matchAll(FILE_EXTENSION_PATTERN)) {
     const base = match[1];
     const extension = match[2]?.toLowerCase();
-    if (base === undefined || extension === undefined || /^\d+$/u.test(base)) continue;
+    if (base === undefined || extension === undefined || DIGITS_ONLY_PATTERN.test(base)) continue;
     if (seen.has(extension)) continue;
     seen.add(extension);
     results.push({ extension, raw: match[0] });

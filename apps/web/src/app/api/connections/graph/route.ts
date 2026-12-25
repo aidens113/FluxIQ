@@ -5,6 +5,8 @@ import {
   INSPECTOR_NODE_KINDS,
   KNOWLEDGE_LAYERS,
   createDefaultConnectionsInspectorService,
+  filterInspectorGraphSnapshot,
+  openConnectionsModelDbSource,
   type EvidenceGrade,
   type InspectorEdgeKind,
   type InspectorGraphFilter,
@@ -14,6 +16,10 @@ import {
 } from "fluxiq/connections/inspector";
 
 export const dynamic = "force-dynamic";
+
+const DEFAULT_LANDMARK_MAX_NODES = 320;
+const MIN_LANDMARK_MAX_NODES = 1;
+const MAX_LANDMARK_MAX_NODES = 1000;
 
 const ALLOWED_LAYERS = new Set<string>(KNOWLEDGE_LAYERS);
 const ALLOWED_KINDS = new Set<string>(INSPECTOR_NODE_KINDS);
@@ -57,7 +63,15 @@ function parseDimensionRanges(
   return ranges;
 }
 
-export function GET(request: Request) {
+function parseMaxNodes(searchParams: URLSearchParams): number {
+  const raw = searchParams.get("maxNodes");
+  if (raw === null || raw.trim().length === 0) return DEFAULT_LANDMARK_MAX_NODES;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed)) return DEFAULT_LANDMARK_MAX_NODES;
+  return Math.max(MIN_LANDMARK_MAX_NODES, Math.min(MAX_LANDMARK_MAX_NODES, parsed));
+}
+
+export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const layers = parseEnumParams<KnowledgeLayer>(searchParams, "layer", ALLOWED_LAYERS);
   const kinds = parseEnumParams<InspectorNodeKind>(searchParams, "kind", ALLOWED_KINDS);
@@ -65,6 +79,7 @@ export function GET(request: Request) {
   const edgeKinds = parseEnumParams<InspectorEdgeKind>(searchParams, "edgeKind", ALLOWED_EDGE_KINDS);
   const search = searchParams.get("search")?.trim() ?? "";
   const dimensionRanges = parseDimensionRanges(searchParams);
+  const sourceParam = searchParams.get("source")?.trim() ?? "";
 
   const filter: InspectorGraphFilter = {
     ...(layers.length > 0 ? { layers } : {}),
@@ -74,6 +89,29 @@ export function GET(request: Request) {
     ...(search.length > 0 ? { search } : {}),
     ...(Object.keys(dimensionRanges).length > 0 ? { dimensionRanges } : {})
   };
+
+  if (sourceParam !== "memory") {
+    const modelDb = await openConnectionsModelDbSource();
+    if (modelDb !== undefined) {
+      const maxNodes = parseMaxNodes(searchParams);
+      const [snapshot, stats] = await Promise.all([
+        modelDb.getLandmarks(maxNodes),
+        modelDb.getStats()
+      ]);
+      const filtered = filterInspectorGraphSnapshot(snapshot, filter);
+      return NextResponse.json({
+        ...filtered,
+        stats: {
+          totalFacts: stats.totalFacts,
+          totalLexicon: stats.totalLexicon,
+          totalRules: stats.totalRules,
+          totalSymbols: stats.totalSymbols,
+          totalFileSizeBytes: stats.totalFileSizeBytes,
+          ...(stats.workspaceEpoch !== undefined ? { workspaceEpoch: stats.workspaceEpoch } : {})
+        }
+      });
+    }
+  }
 
   const service = createDefaultConnectionsInspectorService();
   const snapshot = service.getGraphSnapshot(filter);

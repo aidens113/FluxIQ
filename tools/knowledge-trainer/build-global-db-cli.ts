@@ -31,8 +31,10 @@ import { verifyKnowledgeBase } from "../../packages/fluxiq/src/runtime/connectio
 import { runFiveEnvironmentVerification } from "./assemble-cli.ts";
 import {
   buildCodingOntology,
+  buildErrorRecoveryLifecycleOntology,
   buildMathOntology,
   buildScienceOntology,
+  buildSpatialTemporalVisualSchemaOntology,
   buildUiWorkflowPack,
   buildCuratedPurchaseFrame,
   buildInteractionTaxonomy,
@@ -350,6 +352,8 @@ export async function buildGlobalModelDatabase(options: BuildGlobalDbOptions = {
   const math = buildMathOntology();
   const coding = buildCodingOntology();
   const science = buildScienceOntology();
+  const errorRecoveryLifecycle = buildErrorRecoveryLifecycleOntology();
+  const spatialTemporalVisual = buildSpatialTemporalVisualSchemaOntology();
   const ui = buildUiWorkflowPack();
   const interaction = buildInteractionTaxonomy();
   const purchaseFrameFacts = buildCuratedPurchaseFrame();
@@ -363,6 +367,8 @@ export async function buildGlobalModelDatabase(options: BuildGlobalDbOptions = {
     { name: "math-ontology", facts: math.facts, lexicon: math.lexicon, rules: [] },
     { name: "coding-ontology", facts: coding.facts, lexicon: coding.lexicon, rules: [] },
     { name: "science-ontology", facts: science.facts, lexicon: science.lexicon, rules: [] },
+    { name: "error-recovery-lifecycle", facts: errorRecoveryLifecycle.facts, lexicon: errorRecoveryLifecycle.lexicon, rules: [] },
+    { name: "spatial-temporal-visual", facts: spatialTemporalVisual.facts, lexicon: spatialTemporalVisual.lexicon, rules: [] },
     { name: "interaction-taxonomy", facts: interaction.facts, lexicon: interaction.lexicon, rules: [] },
     { name: "purchase-frame", facts: purchaseFrameFacts, lexicon: [], rules: [] },
     { name: "ISO-4217", facts: iso4217.facts, lexicon: iso4217.lexicon, rules: [] },
@@ -461,8 +467,34 @@ export async function buildGlobalModelDatabase(options: BuildGlobalDbOptions = {
     log(`  ${name.padEnd(26)} +${String(counts.facts)} facts, +${String(counts.lexicon)} lexicon, +${String(counts.rules)} rules`);
   }
   log(`Duplicates merged: ${String(duplicatesMerged.facts)} facts, ${String(duplicatesMerged.lexicon)} lexicon, ${String(duplicatesMerged.rules)} rules`);
+  const relationCounts = new Map<string, number>();
+  for (const fact of pack.facts) {
+    relationCounts.set(fact.predicate, (relationCounts.get(fact.predicate) ?? 0) + 1);
+  }
+  const trackedPredicates = [
+    "is_a",
+    "causes",
+    "requires",
+    "part_of",
+    "member_of",
+    "equivalent_to",
+    "antonym_of",
+    "opposite_of",
+    "negates",
+    "disjoint_with",
+    "has_property",
+    "precedes",
+    "prevents",
+    "enables",
+    "lifecycle_transition",
+    "terminal_state",
+    "compensating_action",
+    "retry_safety"
+  ] as const;
+
   log(`is_a cycle filter: ${String(isACycleStats.totalIsAFacts)} is_a facts, ${String(isACycleStats.selfLoopsRemoved)} self-loops removed, ${String(isACycleStats.cycleEdgesRemoved)} cycle edges quarantined (${String(isACycleStats.sccCountBefore)} SCCs before, largest ${String(isACycleStats.largestSccBefore)}), ${String(isACycleStats.remainingCycles)} remaining cycles`);
-  log(`OEWN 2026:         ${String(oewn.stats.totalWords)} words, ${String(oewn.stats.totalSynsets)} synsets`);
+  log(`Relation counts:   ${trackedPredicates.map((p) => `${p}=${String(relationCounts.get(p) ?? 0)}`).join(", ")}`);
+  log(`OEWN 2026:         ${String(oewn.stats.totalWords)} words, ${String(oewn.stats.totalSynsets)} synsets (${String(oewn.stats.adverbSynsets)} adv), is_a=${String(oewn.stats.isAFacts)}, part_of=${String(oewn.stats.partOfFacts)}, member_of=${String(oewn.stats.memberOfFacts)}, causes=${String(oewn.stats.causesFacts)}, requires=${String(oewn.stats.requiresFacts)}, equivalent_to=${String(oewn.stats.equivalentToFacts)}, has_property=${String(oewn.stats.hasPropertyFacts)}, negates=${String(oewn.stats.antonymFacts)}`);
   if (conceptNet !== undefined) {
     log(`ConceptNet:        ${String(conceptNet.stats.matchedAssertions)} assertions, ${String(conceptNet.stats.facts)} normalized facts`);
   } else {

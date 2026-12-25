@@ -13,6 +13,7 @@ import {
   computeSliceDigest,
   formatArg0BoundKey,
   formatArg1BoundKey,
+  formatExactBoundKey,
   isAtomCompleteInManifest,
   normalizeConditionClauses,
   type ActionRiskClassification,
@@ -50,9 +51,22 @@ import type { LayeredModelDatabase } from "./types.ts";
 
 const BUILTIN_PREDICATES = new Set(["is_a", "input_binding", "text_contains", "matches_query"]);
 const EXACT_SAFETY_PREDICATES = new Set(["action_alias", "action_risk"]);
+const MAX_ISA_DIRECT_PER_CONCEPT = 16;
+const MAX_ISA_SLICE_FACTS = 128;
 const EMPTY_ISA_EDGES: readonly CachedIsAEdge[] = Object.freeze([]);
 const EMPTY_LEXICON_BUCKET: readonly CachedSliceLexiconEntry[] = Object.freeze([]);
 const EMPTY_FACTS: readonly KnowledgeFact[] = Object.freeze([]);
+
+function isGroundStringIsAAtom(atom: FactAtom): boolean {
+  return (
+    atom.predicate === "is_a" &&
+    atom.args.length === 2 &&
+    atom.args[0]?.kind === "literal" &&
+    typeof atom.args[0].value === "string" &&
+    atom.args[1]?.kind === "literal" &&
+    typeof atom.args[1].value === "string"
+  );
+}
 
 /** Optional settings for `createFxkmKbQueryProvider`. */
 export interface FxkmKbQueryProviderOptions {
@@ -181,10 +195,10 @@ export function createFxkmKbQueryProvider(
     return rows;
   }
 
-  function lookupIsAEdgesCached(concept: string): readonly CachedIsAEdge[] {
+  function lookupIsAEdgesCached(concept: string, limit: number): readonly CachedIsAEdge[] {
     const cached = cache.isAEdgesByConcept.get(concept);
     if (cached !== undefined) return cached;
-    const rows = store.lookupFacts("is_a", concept, requestedFactsPerKey);
+    const rows = store.lookupFacts("is_a", concept, limit);
     if (rows.length === 0) {
       cache.isAEdgesByConcept.set(concept, EMPTY_ISA_EDGES);
       return EMPTY_ISA_EDGES;
@@ -425,24 +439,92 @@ export function createFxkmKbQueryProvider(
       addBoundKey(completeBoundKeys, "action_risk", formatArg0BoundKey({ kind: "literal", value: concept }));
     }
 
-    // Phase 1D: Exact, unbudgeted `is_a` ancestor closure (epoch-cached, O(V+E) cursor BFS).
-    const visitedConcepts = new Set<string>();
-    const queue = uniqueSorted([...activeConcepts]);
-    for (let head = 0; head < queue.length; head += 1) {
-      const current = queue[head];
-      if (current === undefined || visitedConcepts.has(current)) continue;
-      visitedConcepts.add(current);
-      for (const edge of lookupIsAEdgesCached(current)) {
-        selectedFactsMap.set(edge.fact.id, edge.fact);
-        if (edge.parent !== undefined && !visitedConcepts.has(edge.parent)) {
-          queue.push(edge.parent);
-        }
+    // Phase 1D: Delegate transitive `is_a` subsumption directly to FXKM `[S7]` (~2 µs oracle
+    // across all mounted layers) instead of pulling thousands of WordNet `is_a` facts into JS.
+    // Only pull bounded direct 1-hop `is_a` edges for goal concepts and non-ground `is_a`
+    // rule clauses; ground `is_a(child, ancestor)` checks are certified complete via `[S7]`.
+    const truncatedPredicates = new Set<string>();
+    const maxIsAPerConcept = requestedFactsPerKey ?? MAX_ISA_DIRECT_PER_CONCEPT;
+    const probeIsALimit = maxIsAPerConcept + 1;
+    const directIsAConcepts = new Set<string>(goalSummary.concepts);
+    const reverseIsAConcepts = new Set<string>();
+    let hasFullyUnboundIsAClause = false;
+
+    for (const clause of activeRuleClauses) {
+      if (clause.atom.predicate !== "is_a") continue;
+      const arg0 = clause.atom.args[0];
+      const arg1 = clause.atom.args[1];
+      if (arg0 !== undefined && arg0.kind !== "variable" && arg1 !== undefined && arg1.kind !== "variable") {
+        addBoundKey(completeBoundKeys, "is_a", formatExactBoundKey(clause.atom.args));
+      } else if (arg0 !== undefined && arg0.kind !== "variable") {
+        const key = termLookupKey(arg0);
+        if (key !== undefined) directIsAConcepts.add(key);
+      } else if (arg1 !== undefined && arg1.kind !== "variable") {
+        const key = termLookupKey(arg1);
+        if (key !== undefined) reverseIsAConcepts.add(key);
+      } else {
+        hasFullyUnboundIsAClause = true;
       }
-      addBoundKey(completeBoundKeys, "is_a", formatArg0BoundKey({ kind: "literal", value: current }));
+    }
+
+    let isAFactsLoaded = 0;
+    let isATruncated = hasFullyUnboundIsAClause;
+
+    for (const concept of uniqueSorted([...directIsAConcepts])) {
+      if (isAFactsLoaded >= MAX_ISA_SLICE_FACTS) {
+        isATruncated = true;
+        break;
+      }
+      const edges = lookupIsAEdgesCached(concept, probeIsALimit);
+      if (edges.length > maxIsAPerConcept) {
+        isATruncated = true;
+      }
+      const remaining = MAX_ISA_SLICE_FACTS - isAFactsLoaded;
+      const takeCount = Math.min(edges.length, maxIsAPerConcept, remaining);
+      if (takeCount < edges.length) {
+        isATruncated = true;
+      }
+      for (let i = 0; i < takeCount; i += 1) {
+        const edge = edges[i];
+        if (edge === undefined || selectedFactsMap.has(edge.fact.id)) continue;
+        selectedFactsMap.set(edge.fact.id, edge.fact);
+        isAFactsLoaded += 1;
+      }
+      if (!isATruncated && takeCount === edges.length && edges.length <= maxIsAPerConcept) {
+        addBoundKey(completeBoundKeys, "is_a", formatArg0BoundKey({ kind: "literal", value: concept }));
+      }
+    }
+
+    for (const parent of uniqueSorted([...reverseIsAConcepts])) {
+      if (isAFactsLoaded >= MAX_ISA_SLICE_FACTS) {
+        isATruncated = true;
+        break;
+      }
+      const rows = lookupExactInProbeCached("is_a", parent, probeIsALimit);
+      if (rows.length > maxIsAPerConcept) {
+        isATruncated = true;
+      }
+      const remaining = MAX_ISA_SLICE_FACTS - isAFactsLoaded;
+      const takeCount = Math.min(rows.length, maxIsAPerConcept, remaining);
+      if (takeCount < rows.length) {
+        isATruncated = true;
+      }
+      for (let i = 0; i < takeCount; i += 1) {
+        const fact = rows[i];
+        if (fact === undefined || selectedFactsMap.has(fact.id)) continue;
+        selectedFactsMap.set(fact.id, fact);
+        isAFactsLoaded += 1;
+      }
+      if (!isATruncated && takeCount === rows.length && rows.length <= maxIsAPerConcept) {
+        addBoundKey(completeBoundKeys, "is_a", formatArg1BoundKey({ kind: "literal", value: parent }));
+      }
+    }
+
+    if (isATruncated) {
+      truncatedPredicates.add("is_a");
     }
 
     // Phase 1E: Exact bound rule-body & goal fact lookups (K3 fail-closed completeness).
-    const truncatedPredicates = new Set<string>();
     for (const clause of activeRuleClauses) {
       const pred = clause.atom.predicate;
       if (BUILTIN_PREDICATES.has(pred) || EXACT_SAFETY_PREDICATES.has(pred)) continue;
@@ -603,7 +685,8 @@ export function createFxkmKbQueryProvider(
       kb: kbSlice,
       manifest,
       advisoryFacts: Object.freeze(advisoryFacts),
-      isAtomComplete: (atom: FactAtom) => isAtomCompleteInManifest(manifest, atom)
+      isAtomComplete: (atom: FactAtom) =>
+        isGroundStringIsAAtom(atom) || isAtomCompleteInManifest(manifest, atom)
     });
   }
 

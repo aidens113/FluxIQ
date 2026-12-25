@@ -11,6 +11,7 @@ pub mod lexicon;
 pub mod provenance;
 pub mod reader;
 pub mod rules;
+pub mod runtime;
 pub mod summary;
 pub mod synth;
 pub mod taxonomy;
@@ -18,8 +19,8 @@ pub mod wal;
 
 #[cfg(feature = "napi-bindings")]
 mod napi_api {
-    use std::path::{Path, PathBuf};
-    use std::sync::{Arc, Mutex};
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex, RwLock};
 
     use napi::bindgen_prelude::*;
     use napi_derive::napi;
@@ -31,6 +32,9 @@ mod napi_api {
         EvidenceGrade, KnowledgeLayer, PartOfSpeech, Polarity, RuleKind, TruthValue,
     };
     use crate::layered::FxkmLayeredStore;
+    use crate::runtime::rule_ir::WalMirror;
+    use crate::runtime::session::FxkmRuntimeSession;
+    use crate::wal::L25WalOverlay;
 
     #[napi(object)]
     pub struct FxkmFactInput {
@@ -515,26 +519,74 @@ mod napi_api {
         }
     }
 
+    #[napi(object)]
+    pub struct FxkmSessionStatsJs {
+        pub l1_syms: u32,
+        pub l1_facts: u32,
+        pub l1_lexicon: u32,
+        pub l1_rules: u32,
+        pub l2_count: u32,
+        pub compiled_rules: u32,
+        pub l2_5_facts: u32,
+        pub l2_5_tombstones: u32,
+        pub sym_cache_len: u32,
+        pub sym_cache_hits: f64,
+        pub sym_cache_misses: f64,
+        pub has_s10_mmap: bool,
+    }
+
+    #[derive(Clone)]
+    struct StoreSessionMeta {
+        l1_path: Option<PathBuf>,
+        l2_paths: Vec<PathBuf>,
+        workspace_dir: Option<PathBuf>,
+        wal_mirror: Arc<RwLock<WalMirror>>,
+    }
+
     #[napi]
     pub struct FxkmStoreHandle {
         inner: Option<Arc<FxkmLayeredStore>>,
+        meta: StoreSessionMeta,
     }
 
     #[napi]
     impl FxkmStoreHandle {
         #[napi(factory)]
         pub fn open(options: FxkmOpenOptionsJs) -> Result<Self> {
-            let l1_path = options.l1_path.as_deref().map(Path::new);
+            let l1_path_buf = options.l1_path.as_deref().map(PathBuf::from);
             let l2_paths: Vec<PathBuf> = options
                 .l2_paths
                 .unwrap_or_default()
                 .into_iter()
                 .map(PathBuf::from)
                 .collect();
-            let ws_dir = options.workspace_dir.as_deref().map(Path::new);
-            let store = FxkmLayeredStore::open_paths(l1_path, &l2_paths, ws_dir).map_err(to_err)?;
+            let ws_dir_buf = options.workspace_dir.as_deref().map(PathBuf::from);
+            let store = FxkmLayeredStore::open_paths(
+                l1_path_buf.as_deref(),
+                &l2_paths,
+                ws_dir_buf.as_deref(),
+            )
+            .map_err(to_err)?;
+            let initial_mirror = if let Some(ref ws) = ws_dir_buf {
+                let wal_file = ws.join("l2_5.wal");
+                if wal_file.exists() {
+                    L25WalOverlay::open(wal_file)
+                        .map(|w| WalMirror::from_wal_overlay(&w))
+                        .unwrap_or_default()
+                } else {
+                    WalMirror::default()
+                }
+            } else {
+                WalMirror::default()
+            };
             Ok(Self {
                 inner: Some(Arc::new(store)),
+                meta: StoreSessionMeta {
+                    l1_path: l1_path_buf,
+                    l2_paths,
+                    workspace_dir: ws_dir_buf,
+                    wal_mirror: Arc::new(RwLock::new(initial_mirror)),
+                },
             })
         }
 
@@ -845,20 +897,24 @@ mod napi_api {
                 .transpose()
                 .map_err(to_err)?
                 .unwrap_or(TruthValue::True);
+            let extras = fact.extras_json.map(|s| s.into_bytes());
             let (id, sk) = self
                 .store()?
                 .upsert_fact(
-                    fact.predicate,
-                    fact.arg0,
-                    fact.arg1,
+                    fact.predicate.clone(),
+                    fact.arg0.clone(),
+                    fact.arg1.clone(),
                     grade,
                     truth,
-                    fact.extras_json.map(|s| s.into_bytes()),
+                    extras.clone(),
                     fact.source.unwrap_or_default(),
                     fact.license.unwrap_or_default(),
                     fact.metadata_json.unwrap_or_else(|| "{}".to_owned()),
                 )
                 .map_err(to_err)?;
+            if let Ok(mut m) = self.meta.wal_mirror.write() {
+                m.record_upsert_fact(fact.predicate, fact.arg0, fact.arg1, grade, truth, extras, sk);
+            }
             Ok(FxkmUpsertResultJs {
                 id,
                 sem_key_hex: format!("{sk:016x}"),
@@ -873,15 +929,14 @@ mod napi_api {
             arg1: Option<String>,
             extras_json: Option<String>,
         ) -> Result<String> {
+            let extras_bytes = extras_json.as_deref().map(|s| s.as_bytes());
             let sk = self
                 .store()?
-                .tombstone_fact(
-                    &predicate,
-                    &arg0,
-                    arg1.as_deref(),
-                    extras_json.as_deref().map(|s| s.as_bytes()),
-                )
+                .tombstone_fact(&predicate, &arg0, arg1.as_deref(), extras_bytes)
                 .map_err(to_err)?;
+            if let Ok(mut m) = self.meta.wal_mirror.write() {
+                m.record_tombstone_fact(&predicate, &arg0, arg1.as_deref(), extras_bytes);
+            }
             Ok(format!("{sk:016x}"))
         }
 
@@ -895,22 +950,28 @@ mod napi_api {
                 .transpose()
                 .map_err(to_err)?;
             let grade = EvidenceGrade::from_str_name(&entry.evidence_grade).map_err(to_err)?;
+            let mw = entry.match_weight.unwrap_or(1.0);
+            let neg = entry.negates_concepts.unwrap_or_default();
+            let syn = entry.synonyms.unwrap_or_default();
             let (id, sk) = self
                 .store()?
                 .upsert_lexicon(
-                    entry.concept,
-                    entry.surface_forms,
+                    entry.concept.clone(),
+                    entry.surface_forms.clone(),
                     polarity,
                     pos,
                     grade,
-                    entry.match_weight.unwrap_or(1.0),
-                    entry.negates_concepts.unwrap_or_default(),
-                    entry.synonyms.unwrap_or_default(),
+                    mw,
+                    neg.clone(),
+                    syn.clone(),
                     entry.source.unwrap_or_default(),
                     entry.license.unwrap_or_default(),
                     entry.metadata_json.unwrap_or_else(|| "{}".to_owned()),
                 )
                 .map_err(to_err)?;
+            if let Ok(mut m) = self.meta.wal_mirror.write() {
+                m.record_upsert_lexicon(entry.concept, entry.surface_forms, polarity, pos, grade, mw, neg, syn, sk);
+            }
             Ok(FxkmUpsertResultJs {
                 id,
                 sem_key_hex: format!("{sk:016x}"),
@@ -929,6 +990,9 @@ mod napi_api {
                 .store()?
                 .tombstone_lexicon(&concept, &primary_surface, pol)
                 .map_err(to_err)?;
+            if let Ok(mut m) = self.meta.wal_mirror.write() {
+                m.record_tombstone_lexicon(&concept, &primary_surface, pol);
+            }
             Ok(format!("{sk:016x}"))
         }
 
@@ -936,23 +1000,32 @@ mod napi_api {
         pub fn upsert_rule(&self, rule: FxkmRuleInput) -> Result<FxkmUpsertResultJs> {
             let kind = RuleKind::from_str_name(&rule.kind).map_err(to_err)?;
             let grade = EvidenceGrade::from_str_name(&rule.evidence_grade).map_err(to_err)?;
+            let enabled = rule.enabled.unwrap_or(true);
+            let gp = rule.goal_preds.unwrap_or_default();
+            let wp = rule.when_preds.unwrap_or_default();
+            let act = rule.actions.unwrap_or_default();
+            let con = rule.concepts.unwrap_or_default();
+            let body_bytes = rule.body_json.into_bytes();
             let (id, sk) = self
                 .store()?
                 .upsert_rule(
-                    rule.rule_id,
-                    rule.name,
+                    rule.rule_id.clone(),
+                    rule.name.clone(),
                     kind,
                     grade,
-                    rule.enabled.unwrap_or(true),
-                    rule.goal_preds.unwrap_or_default(),
-                    rule.when_preds.unwrap_or_default(),
-                    rule.actions.unwrap_or_default(),
-                    rule.concepts.unwrap_or_default(),
-                    rule.body_json.into_bytes(),
+                    enabled,
+                    gp.clone(),
+                    wp.clone(),
+                    act.clone(),
+                    con.clone(),
+                    body_bytes.clone(),
                     rule.source.unwrap_or_default(),
                     rule.license.unwrap_or_default(),
                 )
                 .map_err(to_err)?;
+            if let Ok(mut m) = self.meta.wal_mirror.write() {
+                m.record_upsert_rule(rule.rule_id, rule.name, kind, grade, enabled, gp, wp, act, con, body_bytes, sk);
+            }
             Ok(FxkmUpsertResultJs {
                 id,
                 sem_key_hex: format!("{sk:016x}"),
@@ -962,12 +1035,133 @@ mod napi_api {
         #[napi]
         pub fn tombstone_rule(&self, rule_id: String) -> Result<String> {
             let sk = self.store()?.tombstone_rule(&rule_id).map_err(to_err)?;
+            if let Ok(mut m) = self.meta.wal_mirror.write() {
+                m.record_tombstone_rule(&rule_id);
+            }
             Ok(format!("{sk:016x}"))
         }
 
         #[napi]
         pub fn compact_l2_5(&self) -> Result<String> {
-            self.store()?.compact_l2_5().map_err(to_err)
+            let path = self.store()?.compact_l2_5().map_err(to_err)?;
+            if let Ok(mut m) = self.meta.wal_mirror.write() {
+                m.bump_compacted();
+            }
+            Ok(path)
+        }
+    }
+
+    /// Zero-copy binary decision session wrapping `FxkmRuntimeSession` over `napi-rs`.
+    #[napi]
+    pub struct FxkmSessionHandle {
+        inner: Option<FxkmRuntimeSession>,
+    }
+
+    #[napi]
+    impl FxkmSessionHandle {
+        #[napi(factory)]
+        pub fn open(store: &FxkmStoreHandle, enable_speculative: Option<bool>) -> Result<Self> {
+            if store.inner.is_none() {
+                return Err(Error::from_reason("FXKM store is closed"));
+            }
+            let sess = FxkmRuntimeSession::open_with_wal_mirror(
+                store.meta.l1_path.as_deref(),
+                &store.meta.l2_paths,
+                store.meta.workspace_dir.as_deref(),
+                store.meta.wal_mirror.clone(),
+                enable_speculative.unwrap_or(false),
+            )
+            .map_err(to_err)?;
+            Ok(Self { inner: Some(sess) })
+        }
+
+        fn sess_mut(&mut self) -> Result<&mut FxkmRuntimeSession> {
+            self.inner
+                .as_mut()
+                .ok_or_else(|| Error::from_reason("FXKM session is closed"))
+        }
+
+        fn sess_ref(&self) -> Result<&FxkmRuntimeSession> {
+            self.inner
+                .as_ref()
+                .ok_or_else(|| Error::from_reason("FXKM session is closed"))
+        }
+
+        #[napi]
+        pub fn register_environment(&mut self, env_bin: Uint8Array) -> Result<u32> {
+            let h = self
+                .sess_mut()?
+                .register_environment_bin(env_bin.as_ref())
+                .map_err(to_err)?;
+            Ok(u32::from(h))
+        }
+
+        #[napi]
+        pub fn register_goal(&mut self, goal_bin: Uint8Array) -> Result<u32> {
+            self.sess_mut()?
+                .register_goal_bin(goal_bin.as_ref())
+                .map_err(to_err)
+        }
+
+        #[napi]
+        pub fn decide_step(&mut self, delta_buf: Uint8Array) -> Result<Buffer> {
+            let slice = self
+                .sess_mut()?
+                .decide_step_delta_bytes(delta_buf.as_ref())
+                .map_err(to_err)?;
+            Ok(Buffer::from(slice))
+        }
+
+        #[napi]
+        pub fn checkpoint(&mut self) -> Result<u32> {
+            Ok(self.sess_mut()?.checkpoint_id())
+        }
+
+        #[napi]
+        pub fn rollback(&mut self, cp: u32) -> Result<()> {
+            self.sess_mut()?.rollback_id(cp).map_err(to_err)
+        }
+
+        #[napi]
+        pub fn record_action_attempt(&mut self, goal_handle: u32, action_key: String) -> Result<()> {
+            self.sess_mut()?.record_action_attempt(goal_handle, &action_key);
+            Ok(())
+        }
+
+        #[napi]
+        pub fn set_predicate_incomplete(&mut self, predicate: String, incomplete: bool) -> Result<()> {
+            self.sess_mut()?.set_predicate_incomplete(&predicate, incomplete);
+            Ok(())
+        }
+
+        #[napi]
+        pub fn warm_hot_set(&self, include_all_data: Option<bool>) -> Result<u32> {
+            let reports = self.sess_ref()?.warm_hot_set(include_all_data.unwrap_or(false));
+            Ok(reports.len() as u32)
+        }
+
+        #[napi]
+        pub fn get_session_stats(&self) -> Result<FxkmSessionStatsJs> {
+            let s = self.sess_ref()?.stats();
+            Ok(FxkmSessionStatsJs {
+                l1_syms: s.l1_syms,
+                l1_facts: s.l1_facts,
+                l1_lexicon: s.l1_lexicon,
+                l1_rules: s.l1_rules,
+                l2_count: s.l2_count as u32,
+                compiled_rules: s.compiled_rules as u32,
+                l2_5_facts: s.l25_facts as u32,
+                l2_5_tombstones: s.l25_tombstones as u32,
+                sym_cache_len: s.sym_cache_len as u32,
+                sym_cache_hits: s.sym_cache_hits as f64,
+                sym_cache_misses: s.sym_cache_misses as f64,
+                has_s10_mmap: s.has_s10_mmap,
+            })
+        }
+
+        #[napi]
+        pub fn close(&mut self) {
+            self.inner.take();
         }
     }
 }
@@ -1081,7 +1275,7 @@ mod tests {
         let raw = FxkmFile::open(&fxkm_path).unwrap();
         raw.verify_all_checksums().unwrap();
         assert!(raw.dict().is_sorted());
-        for entry in raw.sections.values() {
+        for entry in raw.section_entries() {
             assert_eq!(entry.offset % 4096, 0, "section {} not 4KB-aligned", entry.kind);
         }
         // Cold provenance frame decode check

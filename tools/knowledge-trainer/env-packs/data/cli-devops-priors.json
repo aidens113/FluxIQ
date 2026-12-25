@@ -1,0 +1,400 @@
+{
+  "schemaVersion": "1.0.0",
+  "sampledAt": "2026-12-25",
+  "sources": {
+    "tldr": {
+      "url": "https://raw.githubusercontent.com/tldr-pages/tldr/main/pages",
+      "license": "CC-BY-4.0",
+      "licenseVerified": true,
+      "pageCount": 48,
+      "commands": [
+        {
+          "command": "cargo",
+          "osDir": "common",
+          "summary": "Manage Rust projects and their module dependencies (crates)",
+          "exampleCount": 8,
+          "destructiveHints": []
+        },
+        {
+          "command": "cat",
+          "osDir": "common",
+          "summary": "Print and concatenate files",
+          "exampleCount": 5,
+          "destructiveHints": []
+        },
+        {
+          "command": "chmod",
+          "osDir": "common",
+          "summary": "Change the access permissions of a file or directory",
+          "exampleCount": 8,
+          "destructiveHints": [
+            "permission_change",
+            "remove_operation"
+          ]
+        },
+        {
+          "command": "chown",
+          "osDir": "common",
+          "summary": "Change user and group ownership of files and directories",
+          "exampleCount": 7,
+          "destructiveHints": [
+            "permission_change"
+          ]
+        },
+        {
+          "command": "cp",
+          "osDir": "common",
+          "summary": "Copy files and directories",
+          "exampleCount": 8,
+          "destructiveHints": [
+            "permission_change"
+          ]
+        },
+        {
+          "command": "curl",
+          "osDir": "common",
+          "summary": "Transfer data from or to a server",
+          "exampleCount": 8,
+          "destructiveHints": [
+            "delete_operation"
+          ]
+        },
+        {
+          "command": "docker",
+          "osDir": "common",
+          "summary": "Manage Docker containers and images",
+          "exampleCount": 8,
+          "destructiveHints": [
+            "remove_operation"
+          ]
+        },
+        {
+          "command": "docker-build",
+          "osDir": "common",
+          "summary": "This command is an alias of `docker buildx build`",
+          "exampleCount": 1,
+          "destructiveHints": []
+        },
+        {
+          "command": "docker-compose",
+          "osDir": "common",
+          "summary": "Run and manage multi container Docker applications",
+          "exampleCount": 8,
+          "destructiveHints": [
+            "remove_operation"
+          ]
+        },
+        {
+          "command": "docker-logs",
+          "osDir": "common",
+          "summary": "This command is an alias of `docker container logs`",
+          "exampleCount": 1,
+          "destructiveHints": []
+        },
+        {
+          "command": "docker-rm",
+          "osDir": "common",
+          "summary": "This command is an alias of `docker container rm`",
+          "exampleCount": 1,
+          "destructiveHints": []
+        },
+        {
+          "command": "docker-run",
+          "osDir": "common",
+          "summary": "This command is an alias of `docker container run`",
+          "exampleCount": 1,
+          "destructiveHints": []
+        },
+        {
+          "command": "docker-system",
+          "osDir": "common",
+          "summary": "Manage Docker data and display system-wide information",
+          "exampleCount": 8,
+          "destructiveHints": [
+            "remove_operation"
+          ]
+        },
+        {
+          "command": "find",
+          "osDir": "common",
+          "summary": "Find files or directories under a directory tree, recursively",
+          "exampleCount": 8,
+          "destructiveHints": [
+            "delete_operation"
+          ]
+        },
+        {
+          "command": "git",
+          "osDir": "common",
+          "summary": "Distributed version control system",
+          "exampleCount": 8,
+          "destructiveHints": [
+            "force_flag",
+            "hard_reset"
+          ]
+        },
+        {
+          "command": "git-checkout",
+          "osDir": "common",
+          "summary": "Check out a branch or paths to the working tree",
+          "exampleCount": 8,
+          "destructiveHints": []
+        },
+        {
+          "command": "git-commit",
+          "osDir": "common",
+          "summary": "Commit files to the repository",
+          "exampleCount": 8,
+          "destructiveHints": []
+        },
+        {
+          "command": "git-diff",
+          "osDir": "common",
+          "summary": "Show changes to tracked files",
+          "exampleCount": 8,
+          "destructiveHints": []
+        },
+        {
+          "command": "git-log",
+          "osDir": "common",
+          "summary": "Show a history of commits",
+          "exampleCount": 8,
+          "destructiveHints": []
+        },
+        {
+          "command": "git-pull",
+          "osDir": "common",
+          "summary": "Fetch branch from a remote repository and merge it to local repository",
+          "exampleCount": 4,
+          "destructiveHints": []
+        },
+        {
+          "command": "git-push",
+          "osDir": "common",
+          "summary": "Push commits to a remote repository",
+          "exampleCount": 8,
+          "destructiveHints": [
+            "delete_operation",
+            "remove_operation"
+          ]
+        },
+        {
+          "command": "git-rebase",
+          "osDir": "common",
+          "summary": "Reapply commits from one branch on top of another branch",
+          "exampleCount": 8,
+          "destructiveHints": []
+        },
+        {
+          "command": "git-reset",
+          "osDir": "common",
+          "summary": "Undo commits or unstage changes by resetting the current Git HEAD to the specified state",
+          "exampleCount": 7,
+          "destructiveHints": [
+            "hard_reset"
+          ]
+        },
+        {
+          "command": "git-status",
+          "osDir": "common",
+          "summary": "Show the changes to files in a Git repository",
+          "exampleCount": 7,
+          "destructiveHints": []
+        },
+        {
+          "command": "grep",
+          "osDir": "common",
+          "summary": "Find patterns in files using `regex`es",
+          "exampleCount": 8,
+          "destructiveHints": []
+        },
+        {
+          "command": "journalctl",
+          "osDir": "linux",
+          "summary": "Query the systemd journal",
+          "exampleCount": 8,
+          "destructiveHints": [
+            "delete_operation"
+          ]
+        },
+        {
+          "command": "kill",
+          "osDir": "common",
+          "summary": "Send a signal to a process, usually related to stopping the process",
+          "exampleCount": 7,
+          "destructiveHints": [
+            "terminate_process"
+          ]
+        },
+        {
+          "command": "kubectl",
+          "osDir": "common",
+          "summary": "Run commands against Kubernetes clusters",
+          "exampleCount": 8,
+          "destructiveHints": []
+        },
+        {
+          "command": "kubectl-apply",
+          "osDir": "common",
+          "summary": "Manage applications through files defining Kubernetes resources",
+          "exampleCount": 6,
+          "destructiveHints": []
+        },
+        {
+          "command": "kubectl-delete",
+          "osDir": "common",
+          "summary": "Delete Kubernetes resources",
+          "exampleCount": 7,
+          "destructiveHints": [
+            "delete_operation"
+          ]
+        },
+        {
+          "command": "kubectl-get",
+          "osDir": "common",
+          "summary": "Get Kubernetes objects and resources",
+          "exampleCount": 8,
+          "destructiveHints": []
+        },
+        {
+          "command": "kubectl-logs",
+          "osDir": "common",
+          "summary": "Show logs for containers in a pod",
+          "exampleCount": 7,
+          "destructiveHints": []
+        },
+        {
+          "command": "kubectl-rollout",
+          "osDir": "common",
+          "summary": "Manage the rollout of a Kubernetes resource (deployments, daemonsets, and statefulsets)",
+          "exampleCount": 4,
+          "destructiveHints": []
+        },
+        {
+          "command": "ls",
+          "osDir": "common",
+          "summary": "List directory contents",
+          "exampleCount": 8,
+          "destructiveHints": [
+            "permission_change"
+          ]
+        },
+        {
+          "command": "make",
+          "osDir": "common",
+          "summary": "Task runner for targets described in Makefile",
+          "exampleCount": 8,
+          "destructiveHints": []
+        },
+        {
+          "command": "mkdir",
+          "osDir": "common",
+          "summary": "Create directories and set their permissions",
+          "exampleCount": 4,
+          "destructiveHints": [
+            "permission_change"
+          ]
+        },
+        {
+          "command": "mv",
+          "osDir": "common",
+          "summary": "Move or rename files and directories",
+          "exampleCount": 8,
+          "destructiveHints": [
+            "force_flag",
+            "permission_change"
+          ]
+        },
+        {
+          "command": "node",
+          "osDir": "common",
+          "summary": "Server-side JavaScript platform (Node.js)",
+          "exampleCount": 6,
+          "destructiveHints": []
+        },
+        {
+          "command": "npm",
+          "osDir": "common",
+          "summary": "JavaScript and Node.js package manager",
+          "exampleCount": 8,
+          "destructiveHints": [
+            "remove_operation"
+          ]
+        },
+        {
+          "command": "pnpm",
+          "osDir": "common",
+          "summary": "Fast, disk space efficient package manager for Node.js",
+          "exampleCount": 8,
+          "destructiveHints": [
+            "remove_operation"
+          ]
+        },
+        {
+          "command": "ps",
+          "osDir": "common",
+          "summary": "Information about running processes",
+          "exampleCount": 8,
+          "destructiveHints": [
+            "force_flag"
+          ]
+        },
+        {
+          "command": "psql",
+          "osDir": "common",
+          "summary": "PostgreSQL client",
+          "exampleCount": 5,
+          "destructiveHints": []
+        },
+        {
+          "command": "pytest",
+          "osDir": "common",
+          "summary": "Run Python tests",
+          "exampleCount": 7,
+          "destructiveHints": []
+        },
+        {
+          "command": "rm",
+          "osDir": "common",
+          "summary": "Remove files or directories",
+          "exampleCount": 6,
+          "destructiveHints": [
+            "force_flag",
+            "recursive_delete",
+            "remove_operation"
+          ]
+        },
+        {
+          "command": "ssh",
+          "osDir": "common",
+          "summary": "Secure Shell is a protocol used to securely log onto remote systems",
+          "exampleCount": 8,
+          "destructiveHints": []
+        },
+        {
+          "command": "systemctl",
+          "osDir": "linux",
+          "summary": "Control the systemd system and service manager",
+          "exampleCount": 8,
+          "destructiveHints": []
+        },
+        {
+          "command": "tar",
+          "osDir": "common",
+          "summary": "Archiving utility",
+          "exampleCount": 8,
+          "destructiveHints": []
+        },
+        {
+          "command": "terraform",
+          "osDir": "common",
+          "summary": "Create and deploy infrastructure as code to cloud providers",
+          "exampleCount": 6,
+          "destructiveHints": [
+            "destroy_operation"
+          ]
+        }
+      ]
+    }
+  }
+}

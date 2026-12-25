@@ -280,9 +280,44 @@ export interface NativeFxkmStore {
   compactL25(): string;
 }
 
+export interface FxkmSessionStats {
+  l1Syms: number;
+  l1Facts: number;
+  l1Lexicon: number;
+  l1Rules: number;
+  l2Count: number;
+  compiledRules: number;
+  l25Facts: number;
+  l25Tombstones: number;
+  symCacheLen: number;
+  symCacheHits: number;
+  symCacheMisses: number;
+  hasS10Mmap: boolean;
+}
+
+export interface FxkmSessionOpenOptions {
+  enableSpeculative?: boolean;
+}
+
+export interface NativeFxkmSession {
+  registerEnvironment(envBin: Uint8Array): number;
+  registerGoal(goalBin: Uint8Array): number;
+  decideStep(deltaBuf: Uint8Array): Buffer;
+  checkpoint(): number;
+  rollback(cp: number): void;
+  recordActionAttempt(goalHandle: number, actionKey: string): void;
+  setPredicateIncomplete(predicate: string, incomplete: boolean): void;
+  warmHotSet(includeAllData?: boolean): number;
+  getSessionStats(): FxkmSessionStats;
+  close(): void;
+}
+
 export interface NativeFxkmBinding {
   FxkmBuilderHandle: new (options?: FxkmBuildOptions) => NativeFxkmBuilder;
   FxkmStoreHandle: {
     open(options: FxkmOpenOptions): NativeFxkmStore;
+  };
+  FxkmSessionHandle: {
+    open(store: NativeFxkmStore, enableSpeculative?: boolean): NativeFxkmSession;
   };
 }

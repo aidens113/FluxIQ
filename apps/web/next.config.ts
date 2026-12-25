@@ -45,7 +45,7 @@ export default function nextConfig(phase: string): NextConfig {
   // Next compiles this file as CommonJS from `apps/web`, so `__dirname` is `apps/web`.
   const coreBridge = writeCoreBridge(__dirname);
   return {
-    serverExternalPackages: [coreBridge.name],
+    serverExternalPackages: [coreBridge.name, "@fluxiq/fxkm"],
     turbopack: { resolveAlias: coreBridge.aliases },
     compiler: {
       async runAfterProductionCompile({ distDir, projectDir }) {
@@ -116,7 +116,15 @@ function standaloneOutput(): Pick<NextConfig, "output" | "outputFileTracingRoot"
         "../../packages/fluxiq/dist/platform/restore/**/*.js",
         "../../packages/fluxiq/dist/platform/export/**/*.js",
         "../../packages/sdk/package.json",
-        "../../packages/sdk/dist/**/*.js"
+        "../../packages/sdk/dist/**/*.js",
+        "../../packages/fxkm/package.json",
+        "../../packages/fxkm/dist/**/*.js",
+        "../../packages/fxkm/native/*.node"
+      ],
+      "/connections/**": [
+        "../../packages/fxkm/package.json",
+        "../../packages/fxkm/dist/**/*.js",
+        "../../packages/fxkm/native/*.node"
       ]
     }
   };

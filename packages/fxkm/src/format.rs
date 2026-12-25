@@ -26,6 +26,8 @@ pub const SECTION_RULES: u32 = 6; // [S6] Rules & role-split trigger index
 pub const SECTION_TAXONOMY: u32 = 7; // [S7] Tarjan SCC + Euler tour + top-256 bitset + BFL-128
 pub const SECTION_SUMMARY: u32 = 8; // [S8] concept_summary[symId] + landmark_snapshot
 pub const SECTION_PROVENANCE: u32 = 9; // [S9] zstd 64 KB cold provenance frames (typed IDs only)
+pub const SECTION_FILTERS: u32 = 10; // [S10] Optional skip filters (T0-Pred + T0-Hot + T1-All Fuse8)
+pub const FXKM_MAX_SECTION_KIND: usize = 10;
 
 pub const NONE_U32: u32 = u32::MAX;
 pub const TOP_K_HEAD: usize = 256;
@@ -653,6 +655,79 @@ pub fn semantic_rule_key(rule_id: &str) -> u64 {
     h.update(rule_id.as_bytes());
     let digest = h.finalize();
     u64::from_le_bytes(digest[0..8].try_into().unwrap())
+}
+
+/// Fast zero-SHA-256 128-bit semantic key for hot-path fact dedup & tombstones.
+#[inline]
+pub fn fast_fact_key128(predicate: &str, arg0: &str, arg1: Option<&str>, extras_sig: &[u8]) -> u128 {
+    let mut h1 = 0x517c_c1b7_2722_0a95u64;
+    let mut h2 = 0xd6e8_feb8_6659_fd93u64;
+    let mix_part = |a: &mut u64, b: &mut u64, bytes: &[u8], tag: u64| {
+        let (p1, p2) = hash128(bytes);
+        *a = mix64(*a ^ p1 ^ tag);
+        *b = mix64(*b ^ p2.rotate_left(17) ^ tag.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+    };
+    mix_part(&mut h1, &mut h2, predicate.as_bytes(), 0x11);
+    mix_part(&mut h1, &mut h2, arg0.as_bytes(), 0x22);
+    if let Some(a1) = arg1 {
+        mix_part(&mut h1, &mut h2, a1.as_bytes(), 0x33);
+    } else {
+        h1 = mix64(h1 ^ 0x44);
+    }
+    if !extras_sig.is_empty() {
+        mix_part(&mut h1, &mut h2, extras_sig, 0x55);
+    }
+    (h1 as u128) | ((h2 as u128) << 64)
+}
+
+/// Fast zero-SHA-256 128-bit semantic key for lexicon dedup.
+#[inline]
+pub fn fast_lex_key128(concept: &str, primary_surface_lower: &str, polarity: Polarity) -> u128 {
+    let (p1, p2) = hash128(concept.as_bytes());
+    let (s1, s2) = hash128(primary_surface_lower.as_bytes());
+    let tag = 0x7700u64 | (polarity as u64);
+    let h1 = mix64(p1 ^ s1.rotate_left(13) ^ tag);
+    let h2 = mix64(p2 ^ s2.rotate_left(29) ^ tag.wrapping_mul(0xbf58_476d_1ce4_e5b9));
+    (h1 as u128) | ((h2 as u128) << 64)
+}
+
+/// Fast zero-SHA-256 64-bit semantic key for rules.
+#[inline]
+pub fn fast_rule_key64(rule_id: &str) -> u64 {
+    hash64_seeded(rule_id.as_bytes(), 0x3c6e_f372_fe94_f82bu64)
+}
+
+/// Matches JS UTF-16 code-unit ordering (`compareCodeUnits`) identically,
+/// including surrogate-pair ordering for code points `>= U+10000`.
+#[inline]
+pub fn cmp_utf16_code_units(a: &str, b: &str) -> std::cmp::Ordering {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    let min_len = ab.len().min(bb.len());
+    // Fast ASCII prefix check.
+    let mut i = 0usize;
+    while i < min_len {
+        let x = ab[i];
+        let y = bb[i];
+        if (x | y) >= 0x80 {
+            let mut ai = a[i..].encode_utf16();
+            let mut bi = b[i..].encode_utf16();
+            loop {
+                match (ai.next(), bi.next()) {
+                    (Some(u), Some(v)) if u == v => continue,
+                    (Some(u), Some(v)) => return u.cmp(&v),
+                    (None, Some(_)) => return std::cmp::Ordering::Less,
+                    (Some(_), None) => return std::cmp::Ordering::Greater,
+                    (None, None) => return std::cmp::Ordering::Equal,
+                }
+            }
+        }
+        if x != y {
+            return x.cmp(&y);
+        }
+        i += 1;
+    }
+    ab.len().cmp(&bb.len())
 }
 
 /// Canonical case-folded sort ordering for `[S1]`.

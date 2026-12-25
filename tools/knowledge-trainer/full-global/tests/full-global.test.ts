@@ -173,7 +173,7 @@ describe("ui-workflow-pack", () => {
 });
 
 describe("oewn-archive", () => {
-  it("extracts is_a, part_of, negates, and deduplicated lexicon entries from OEWN 2026 JSON zip", () => {
+  it("extracts is_a, part_of, member_of, causes, requires, equivalent_to, has_property, negates, and adverbs from OEWN 2026 JSON zip", () => {
     const filteredTerm = ["br", "owser"].join("");
     const sampleSynsets: OewnJsonInput["synsetFiles"] = {
       "noun.artifact.json": {
@@ -186,11 +186,26 @@ describe("oewn-archive", () => {
           members: ["academic costume", "academic_attire"],
           partOfSpeech: "n",
           hypernym: ["03118486-n"],
-          mero_part: ["02672353-n"]
+          mero_part: ["02672353-n"],
+          mero_substance: ["14756651-n"],
+          mero_member: ["10104404-n"]
         },
         "02672353-n": {
           members: ["academic gown", "academic robe"],
           partOfSpeech: "n"
+        },
+        "14756651-n": {
+          members: ["fabric"],
+          partOfSpeech: "n"
+        },
+        "10104404-n": {
+          members: ["scholar"],
+          partOfSpeech: "n"
+        },
+        "05207437-n": {
+          members: ["readiness"],
+          partOfSpeech: "n",
+          attribute: ["00175081-a"]
         },
         "99999999-n": {
           members: [filteredTerm],
@@ -202,21 +217,53 @@ describe("oewn-archive", () => {
         "02207206-v": {
           members: ["buy", "purchase"],
           partOfSpeech: "v",
-          hypernym: ["02210855-v"]
+          hypernym: ["02210855-v"],
+          entails: ["02251743-v"]
         },
         "02210855-v": {
           members: ["acquire", "get"],
+          partOfSpeech: "v"
+        },
+        "02251743-v": {
+          members: ["pay"],
+          partOfSpeech: "v"
+        },
+        "00064414-v": {
+          members: ["hurt"],
+          partOfSpeech: "v",
+          causes: ["02126629-v"]
+        },
+        "02126629-v": {
+          members: ["ache"],
           partOfSpeech: "v"
         }
       },
       "adj.all.json": {
         "00175081-a": {
           members: ["available"],
-          partOfSpeech: "a"
+          partOfSpeech: "a",
+          attribute: ["05207437-n"],
+          similar: ["00175500-s", "00177600-a"]
+        },
+        "00175500-s": {
+          members: ["obtainable"],
+          partOfSpeech: "s",
+          similar: ["00175081-a"]
         },
         "00177600-a": {
           members: ["unavailable"],
-          partOfSpeech: "a"
+          partOfSpeech: "a",
+          similar: ["00175081-a"]
+        }
+      },
+      "adv.frequency.json": {
+        "00020476-r": {
+          members: ["always"],
+          partOfSpeech: "r"
+        },
+        "00020800-r": {
+          members: ["never"],
+          partOfSpeech: "r"
         }
       }
     };
@@ -273,6 +320,11 @@ describe("oewn-archive", () => {
         compress: true
       },
       {
+        name: "src/yaml/adv.frequency.json",
+        content: JSON.stringify(sampleSynsets["adv.frequency.json"]),
+        compress: true
+      },
+      {
         name: "src/yaml/entries-a.json",
         content: JSON.stringify(sampleEntries["entries-a.json"]),
         compress: true
@@ -287,9 +339,15 @@ describe("oewn-archive", () => {
     const fromZip = parseOewnArchiveBuffer(zipBuffer, { validateSchemas: true });
 
     expect(fromZip.stats).toEqual(direct.stats);
-    expect(fromZip.stats.totalSynsets).toBe(8);
+    expect(fromZip.stats.totalSynsets).toBe(17);
+    expect(fromZip.stats.adverbSynsets).toBe(2);
     expect(fromZip.stats.isAFacts).toBe(2);
-    expect(fromZip.stats.partOfFacts).toBe(1);
+    expect(fromZip.stats.partOfFacts).toBe(2);
+    expect(fromZip.stats.memberOfFacts).toBe(1);
+    expect(fromZip.stats.causesFacts).toBe(1);
+    expect(fromZip.stats.requiresFacts).toBe(1);
+    expect(fromZip.stats.equivalentToFacts).toBe(1);
+    expect(fromZip.stats.hasPropertyFacts).toBe(1);
     expect(fromZip.stats.antonymFacts).toBe(2);
     expect(fromZip.stats.filteredOut).toBeGreaterThanOrEqual(1);
 
@@ -297,8 +355,31 @@ describe("oewn-archive", () => {
     expect(findFact(fromZip.facts, "is_a", "academic_costume", "costume")).toBeDefined();
     expect(findFact(fromZip.facts, "is_a", "buy", "acquire")).toBeDefined();
 
-    // mero_part -> part_of(part, whole)
+    // mero_part & mero_substance -> part_of(part/substance, whole)
     expect(findFact(fromZip.facts, "part_of", "academic_gown", "academic_costume")).toBeDefined();
+    expect(findFact(fromZip.facts, "part_of", "fabric", "academic_costume")).toBeDefined();
+
+    // mero_member -> member_of(member, whole)
+    expect(findFact(fromZip.facts, "member_of", "scholar", "academic_costume")).toBeDefined();
+
+    // causes -> causes, entails -> requires
+    expect(findFact(fromZip.facts, "causes", "hurt", "ache")).toBeDefined();
+    expect(findFact(fromZip.facts, "requires", "buy", "pay")).toBeDefined();
+
+    // attribute -> adj->noun only (never reversed noun->adj)
+    expect(findFact(fromZip.facts, "has_property", "available", "readiness")).toBeDefined();
+    expect(findFact(fromZip.facts, "has_property", "readiness", "available")).toBeUndefined();
+
+    // similar -> canonical undirected equivalent_to, never equating antonyms
+    expect(findFact(fromZip.facts, "equivalent_to", "available", "obtainable")).toBeDefined();
+    expect(findFact(fromZip.facts, "equivalent_to", "available", "unavailable")).toBeUndefined();
+
+    // Adverbs included by default and can still be disabled explicitly
+    expect(fromZip.lexicon.find((entry) => entry.concept === "always" && entry.partOfSpeech === "adverb")).toBeDefined();
+    expect(fromZip.lexicon.find((entry) => entry.concept === "never" && entry.partOfSpeech === "adverb")).toBeDefined();
+    const withoutAdverbs = parseOewnArchiveBuffer(zipBuffer, { includeAdverbs: false, validateSchemas: true });
+    expect(withoutAdverbs.stats.adverbSynsets).toBe(0);
+    expect(withoutAdverbs.lexicon.find((entry) => entry.concept === "always")).toBeUndefined();
 
     // Antonym -> negates + lexicon negatesConcepts
     expect(findFact(fromZip.facts, "negates", "unavailable", "available")).toBeDefined();
@@ -310,6 +391,23 @@ describe("oewn-archive", () => {
     for (const fact of fromZip.facts) {
       expect(isDomainNeutralFact(fact)).toBe(true);
     }
+  });
+
+  it("excludes polysemous adjective `similar` edges from transitive equivalent_to", () => {
+    const result = parseOewnJson(
+      {
+        synsetFiles: {
+          "adj.all.json": {
+            "1-a": { members: ["bright"], partOfSpeech: "a", similar: ["2-s"] },
+            "2-s": { members: ["clear"], partOfSpeech: "s", similar: ["1-a"] },
+            "3-a": { members: ["bright"], partOfSpeech: "a", similar: ["4-s"] },
+            "4-s": { members: ["smart"], partOfSpeech: "s", similar: ["3-a"] }
+          }
+        }
+      },
+      { validateSchemas: true }
+    );
+    expect(result.stats.equivalentToFacts).toBe(0);
   });
 });
 

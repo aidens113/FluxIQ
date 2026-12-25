@@ -14,3 +14,5 @@ export * from "./is-a-cycle-filter.ts";
 export * from "./math-ontology.ts";
 export * from "./coding-ontology.ts";
 export * from "./science-ontology.ts";
+export * from "./error-recovery-lifecycle-ontology.ts";
+export * from "./spatial-temporal-visual-schema-ontology.ts";

@@ -7,3 +7,4 @@ export * from "./writer.ts";
 export * from "./reader.ts";
 export * from "./layered-db.ts";
 export * from "./fxkm-kb-provider.ts";
+export * from "./fxkm-runtime-session.ts";

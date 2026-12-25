@@ -22,6 +22,7 @@ import {
 import { compareCodeUnits } from "./indexing.ts";
 
 const RESERVED_VALUE_TYPES = new Set(["nodeId", "string", "number", "boolean"]);
+const EMPTY_STRING_SET: ReadonlySet<string> = Object.freeze(new Set<string>());
 
 export function pushToMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const existing = map.get(key);
@@ -175,10 +176,15 @@ function createLazyClosure(
   const closureOf = (concept: string): ReadonlySet<string> => {
     const known = memo.get(concept);
     if (known !== undefined) return known;
-    if (inProgress.has(concept)) return new Set<string>();
+    const direct = edges.get(concept);
+    if (direct === undefined || direct.size === 0) {
+      memo.set(concept, EMPTY_STRING_SET);
+      return EMPTY_STRING_SET;
+    }
+    if (inProgress.has(concept)) return EMPTY_STRING_SET;
     inProgress.add(concept);
     const reached = new Set<string>();
-    for (const next of edges.get(concept) ?? []) {
+    for (const next of direct) {
       if (next === concept) continue;
       reached.add(next);
       for (const beyond of closureOf(next)) {
@@ -186,8 +192,9 @@ function createLazyClosure(
       }
     }
     inProgress.delete(concept);
-    memo.set(concept, reached);
-    return reached;
+    const frozen = reached.size === 0 ? EMPTY_STRING_SET : reached;
+    memo.set(concept, frozen);
+    return frozen;
   };
   return closureOf;
 }
@@ -303,7 +310,7 @@ export function buildSliceKnowledgeBase(
     descendantsOf,
     relations: buildRelationClosureIndex(selectedFacts, directParentsByConcept),
     isSubtypeOf: (child: string, ancestor: string) =>
-      child === ancestor || ancestorsOf(child).has(ancestor) || isSubtypeFallback(child, ancestor),
+      child === ancestor || isSubtypeFallback(child, ancestor) || ancestorsOf(child).has(ancestor),
     lexicon: Object.freeze([...selectedLexicon]),
     lexiconById,
     lexiconByConcept,

@@ -78,4 +78,65 @@ describe("grounding/values", () => {
     expect(extracted.counts).toHaveLength(2);
     expect(extracted.dates).toHaveLength(1);
   });
+
+  it("caches compiled currency regexes without changing behavior across repeated or reordered calls", () => {
+    const RealRegExp = globalThis.RegExp;
+    let compiledCount = 0;
+    const SpyRegExp = new Proxy(RealRegExp, {
+      construct(target, args, newTarget) {
+        compiledCount += 1;
+        return Reflect.construct(target, args, newTarget);
+      },
+      apply(target, thisArg, args) {
+        compiledCount += 1;
+        return Reflect.apply(target, thisArg, args);
+      }
+    });
+    globalThis.RegExp = SpyRegExp;
+
+    try {
+      expect(extractCurrencies("USD 12.50 and 9.00 EUR")).toEqual([
+        { amount: 12.5, currency: "USD", raw: "USD 12.50" },
+        { amount: 9, currency: "EUR", raw: "9.00 EUR" }
+      ]);
+      expect(extractCurrencies("15.25 GBP")).toEqual([
+        { amount: 15.25, currency: "GBP", raw: "15.25 GBP" }
+      ]);
+      expect(extractCurrencies("Total 20 CAD", [])).toEqual([
+        { amount: 20, currency: "CAD", raw: "20 CAD" }
+      ]);
+      expect(extractCurrencies("Total 20 usd", ["usd", "INVALID", "12"])).toEqual([
+        { amount: 20, currency: "USD", raw: "20 usd" }
+      ]);
+      expect(compiledCount).toBe(0);
+
+      // Unique custom code set compiles prefix + suffix exactly once, regardless of order/case/duplicates/invalid entries.
+      expect(extractCurrencies("ZMW 10 and 25.50 RSD", ["zmw", "RSD", "bad!", "ZMW"])).toEqual([
+        { amount: 10, currency: "ZMW", raw: "ZMW 10" },
+        { amount: 25.5, currency: "RSD", raw: "25.50 RSD" }
+      ]);
+      expect(compiledCount).toBe(2);
+
+      expect(extractCurrencies("RSD 7.00 and 19 ZMW", ["rsd", "zmw"])).toEqual([
+        { amount: 7, currency: "RSD", raw: "RSD 7.00" },
+        { amount: 19, currency: "ZMW", raw: "19 ZMW" }
+      ]);
+      expect(extractTypedValues("ZMW 42.00", { currencyCodes: ["RSD", "ZMW"] }).currencies).toEqual([
+        { amount: 42, currency: "ZMW", raw: "ZMW 42.00" }
+      ]);
+      expect(compiledCount).toBe(2);
+
+      // Repeated matchAll scans preserve regex state and handle overlapping symbol+code cleanly.
+      expect(extractCurrencies("$10.00 USD")).toEqual([
+        { amount: 10, currency: "USD", raw: "$10.00" }
+      ]);
+      expect(extractCurrencies("ZMW 1.25 | ZMW 2.50", ["ZMW", "RSD"])).toEqual([
+        { amount: 1.25, currency: "ZMW", raw: "ZMW 1.25" },
+        { amount: 2.5, currency: "ZMW", raw: "ZMW 2.50" }
+      ]);
+      expect(compiledCount).toBe(2);
+    } finally {
+      globalThis.RegExp = RealRegExp;
+    }
+  });
 });

@@ -1,7 +1,5 @@
 //! Zero-copy `Arc<Mmap>` immutable single-layer `.fxkm` reader.
 
-use std::collections::HashMap;
-use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -11,16 +9,20 @@ use crate::dict::DictView;
 use crate::facts::FactsView;
 use crate::format::{
     read_u32, read_u64, FxkmHeader, SectionDirEntry, FXKM_DIR_ENTRY_SIZE, FXKM_DIR_HEADER_SIZE,
-    FXKM_TRAILER_MAGIC, FXKM_TRAILER_SIZE, SECTION_DICT, SECTION_FACTS_CSR, SECTION_LEXICON_CSR,
-    SECTION_PROVENANCE, SECTION_RULES, SECTION_SUMMARY, SECTION_TAXONOMY, SECTION_TRIGRAM_INDEX,
-    SECTION_WORD_INDEX,
+    FXKM_MAX_SECTION_KIND, FXKM_TRAILER_MAGIC, FXKM_TRAILER_SIZE, SECTION_DICT, SECTION_FACTS_CSR,
+    SECTION_FILTERS, SECTION_LEXICON_CSR, SECTION_PROVENANCE, SECTION_RULES, SECTION_SUMMARY,
+    SECTION_TAXONOMY, SECTION_TRIGRAM_INDEX, SECTION_WORD_INDEX,
 };
 use crate::inverted::{TrigramIndexView, WordIndexView};
 use crate::lexicon::LexiconView;
 use crate::provenance::ProvenanceView;
 use crate::rules::RulesIndex;
+use crate::runtime::filters::FilterView;
+use crate::runtime::prefetch::open_random_access;
 use crate::summary::SummaryView;
 use crate::taxonomy::TaxonomyView;
+
+const SECTION_SLOTS: usize = FXKM_MAX_SECTION_KIND + 1;
 
 /// Immutable memory-mapped `.fxkm` file handle.
 /// Safe to share across threads (`Arc<FxkmFile>`). Releases Windows file lock only when dropped.
@@ -29,8 +31,9 @@ pub struct FxkmFile {
     pub mmap: Mmap,
     pub header: FxkmHeader,
     pub build_digest: [u8; 32],
-    pub sections: HashMap<u32, SectionDirEntry>,
+    pub sections: [Option<SectionDirEntry>; SECTION_SLOTS],
     pub rules: RulesIndex,
+    pub hub_bloom: [u64; 4],
     provenance_lru_holder: Option<ProvenanceHolder>,
 }
 
@@ -44,9 +47,10 @@ struct ProvenanceHolder {
 impl FxkmFile {
     /// Opens an `.fxkm` file with zero eager prefaulting (`<1–2 ms` regardless of size).
     /// Verifies 64 B header magic/version/CRC32C, section directory CRC32C, and `MKXF` trailer.
+    /// Older `.fxkm` v2 files without optional `[S10]` open cleanly with `filters() == None`.
     pub fn open<P: AsRef<Path>>(path: P) -> Result<Arc<Self>, String> {
         let path_buf = path.as_ref().to_path_buf();
-        let file = File::open(&path_buf)
+        let file = open_random_access(&path_buf)
             .map_err(|e| format!("Failed to open .fxkm '{}': {e}", path_buf.display()))?;
         let mmap = unsafe { Mmap::map(&file) }
             .map_err(|e| format!("Failed to mmap .fxkm '{}': {e}", path_buf.display()))?;
@@ -71,7 +75,7 @@ impl FxkmFile {
         }
         let trailer_dir_crc = read_u32(bytes, t_off + 8);
 
-        // Parse 4 KB-aligned section directory.
+        // Parse 4 KB-aligned section directory into a fixed O(1) slot array.
         let dir_off = header.section_dir_offset as usize;
         let dir_bytes_len = FXKM_DIR_HEADER_SIZE + header.section_count as usize * FXKM_DIR_ENTRY_SIZE;
         if dir_off + dir_bytes_len > t_off {
@@ -86,14 +90,16 @@ impl FxkmFile {
             return Err("FXKM section directory CRC32C mismatch".to_string());
         }
 
-        let mut sections = HashMap::with_capacity(header.section_count as usize);
+        let mut sections: [Option<SectionDirEntry>; SECTION_SLOTS] = [None; SECTION_SLOTS];
         for i in 0..header.section_count as usize {
             let e_off = FXKM_DIR_HEADER_SIZE + i * FXKM_DIR_ENTRY_SIZE;
             let entry = SectionDirEntry::decode(&dir_slice[e_off..e_off + FXKM_DIR_ENTRY_SIZE]);
             if (entry.offset + entry.len) as usize > bytes.len() {
                 return Err(format!("FXKM section {} exceeds file bounds", entry.kind));
             }
-            sections.insert(entry.kind, entry);
+            if (entry.kind as usize) < SECTION_SLOTS {
+                sections[entry.kind as usize] = Some(entry);
+            }
         }
 
         // Load tiny `[S6]` rules & role-split triggers into RAM once.
@@ -101,10 +107,18 @@ impl FxkmFile {
             .ok_or_else(|| "FXKM missing [S6] rules section".to_string())?;
         let rules = RulesIndex::load(rules_slice)?;
 
-        let provenance_lru_holder = sections.get(&SECTION_PROVENANCE).map(|e| ProvenanceHolder {
-            offset: e.offset as usize,
-            len: e.len as usize,
-            lru: std::sync::Mutex::new(std::collections::VecDeque::with_capacity(64)),
+        // Pre-compute 256-bit `[S7]` hub Bloom once on open so non-hub checks skip binary search.
+        let hub_bloom = section_slice(bytes, &sections, SECTION_TAXONOMY)
+            .and_then(|s| TaxonomyView::open(s).ok())
+            .map(|t| t.compute_hub_bloom())
+            .unwrap_or([0u64; 4]);
+
+        let provenance_lru_holder = section_entry(&sections, SECTION_PROVENANCE).map(|e| {
+            ProvenanceHolder {
+                offset: e.offset as usize,
+                len: e.len as usize,
+                lru: std::sync::Mutex::new(std::collections::VecDeque::with_capacity(64)),
+            }
         });
 
         Ok(Arc::new(Self {
@@ -114,6 +128,7 @@ impl FxkmFile {
             build_digest,
             sections,
             rules,
+            hub_bloom,
             provenance_lru_holder,
         }))
     }
@@ -130,8 +145,24 @@ impl FxkmFile {
         hex
     }
 
+    #[inline]
+    pub fn section_entry(&self, kind: u32) -> Option<SectionDirEntry> {
+        section_entry(&self.sections, kind)
+    }
+
+    #[inline]
+    pub fn section_entries(&self) -> impl Iterator<Item = SectionDirEntry> + '_ {
+        self.sections.iter().copied().flatten()
+    }
+
+    #[inline]
+    pub fn section_range(&self, kind: u32) -> Option<(usize, usize)> {
+        self.section_entry(kind)
+            .map(|e| (e.offset as usize, e.len as usize))
+    }
+
     pub fn section_size(&self, kind: u32) -> u64 {
-        self.sections.get(&kind).map(|e| e.len).unwrap_or(0)
+        self.section_entry(kind).map(|e| e.len).unwrap_or(0)
     }
 
     #[inline]
@@ -176,6 +207,13 @@ impl FxkmFile {
         SummaryView::open(s).expect("corrupt [S8]")
     }
 
+    /// Optional `[S10]` skip filters (present when built with `with_filters: true`).
+    #[inline]
+    pub fn filters(&self) -> Option<FilterView<'_>> {
+        let s = section_slice(&self.mmap, &self.sections, SECTION_FILTERS)?;
+        FilterView::open(s).ok()
+    }
+
     /// Reads cold zstd provenance for a typed record ID (only called on item detail view).
     pub fn get_provenance(
         &self,
@@ -192,13 +230,13 @@ impl FxkmFile {
 
     /// Full CRC32C verification across every section (used by tests / integrity tools, not hot open).
     pub fn verify_all_checksums(&self) -> Result<(), String> {
-        for (&kind, entry) in &self.sections {
+        for entry in self.section_entries() {
             let s = &self.mmap[entry.offset as usize..(entry.offset + entry.len) as usize];
             let actual = crc32c::crc32c(s);
             if actual != entry.crc32c {
                 return Err(format!(
-                    "FXKM section {kind} CRC32C mismatch: expected {:#x}, got {actual:#x}",
-                    entry.crc32c
+                    "FXKM section {} CRC32C mismatch: expected {:#x}, got {actual:#x}",
+                    entry.kind, entry.crc32c
                 ));
             }
         }
@@ -207,12 +245,25 @@ impl FxkmFile {
 }
 
 #[inline]
+fn section_entry(
+    sections: &[Option<SectionDirEntry>; SECTION_SLOTS],
+    kind: u32,
+) -> Option<SectionDirEntry> {
+    let idx = kind as usize;
+    if idx < SECTION_SLOTS {
+        sections[idx]
+    } else {
+        None
+    }
+}
+
+#[inline]
 fn section_slice<'a>(
     bytes: &'a [u8],
-    sections: &HashMap<u32, SectionDirEntry>,
+    sections: &[Option<SectionDirEntry>; SECTION_SLOTS],
     kind: u32,
 ) -> Option<&'a [u8]> {
-    let e = sections.get(&kind)?;
+    let e = section_entry(sections, kind)?;
     Some(&bytes[e.offset as usize..(e.offset + e.len) as usize])
 }
 

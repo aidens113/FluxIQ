@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 
 /** Neighbors an item page shows when read from the model database. */
 const ITEM_NEIGHBOR_MAX_NODES = 120;
+const TYPED_FXKM_RECORD_ID_PATTERN = /^(?:l1|l2|l2_5|l3):[flr]:\d+$/u;
 
 type ConnectionItemPageProps = {
   readonly params: Promise<{
@@ -23,9 +24,11 @@ export default async function ConnectionItemRoute({ params }: ConnectionItemPage
     notFound();
   }
 
-  // The bundled model carries the sample proof trees; the database carries everything else.
-  const fromMemory = createDefaultConnectionsInspectorService().getItemDetail(decodedId);
-  if (fromMemory !== undefined) return <ItemDetailView response={fromMemory} />;
+  // The bundled model carries the sample proof trees; typed FXKM record IDs come directly from `.fxkm`.
+  if (!TYPED_FXKM_RECORD_ID_PATTERN.test(decodedId)) {
+    const fromMemory = createDefaultConnectionsInspectorService().getItemDetail(decodedId);
+    if (fromMemory !== undefined) return <ItemDetailView response={fromMemory} />;
+  }
   const modelDb = await openConnectionsModelDbSource();
   const fromDb = modelDb !== undefined ? await modelDb.getItemDetail(decodedId, ITEM_NEIGHBOR_MAX_NODES) : undefined;
   if (fromDb === undefined) notFound();

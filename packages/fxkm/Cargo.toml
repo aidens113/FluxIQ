@@ -16,6 +16,11 @@ name = "fxkm-bench"
 path = "src/bin/fxkm-bench.rs"
 required-features = []
 
+[[bin]]
+name = "fxkm-bench-100m"
+path = "src/bin/fxkm-bench-100m.rs"
+required-features = []
+
 [features]
 default = ["napi-bindings"]
 napi-bindings = ["dep:napi", "dep:napi-derive"]

@@ -18,12 +18,21 @@ export type ModelSearchHit = {
   readonly layer: string;
 };
 
+export type ModelSearchResponse = {
+  readonly items: readonly ModelSearchHit[];
+  readonly totalCount: number;
+  readonly totalCountEstimate?: number;
+  readonly isTruncated?: boolean;
+  readonly mode?: string;
+  readonly elapsedUs?: number;
+};
+
 export type ModelStream = {
   readonly graph: InspectorGraphSnapshot;
   readonly loadingId: string | null;
   readonly error: string | null;
   readonly expand: (focusId: string, depth: 1 | 2) => Promise<void>;
-  readonly search: (text: string) => Promise<readonly ModelSearchHit[]>;
+  readonly search: (text: string) => Promise<ModelSearchResponse>;
 };
 
 /**
@@ -45,7 +54,7 @@ export function useModelStream(initial: InspectorGraphSnapshot, enabled: boolean
       setLoadingId(focusId);
       setError(null);
       try {
-        const response = await fetch(`/api/connections/neighborhood?focus=${encodeURIComponent(focusId)}&depth=${String(depth)}`);
+        const response = await fetch(`/api/connections/neighborhood?focusId=${encodeURIComponent(focusId)}&depth=${String(depth)}`);
         if (!response.ok) throw new Error(`The model database answered ${String(response.status)}.`);
         const incoming = (await response.json()) as InspectorGraphSnapshot;
         setGraph((current) => mergeGraphSnapshots(current, incoming));
@@ -60,12 +69,14 @@ export function useModelStream(initial: InspectorGraphSnapshot, enabled: boolean
   );
 
   const search = useCallback(
-    async (text: string): Promise<readonly ModelSearchHit[]> => {
-      if (!enabled || text.trim().length === 0) return [];
+    async (text: string): Promise<ModelSearchResponse> => {
+      if (!enabled || text.trim().length === 0) {
+        return { items: [], totalCount: 0, totalCountEstimate: 0, isTruncated: false };
+      }
       const response = await fetch(`/api/connections/search?q=${encodeURIComponent(text.trim())}`);
       if (!response.ok) throw new Error(`The model database answered ${String(response.status)}.`);
-      const body = (await response.json()) as { readonly items: readonly ModelSearchHit[] };
-      return body.items;
+      const body = (await response.json()) as ModelSearchResponse;
+      return body;
     },
     [enabled]
   );
