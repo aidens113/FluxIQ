@@ -1,9 +1,15 @@
 # Real-Website Symbolic Chrome Lab Iteration Loop
 
 Status: Active
-Owner: Lead supervisor
-Branch: `exp/connections` (Core `D:\FluxIQ_Connections_Experimental` + Web Extension `D:\FluxIQWebExtension-Connections-Experimental`)
+Status detail: Iteration 1 live 12-website baseline and parallel Core + Web Extension symbolic audits running on `exp/connections` (`dev`/`main` untouched).
 Created: 2026-12-25
+Last updated: 2026-12-25
+Owner: Senior supervisor agent
+Scope: Continuous real-website Chrome Lab iteration loop testing the real FluxIQ Web Extension and Core's symbolic Connections Engine on messy live public websites (navigation + multi-column data extraction), feeding general root-cause improvements back into Core and Web Extension on `exp/connections`.
+Paired document: none
+Related: [AGENTS.md](../../AGENTS.md), [symbolic-connections-engine-plan.md](./symbolic-connections-engine-plan.md), [connections-scale-and-intelligence-plan.md](./connections-scale-and-intelligence-plan.md)
+
+---
 
 ## Current State
 
