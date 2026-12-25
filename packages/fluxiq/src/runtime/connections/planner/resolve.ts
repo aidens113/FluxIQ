@@ -14,9 +14,9 @@ import type { CompiledKnowledgeBase } from "../knowledge-base/index.ts";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
 import {
   buildBatchReadContextFacts, collectBatchReadFactKeys, compareScoredCandidates,
-  evaluateCandidateMatchesForRule, extractForEachSourceItems, hasDataExtractionActionInView,
-  hasNextBatchControlInView, isCandidateReturnControl, isNodeGroundedWithConcept,
-  scoreCandidateForForEachItem
+  computeOriginContextKey, evaluateCandidateMatchesForRule, extractForEachSourceItems,
+  hasDataExtractionActionInView, hasNextBatchControlInView, isAtForEachOrigin,
+  isCandidateReturnControl, isNodeGroundedWithConcept, scoreCandidateForForEachItem
 } from "./candidate-eval.ts";
 import type { ForEachSourceItem, ScoredCandidate } from "./candidate-eval.ts";
 import {
@@ -332,6 +332,10 @@ function resolveForEachStepPlan(
   const sourcePayloads = sourceEnd !== undefined ? payloads.slice(0, sourceEnd) : payloads;
   const activeItemId = tracking?.activeItemId;
   const originSig = tracking?.activeItemOriginSignature;
+  const originContextKey = tracking?.activeItemOriginContextKey;
+  const currentContextKey = computeOriginContextKey(input.workingMemory.context);
+  const hasOrigin = originSig !== undefined || originContextKey !== undefined;
+  const isAtOrigin = isAtForEachOrigin(input.workingMemory.stateSignature, currentContextKey, originSig, originContextKey);
   const childRunState: GoalEvaluationRunState = { ...runState, latchedStepIndices: undefined };
   const sourceGoal = mergeActiveGoal(goal, goal.source);
   const sourceEval = evaluateGoalSatisfaction(sourceGoal, input.inferenceState, input.workingMemory, sourcePayloads, childRunState);
@@ -371,8 +375,7 @@ function resolveForEachStepPlan(
     const update: SymbolicForEachUpdate = { markVisitedItemId: activeItemId, appendResult: resultEntry, clearActiveItem: true };
     const allVisited = targetItems.length > 0 && targetItems.every((item) => nextVisited.has(item.itemId));
     const needsReturn =
-      goal.returnToSource !== false && originSig !== undefined &&
-      input.workingMemory.stateSignature !== originSig && (!allVisited || goal.returnToSource === true);
+      goal.returnToSource !== false && hasOrigin && !isAtOrigin && (!allVisited || goal.returnToSource === true);
     if (allVisited && !needsReturn) {
       return {
         phase: "done", update,
@@ -392,12 +395,12 @@ function resolveForEachStepPlan(
 
   const nextItem = targetItems.find((item) => !visited.has(item.itemId));
   if (nextItem === undefined) {
-    if (goal.returnToSource === true && originSig !== undefined && input.workingMemory.stateSignature !== originSig) {
+    if (goal.returnToSource === true && hasOrigin && !isAtOrigin) {
       return { phase: "return_to_source", activeGoal: goal };
     }
     return { phase: "done", achieved: { truth: k3And("true", verifyTruth), details: `Completed all ${String(targetItems.length)} for_each item(s).` } };
   }
-  if (goal.returnToSource !== false && originSig !== undefined && input.workingMemory.stateSignature !== originSig) {
+  if (goal.returnToSource !== false && hasOrigin && !isAtOrigin) {
     return { phase: "return_to_source", activeGoal: goal };
   }
   return {
@@ -407,6 +410,7 @@ function resolveForEachStepPlan(
     update: {
       activeItemId: nextItem.itemId,
       activeItemOriginSignature: input.workingMemory.stateSignature,
+      ...(currentContextKey !== undefined ? { activeItemOriginContextKey: currentContextKey } : {}),
       activeItemDataStartIndex: payloads.length,
       ...(sourceEnd === undefined ? { sourceDataEndIndex: payloads.length } : {})
     }

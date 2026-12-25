@@ -5408,6 +5408,12 @@
         "reason": "Minimum token length (4 chars) required before allowing prefix-of-token compound key matching (e.g. title -> titleline) to avoid false matches on 2-3 char tokens."
       }
     },
+    "packages/fluxiq/src/runtime/connections/working-memory/ingest.ts": {
+      "MAX_PROSE_GROUNDING_CHARS": {
+        "class": "threshold",
+        "reason": "Maximum character prefix (240) of long non-interactive read-only prose attributes passed to lexicon and typed-value semantic grounding so multi-paragraph abstracts do not emit tens of thousands of spurious phrase_concept and parsed_* observations; full node_attr and full text_tokens remain intact so query and substring matching cover the whole string."
+      }
+    },
     "packages/fluxiq/src/runtime/connections/working-memory/trends.ts": {
       "DEFAULT_WINDOW_SIZE": {
         "class": "timing",

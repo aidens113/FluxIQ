@@ -586,6 +586,50 @@ export function isCandidateReturnControl(
 }
 
 /**
+ * Computes a canonical, domain-neutral identity key for a view's `context` map so
+ * drill-down return detection survives minor snapshot signature drift on the origin view.
+ */
+export function computeOriginContextKey(
+  context: Readonly<Record<string, string>>
+): string | undefined {
+  const keys = Object.keys(context).sort(compareCodeUnits);
+  if (keys.length === 0) return undefined;
+  const entries: [string, string][] = [];
+  for (const key of keys) {
+    const raw = context[key];
+    if (raw === undefined) continue;
+    const trimmed = raw.trim();
+    const markerIndex = trimmed.indexOf("#");
+    const normalized =
+      markerIndex > 0 && (trimmed.includes("://") || trimmed.startsWith("/"))
+        ? trimmed.slice(0, markerIndex)
+        : trimmed;
+    entries.push([key, normalized]);
+  }
+  return entries.length > 0 ? JSON.stringify(entries) : undefined;
+}
+
+/**
+ * Returns true when the current snapshot matches the recorded drill-down origin either by
+ * exact `stateSignature` or by canonical `context` identity key.
+ */
+export function isAtForEachOrigin(
+  currentStateSignature: string,
+  currentContextKey: string | undefined,
+  originStateSignature: string | undefined,
+  originContextKey: string | undefined
+): boolean {
+  if (originStateSignature !== undefined && currentStateSignature === originStateSignature) {
+    return true;
+  }
+  return (
+    originContextKey !== undefined &&
+    currentContextKey !== undefined &&
+    currentContextKey === originContextKey
+  );
+}
+
+/**
  * Advances persistent `SymbolicRunTrackingState` deterministically after a step decision
  * and (optional) environment execution result. Shared by `session.ts` and `driver.ts`.
  */
@@ -631,6 +675,7 @@ export function advanceSymbolicTrackingState(params: {
   const forEachResults = [...(previous.forEachResults ?? [])];
   let activeItemId = previous.activeItemId;
   let activeItemOriginSignature = previous.activeItemOriginSignature;
+  let activeItemOriginContextKey = previous.activeItemOriginContextKey;
   let activeItemDataStartIndex = previous.activeItemDataStartIndex;
   let sourceDataEndIndex = previous.sourceDataEndIndex;
 
@@ -645,6 +690,9 @@ export function advanceSymbolicTrackingState(params: {
     if (executedOk && update.activeItemId !== undefined) activeItemId = update.activeItemId;
     if (executedOk && update.activeItemOriginSignature !== undefined) {
       activeItemOriginSignature = update.activeItemOriginSignature;
+    }
+    if (executedOk && update.activeItemOriginContextKey !== undefined) {
+      activeItemOriginContextKey = update.activeItemOriginContextKey;
     }
     if (executedOk && update.activeItemDataStartIndex !== undefined) {
       activeItemDataStartIndex = update.activeItemDataStartIndex;
@@ -662,6 +710,7 @@ export function advanceSymbolicTrackingState(params: {
     visitedItemIds,
     ...(activeItemId !== undefined ? { activeItemId } : {}),
     ...(activeItemOriginSignature !== undefined ? { activeItemOriginSignature } : {}),
+    ...(activeItemOriginContextKey !== undefined ? { activeItemOriginContextKey } : {}),
     ...(activeItemDataStartIndex !== undefined ? { activeItemDataStartIndex } : {}),
     ...(sourceDataEndIndex !== undefined ? { sourceDataEndIndex } : {}),
     forEachResults,

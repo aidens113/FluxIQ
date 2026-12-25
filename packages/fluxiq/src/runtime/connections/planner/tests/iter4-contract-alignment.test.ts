@@ -585,4 +585,168 @@ describe("Iteration 4 canonical contract alignment between Goal Compiler and Pla
     expect(shaped.filteredRows).toHaveLength(2);
     expect(shaped.filteredRows.map((row) => row.mission)).toEqual(["Apollo 11", "Apollo 12"]);
   });
+
+  it("advances to open_next_item without double-returning when origin stateSignature drifts but context matches", () => {
+    const env = createRichEnv();
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0, makePack(makeCanonicalL2Rules())], env);
+
+    const makeIndexView = (dynamicCounter: string, route: string): EnvironmentView => ({
+      settled: true,
+      context: { route, title: "Array Reference" },
+      nodes: [
+        { ref: "dynamic-badge", attributes: { kind: "text", label: dynamicCounter }, actions: [] },
+        {
+          ref: "tbl-methods",
+          attributes: { role: "grid", label: "Methods" },
+          actions: [],
+          children: [
+            {
+              ref: "hdr",
+              attributes: { role: "row" },
+              actions: [],
+              children: [
+                { ref: "h1", attributes: { role: "columnheader", label: "id" }, actions: [] },
+                { ref: "h2", attributes: { role: "columnheader", label: "title" }, actions: [] }
+              ]
+            },
+            {
+              ref: "r1",
+              attributes: { role: "row" },
+              actions: [],
+              children: [
+                { ref: "r1-c1", attributes: { role: "cell", label: "m-at" }, actions: [] },
+                { ref: "r1-c2", attributes: { role: "cell", label: "Array.at" }, actions: ["activate"] }
+              ]
+            },
+            {
+              ref: "r2",
+              attributes: { role: "row" },
+              actions: [],
+              children: [
+                { ref: "r2-c1", attributes: { role: "cell", label: "m-map" }, actions: [] },
+                { ref: "r2-c2", attributes: { role: "cell", label: "Array.map" }, actions: ["activate"] }
+              ]
+            }
+          ]
+        }
+      ]
+    });
+
+    const makeDetailView = (id: string, summary: string): EnvironmentView => ({
+      settled: true,
+      context: { route: `/docs/Array/${id}`, title: `Array.${id}` },
+      nodes: [
+        { ref: `detail-${id}`, attributes: { role: "grid", label: summary, rowCount: 1 }, actions: ["read_list"] }
+      ]
+    });
+
+    const drillGoal = {
+      id: "drill-origin-drift",
+      kind: "for_each" as const,
+      source: { id: "src", kind: "extract_data" as const, fields: ["id", "title"], extraction: { rowLimit: 2 } },
+      limit: 2,
+      itemGoal: { id: "item", kind: "extract_data" as const, fields: ["method", "summary"] },
+      returnToSource: true
+    };
+
+    // 1. Direct decideNextSymbolicStep check: after return, stateSignature differs from
+    // activeItemOriginSignature, while canonical context matches (even with a trailing #section).
+    const initialOriginWm = ingestEnvironmentView({
+      environment: env,
+      view: makeIndexView("counter-0", "/docs/Array"),
+      lexicon: kb.lexicon,
+      viewSequence: 0,
+      observedAtMs: 1_000
+    });
+    const initialDecision = decideNextSymbolicStep({
+      kb,
+      environment: env,
+      workingMemory: initialOriginWm,
+      inferenceState: runStratifiedInference({ kb, workingMemory: initialOriginWm }),
+      goal: drillGoal,
+      nowMs: 1_000
+    });
+    expect(initialDecision.status).toBe("act");
+    expect(initialDecision.forEachAction).toBe("open_next_item");
+    expect(initialDecision.forEachUpdate?.activeItemOriginContextKey).toBeDefined();
+
+    const driftedOriginWm = ingestEnvironmentView({
+      environment: env,
+      view: makeIndexView("counter-1-drifted", "/docs/Array#methods"),
+      lexicon: kb.lexicon,
+      viewSequence: 3,
+      observedAtMs: 4_000
+    });
+    expect(driftedOriginWm.stateSignature).not.toBe(initialOriginWm.stateSignature);
+
+    const afterReturnDecision = decideNextSymbolicStep({
+      kb,
+      environment: env,
+      workingMemory: driftedOriginWm,
+      inferenceState: runStratifiedInference({ kb, workingMemory: driftedOriginWm }),
+      goal: drillGoal,
+      trackingState: {
+        visitedItemIds: new Set(["m-at"]),
+        activeItemOriginSignature: initialOriginWm.stateSignature,
+        ...(initialDecision.forEachUpdate?.activeItemOriginContextKey !== undefined
+          ? { activeItemOriginContextKey: initialDecision.forEachUpdate.activeItemOriginContextKey }
+          : {}),
+        sourceDataEndIndex: 0
+      },
+      nowMs: 4_000
+    });
+    expect(afterReturnDecision.status).toBe("act");
+    expect(afterReturnDecision.forEachAction).toBe("open_next_item");
+    expect(afterReturnDecision.action?.action).toBe("activate");
+    expect(driftedOriginWm.resolveRef(afterReturnDecision.action!.targetNodeId!)).toBe("r2-c2");
+
+    // 2. Full closed-loop benchmark run: every return mutates a dynamic node so stateSignature
+    // drifts each time; must never issue a second consecutive return action.
+    let returnCount = 0;
+    let activeView: EnvironmentView = makeIndexView("counter-0", "/docs/Array");
+    const actions: string[] = [];
+    const run = runSymbolicBenchmarkLoop({
+      environment: env,
+      kb,
+      maxCycleSafeSteps: 10,
+      goal: drillGoal,
+      world: {
+        currentView: () => activeView,
+        perform: (action, params) => {
+          actions.push(`${action}:${String(params.target ?? params.key ?? "")}`);
+          if (action === "activate" && params.target === "r1-c2") {
+            activeView = makeDetailView("m-at", "at summary");
+            return { ok: true };
+          }
+          if (action === "activate" && params.target === "r2-c2") {
+            activeView = makeDetailView("m-map", "map summary");
+            return { ok: true };
+          }
+          if (action === "read_list" && params.target === "detail-m-at") {
+            return { ok: true, data: { rows: [{ method: "at", summary: "Returns element" }], coverage: { more: false } } };
+          }
+          if (action === "read_list" && params.target === "detail-m-map") {
+            return { ok: true, data: { rows: [{ method: "map", summary: "Maps elements" }], coverage: { more: false } } };
+          }
+          if (action === "press_key" && params.key === "Escape") {
+            returnCount += 1;
+            activeView = makeIndexView(`counter-${String(returnCount)}-drifted`, `/docs/Array#ret${String(returnCount)}`);
+            return { ok: true };
+          }
+          return { ok: false, error: `Unexpected ${action}:${String(params.target ?? "")}` };
+        }
+      }
+    });
+
+    expect(run.status).toBe("achieved");
+    expect(returnCount).toBe(2);
+    expect(actions).toEqual([
+      "activate:r1-c2",
+      "read_list:detail-m-at",
+      "press_key:Escape",
+      "activate:r2-c2",
+      "read_list:detail-m-map",
+      "press_key:Escape"
+    ]);
+  });
 });

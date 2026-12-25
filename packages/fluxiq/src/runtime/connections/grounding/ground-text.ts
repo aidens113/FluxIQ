@@ -15,6 +15,7 @@ export interface GroundAttributeTextInput {
   readonly stepIndex?: number;
   readonly observedAtMs?: number;
   readonly wsdContext?: LexiconMatchContext | undefined;
+  readonly maxSemanticChars?: number;
 }
 
 const CURRENCY_CODE_PATTERN = /^[A-Z]{3}$/u;
@@ -94,8 +95,16 @@ export function groundAttributeText(input: GroundAttributeTextInput): SymbolicOb
     source: "grounder:normalize"
   });
 
+  const trimmed = text.trim();
+  const semanticText =
+    input.maxSemanticChars !== undefined &&
+    input.maxSemanticChars > 0 &&
+    trimmed.length > input.maxSemanticChars
+      ? trimmed.slice(0, input.maxSemanticChars)
+      : text;
+
   const currencyCodes = extractCurrencyCodes(lexicon);
-  const values = extractTypedValues(text, { currencyCodes });
+  const values = extractTypedValues(semanticText, { currencyCodes });
 
   values.currencies.forEach((currency, index) => {
     observations.push({
@@ -253,8 +262,8 @@ export function groundAttributeText(input: GroundAttributeTextInput): SymbolicOb
 
   const lexiconMatches =
     input.wsdContext !== undefined
-      ? matchLexicon(text, lexicon, input.wsdContext)
-      : matchLexicon(text, lexicon);
+      ? matchLexicon(semanticText, lexicon, input.wsdContext)
+      : matchLexicon(semanticText, lexicon);
   lexiconMatches.forEach((match, index) => {
     observations.push({
       id: observationId(stepIndex, nodeId, attribute, "phrase_concept", index),

@@ -85,6 +85,7 @@ export type SymbolicForEachUpdate = {
   readonly activeItemId?: string;
   readonly clearActiveItem?: boolean;
   readonly activeItemOriginSignature?: string;
+  readonly activeItemOriginContextKey?: string;
   readonly activeItemDataStartIndex?: number;
   readonly sourceDataEndIndex?: number;
   readonly markVisitedItemId?: string;
@@ -100,6 +101,7 @@ export type SymbolicRunTrackingState = {
   readonly visitedItemIds?: ReadonlySet<string>;
   readonly activeItemId?: string;
   readonly activeItemOriginSignature?: string;
+  readonly activeItemOriginContextKey?: string;
   readonly activeItemDataStartIndex?: number;
   readonly sourceDataEndIndex?: number;
   readonly forEachResults?: readonly JsonObject[];

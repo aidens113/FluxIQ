@@ -12,6 +12,7 @@ import type {
   EnvironmentNode,
   EnvironmentNodeAttributeValue
 } from "@fluxiq/contracts/environment-nodes";
+import { analyzeText } from "../grounding/index.ts";
 import { emitGridStructure, type StructuralNodeRecord } from "./grid-structure.ts";
 import { attachNodeRefMap, mintDeterministicNodeId } from "./node-id.ts";
 import { emitRepeatingGroups } from "./repeating-groups.ts";
@@ -26,6 +27,8 @@ const ORDER_BEFORE = -1;
 const ORDER_AFTER = 1;
 const ORDER_EQUAL = 0;
 const SNAPSHOT_SIG_PREFIX_CHARS = 8;
+export const MAX_PROSE_GROUNDING_CHARS = 240;
+const NON_GROUNDED_STRUCTURAL_ATTRIBUTES = new Set<string>(["kind", "layer"]);
 const SCHEME_AUTHORITY_ADDRESS_RE = /^https?:\/\/[^\s]+$/i;
 const OPAQUE_SCHEME_ADDRESS_RE = /^(?:mailto:|javascript:)/i;
 const ROOT_RELATIVE_PATH_RE = /^\/[^\s]*$/;
@@ -108,11 +111,73 @@ type GroundedCacheEntry = {
   readonly observations: readonly SymbolicObservation[];
 };
 
+type SeenGroundedEntry = {
+  readonly textTokens: SymbolicObservation | null;
+  readonly emittedAttr: string;
+  emittedAttrs?: Set<string>;
+};
+
+function isReadOnlyProseNode(node: EnvironmentNode): boolean {
+  if (node.actions === undefined || node.actions.length === 0) {
+    return true;
+  }
+  for (const actionName of node.actions) {
+    if (actionName !== "read") {
+      return false;
+    }
+  }
+  return true;
+}
+
+function buildFullTextTokensObservation(
+  nodeId: string,
+  attribute: string,
+  normalized: string,
+  lemmas: string,
+  stepIndex: number,
+  observedAtMs: number
+): SymbolicObservation {
+  return {
+    id: `obs:${String(stepIndex)}:${nodeId}:${attribute}:text_tokens:0`,
+    predicate: "text_tokens",
+    args: [
+      { kind: "nodeId", nodeId },
+      { kind: "literal", value: attribute },
+      { kind: "literal", value: normalized },
+      { kind: "literal", value: lemmas }
+    ],
+    truth: "true",
+    stepIndex,
+    observedAtMs,
+    nodeId,
+    evidenceGrade: "observed_fact",
+    source: "grounder:normalize"
+  };
+}
+
+function cloneTextTokensForAttribute(
+  source: SymbolicObservation,
+  nodeId: string,
+  attribute: string,
+  stepIndex: number
+): SymbolicObservation {
+  const nextArgs: FactTerm[] = [...source.args];
+  if (nextArgs.length >= 2) {
+    nextArgs[1] = { kind: "literal", value: attribute };
+  }
+  return {
+    ...source,
+    id: `obs:${String(stepIndex)}:${nodeId}:${attribute}:text_tokens:0`,
+    args: nextArgs
+  };
+}
+
 function appendClonedGroundedObservations(
   cached: GroundedCacheEntry,
   targetNodeId: string,
   stepIndex: number,
-  out: SymbolicObservation[]
+  out: SymbolicObservation[],
+  skipTextTokens = false
 ): void {
   const { sourceNodeId, sourceIdPrefix, observations } = cached;
   if (observations.length === 0) return;
@@ -120,6 +185,9 @@ function appendClonedGroundedObservations(
   const targetIdPrefix = `obs:${String(stepIndex)}:${targetNodeId}:`;
   for (let idx = 0; idx < observations.length; idx += 1) {
     const obs = observations[idx]!;
+    if (skipTextTokens && obs.predicate === "text_tokens") {
+      continue;
+    }
     let nextId: string;
     if (obs.id.startsWith(sourceIdPrefix)) {
       nextId = `${targetIdPrefix}${obs.id.slice(sourceIdPrefix.length)}`;
@@ -222,38 +290,138 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
   const structuralRecordsById = new Map<string, StructuralNodeRecord>();
   const groundTextCache =
     groundText !== undefined ? new Map<string, GroundedCacheEntry>() : undefined;
+  const fullTextAnalysisCache =
+    groundText !== undefined
+      ? new Map<string, { readonly normalized: string; readonly lemmas: string } | null>()
+      : undefined;
+  const seenGroundedTexts =
+    groundText !== undefined ? new Map<string, SeenGroundedEntry>() : undefined;
 
   function appendGroundedText(
     nodeId: string,
     attribute: string,
     text: string,
-    contextPrefix: string
+    contextPrefix: string,
+    readOnlyProse: boolean
   ): void {
-    if (groundText === undefined || groundTextCache === undefined) return;
-    const trimmed = text.trim();
-    if (isPureAddressString(trimmed)) return;
-    const cacheKey = `${attribute}\u0000${contextPrefix}\u0000${text}`;
-    const cached = groundTextCache.get(cacheKey);
-    if (cached !== undefined) {
-      appendClonedGroundedObservations(cached, nodeId, stepIndex, observations);
+    if (
+      groundText === undefined ||
+      groundTextCache === undefined ||
+      fullTextAnalysisCache === undefined ||
+      seenGroundedTexts === undefined
+    ) {
       return;
     }
-    const grounded = groundText({
-      nodeId,
-      attribute,
-      text,
-      stepIndex,
-      observedAtMs,
-      ...(lexicon !== undefined ? { lexicon } : {})
-    });
-    groundTextCache.set(cacheKey, {
-      sourceNodeId: nodeId,
-      sourceIdPrefix: `obs:${String(stepIndex)}:${nodeId}:`,
-      observations: grounded
-    });
-    for (const obs of grounded) {
-      observations.push(obs);
+    if (NON_GROUNDED_STRUCTURAL_ATTRIBUTES.has(attribute)) {
+      return;
     }
+    const trimmed = text.trim();
+    if (trimmed.length === 0 || isPureAddressString(trimmed)) {
+      return;
+    }
+
+    const existing = seenGroundedTexts.get(trimmed);
+    if (existing !== undefined) {
+      const alreadyEmittedForAttr =
+        existing.emittedAttr === attribute ||
+        (existing.emittedAttrs !== undefined && existing.emittedAttrs.has(attribute));
+      if (!alreadyEmittedForAttr && existing.textTokens !== null) {
+        observations.push(
+          cloneTextTokensForAttribute(existing.textTokens, nodeId, attribute, stepIndex)
+        );
+        if (existing.emittedAttrs === undefined) {
+          existing.emittedAttrs = new Set<string>([existing.emittedAttr, attribute]);
+        } else {
+          existing.emittedAttrs.add(attribute);
+        }
+      }
+      return;
+    }
+
+    const isCappedProse = readOnlyProse && trimmed.length > MAX_PROSE_GROUNDING_CHARS;
+    const semanticText = isCappedProse ? trimmed.slice(0, MAX_PROSE_GROUNDING_CHARS) : text;
+    const cacheKey = `${attribute}\u0000${contextPrefix}\u0000${semanticText}`;
+    let cached = groundTextCache.get(cacheKey);
+    let freshlyGrounded: readonly SymbolicObservation[] | undefined;
+    if (cached === undefined) {
+      freshlyGrounded = groundText({
+        nodeId,
+        attribute,
+        text: semanticText,
+        stepIndex,
+        observedAtMs,
+        ...(lexicon !== undefined ? { lexicon } : {})
+      });
+      cached = {
+        sourceNodeId: nodeId,
+        sourceIdPrefix: `obs:${String(stepIndex)}:${nodeId}:`,
+        observations: freshlyGrounded
+      };
+      groundTextCache.set(cacheKey, cached);
+    }
+
+    if (!isCappedProse) {
+      const startIndex = observations.length;
+      if (freshlyGrounded !== undefined) {
+        for (const obs of freshlyGrounded) {
+          observations.push(obs);
+        }
+      } else {
+        appendClonedGroundedObservations(cached, nodeId, stepIndex, observations);
+      }
+      let firstTextTokens: SymbolicObservation | null = null;
+      for (let idx = startIndex; idx < observations.length; idx += 1) {
+        const obs = observations[idx]!;
+        if (obs.predicate === "text_tokens") {
+          firstTextTokens = obs;
+          break;
+        }
+      }
+      seenGroundedTexts.set(trimmed, { textTokens: firstTextTokens, emittedAttr: attribute });
+      return;
+    }
+
+    let fullAnalysis = fullTextAnalysisCache.get(trimmed);
+    if (fullAnalysis === undefined) {
+      const analyzed = analyzeText(trimmed);
+      fullAnalysis =
+        analyzed.tokens.length > 0
+          ? {
+              normalized: analyzed.normalized,
+              lemmas: analyzed.lemmas.join(" ")
+            }
+          : null;
+      fullTextAnalysisCache.set(trimmed, fullAnalysis);
+    }
+
+    const sourceHasTextTokens = cached.observations.some((obs) => obs.predicate === "text_tokens");
+    let emittedFullTextTokens: SymbolicObservation | null = null;
+    if (
+      fullAnalysis !== null &&
+      (sourceHasTextTokens || analyzeText(semanticText).tokens.length === 0)
+    ) {
+      emittedFullTextTokens = buildFullTextTokensObservation(
+        nodeId,
+        attribute,
+        fullAnalysis.normalized,
+        fullAnalysis.lemmas,
+        stepIndex,
+        observedAtMs
+      );
+      observations.push(emittedFullTextTokens);
+    }
+
+    if (freshlyGrounded !== undefined) {
+      for (const obs of freshlyGrounded) {
+        if (obs.predicate === "text_tokens") {
+          continue;
+        }
+        observations.push(obs);
+      }
+    } else {
+      appendClonedGroundedObservations(cached, nodeId, stepIndex, observations, true);
+    }
+    seenGroundedTexts.set(trimmed, { textTokens: emittedFullTextTokens, emittedAttr: attribute });
   }
 
   for (const record of visibleRecords) {
@@ -263,6 +431,10 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
       ? [...node.secret].filter((name): name is string => typeof name === "string").sort(compareCodeUnits)
       : [];
     const actions = collectNodeActions(environment, node, shownActions);
+    const readOnlyProse = isReadOnlyProseNode(node);
+    if (seenGroundedTexts !== undefined && seenGroundedTexts.size > 0) {
+      seenGroundedTexts.clear();
+    }
     const nodeRole =
       typeof node.attributes.role === "string" && !isSecret?.("role")
         ? node.attributes.role
@@ -352,7 +524,7 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
         );
 
         if (typeof rawValue === "string" && rawValue.length > 0 && groundText !== undefined) {
-          appendGroundedText(nodeId, attrName, rawValue, groundContextPrefix);
+          appendGroundedText(nodeId, attrName, rawValue, groundContextPrefix, readOnlyProse);
         }
       } else if (Array.isArray(rawValue)) {
         for (const item of rawValue) {
@@ -367,7 +539,7 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
             nodeId
           );
           if (item.length > 0 && groundText !== undefined) {
-            appendGroundedText(nodeId, attrName, item, groundContextPrefix);
+            appendGroundedText(nodeId, attrName, item, groundContextPrefix, readOnlyProse);
           }
         }
       } else {
