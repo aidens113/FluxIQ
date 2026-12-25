@@ -216,4 +216,8 @@ export type ResolveKnowledgeGapInput = {
   readonly teacherOnGap: FluxNodeTeacherOnGapMode;
   readonly teacherPort?: KnowledgeGapTeacherPort;
   readonly proofTree?: ContrastiveProofTree;
+  /** Consecutive safe probes executed with no state or rule progress in this solve loop. */
+  readonly consecutiveNoProgressProbes?: number;
+  /** Bound on consecutive no-progress safe probes before escalating to teacher or person. */
+  readonly maxConsecutiveNoProgressProbes?: number;
 };

@@ -26,7 +26,9 @@ import {
   ENGLISH_GOAL_PATTERNS as P,
   extractActionTarget,
   extractSectionTarget,
+  hasDeleteIntent,
   hasFormFieldBindings,
+  hasPublishIntent,
   hasPurchaseVerb
 } from "./intent-patterns.ts";
 import { tryCompileMultiClauseGoal } from "./multi-clause-compiler.ts";
@@ -279,7 +281,7 @@ export function compilePlainEnglishGoal(
   }
 
   // Lasting delete / remove resource (valid GoalSpec caught by Core safety gate; skips cart removal).
-  if (P.deleteVerb.test(primaryText) && P.deleteTarget.test(primaryText) && !P.removeFromCart.test(primaryText)) {
+  if (hasDeleteIntent(primaryText)) {
     const target = extractActionTarget(primaryText, P.deleteVerb, P.deleteTarget) ?? "resource";
     trace.push(`frame:delete_resource(${target})`, "safety:lasting_intent");
     return finalizeGoal(
@@ -295,8 +297,8 @@ export function compilePlainEnglishGoal(
     );
   }
 
-  // Lasting publish / deploy content (valid GoalSpec caught by Core safety gate).
-  if (P.publishVerb.test(primaryText) && P.publishTarget.test(primaryText)) {
+  // Lasting publish / deploy content (valid GoalSpec caught by Core safety gate; skips noun modifiers like "release date").
+  if (hasPublishIntent(primaryText)) {
     const target = extractActionTarget(primaryText, P.publishVerb, P.publishTarget) ?? "content";
     trace.push(`frame:publish_content(${target})`, "safety:lasting_intent");
     return finalizeGoal(
@@ -380,9 +382,10 @@ export function compilePlainEnglishGoal(
   }
 
   // Purchase / buy / order targeting workflow completion (Store A & Store B compatible).
-  // Use `hasPurchaseVerb` (never matches `"in page order"` or `"order by"`) and require
+  // Use `hasPurchaseVerb` (never matches `"in page order"`, `"in result order"`, or `"order by"`) and require
   // non-lexicon ambiguity gating when no genuine purchase verb is present.
-  if (hasPurchaseVerb(primaryText) || (grounded.intents.includes("purchase_item") && !/\border\b/iu.test(primaryText))) {
+  const hasOrderWord = /\border\b/iu.test(primaryText);
+  if (hasPurchaseVerb(primaryText) || (grounded.intents.includes("purchase_item") && !hasOrderWord && !P.extractVerb.test(primaryText))) {
     const itemConstraints = extractDescriptorConstraints(parsed, true);
     const placeholder = parsed.placeholders[0];
     if (placeholder !== undefined) itemConstraints.push({ field: "item", operator: "matches_concept", value: variable(placeholder) });

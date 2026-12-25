@@ -6,13 +6,13 @@ const DISMISS_VERB_RE = /\b(?:dismiss|close|hide|skip|decline|shut|clear|acknowl
 const OVERLAY_NOUN_RE = /\b(?:banner|modal|popup|pop-up|overlay|dialog|notice|prompt|alert|toast|cookie|consent|interstitial|notification)\b/iu;
 
 const EXTRACT_VERB_RE = /\b(?:extract|list|collect|read|fetch|export|gather|scrape|dump|pull|grab|show|retrieve|display|get|return|give|provide|output|report|capture|compile)\b/iu;
-const RECORD_NOUN_RE = /\b(?:records?|items?|products?|entries|entry|rows?|listings?|results?|table|directory|catalog|incidents?|orders?|users?|members?|accounts?|articles?|posts?|stories|story|papers?|missions?|repos?|repositories|repository|packages?|crates?|questions?|books?|methods?|quests?|threads?|topics?|submissions?|links?|projects?|releases?|issues?|comments?|reviews?|offers?|deals?|guides?|libraries|library|files?|data)\b/iu;
+const RECORD_NOUN_RE = /\b(?:records?|items?|products?|entries|entry|rows?|listings?|cards?|tiles?|blocks?|results?|table|grid|directory|catalog|incidents?|orders?|users?|members?|accounts?|articles?|posts?|stories|story|papers?|missions?|repos?|repositories|repository|packages?|crates?|questions?|books?|methods?|quests?|threads?|topics?|submissions?|links?|projects?|releases?|issues?|comments?|reviews?|offers?|deals?|guides?|libraries|library|files?|data)\b/iu;
 
 const ADD_TO_CART_RE =
   /\b(?:add|put|drop|place)\b.{0,48}\b(?:to|in|into)\s+(?:my\s+|the\s+|a\s+)?(?:cart|bag|basket|tote|order)\b/iu;
 const PURCHASE_VERB_RE = /\b(?:buy|order|purchase|acquire)\b/iu;
 const NON_PURCHASE_ORDER_RE =
-  /\b(?:in\s+(?:(?:page|batch|slice|source|original|list|ranked|display|reverse|alphabetical|chronological|same|ascending|descending|sort)\s+)?order|order(?:ed|ing)?\s+(?:by|from|asc|ascending|desc|descending|newest|oldest|highest|lowest|a\s+to\s+z|z\s+to\s+a)|(?:sort|display|list|return|keep|preserv(?:e|ing)|page|batch|slice|rank|source|original|alphabetical|chronological|reverse|ascending|descending)\s+order|order\s+(?:of|to|id|number|history|status)|in\s+order\s+to|(?:put|place)\s+(?:them|it|these|results?|items?)?\s*in\s+order|my\s+orders?)\b/giu;
+  /\b(?:in\s+(?:the\s+)?(?:(?:page|batch|slice|source|original|list|ranked|display|reverse|alphabetical|chronological|same|ascending|descending|sort|result|results|search|default|current|existing|given|shown|returned|collected|extracted|table|row|record|card|listing|entry|item|numeric|natural|reading|appearance)\s+)*order|order(?:ed|ing)?\s+(?:by|from|asc|ascending|desc|descending|newest|oldest|highest|lowest|a\s+to\s+z|z\s+to\s+a)|(?:sort|display|list|return|keep|preserv(?:e|ing)|page|batch|slice|rank|source|original|alphabetical|chronological|reverse|ascending|descending|result|search|default|reading|appearance)\s+order|order\s+(?:of|to|id|number|date|history|status|total|summary|details?)|in\s+order\s+to|(?:put|place)\s+(?:them|it|these|results?|items?)?\s*in\s+order|my\s+orders?)\b/giu;
 const CONFIRM_ORDER_RE =
   /\b(?:place|complete|confirm|finalize|commit|submit)\s+(?:the\s+|my\s+|this\s+|an?\s+)?(?:order|purchase|transaction|payment)\b|\b(?:pay\s+now|checkout|check\s+out|complete\s+checkout)\b/iu;
 
@@ -22,6 +22,8 @@ const DELETE_TARGET_RE =
 const REMOVE_FROM_CART_RE = /\b(?:from\s+(?:my\s+|the\s+)?(?:cart|bag|basket|tote))\b/iu;
 
 const PUBLISH_VERB_RE = /\b(?:publish|deploy|release|broadcast)\b|\bgo\s+live\b/iu;
+const NON_PUBLISH_NOUN_PHRASE_RE =
+  /\brelease\s+(?:dates?|notes?|history|versions?|cycles?|tags?|pages?|schedules?|candidates?|years?|months?|days?|times?|numbers?|branch(?:es)?|status(?:es)?|logs?|info|information|metadata|summary|summaries|id|ids)\b|\b(?:the|a|an|this|that|its|their|latest|new|first|last|next|each|every|by|of|for)\s+release\b/giu;
 const PUBLISH_TARGET_RE =
   /\b(?:post|article|draft|page|site|app|application|release|update|changes?|content|document|entry|report|video|announcement|production|live)\b/iu;
 
@@ -121,10 +123,26 @@ export function extractActionTarget(
   return targetMatch?.[0]?.toLowerCase().trim();
 }
 
-/** Returns true only when text contains a genuine purchase verb (never `"in page order"` or `"order by"`). */
+/** Returns true only when text contains a genuine purchase verb (never `"in page order"`, `"in result order"`, or `"order by"`). */
 export function hasPurchaseVerb(text: string): boolean {
   const scrubbed = text.replace(NON_PURCHASE_ORDER_RE, " ");
   return PURCHASE_VERB_RE.test(scrubbed);
+}
+
+/** Returns true only when text contains a genuine publish/deploy/release verb and a distinct target noun (never noun modifiers like `"release date"`). */
+export function hasPublishIntent(text: string): boolean {
+  const scrubbed = text.replace(NON_PUBLISH_NOUN_PHRASE_RE, " ");
+  if (!PUBLISH_VERB_RE.test(scrubbed)) return false;
+  const withoutVerb = scrubbed.replace(PUBLISH_VERB_RE, " ");
+  return PUBLISH_TARGET_RE.test(withoutVerb);
+}
+
+/** Returns true when text contains a genuine lasting delete/remove verb targeting a resource (never cart removal or noun modifiers). */
+export function hasDeleteIntent(text: string): boolean {
+  if (REMOVE_FROM_CART_RE.test(text)) return false;
+  if (!DELETE_VERB_RE.test(text)) return false;
+  const withoutVerb = text.replace(DELETE_VERB_RE, " ");
+  return DELETE_TARGET_RE.test(withoutVerb);
 }
 
 /** Structured details extracted from a navigation clause. */

@@ -11,7 +11,7 @@ import type { JsonValue } from "@fluxiq/contracts/core";
 import { environmentViewWithoutSecrets, type Environment, type EnvironmentActions, type EnvironmentNodeAttributeMap, type EnvironmentNodeAttributeValue, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { fluxNodeSecretInputs } from "@fluxiq/contracts/fluxnode";
 import type { FxkmDecodedBreakdown, NativeFxkmStore } from "@fluxiq/fxkm";
-import { analyzeText, compileKnowledgeBase, compilePlainEnglishGoal, compilePlainEnglishGoalAsync, compileSymbolicTraceToFlow, createCachedGoalCompiler, createSymbolicStepIdentityRecord, decideNextSymbolicStep, groundAttributeText, ingestEnvironmentView, replayCompiledSymbolicFlow, runStratifiedInference, verifyCompiledFlowOffline, type CompiledKnowledgeBase, type CompiledSymbolicFlow, type GoalTranslator, type KnowledgeGapResolution, type KnowledgeGapTeacherPort, type OfflineFlowRecording, type ResolveSymbolicStepInput, type SymbolicActScope, type SymbolicActionDispatchPort, type SymbolicActionDispatchRequest, type SymbolicDecision, type SymbolicFlowDispatchCall, type SymbolicFluxNodeTraceRecording, type SymbolicLastingClass, type SymbolicLastingPermissionPort, type SymbolicOfflineVerificationResult, type SymbolicRecordedStep, type SymbolicRepeatGuardConfig, type SymbolicReplayResult } from "../../../../../runtime/connections/index.ts";
+import { analyzeText, compileKnowledgeBase, compilePlainEnglishGoal, compilePlainEnglishGoalAsync, compileSymbolicTraceToFlow, createCachedGoalCompiler, createSymbolicStepIdentityRecord, decideNextSymbolicStep, groundAttributeText, ingestEnvironmentView, replayCompiledSymbolicFlow, runStratifiedInference, verifyCompiledFlowOffline, type CompiledKnowledgeBase, type CompiledSymbolicFlow, type GoalTranslator, type KnowledgeGapResolution, type KnowledgeGapTeacherPort, type OfflineFlowRecording, type ResolveSymbolicStepInput, type SymbolicActScope, type SymbolicActionDispatchPort, type SymbolicActionDispatchRequest, type SymbolicDecision, type SymbolicFlowDispatchCall, type SymbolicFluxNodeTraceRecording, type SymbolicLastingClass, type SymbolicLastingPermissionPort, type SymbolicOfflineVerificationResult, type SymbolicRecordedStep, type SymbolicRepeatGuardConfig, type SymbolicReplayResult, type WorkingMemoryState } from "../../../../../runtime/connections/index.ts";
 import { createFxkmKbQueryProvider, createFxkmRuntimeSession, decodeFactFromFxkm, decodeLexiconFromFxkm, decodeRuleFromFxkm, openLayeredModelDatabase, type FxkmRuntimeDecision, type FxkmRuntimeSessionBridge, type LayeredModelDatabase, type OpenLayeredModelDatabaseInput } from "../../../../persistence/automation/connections/model-db/index.ts";
 import { FLUXNODE_ACT_CONSEQUENCES } from "../act-consequences.ts";
 import { createSymbolicGoalTranslatorAdapter } from "./goal-translator-adapter.ts";
@@ -277,7 +277,12 @@ function collectGoalSeeds(goal: GoalSpec, preds: Set<string>, concepts: Set<stri
     for (const arg of atom.args) if (arg.kind === "literal" && typeof arg.value === "string" && arg.value.length > 0) concepts.add(arg.value);
   };
   if (goal.kind === "achieve_facts") for (const clause of goal.facts) visitAtom(clause.atom);
-  else if (goal.kind === "extract_data") { if (goal.fromPattern !== undefined) visitAtom(goal.fromPattern); }
+  else if (goal.kind === "extract_data") {
+    if (goal.fromPattern !== undefined) visitAtom(goal.fromPattern);
+    for (const field of goal.fields) concepts.add(field);
+    if (goal.extraction?.sourceHint !== undefined) concepts.add(goal.extraction.sourceHint);
+    if (goal.extraction?.sort?.field !== undefined) concepts.add(goal.extraction.sort.field);
+  }
   else if (goal.kind === "sequence") for (const step of goal.steps) collectGoalSeeds(step, preds, concepts);
   else if (goal.kind === "any_of") for (const alt of goal.alternatives) collectGoalSeeds(alt, preds, concepts);
   else {
@@ -285,6 +290,28 @@ function collectGoalSeeds(goal: GoalSpec, preds: Set<string>, concepts: Set<stri
     collectGoalSeeds(goal.itemGoal, preds, concepts);
   }
   for (const clause of goal.verify ?? []) visitAtom(clause.atom);
+}
+
+function buildFieldAliasKb(store: NativeFxkmStore, environment: Environment): CompiledKnowledgeBase {
+  const byLayer = new Map<KnowledgeLayer, KnowledgeFact[]>();
+  for (const raw of store.lookupFacts("field_alias")) {
+    const fact = decodeFactFromFxkm(raw);
+    const list = byLayer.get(fact.layer) ?? [];
+    list.push(fact);
+    byLayer.set(fact.layer, list);
+  }
+  const packs: KnowledgePack[] = [];
+  for (const layer of LAYER_ORDER) {
+    const facts = byLayer.get(layer);
+    if (facts === undefined || facts.length === 0) continue;
+    const payload: KnowledgePackDigestInput = {
+      schemaVersion: "1.0.0", id: `fxkm.field-aliases.${layer}`, version: "0.1.0", name: `FXKM Field Aliases (${layer})`,
+      description: "L1/L2 field_alias slice for symbolic output shaping.", layer, facts, lexicon: [], rules: []
+    };
+    packs.push({ ...payload, digest: computeKnowledgePackDigest(payload) });
+  }
+  const compiled = compileKnowledgeBase(packs, environment);
+  return { ...compiled, isSubtypeOf: (child, ancestor) => store.isSubtypeOf(child, ancestor) };
 }
 
 function buildTriggeredFallbackKb(store: NativeFxkmStore, environment: Environment, goal: GoalSpec, stepInput: ResolveSymbolicStepInput): CompiledKnowledgeBase {
@@ -328,12 +355,17 @@ function buildTriggeredFallbackKb(store: NativeFxkmStore, environment: Environme
       }
     }
   }
+  const factPreds = new Set<string>(stepInput.workingMemory.observationsByPredicate.keys());
   const ruleMap = new Map<string, ConnectionRule>();
-  for (const raw of store.lookupRulesByTriggers([...goalPreds], [], [...offeredActions], [...concepts])) {
+  for (const raw of store.lookupRulesByTriggers([...goalPreds], [...factPreds], [...offeredActions], [...concepts])) {
     const rule = decodeRuleFromFxkm(raw);
     ruleMap.set(rule.id, rule);
   }
   const factMap = new Map<string, KnowledgeFact>();
+  for (const raw of store.lookupFacts("field_alias")) {
+    const fact = decodeFactFromFxkm(raw);
+    factMap.set(fact.id, fact);
+  }
   const safetyConcepts = new Set<string>(offeredActions);
   for (const actionName of offeredActions) {
     for (const raw of store.lookupFacts("action_alias", actionName)) {
@@ -580,7 +612,9 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
 
       let latestCleanView: EnvironmentView | undefined;
       let latestDataReturned: JsonValue | undefined;
+      let previousFallbackWm: WorkingMemoryState | undefined;
       let lastVerifiedFlow: CompiledSymbolicFlow | undefined;
+      const baseKb: CompiledKnowledgeBase = callerKb ?? (activeDb !== undefined ? buildFieldAliasKb(activeDb.getNativeStore(), environment) : EMPTY_KB);
       let fxkmSession: FxkmRuntimeSessionBridge | undefined;
       let rustDisabled = false;
       let rustLogged = false;
@@ -681,9 +715,12 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
         const fallbackKb = buildTriggeredFallbackKb(activeDb.getNativeStore(), environment, resolvedGoal, stepInput);
         const groundedWm = ingestEnvironmentView({
           environment, view: latestCleanView, lexicon: fallbackKb.lexicon,
+          ...(previousFallbackWm !== undefined ? { previous: previousFallbackWm } : {}),
+          ...(latestDataReturned !== undefined ? { dataReturned: latestDataReturned } : {}),
           groundText: (g) => groundAttributeText({ ...g, lexicon: fallbackKb.lexicon }),
           viewSequence: stepInput.workingMemory.stepIndex, observedAtMs: stepInput.workingMemory.observedAtMs
         });
+        previousFallbackWm = groundedWm;
         const fallbackInf = runStratifiedInference({
           kb: fallbackKb, workingMemory: groundedWm,
           ...(resolvedGoal.inputBindings !== undefined ? { inputBindings: resolvedGoal.inputBindings } : {})
@@ -737,7 +774,7 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
       };
 
       return {
-        environment, kb: callerKb ?? EMPTY_KB,
+        environment, kb: baseKb,
         ...(resolvedGoal !== undefined ? { goal: resolvedGoal } : { goalResolutionError: goalResolution.ok ? "symbolic_goal_unavailable: Goal resolution produced no goal." : goalResolution.cause }),
         ...(goalTranslation !== undefined ? { goalTranslation } : {}),
         getView: wrappedGetView, dispatch: wrappedDispatch,

@@ -33,51 +33,101 @@ const RESERVED_NON_METRIC_UNITS = new Set([
   "dollar", "dollars", "euro", "euros", "pound", "pounds",
   "and", "or", "with", "that", "which", "from", "to", "in", "on", "at",
   "by", "for", "of", "as", "is", "are", "the", "a", "an", "results",
-  "records", "rows", "listings", "entries", "repos", "repositories",
-  "packages", "crates", "questions", "books", "methods", "quests",
-  "accounts", "posts", "stories", "papers", "missions", "articles",
-  "cheapest", "highest", "lowest", "newest", "oldest", "top", "first"
+  "records", "rows", "listings", "cards", "tiles", "blocks", "entries",
+  "repos", "repositories", "packages", "crates", "questions", "books",
+  "methods", "quests", "accounts", "posts", "stories", "papers", "missions",
+  "articles", "cheapest", "highest", "lowest", "newest", "oldest", "top", "first",
+  "if", "when", "where", "then", "also", "keep", "keeping", "worth", "only"
 ]);
 
 const METRIC_FIELD_STOP_WORDS = new Set([
   "the", "a", "an", "and", "or", "it", "that", "this", "which", "who", "whose",
-  "where", "with", "having", "only", "keep", "keeping", "return", "give",
-  "provide", "extract", "list", "collect", "from", "page", "pages", "batch",
-  "batches", "slice", "slices", "top", "first", "price", "cost", "budget",
-  "priced", "rating", "rated", "item", "items", "product", "products"
+  "where", "with", "having", "has", "have", "worth", "scoring", "earning", "if",
+  "only", "keep", "keeping", "return", "give", "provide", "extract", "list",
+  "collect", "from", "page", "pages", "batch", "batches", "slice", "slices",
+  "top", "first", "price", "cost", "budget", "priced", "rating", "rated",
+  "item", "items", "product", "products", "story", "stories", "post", "posts",
+  "quest", "quests", "record", "records", "entry", "entries", "row", "rows",
+  "result", "results", "card", "cards", "listing", "listings", "repo", "repos",
+  "package", "packages", "crate", "crates", "question", "questions", "book",
+  "books", "paper", "papers", "mission", "missions", "method", "methods",
+  "account", "accounts", "every", "each", "all"
 ]);
+
+const METRIC_FIELD_DISALLOWED_NEXT_SRC =
+  "is|are|of|at|more|less|fewer|greater|under|below|over|above|no|strictly|equals?|equal|min(?:imum)?|max(?:imum)?|with|having|has|have|worth|where|whose|that|which|who|and|or|if|only|keep(?:ing)?|every|each|all|return|extract|collect|list|story|stories|post|posts|quest|quests|item|items|record|records|entry|entries|row|rows|result|results|card|cards|listing|listings|paper|papers|mission|missions";
+
+const CASE_MODE_SUFFIX_SRC = "(?:\\s*\\(\\s*case[- ]?(in)?sensitive\\s*\\))?";
 
 const COMPARATOR_SRC =
   "(>=|<=|!=|>|<|=|at\\s+least|at\\s+most|no\\s+less\\s+than|no\\s+more\\s+than|more\\s+than|greater\\s+than|strictly\\s+over|strictly\\s+under|over|above|less\\s+than|fewer\\s+than|under|below|equals?|equal\\s+to|min(?:imum)?(?:\\s+of)?|max(?:imum)?(?:\\s+of)?)";
 
 // Multi-field & multi-value text predicate:
-// "whose title or abstract mentions 'web' or 'browser'"
-const MULTI_TEXT_MATCH_RE =
-  /\b(?:whose|where)\s+([a-zA-Z][a-zA-Z0-9_ ]{0,48}?)\s+(does\s+not|doesn't|do\s+not|don't)?\s*(?:mentions?|contains?|includes?|matches?|has|have)\s+(.+?)(?=\s*(?:,|;|\.|!|\?|\bwith\s+(?:columns?|fields?|at\s+least|at\s+most|over|under|more|less)\b|\bfrom\s+(?:the\s+)?(?:first|next)\b|\bsort(?:ed)?\b|\bdedup|\bexclud(?:e|ing)\b|\band\s+(?:return|give|provide|extract|list|collect|sort|filter|open|at\s+least|at\s+most|more\s+than|over|under)\b|$))/giu;
+// "whose title or abstract mentions 'web' or 'browser' (case-insensitive)"
+const MULTI_TEXT_MATCH_RE = new RegExp(
+  `\\b(?:whose|where)\\s+([a-zA-Z][a-zA-Z0-9_ ]{0,48}?)\\s+(does\\s+not|doesn't|do\\s+not|don't)?\\s*(?:mentions?|contains?|includes?|matches?|has|have)\\s+(.+?)${CASE_MODE_SUFFIX_SRC}(?=\\s*(?:[,;.!?()]|\\bwith\\s+(?:columns?|fields?|at\\s+least|at\\s+most|over|under|more|less)\\b|\\bfrom\\s+(?:the\\s+)?(?:first|next|those)\\b|\\bsort(?:ed)?\\b|\\bdedup|\\bexclud(?:e|ing)\\b|\\bas\\s+a\\b|\\band\\s+(?:return|give|provide|extract|list|collect|sort|filter|open|at\\s+least|at\\s+most|more\\s+than|over|under)\\b|$))`,
+  "giu"
+);
 
-const STANDALONE_MENTION_RE =
-  /\b(?:not\s+)?(?:mentioning|mentions?|containing|contains?|including|includes?|matching|matches?)\s+(.+?)(?=\s*(?:,|;|\.|!|\?|\bwith\s+(?:columns?|fields?)\b|\bfrom\s+(?:the\s+)?(?:first|next)\b|\bsort(?:ed)?\b|\bdedup|\bexclud(?:e|ing)\b|\band\s+(?:return|give|provide|extract|list|collect|sort|filter|open)\b|$))/giu;
+const STANDALONE_MENTION_RE = new RegExp(
+  `\\b(?:not\\s+)?(?:mentioning|mentions?|containing|contains?|including|includes?|matching|matches?)\\s+(.+?)${CASE_MODE_SUFFIX_SRC}(?=\\s*(?:[,;.!?()]|\\bwith\\s+(?:columns?|fields?)\\b|\\bfrom\\s+(?:the\\s+)?(?:first|next|those)\\b|\\bsort(?:ed)?\\b|\\bdedup|\\bexclud(?:e|ing)\\b|\\bas\\s+a\\b|\\band\\s+(?:return|give|provide|extract|list|collect|sort|filter|open)\\b|$))`,
+  "giu"
+);
 
 // Equality text filter: "where language is TypeScript", "where status is open"
 const FIELD_EQ_TEXT_RE =
   /\b(?:whose|where)\s+([a-zA-Z][a-zA-Z0-9_ ]{0,28}?)\s+(?:(is\s+not|isn't|are\s+not|aren't|!=)|(is|are|equals?|equal\s+to|=))\s+(?:"([^"]+)"|'([^']+)'|([a-zA-Z][a-zA-Z0-9_.-]*))\b/giu;
 
 const TAGGED_OR_LANGUAGE_RE =
-  /\b(?:tagged(?:\s+with)?|with\s+tag|in\s+language|written\s+in)\s+(.+?)(?=\s*(?:,|;|\.|!|\?|\bwith\b|\bfrom\b|\bsort|\bdedup|\bexclud|\band\s+(?:return|give|extract|list|sort)\b|$))/giu;
+  /\b(?:tagged(?:\s+with)?|with\s+tag|in\s+language|written\s+in)\s+(.+?)(?=\s*(?:,|;|\.|!|\?|\)|\bwith\b|\bfrom\b|\bsort|\bdedup|\bexclud|\band\s+(?:return|give|extract|list|sort)\b|$))/giu;
 
-// Row exclusion predicate: "excluding archived", "excluding sponsored or ads"
+// Row exclusion predicate: "excluding archived", "(excluding Earth-orbit and lunar-orbit-only missions)"
 const ROW_EXCLUSION_RE =
-  /\b(?:excluding|exclude|not\s+including|omitting|omit|skipping|except\s+for)\s+(.+?)(?=\s*(?:,|;|\.|!|\?|\bwith\s+(?:columns?|fields?)\b|\bfrom\s+(?:the\s+)?(?:first|next)\b|\bsort(?:ed)?\b|\bdedup|\band\s+(?:return|give|provide|extract|list|collect|sort|filter|open)\b|$))/giu;
+  /\(?\s*\b(?:excluding|exclude|not\s+including|omitting|omit|skipping|except\s+for)\s+(.+?)(?=\s*(?:[,;.!?)]|\bwith\s+(?:columns?|fields?)\b|\bfrom\s+(?:the\s+)?(?:first|next|those)\b|\bsort(?:ed)?\b|\bdedup|\bin\s+(?:chronological|alphabetical|page|result|reverse)\s+order\b|\band\s+(?:return|give|provide|extract|list|collect|sort|filter|open)\b|$))\s*\)?/giu;
 
-// Prefix numeric comparison: "where mining lvl is > 30", "points >= 20", "stars > 1000"
+// Semantic relative-clause row predicate: "that landed on the Moon", "that arrived in Denver"
+const SEMANTIC_RELATIVE_PRED_RE =
+  /\bthat\s+([a-z][a-z]+(?:ed|en|s|es|ing)?)\s+(on|in|at|to|from|into|onto|for|with|under|over|through|across|by|near|within)\s+((?:the\s+|a\s+|an\s+)?[A-Za-z0-9][A-Za-z0-9_-]*(?:\s+[A-Za-z0-9][A-Za-z0-9_-]*){0,2})(?=\s*(?:[,;.!?()]|\band\b|\bor\b|\bbut\b|\bwith\b|\bfrom\b|\bsort|\bdedup|\bexclud|\bas\s+a\b|\bin\s+(?:chronological|alphabetical|page|result|reverse)\s+order\b|$))/giu;
+
+const EXCLUDED_HEAD_NOUNS = new Set([
+  "item", "items", "record", "records", "row", "rows", "entry", "entries",
+  "listing", "listings", "result", "results", "post", "posts", "story", "stories",
+  "paper", "papers", "mission", "missions", "repo", "repos", "repository",
+  "repositories", "package", "packages", "crate", "crates", "question", "questions",
+  "book", "books", "quest", "quests", "card", "cards", "account", "accounts",
+  "ticket", "tickets", "shipment", "shipments", "release", "releases"
+]);
+
+const VAGUE_OR_DISALLOWED_PREDICATE_WORDS = new Set([
+  "yesterday", "today", "tomorrow", "winter", "summer", "spring", "fall", "autumn",
+  "morning", "evening", "night", "week", "weeks", "month", "months", "year", "years",
+  "quarter", "quarters", "season", "seasons", "ago", "last", "next", "recently",
+  "baseline", "threshold", "criterion", "criteria", "quota", "expectation",
+  "average", "median", "mean", "sum", "total", "audit", "proprietary", "unknown"
+]);
+
+const DISALLOWED_RELATIVE_VERBS = new Set([
+  "has", "have", "had", "is", "are", "was", "were", "be", "been", "being",
+  "appears", "seems", "exceeds", "exceed", "survived", "contains", "contain",
+  "mentions", "mention", "includes", "include", "matches", "match"
+]);
+
+// Prefix numeric comparison: "where mining lvl is > 30", "with score at least 5"
 const PREFIX_METRIC_CMP_RE = new RegExp(
-  `\\b(?:(?:where|whose)\\s+)?([a-zA-Z][a-zA-Z0-9_]*(?:\\s+(?!is\\b|are\\b|of\\b|at\\b|more\\b|less\\b|fewer\\b|greater\\b|under\\b|below\\b|over\\b|above\\b|no\\b|strictly\\b|equals?\\b|equal\\b|min(?:imum)?\\b|max(?:imum)?\\b)[a-zA-Z][a-zA-Z0-9_]*){0,2})\\s+(?:is\\s+|are\\s+|of\\s+)?${COMPARATOR_SRC}\\s+${FORMATTED_NUM_SRC}(?:\\s+([a-zA-Z]+))?(?![a-zA-Z0-9_-]|\\s*\\/\\s*(?:5|10|100))`,
+  `\\b(?:(?:where|whose|with|having|has|have|worth|keeping|keep|if|and|or)\\s+)?((?!(?:${METRIC_FIELD_DISALLOWED_NEXT_SRC})\\b)[a-zA-Z][a-zA-Z0-9_]*(?:\\s+(?!(?:${METRIC_FIELD_DISALLOWED_NEXT_SRC})\\b)[a-zA-Z][a-zA-Z0-9_]*){0,2})\\s+(?:is\\s+|are\\s+|of\\s+)?${COMPARATOR_SRC}\\s+${FORMATTED_NUM_SRC}(?:\\s+([a-zA-Z]+))?(?![a-zA-Z0-9_-]|\\s*\\/\\s*(?:5|10|100))`,
   "giu"
 );
 
-// Suffix numeric metric comparison: "at least 20 points", "at least 5 comments", "over 10k downloads"
+// Suffix numeric metric comparison: "at least 20 points", "worth at least 1 quest point"
+const TWO_WORD_METRIC_TAILS = new Set([
+  "point", "points", "score", "scores", "hour", "hours", "day", "days", "vote", "votes",
+  "view", "views", "star", "stars", "comment", "comments", "answer", "answers",
+  "download", "downloads", "edition", "editions", "level", "levels", "lvl", "count",
+  "counts", "rank", "ranks", "rating", "ratings", "credit", "credits", "unit", "units"
+]);
+
 const SUFFIX_METRIC_CMP_RE = new RegExp(
-  `(?<![$€£¥]\\s*)\\b${COMPARATOR_SRC}\\s+${FORMATTED_NUM_SRC}\\s+([a-zA-Z][a-zA-Z0-9_-]{1,24})(?![a-zA-Z0-9_-])`,
+  `(?<![$€£¥]\\s*)(?:\\b(?:worth|has|have|having|scoring|earning)\\s+)?\\b${COMPARATOR_SRC}\\s+${FORMATTED_NUM_SRC}\\s+([a-zA-Z][a-zA-Z0-9_-]{1,24})(?:\\s+([a-zA-Z][a-zA-Z0-9_-]{1,24}))?(?![a-zA-Z0-9_-])`,
   "giu"
 );
 
@@ -200,6 +250,30 @@ function parseFieldList(raw: string): readonly string[] | undefined {
   return [...new Set(parts)];
 }
 
+function canonicalSingularKey(name: string): string {
+  const flat = name.toLowerCase().replace(/[_\s-]+/gu, "");
+  return flat.endsWith("s") && flat.length > 2 ? flat.slice(0, -1) : flat;
+}
+
+function alignFieldWithKnownColumns(rawField: string, knownFields?: readonly string[]): string {
+  if (knownFields === undefined || knownFields.length === 0) return rawField;
+  const targetKey = canonicalSingularKey(rawField);
+  for (const col of knownFields) {
+    if (canonicalSingularKey(col) === targetKey) return col;
+  }
+  return rawField;
+}
+
+function stripTrailingHeadRecordNoun(rawTerm: string): string {
+  const parts = rawTerm.trim().split(/\s+/u);
+  const head = parts.slice(0, -1);
+  const last = parts[parts.length - 1];
+  if (head.length > 0 && last !== undefined && EXCLUDED_HEAD_NOUNS.has(last.toLowerCase())) {
+    return head.join(" ").trim();
+  }
+  return rawTerm.trim();
+}
+
 function isStarCountMetric(value: number, hasSuffix: boolean, rawNumber: string): boolean {
   return hasSuffix || rawNumber.includes(",") || value > 5;
 }
@@ -282,7 +356,8 @@ function checkGenericNumericContradictions(
  */
 export function parseFilterExpressions(
   text: string,
-  preClaimedRanges: readonly TextRange[] = []
+  preClaimedRanges: readonly TextRange[] = [],
+  knownFields?: readonly string[]
 ): ParsedFilterResult {
   const consumedRanges: TextRange[] = [];
   const consumedSpans: string[] = [];
@@ -314,7 +389,12 @@ export function parseFilterExpressions(
     trace.push(label ?? `filter:${pred.field} ${pred.operator} ${valStr}`);
   };
 
+  const lowerText = text.toLowerCase();
+  const hasDigit = /\d/u.test(text);
+  const hasWhereOrWhose = lowerText.includes("where") || lowerText.includes("whose");
+
   // 1. Multi-field & multi-value text predicates (`whose title or abstract mentions 'web' or 'browser'`).
+  if (hasWhereOrWhose) {
   for (const match of text.matchAll(MULTI_TEXT_MATCH_RE)) {
     const start = match.index;
     if (start === undefined) continue;
@@ -323,6 +403,7 @@ export function parseFilterExpressions(
     const fields = parseFieldList(match[1] ?? "");
     const negated = match[2] !== undefined;
     const terms = parseTermList(match[3] ?? "");
+    const caseInsensitive = match[4] !== undefined;
     if (fields === undefined || terms === undefined) continue;
 
     const innerPreds: GoalFilterPredicate[] = terms.values.map((val) => ({
@@ -343,12 +424,14 @@ export function parseFilterExpressions(
       conjunctivePredicates.push(innerPreds[0]!);
     }
     trace.push(
-      `filter:${negated ? "not " : ""}[${fields.join("|")}] contains (${terms.values.join(` ${terms.op} `)})`
+      `filter:${negated ? "not " : ""}[${fields.join("|")}] contains (${terms.values.join(` ${terms.op} `)})${caseInsensitive ? " [ci]" : ""}`
     );
     claim(start, end);
   }
+  }
 
   // 2. Field equality (`where language is TypeScript`).
+  if (hasWhereOrWhose) {
   for (const match of text.matchAll(FIELD_EQ_TEXT_RE)) {
     const start = match.index;
     if (start === undefined) continue;
@@ -371,8 +454,10 @@ export function parseFilterExpressions(
     addSimplePredicate(pred, `filter:${field} ${pred.operator} "${rawVal}"`);
     claim(start, end);
   }
+  }
 
-  // 3. Row-level content exclusions (`excluding archived`, `excluding sponsored or ads`).
+  // 3. Row-level content exclusions (`excluding archived`, `(excluding A and B)` -> De Morgan: NOT (A OR B)).
+  if (/\b(?:exclud|not\s+including|omit|skipping|except\s+for)/iu.test(text)) {
   for (const match of text.matchAll(ROW_EXCLUSION_RE)) {
     const start = match.index;
     if (start === undefined) continue;
@@ -380,21 +465,60 @@ export function parseFilterExpressions(
     if (isClaimed([start, end])) continue;
     const terms = parseTermList(match[1] ?? "");
     if (terms === undefined) continue;
-    const innerPreds: GoalFilterPredicate[] = terms.values.map((val) => ({
+    const cleanedValues = terms.values.map(stripTrailingHeadRecordNoun).filter((v) => v.length > 0);
+    if (cleanedValues.length === 0) continue;
+    const innerPreds: GoalFilterPredicate[] = cleanedValues.map((val) => ({
       kind: "predicate",
       field: "label",
       operator: "contains",
       value: literal(val),
       valueKind: "text"
     }));
+    // In English, "excluding A and B" excludes rows matching A OR B (De Morgan: NOT (A OR B)).
     const innerExpr: GoalFilterExpr =
-      innerPreds.length === 1 ? innerPreds[0]! : { kind: terms.op, exprs: innerPreds };
+      innerPreds.length === 1 ? innerPreds[0]! : { kind: "or", exprs: innerPreds };
     exprs.push({ kind: "not", expr: innerExpr });
-    trace.push(`filter:not(label contains (${terms.values.join(` ${terms.op} `)}))`);
+    trace.push(`filter:not(label contains (${cleanedValues.join(" or ")}))`);
     claim(start, end);
+  }
+  }
+
+  // 3b. Semantic relative-clause row predicate (`that landed on the Moon`).
+  if (/\bthat\b/iu.test(text)) {
+  for (const match of text.matchAll(SEMANTIC_RELATIVE_PRED_RE)) {
+    const start = match.index;
+    if (start === undefined) continue;
+    const end = start + match[0].length;
+    if (isClaimed([start, end])) continue;
+    const verb = (match[1] ?? "").toLowerCase();
+    const prep = (match[2] ?? "").toLowerCase();
+    const objRaw = (match[3] ?? "").trim();
+    const objWords = objRaw.toLowerCase().split(/\s+/u);
+    if (
+      verb.length === 0 ||
+      objRaw.length === 0 ||
+      SAFETY_VERB_WORDS.has(verb) ||
+      UNQUOTED_TERM_INVALID_WORDS.has(verb) ||
+      DISALLOWED_RELATIVE_VERBS.has(verb) ||
+      objWords.some((w) => VAGUE_OR_DISALLOWED_PREDICATE_WORDS.has(w) || UNQUOTED_TERM_INVALID_WORDS.has(w))
+    ) {
+      continue;
+    }
+    const phrase = `${verb} ${prep} ${objRaw}`;
+    const pred: GoalFilterPredicate = {
+      kind: "predicate",
+      field: "label",
+      operator: "matches_concept",
+      value: literal(phrase),
+      valueKind: "text"
+    };
+    addSimplePredicate(pred, `filter:label matches_concept "${phrase}"`);
+    claim(start, end);
+  }
   }
 
   // 4. Tagged / language filters (`tagged rust`, `in language TypeScript`).
+  if (lowerText.includes("tag") || lowerText.includes("language") || lowerText.includes("written in")) {
   for (const match of text.matchAll(TAGGED_OR_LANGUAGE_RE)) {
     const start = match.index;
     if (start === undefined) continue;
@@ -419,8 +543,10 @@ export function parseFilterExpressions(
     }
     claim(start, end);
   }
+  }
 
   // 5. Standalone mentions/contains (`mentioning rust`, `containing 'browser' or 'agent'`).
+  if (/\b(?:mention|contain|includ|match)/iu.test(text)) {
   for (const match of text.matchAll(STANDALONE_MENTION_RE)) {
     const start = match.index;
     if (start === undefined) continue;
@@ -448,8 +574,10 @@ export function parseFilterExpressions(
     trace.push(`filter:${negated ? "not " : ""}label contains (${terms.values.join(` ${terms.op} `)})`);
     claim(start, end);
   }
+  }
 
   // 6. High-count stars (e.g. GitHub `at least 1000 stars`, `> 10k stars` -> metric `stars`, NOT 5-star rating!).
+  if (hasDigit && lowerText.includes("star")) {
   for (const match of text.matchAll(HIGH_STAR_COUNT_RE)) {
     const start = match.index;
     if (start === undefined) continue;
@@ -472,22 +600,28 @@ export function parseFilterExpressions(
     addSimplePredicate(pred);
     claim(start, end);
   }
+  }
 
-  // 7. Prefix metric predicates (`where mining lvl is > 30`, `points >= 20`).
+  // 7. Prefix metric predicates (`where mining lvl is > 30`, `with score at least 5`, `points >= 20`).
+  if (hasDigit) {
   for (const match of text.matchAll(PREFIX_METRIC_CMP_RE)) {
     const start = match.index;
     if (start === undefined) continue;
-    const end = start + match[0].length;
+    const rawUnit = match[5]?.toLowerCase();
+    const includeUnit = rawUnit !== undefined && !RESERVED_NON_METRIC_UNITS.has(rawUnit);
+    const end = includeUnit
+      ? start + match[0].length
+      : start + (match[5] !== undefined ? match[0].replace(/\s+[a-zA-Z]+$/u, "").length : match[0].length);
     if (isClaimed([start, end])) continue;
     const rawField = (match[1] ?? "").trim();
     const fieldWords = rawField.toLowerCase().split(/\s+/u);
     if (fieldWords.some((w) => METRIC_FIELD_STOP_WORDS.has(w))) continue;
-    const field = normalizeIdentifier(rawField);
+    const field = alignFieldWithKnownColumns(normalizeIdentifier(rawField), knownFields);
     if (!/^[a-z][a-z0-9_]*$/u.test(field)) continue;
     const compRaw = match[2] ?? "";
     const numRaw = match[3] ?? "";
     const suffix = match[4];
-    const unitRaw = match[5]?.toLowerCase();
+    const unitRaw = includeUnit ? rawUnit : undefined;
     const value = parseFormattedNumber(numRaw, suffix);
     if (!Number.isFinite(value)) continue;
 
@@ -519,22 +653,36 @@ export function parseFilterExpressions(
     claim(start, end);
   }
 
-  // 8. Suffix metric predicates (`at least 20 points`, `at least 5 comments`, `over 10k downloads`).
+  // 8. Suffix metric predicates (`at least 20 points`, `worth at least 1 quest point`, `over 10k downloads`).
   for (const match of text.matchAll(SUFFIX_METRIC_CMP_RE)) {
     const start = match.index;
     if (start === undefined) continue;
-    const end = start + match[0].length;
-    if (isClaimed([start, end])) continue;
+    const fullEnd = start + match[0].length;
     const compRaw = match[1] ?? "";
     const numRaw = match[2] ?? "";
     const suffix = match[3];
-    const unitRaw = (match[4] ?? "").toLowerCase();
-    if (RESERVED_NON_METRIC_UNITS.has(unitRaw)) continue;
+    const firstUnit = (match[4] ?? "").toLowerCase();
+    const secondUnit = match[5]?.toLowerCase();
+    if (RESERVED_NON_METRIC_UNITS.has(firstUnit)) continue;
+
+    const useTwoWordUnit =
+      secondUnit !== undefined &&
+      !RESERVED_NON_METRIC_UNITS.has(secondUnit) &&
+      (TWO_WORD_METRIC_TAILS.has(secondUnit) ||
+        knownFields?.some(
+          (col) => canonicalSingularKey(col) === canonicalSingularKey(`${firstUnit} ${secondUnit}`)
+        ) === true);
+
+    const end = useTwoWordUnit
+      ? fullEnd
+      : start + (match[5] !== undefined ? match[0].replace(/\s+[a-zA-Z0-9_-]+$/u, "").length : match[0].length);
+    if (isClaimed([start, end])) continue;
+
     const value = parseFormattedNumber(numRaw, suffix);
     if (!Number.isFinite(value)) continue;
 
-    if (DURATION_UNITS.has(unitRaw)) {
-      const parsedDur = extractDurations(`${numRaw} ${unitRaw}`)[0];
+    if (!useTwoWordUnit && DURATION_UNITS.has(firstUnit)) {
+      const parsedDur = extractDurations(`${numRaw} ${firstUnit}`)[0];
       if (parsedDur !== undefined) {
         addSimplePredicate({
           kind: "predicate",
@@ -549,14 +697,16 @@ export function parseFilterExpressions(
       }
     }
 
-    const field = normalizeIdentifier(unitRaw);
-    if (!/^[a-z][a-z0-9_]*$/u.test(field)) continue;
+    const rawUnit = useTwoWordUnit ? `${firstUnit} ${secondUnit}` : firstUnit;
+    const normalizedUnit = normalizeIdentifier(rawUnit);
+    if (!/^[a-z][a-z0-9_]*$/u.test(normalizedUnit)) continue;
+    const field = alignFieldWithKnownColumns(normalizedUnit, knownFields);
     addSimplePredicate({
       kind: "predicate",
       field,
       operator: mapComparator(compRaw),
       value: literal(value),
-      unit: field,
+      unit: normalizedUnit,
       valueKind: "number"
     });
     claim(start, end);
@@ -576,7 +726,7 @@ export function parseFilterExpressions(
     const value = parseFormattedNumber(numRaw, suffix);
     if (!Number.isFinite(value)) continue;
     const isUpper = dirWord !== undefined && (dirWord === "fewer" || dirWord === "less" || dirWord === "lower" || dirWord === "under" || dirWord === "below");
-    const field = normalizeIdentifier(unitRaw);
+    const field = alignFieldWithKnownColumns(normalizeIdentifier(unitRaw), knownFields);
     addSimplePredicate({
       kind: "predicate",
       field,
@@ -586,6 +736,7 @@ export function parseFilterExpressions(
       valueKind: "number"
     });
     claim(start, end);
+  }
   }
 
   checkGenericNumericContradictions(flatPredicates, contradictions);

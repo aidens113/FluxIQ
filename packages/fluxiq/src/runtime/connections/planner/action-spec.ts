@@ -5,8 +5,9 @@ import type {
   GoalSelection,
   TransitionActionSpec
 } from "@fluxiq/contracts/connections";
-import type { JsonValue } from "@fluxiq/contracts/core";
+import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import type { Environment } from "@fluxiq/contracts/environment-nodes";
+import { analyzeText } from "../grounding/index.ts";
 import { substituteTerm } from "../inference/index.ts";
 import type { Bindings } from "../inference/index.ts";
 import { compareCodeUnits } from "../knowledge-base/index.ts";
@@ -123,6 +124,111 @@ function resolveParamTermValue(
   return undefined;
 }
 
+const OPTION_SELECT_ACTIONS = new Set<string>([
+  "select",
+  "select_option",
+  "choose",
+  "set_option",
+  "pick_option"
+]);
+
+const OPTION_PARAM_KEYS = new Set<string>([
+  "value",
+  "option",
+  "choice",
+  "selected",
+  "label"
+]);
+
+function extractOptionLabel(entry: JsonValue): string | undefined {
+  if (typeof entry === "string") {
+    const trimmed = entry.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  if (entry !== null && typeof entry === "object" && !Array.isArray(entry)) {
+    const obj = entry as JsonObject;
+    for (const key of ["label", "text", "name", "value"] as const) {
+      const val = obj[key];
+      if (typeof val === "string" && val.trim().length > 0) {
+        return val.trim();
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Scores and resolves the exact matching option label from a node's `options` attribute
+ * against a requested value (case-insensitive exact, whole-word phrase, substring, or token overlap).
+ */
+export function matchOptionFromList(
+  optionsAttr: JsonValue | undefined,
+  requested: string
+): { readonly label: string; readonly score: number } | undefined {
+  if (!Array.isArray(optionsAttr) || optionsAttr.length === 0) return undefined;
+  const reqTrimmed = requested.trim();
+  if (reqTrimmed.length === 0) return undefined;
+  const reqAnalyzed = analyzeText(reqTrimmed);
+  const reqNorm = reqAnalyzed.normalized;
+  if (reqNorm.length === 0) return undefined;
+  const reqTokens = [...new Set([...reqAnalyzed.tokens, ...reqAnalyzed.lemmas].filter((t) => t.length > 1))];
+  const reqUniqueWords = [...new Set(reqAnalyzed.tokens.filter((t) => t.length > 1))];
+
+  let bestLabel: string | undefined;
+  let bestScore = 0;
+
+  for (const entry of optionsAttr) {
+    const label = extractOptionLabel(entry);
+    if (label === undefined) continue;
+    const optAnalyzed = analyzeText(label);
+    const optNorm = optAnalyzed.normalized;
+    if (optNorm.length === 0) continue;
+
+    let score = 0;
+    if (optNorm === reqNorm) {
+      score = 100;
+    } else if (` ${optNorm} `.includes(` ${reqNorm} `)) {
+      score = 70;
+    } else if (optNorm.includes(reqNorm)) {
+      score = 50;
+    } else if (reqUniqueWords.length > 0) {
+      const optTokenSet = new Set<string>([...optAnalyzed.tokens, ...optAnalyzed.lemmas]);
+      let matchedWords = 0;
+      for (const word of reqUniqueWords) {
+        if (optTokenSet.has(word)) matchedWords += 1;
+      }
+      if (matchedWords === reqUniqueWords.length) {
+        score = 40;
+      } else if (reqTokens.length > 0) {
+        let matchedAny = 0;
+        for (const tok of reqTokens) {
+          if (optTokenSet.has(tok)) matchedAny += 1;
+        }
+        if (matchedAny > 0 && matchedAny / reqUniqueWords.length >= 0.5) {
+          score = 20 + Math.round((matchedAny / reqTokens.length) * 15);
+        }
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestLabel = label;
+    }
+  }
+
+  return bestLabel !== undefined ? { label: bestLabel, score: bestScore } : undefined;
+}
+
+/** True when `actionName` is a declared option-selection control action. */
+export function isOptionSelectAction(actionName: string): boolean {
+  return OPTION_SELECT_ACTIONS.has(actionName);
+}
+
+/** True when `paramKey` carries the selected option label/value. */
+export function isOptionParamKey(paramKey: string): boolean {
+  return OPTION_PARAM_KEYS.has(paramKey);
+}
+
 export type ResolveActionSpecResult =
   | { readonly ok: true; readonly resolved: ResolvedSymbolicAction }
   | { readonly ok: false; readonly detail: string };
@@ -177,12 +283,24 @@ export function resolveActionSpec(
     for (const key of sortedKeys) {
       const term = actionSpec.params[key];
       if (term === undefined) continue;
-      const value = resolveParamTermValue(term, bindings, inputBindings);
+      let value = resolveParamTermValue(term, bindings, inputBindings);
       if (value === undefined) {
         return {
           ok: false,
           detail: `Action "${actionSpec.action}" parameter "${key}" could not be bound.`
         };
+      }
+      if (
+        targetNodeId !== undefined &&
+        OPTION_SELECT_ACTIONS.has(actionSpec.action) &&
+        OPTION_PARAM_KEYS.has(key) &&
+        typeof value === "string"
+      ) {
+        const targetNode = workingMemory.nodes.get(targetNodeId);
+        const matchedOption = matchOptionFromList(targetNode?.attributes.options, value);
+        if (matchedOption !== undefined) {
+          value = matchedOption.label;
+        }
       }
       resolvedParams[key] = value;
     }

@@ -18,13 +18,31 @@ export type ResidualCoverageResult = {
 };
 
 const SITE_FRAMING_PREFIX_RE =
-  /^\s*on\s+([A-Za-z0-9][A-Za-z0-9.\s&'-]{0,36}?)\s*,\s*/iu;
+  /^\s*on\s+([A-Za-z0-9][A-Za-z0-9.\s&'-]{0,84}?)\s*,/iu;
+
+const SITE_FRAMING_TRAILING_CLAUSE_RE =
+  /\s+(?:sorted|ordered|filtered)\s+(?:by|to)\b/iu;
+
+const VIEW_CONTAINER_END_WORDS = new Set([
+  "page", "screen", "view", "section", "panel", "feed", "list", "table",
+  "grid", "queue", "board", "directory", "index", "portal", "catalog",
+  "archive", "console", "dashboard", "site", "app", "results", "result",
+  "home", "overview", "reference"
+]);
+
+const LEADING_DEMO_WORDS = new Set(["the", "this", "that", "my", "our", "your"]);
 
 const NON_SITE_PREFIX_WORDS = new Set([
   "the", "a", "an", "this", "that", "my", "our", "your", "each", "every",
   "page", "screen", "view", "section", "panel", "step", "load", "start",
   "success", "error", "hover", "focus", "demand", "average", "monday",
   "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"
+]);
+
+const NON_CONTEXT_QUALIFIER_WORDS = new Set([
+  "load", "start", "success", "error", "hover", "focus", "demand", "average",
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+  "step", "each", "every", "any", "some", "all"
 ]);
 
 const CLAUSE_VERBS_AFTER_AND_SRC =
@@ -97,16 +115,42 @@ export function isRangePartiallyConsumed(mask: readonly boolean[], start: number
   return false;
 }
 
-/** Extracts an optional leading site-context phrase like `"On Hacker News, ..."`. */
+/** Extracts an optional leading site/view-context phrase like `"On Hacker News, ..."` or `"On this <Name> results page,"`. */
 export function extractLeadingSiteFraming(text: string): SiteFramingResult {
   const match = SITE_FRAMING_PREFIX_RE.exec(text);
   if (match === null || match[1] === undefined) return {};
-  const rawSite = match[1].trim();
-  const words = rawSite.toLowerCase().split(/\s+/u);
-  if (rawSite.length === 0 || words.some((word) => NON_SITE_PREFIX_WORDS.has(word))) {
+  const rawFull = match[1];
+  const trailingClauseMatch = SITE_FRAMING_TRAILING_CLAUSE_RE.exec(rawFull);
+  const hasTrailingDirective = trailingClauseMatch !== null;
+  const candidateSlice = hasTrailingDirective ? rawFull.slice(0, trailingClauseMatch.index) : rawFull;
+  const rawSite = candidateSlice.trim();
+  if (rawSite.length === 0 || /^\d{4}-\d{2}-\d{2}$/u.test(rawSite)) return {};
+
+  const words = rawSite.split(/\s+/u);
+  const lowerWords = words.map((word) => word.toLowerCase());
+  const endsWithContainer =
+    lowerWords.length >= 2 && VIEW_CONTAINER_END_WORDS.has(lowerWords[lowerWords.length - 1]!);
+
+  if (endsWithContainer) {
+    const startIdx = LEADING_DEMO_WORDS.has(lowerWords[0]!) ? 1 : 0;
+    const bodyWords = lowerWords.slice(startIdx, -1);
+    if (bodyWords.length === 0) return {};
+    if (bodyWords.some((word) => NON_CONTEXT_QUALIFIER_WORDS.has(word))) return {};
+    const siteHint = words.slice(startIdx).join(" ").trim();
+    const leadingLen = text.indexOf(rawFull);
+    const consumedEnd = hasTrailingDirective
+      ? leadingLen + trailingClauseMatch.index
+      : match[0].length;
+    return {
+      siteHint,
+      consumedRange: [0, consumedEnd]
+    };
+  }
+
+  if (hasTrailingDirective) return {};
+  if (lowerWords.some((word) => NON_SITE_PREFIX_WORDS.has(word))) {
     return {};
   }
-  if (/^\d{4}-\d{2}-\d{2}$/u.test(rawSite)) return {};
   return {
     siteHint: rawSite,
     consumedRange: [0, match[0].length]

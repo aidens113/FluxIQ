@@ -1,4 +1,4 @@
-import type { ContrastiveProofTree } from "@fluxiq/contracts/connections";
+import type { ContrastiveProofTree, GoalSpec } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import {
   environmentActionNodeParams,
@@ -9,9 +9,9 @@ import { groundAttributeText } from "../grounding/index.ts";
 import type { LexiconMatchContext } from "../grounding/index.ts";
 import { runStratifiedInference } from "../inference/index.ts";
 import {
+  DEFAULT_MAX_CONSECUTIVE_NO_PROGRESS_PROBES,
   buildSafeProbeKey,
-  resolveKnowledgeGap,
-  selectSafeProbeCandidate
+  resolveKnowledgeGap
 } from "../knowledge-gap/index.ts";
 import {
   advanceSymbolicTrackingState,
@@ -35,6 +35,18 @@ import type {
 } from "./types.ts";
 
 const DETERMINISTIC_CLOCK_TICK_MS = 1000;
+
+function mergeActiveSubgoalForProbe(rootGoal: GoalSpec, activeSubgoal: GoalSpec | undefined): GoalSpec {
+  if (activeSubgoal === undefined || activeSubgoal === rootGoal) return rootGoal;
+  const mergedInputs: Record<string, JsonValue> = {
+    ...(rootGoal.inputBindings ?? {}),
+    ...(activeSubgoal.inputBindings ?? {})
+  };
+  return {
+    ...activeSubgoal,
+    ...(Object.keys(mergedInputs).length > 0 ? { inputBindings: mergedInputs } : {})
+  };
+}
 
 function readObservedTimestamp(
   clock: (() => number) | undefined,
@@ -189,6 +201,9 @@ export async function runSymbolicFluxNode(
   let llmCalls = 0;
   let teacherCalls = 0;
   let teacherResolutions = 0;
+  let consecutiveNoProgressProbes = 0;
+  let lastStepWasSafeProbe = false;
+  let lastProbeChangedState = false;
 
   let currentView = environmentViewWithoutSecrets(await input.getView());
   let currentMemory = ingestSanitizedView({
@@ -237,6 +252,8 @@ export async function runSymbolicFluxNode(
     proofTrees.push(decision.proofTree);
 
     if (decision.status === "achieved") {
+      consecutiveNoProgressProbes = 0;
+      lastStepWasSafeProbe = false;
       const offline = await runOfflineEngineGate(
         input,
         recordings,
@@ -302,7 +319,16 @@ export async function runSymbolicFluxNode(
       };
     }
 
+    if (decision.status === "act") {
+      consecutiveNoProgressProbes = 0;
+      lastStepWasSafeProbe = false;
+    } else if (decision.status === "knowledge_gap" && lastStepWasSafeProbe) {
+      consecutiveNoProgressProbes = lastProbeChangedState ? 0 : consecutiveNoProgressProbes + 1;
+      lastStepWasSafeProbe = false;
+    }
+
     let chosen = decision.action;
+    let isSafeProbe = false;
     if (decision.status === "knowledge_gap" || chosen === undefined) {
       if (decision.gap === undefined) {
         return {
@@ -325,17 +351,23 @@ export async function runSymbolicFluxNode(
         };
       }
 
+      const activeProbeGoal = mergeActiveSubgoalForProbe(
+        input.goal,
+        decision.goalEvaluation.activeSubgoal
+      );
       const gapResolution = await resolveKnowledgeGap({
         gap: decision.gap,
         environment: input.environment,
         workingMemory: currentMemory,
         inferenceState,
-        goal: input.goal,
+        goal: activeProbeGoal,
         ...(input.gapRecordings !== undefined ? { recordings: input.gapRecordings } : {}),
         triedProbeKeys,
         teacherOnGap: input.options?.teacherOnGap ?? "auto",
         ...(input.teacherPort !== undefined ? { teacherPort: input.teacherPort } : {}),
-        proofTree: decision.proofTree
+        proofTree: decision.proofTree,
+        consecutiveNoProgressProbes,
+        maxConsecutiveNoProgressProbes: DEFAULT_MAX_CONSECUTIVE_NO_PROGRESS_PROBES
       });
       if (input.onGapResolution !== undefined) {
         await input.onGapResolution(gapResolution);
@@ -372,29 +404,17 @@ export async function runSymbolicFluxNode(
       }
 
       if (gapResolution.source === "safe_probe") {
-        // Re-rank safe probe candidates with active goal and inference context
-        // (resolveKnowledgeGap receives SelectSafeProbeInput without goal).
-        const guided = selectSafeProbeCandidate({
-          environment: input.environment,
-          workingMemory: currentMemory,
-          triedProbeKeys,
-          knowledgeBase: input.kb,
-          goal: input.goal,
-          inferenceState
-        });
-        const selectedProbe = guided ?? gapResolution;
-        const probeKey =
-          guided !== undefined ? guided.probeKey : gapResolution.probeKey;
-        triedProbeKeys.add(probeKey);
+        isSafeProbe = true;
+        triedProbeKeys.add(gapResolution.probeKey);
         chosen = {
-          action: selectedProbe.action,
-          ...(selectedProbe.targetNodeId !== undefined
-            ? { targetNodeId: selectedProbe.targetNodeId }
+          action: gapResolution.action,
+          ...(gapResolution.targetNodeId !== undefined
+            ? { targetNodeId: gapResolution.targetNodeId }
             : {}),
-          params: selectedProbe.params,
-          safety: selectedProbe.safety,
-          requiresPermission: selectedProbe.safety === "lasting",
-          actionKey: selectedProbe.actionKey
+          params: gapResolution.params,
+          safety: gapResolution.safety,
+          requiresPermission: gapResolution.safety === "lasting",
+          actionKey: gapResolution.actionKey
         };
       } else {
         if (gapResolution.source === "teacher") {
@@ -576,9 +596,11 @@ export async function runSymbolicFluxNode(
       recordedAtMs
     });
 
-    if (recordingsEnabled) {
+    const stateChanged = nextMemory.stateSignature !== currentMemory.stateSignature;
+    const isNoEffectFailedProbe = isSafeProbe && !dispatchResult.ok && !stateChanged;
+    if (recordingsEnabled && !isNoEffectFailedProbe) {
       recordings.push({
-        stepIndex,
+        stepIndex: recordings.length,
         beforeView: currentView,
         afterView: nextView,
         beforeStateSignature: currentMemory.stateSignature,
@@ -615,9 +637,15 @@ export async function runSymbolicFluxNode(
     });
 
     const actionDef = preDispatchActionDef;
+    const trackingDecision = isSafeProbe
+      ? (() => {
+          const { forEachUpdate: _omitted, ...withoutForEachUpdate } = decision;
+          return withoutForEachUpdate;
+        })()
+      : decision;
     trackingState = advanceSymbolicTrackingState({
       previous: trackingState,
-      decision,
+      decision: trackingDecision,
       executedOk: dispatchResult.ok,
       actionReturnsData: actionDef?.returns === "data",
       beforeStateSignature: currentMemory.stateSignature,
@@ -641,7 +669,7 @@ export async function runSymbolicFluxNode(
     const isRepeatableUnchanged =
       actionDef?.repeatable === true &&
       actionDef?.returns !== "data" &&
-      nextMemory.stateSignature === currentMemory.stateSignature;
+      !stateChanged;
     if (!isRepeatableUnchanged && decision.forEachAction !== "return_to_source") {
       const activeGoalId = decision.proofTree.goalId ?? input.goal.id ?? input.goal.kind;
       plannerHistory.push({
@@ -651,11 +679,13 @@ export async function runSymbolicFluxNode(
         actionKey: chosen.actionKey,
         action: chosen.action,
         ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
-        ...(dispatchResult.data !== undefined ? { dataReturned: dispatchResult.data } : {})
+        ...(dispatchResult.data !== undefined && (dispatchResult.ok || !isSafeProbe)
+          ? { dataReturned: dispatchResult.data }
+          : {})
       });
     }
 
-    if (dispatchResult.data !== undefined) {
+    if (dispatchResult.data !== undefined && (dispatchResult.ok || !isSafeProbe)) {
       dataReturned.push(dispatchResult.data);
     }
 
@@ -663,6 +693,14 @@ export async function runSymbolicFluxNode(
     currentMemory = nextMemory;
 
     if (!dispatchResult.ok) {
+      if (isSafeProbe) {
+        // Non-fatal exploratory probe failure: already recorded in triedProbeKeys,
+        // repeatGuard, and plannerHistory so it is never repeated; continue solving.
+        consecutiveNoProgressProbes += 1;
+        lastStepWasSafeProbe = false;
+        lastProbeChangedState = false;
+        continue;
+      }
       return {
         status: "failed",
         endingCode: "action_dispatch_failed",
@@ -681,6 +719,11 @@ export async function runSymbolicFluxNode(
         reason: dispatchResult.error ?? `Dispatch of "${chosen.action}" failed.`,
         finalView: currentView
       };
+    }
+
+    if (isSafeProbe) {
+      lastStepWasSafeProbe = true;
+      lastProbeChangedState = stateChanged;
     }
   }
 }

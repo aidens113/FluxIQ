@@ -13,6 +13,7 @@ import {
   normalizeFieldKey,
   type FieldAliasIndex
 } from "./constraints.ts";
+import { collectExtractGoals, findForEachGoal, tryShapeForEachOutputs } from "./for-each-shaping.ts";
 
 /** Per-column presence coverage measured over extracted records. */
 export type FieldCoverageReport = {
@@ -35,6 +36,7 @@ export type ShapedExtractionResult = {
   readonly fieldCoverage: readonly FieldCoverageReport[];
   readonly missingRequiredFields: readonly string[];
   readonly hasPendingCoverageMore: boolean;
+  readonly explicitCoverageMore?: boolean | undefined;
   readonly usedWorkingMemoryFallback: boolean;
 };
 
@@ -104,8 +106,18 @@ function remapRowColumns(row: JsonObject, columns: JsonValue | undefined): JsonO
   const remap = new Map<string, string>();
   for (const col of columns) {
     if (!isJsonObject(col)) continue;
-    if (typeof col.id === "string" && col.id.length > 0 && typeof col.key === "string" && col.key.length > 0 && col.id !== col.key) {
-      remap.set(col.id, col.key);
+    const targetName =
+      typeof col.key === "string" && col.key.length > 0
+        ? col.key
+        : typeof col.label === "string" && col.label.length > 0
+          ? col.label
+          : typeof col.name === "string" && col.name.length > 0
+            ? col.name
+            : typeof col.header === "string" && col.header.length > 0
+              ? col.header
+              : undefined;
+    if (typeof col.id === "string" && col.id.length > 0 && targetName !== undefined && col.id !== targetName) {
+      remap.set(col.id, targetName);
     }
   }
   if (remap.size === 0) return row;
@@ -122,14 +134,17 @@ export function collectPayloadRecords(payloads: readonly JsonValue[]): {
   readonly records: readonly JsonObject[];
   readonly batchesObserved: number;
   readonly hasPendingCoverageMore: boolean;
+  readonly explicitCoverageMore?: boolean | undefined;
 } {
   const records: JsonObject[] = [];
   let batchesObserved = 0;
   let hasPendingCoverageMore = false;
+  let explicitCoverageMore: boolean | undefined;
   for (let index = payloads.length - 1; index >= 0; index -= 1) {
     const payload = payloads[index];
     if (isJsonObject(payload) && isJsonObject(payload.coverage) && typeof payload.coverage.more === "boolean") {
       hasPendingCoverageMore = payload.coverage.more;
+      explicitCoverageMore = payload.coverage.more;
       break;
     }
   }
@@ -146,7 +161,12 @@ export function collectPayloadRecords(payloads: readonly JsonValue[]): {
       }
     }
   }
-  return { records, batchesObserved, hasPendingCoverageMore };
+  return {
+    records,
+    batchesObserved,
+    hasPendingCoverageMore,
+    ...(explicitCoverageMore !== undefined ? { explicitCoverageMore } : {})
+  };
 }
 
 /** Resolves a field value on a record using exact, normalized, parenthetical-stripped, and alias keys. */
@@ -704,7 +724,7 @@ export function extractAndShapeRecords(input: ExtractAndShapeInput): ShapedExtra
         workingRecords = synthesized;
         usedWorkingMemoryFallback = true;
       }
-    } else if (goal.fields.some((f) => !workingRecords.some((r) => resolveRecordFieldValue(r, f, aliasIndex).found))) {
+    } else if (workingRecords.some((r) => goal.fields.some((f) => !resolveRecordFieldValue(r, f, aliasIndex).found))) {
       const enriched = enrichPartialRecords(workingRecords, extractRecordsFromWorkingMemory(workingMemory, inferenceState, wmOptions), goal.fields, aliasIndex);
       if (enriched.changed) {
         workingRecords = enriched.records;
@@ -735,57 +755,39 @@ export function extractAndShapeRecords(input: ExtractAndShapeInput): ShapedExtra
     columns: [...goal.fields],
     rows: slicedRecords.map((record) => projectRecord(record, goal.fields, aliasIndex)),
     filteredRows: sortedRecords.map((record) => projectRecord(record, goal.fields, aliasIndex)),
-    rawRecordCount: workingRecords.length,
-    dedupedRecordCount: deduped.records.length,
-    dedupedRemoved: deduped.removed,
-    batchesObserved: payloadSummary.batchesObserved,
-    fieldCoverage: coverage.fieldCoverage,
-    missingRequiredFields: coverage.missingRequiredFields,
-    hasPendingCoverageMore: payloadSummary.hasPendingCoverageMore,
+    rawRecordCount: workingRecords.length, dedupedRecordCount: deduped.records.length, dedupedRemoved: deduped.removed,
+    batchesObserved: payloadSummary.batchesObserved, fieldCoverage: coverage.fieldCoverage,
+    missingRequiredFields: coverage.missingRequiredFields, hasPendingCoverageMore: payloadSummary.hasPendingCoverageMore,
+    ...(payloadSummary.explicitCoverageMore !== undefined ? { explicitCoverageMore: payloadSummary.explicitCoverageMore } : {}),
     usedWorkingMemoryFallback
   };
-}
-
-function collectExtractGoals(goal: GoalSpec | undefined): readonly ExtractDataGoalSpec[] {
-  if (goal === undefined) return [];
-  if (goal.kind === "extract_data") return [goal];
-  if (goal.kind === "sequence") {
-    for (let index = goal.steps.length - 1; index >= 0; index -= 1) {
-      const found = collectExtractGoals(goal.steps[index]);
-      if (found.length > 0) return found;
-    }
-    return [];
-  }
-  if (goal.kind === "any_of") return goal.alternatives.flatMap((alt) => collectExtractGoals(alt));
-  return goal.kind === "for_each" ? collectExtractGoals(goal.itemGoal) : [];
 }
 
 /** Shapes symbolic FluxNode outputs into a deduplicated, filtered, sorted, column-projected grid when extracting records. */
 export function shapeSymbolicRunOutputs(
   dataReturned: readonly JsonValue[],
   context?: {
-    readonly goal?: GoalSpec | undefined;
-    readonly workingMemory?: WorkingMemoryState | undefined;
-    readonly kb?: CompiledKnowledgeBase | undefined;
-    readonly inputBindings?: JsonObject | undefined;
+    readonly goal?: GoalSpec | undefined; readonly workingMemory?: WorkingMemoryState | undefined;
+    readonly kb?: CompiledKnowledgeBase | undefined; readonly inputBindings?: JsonObject | undefined;
   }
 ): JsonValue | undefined {
+  const forEachGoal = findForEachGoal(context?.goal);
+  if (forEachGoal !== undefined) {
+    const aliasIndex = buildFieldAliasIndex(context?.kb !== undefined ? { kb: context.kb } : undefined);
+    const merged = tryShapeForEachOutputs({ goal: forEachGoal, dataReturned, aliasIndex });
+    if (merged !== undefined) return merged;
+  }
   const extractGoals = collectExtractGoals(context?.goal);
   if (extractGoals.length > 0) {
-    const candidates = extractGoals.map((extractGoal) =>
-      extractAndShapeRecords({
-        goal: extractGoal, payloads: dataReturned, workingMemory: context?.workingMemory, kb: context?.kb, inputBindings: context?.inputBindings
-      })
-    );
+    const candidates = extractGoals.map((extractGoal) => extractAndShapeRecords({
+      goal: extractGoal, payloads: dataReturned, workingMemory: context?.workingMemory, kb: context?.kb, inputBindings: context?.inputBindings
+    }));
     const shaped = candidates.find((entry) => entry.rows.length > 0) ?? candidates[0]!;
     if (shaped.rows.length === 0 && dataReturned.length === 0) return undefined;
     return {
-      columns: [...shaped.columns],
-      rows: shaped.rows.map((row) => structuredClone(row)),
-      totalRows: shaped.filteredRows.length,
-      rawRecordCount: shaped.rawRecordCount,
-      dedupedRemoved: shaped.dedupedRemoved,
-      batchesRead: shaped.batchesObserved
+      columns: [...shaped.columns], rows: shaped.rows.map((row) => structuredClone(row)),
+      totalRows: shaped.filteredRows.length, rawRecordCount: shaped.rawRecordCount,
+      dedupedRemoved: shaped.dedupedRemoved, batchesRead: shaped.batchesObserved
     };
   }
   if (dataReturned.length === 0) return undefined;

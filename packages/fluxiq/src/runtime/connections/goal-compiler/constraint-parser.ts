@@ -447,7 +447,7 @@ export function parseGoalConstraints(
   trace.push(...directives.trace);
 
   // 2. Generic metric, duration, multi-field text (`OR`/`AND`), and exclusion (`NOT`) filter expressions.
-  const genericFilters = parseFilterExpressions(primaryText, consumedRanges);
+  const genericFilters = parseFilterExpressions(primaryText, consumedRanges, directives.fields);
   for (const [s, e] of genericFilters.consumedRanges) claim(s, e);
   contradictions.push(...genericFilters.contradictions);
   trace.push(...genericFilters.trace);

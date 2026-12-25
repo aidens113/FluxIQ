@@ -20,7 +20,10 @@ import { compareCodeUnits } from "../knowledge-base/index.ts";
 import { buildActionKey } from "../planner/index.ts";
 import type { WorkingMemoryNodeSnapshot, WorkingMemoryState } from "../working-memory/index.ts";
 import { findActionInRecordings } from "./recording-lookup.ts";
-import { selectSafeProbeCandidate } from "./safe-prober.ts";
+import {
+  DEFAULT_MAX_CONSECUTIVE_NO_PROGRESS_PROBES,
+  selectSafeProbeCandidate
+} from "./safe-prober.ts";
 import type {
   KnowledgeGapPersonOption,
   KnowledgeGapPersonQuestion,
@@ -423,7 +426,9 @@ export async function resolveKnowledgeGap(
     triedProbeKeys,
     teacherOnGap,
     teacherPort,
-    proofTree
+    proofTree,
+    consecutiveNoProgressProbes = 0,
+    maxConsecutiveNoProgressProbes = DEFAULT_MAX_CONSECUTIVE_NO_PROGRESS_PROBES
   } = input;
 
   // 1. Offline recording lookup ($0.00, 0 live actions)
@@ -451,13 +456,19 @@ export async function resolveKnowledgeGap(
     }
   }
 
-  // 2. Fail-closed safe probing (ONLY non-lasting `explorable: true` without consequences)
-  const probe = selectSafeProbeCandidate({
-    environment,
-    workingMemory,
-    triedProbeKeys: triedProbeKeys ?? EMPTY_TRIED_PROBES,
-    knowledgeBase: input.inferenceState.kb
-  });
+  // 2. Fail-closed goal-guided safe probing (ONLY non-lasting `explorable: true` without consequences,
+  // bounded by consecutive no-progress probes so passive loops escalate cleanly)
+  const probeBudgetExhausted = consecutiveNoProgressProbes >= maxConsecutiveNoProgressProbes;
+  const probe = probeBudgetExhausted
+    ? undefined
+    : selectSafeProbeCandidate({
+        environment,
+        workingMemory,
+        triedProbeKeys: triedProbeKeys ?? EMPTY_TRIED_PROBES,
+        knowledgeBase: input.inferenceState.kb,
+        goal,
+        inferenceState
+      });
   if (probe !== undefined) {
     return {
       status: "resolved",
@@ -512,17 +523,20 @@ export async function resolveKnowledgeGap(
   }
 
   // 4. Clean `waiting_for_person` fallback
+  const probeLimitNote = probeBudgetExhausted
+    ? ` (stopped safe probing after ${String(consecutiveNoProgressProbes)} consecutive no-progress probe(s))`
+    : "";
   let reasonForPause: string;
   if (teacherOnGap === "off") {
     reasonForPause =
-      'Teacher escalation is turned off (teacherOnGap: "off") and no offline recording or safe probe could resolve this gap.';
+      `Teacher escalation is turned off (teacherOnGap: "off") and no offline recording or safe probe could resolve this gap${probeLimitNote}.`;
   } else if (teacherPort === undefined) {
     reasonForPause =
-      "No teacher port is configured and no offline recording or safe probe could resolve this gap.";
+      `No teacher port is configured and no offline recording or safe probe could resolve this gap${probeLimitNote}.`;
   } else if (invalidProposalReason !== undefined) {
-    reasonForPause = `Teacher proposal was refused because it is invalid: ${invalidProposalReason}`;
+    reasonForPause = `Teacher proposal was refused because it is invalid: ${invalidProposalReason}${probeLimitNote}`;
   } else {
-    reasonForPause = `Teacher declined to resolve this gap: ${teacherDeclineReason ?? "no reason given"}`;
+    reasonForPause = `Teacher declined to resolve this gap: ${teacherDeclineReason ?? "no reason given"}${probeLimitNote}`;
   }
 
   const question = buildPersonQuestion({

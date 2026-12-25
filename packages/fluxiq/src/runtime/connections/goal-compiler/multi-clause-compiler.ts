@@ -3,7 +3,6 @@ import type {
   ExtractDataGoalSpec,
   FactAtom,
   FactTerm,
-  ForEachGoalSpec,
   GoalSpec
 } from "@fluxiq/contracts/connections";
 import type { JsonValue } from "@fluxiq/contracts/core";
@@ -15,6 +14,7 @@ import {
   splitGoalClauses,
   type ClauseSegment
 } from "./clause-splitter.ts";
+import { tryCompileForEachGoal, type MultiClauseCompilationOutcome } from "./for-each-compiler.ts";
 import {
   DEFAULT_EXTRACTION_FIELDS,
   ENGLISH_GOAL_PATTERNS as P,
@@ -22,25 +22,50 @@ import {
 } from "./intent-patterns.ts";
 import type { ParsedGoalConstraints } from "./types.ts";
 
-export type MultiClauseCompilationOutcome =
-  | {
-      readonly matched: true;
-      readonly goal: GoalSpec;
-      readonly confidence: "exact" | "compositional";
-      readonly intents: readonly string[];
-      readonly trace: readonly string[];
-    }
-  | {
-      readonly matched: false;
-      readonly reason?: string;
-      readonly unresolvedPhrases?: readonly string[];
-    };
+export type { MultiClauseCompilationOutcome } from "./for-each-compiler.ts";
 
 const EXTRACT_STAGE_VERB_RE =
   /\b(?:extract|list|collect|read|fetch|export|gather|scrape|dump|pull|grab|show|retrieve|display|get|return|give|provide|output|report|capture|compile)\b/giu;
 
 const RECORD_STAGE_NOUN_RE =
-  /\b(?:records?|items?|products?|entries|entry|rows?|listings?|results?|table|grid|directory|catalog|incidents?|orders?|users?|members?|accounts?|articles?|posts?|stories|story|papers?|missions?|repos?|repositories|repository|packages?|crates?|questions?|books?|methods?|quests?|threads?|topics?|submissions?|links?|projects?|releases?|issues?|comments?|reviews?|offers?|deals?|guides?|libraries|library|files?|data)\b/giu;
+  /\b(?:records?|items?|products?|entries|entry|rows?|listings?|cards?|tiles?|blocks?|results?|table|grid|directory|catalog|incidents?|orders?|users?|members?|accounts?|articles?|posts?|stories|story|papers?|missions?|repos?|repositories|repository|packages?|crates?|questions?|books?|methods?|quests?|threads?|topics?|submissions?|links?|projects?|releases?|issues?|comments?|reviews?|offers?|deals?|guides?|libraries|library|files?|data)\b/giu;
+
+const NAV_SOURCE_MODIFIER_RE =
+  /\bfrom\s+(?:the\s+)?(?:(?:top|bottom|left|right|side|sidebar|main|primary|secondary|header|footer|global|site|local|upper|lower)\s+)?nav(?:igation)?(?:\s+(?:bar|menu|rail|list|strip|header|panel|area))?\b/giu;
+
+const SEARCH_SCOPE_MODIFIER_RE =
+  /\bin\s+(?:the\s+)?(all\s+fields?|any\s+fields?|full\s+text|title|abstract|body|description|summary|subject|author|authors|name|names|tags?|metadata|content|everything)(?:\s+field|\s+scope|\s+mode|\s+only)?\b/iu;
+
+const EXTRACT_STRUCTURAL_MODIFIERS = new Set([
+  "top", "main", "primary", "repeating", "matching", "linked", "front",
+  "search", "result", "results", "listed", "displayed", "visible",
+  "rendered", "current", "individual", "latest", "newest", "popular",
+  "featured", "recent", "instance", "opening", "summary"
+]);
+
+const MODIFIER_FORBIDDEN_WORDS = new Set([
+  "not", "no", "never", "without", "excluding", "email", "send", "notify",
+  "delete", "remove", "publish", "deploy", "submit", "buy", "purchase",
+  "compare", "compute", "calculate", "average", "sum", "exceed", "survived"
+]);
+
+const KEEPING_INTRO_RE = /\bkeeping(?:\s+([a-z][a-z0-9_-]*))?/giu;
+
+const RECORD_NOUN_TOKEN_SET = new Set([
+  "record", "records", "item", "items", "product", "products", "entry", "entries",
+  "row", "rows", "listing", "listings", "card", "cards", "tile", "tiles",
+  "block", "blocks", "result", "results", "table", "grid", "directory",
+  "catalog", "incident", "incidents", "order", "orders", "user", "users",
+  "member", "members", "account", "accounts", "article", "articles", "post",
+  "posts", "story", "stories", "paper", "papers", "mission", "missions",
+  "repo", "repos", "repository", "repositories", "package", "packages",
+  "crate", "crates", "question", "questions", "book", "books", "method",
+  "methods", "quest", "quests", "thread", "threads", "topic", "topics",
+  "submission", "submissions", "link", "links", "project", "projects",
+  "release", "releases", "issue", "issues", "comment", "comments", "review",
+  "reviews", "offer", "offers", "deal", "deals", "guide", "guides", "library",
+  "libraries", "file", "files", "data"
+]);
 
 const NAV_CLAUSE_RE =
   /^\s*(?:please\s+)?(?:open|go\s+to|navigate\s+to|visit|head\s+to|switch\s+to|jump\s+to|take\s+me\s+to|bring\s+me\s+to)\b/iu;
@@ -58,32 +83,6 @@ const TRIAGE_CLAUSE_RE = /\b(?:flag|triage|escalate)\b(?:\s+(?:urgent|critical|f
 const VAGUE_COLUMNS_ON_RE =
   /\b(?:provide|give|return|extract|include|show|output)\s+columns?\s+(?:of\s+data\s+)?(?:on|for|about)\s+[^:;\n.,]+/giu;
 
-const FOR_EACH_OPEN_TOP_RE =
-  /\bopen\s+(?:the\s+)?(?:top|first)\s+(\d+)\s+([a-zA-Z][a-zA-Z0-9_\s-]{1,30}?)\s+(?:and(?:\s+then)?|then|,)\s+(?:extract|read|collect|get|grab|return|give|list|scrape|capture|retrieve|pull|fetch)\s+(.+)$/iu;
-
-const FOR_EACH_PREFIX_RE =
-  /\bfor\s+each\s+(?:of\s+the\s+)?(?:(?:top|first)\s+(\d+)\s+)?([a-zA-Z][a-zA-Z0-9_\s-]{1,30}?)\s*(?:,\s*|\s+)(?:open\s+(?:it|each|them|the\s+[a-z0-9_-]+|its\s+[a-z0-9_-]+)\s+(?:and(?:\s+then)?|then)\s+)?(?:extract|read|collect|get|grab|return|give|list|scrape|capture|retrieve|pull|fetch)\s+(.+)$/iu;
-
-const FOR_EACH_EXTRACT_THEN_OPEN_RE =
-  /\b(?:extract|list|collect|get|fetch|find)\s+(?:the\s+)?(?:top|first)\s+(\d+)\s+([a-zA-Z][a-zA-Z0-9_\s-]{1,30}?)\s*(?:,\s*|\s+)(?:and\s+)?then\s+open\s+(?:each|every|them|those|each\s+one)\s+(?:and(?:\s+then)?|then)\s+(?:extract|read|collect|get|grab|return|give|list|scrape|capture|retrieve|pull|fetch)\s+(.+)$/iu;
-
-const EXTRACT_FIELD_STOP_RE =
-  /(?:\.|!|\?|;|\b(?:from\s+(?:the\s+)?(?:first|next)|across\s+(?:the\s+)?(?:first|\d+)|deduplicat|dedup|sort(?:ed)?\s+by|order(?:ed)?\s+by|exclud(?:e|ing)|where|whose|and\s+(?:return|save|email|send|compare|compute|calculate|flag|triage|open|sort|filter))\b)/iu;
-
-const FIELD_INVALID_WORDS = new Set([
-  "and", "or", "the", "a", "an", "of", "in", "on", "to", "for", "with", "that",
-  "which", "who", "whose", "where", "when", "if", "email", "send", "compare",
-  "compute", "calculate", "open", "search", "buy", "purchase", "delete",
-  "publish", "submit", "only", "filter", "sort", "limit", "columns", "fields",
-  "is", "are", "was", "were", "be", "been", "being", "have", "has", "had",
-  "do", "does", "did", "will", "would", "should", "could", "can", "may", "might",
-  "must", "it", "its", "they", "them", "this", "these", "those", "from", "by",
-  "as", "into", "onto", "about", "because", "before", "after", "also", "then",
-  "just", "very", "please"
-]);
-
-const DEFAULT_FOR_EACH_SOURCE_FIELDS: readonly string[] = ["id", "title"];
-
 function lit(value: string | number | boolean | null): FactTerm {
   return { kind: "literal", value };
 }
@@ -98,53 +97,6 @@ function atom(predicate: string, ...args: FactTerm[]): FactAtom {
 
 function clause(factAtom: FactAtom): ConditionClause {
   return { atom: factAtom };
-}
-
-function normalizeIdentifier(raw: string): string {
-  return raw
-    .trim()
-    .toLowerCase()
-    .replace(/['’]s$/u, "")
-    .replace(/[^\w\s-]/gu, " ")
-    .replace(/[\s-]+/gu, "_")
-    .replace(/^_+|_+$/gu, "");
-}
-
-function parseItemExtractFields(rawTail: string): {
-  readonly fields: readonly string[];
-  readonly optionalFields: readonly string[];
-  readonly endLength: number;
-} | undefined {
-  // Strip optional leading possessive noun phrase ("each method's ", "their ", "its ").
-  const prefixMatch = /^\s*(?:each\s+[a-z0-9_-]+['’]s|its|their|the|columns:?|fields:?|with\s+columns:?|with\s+fields:?)\s+/iu.exec(rawTail);
-  const startOffset = prefixMatch !== null ? prefixMatch[0].length : 0;
-  const afterPrefix = rawTail.slice(startOffset);
-  const stopMatch = EXTRACT_FIELD_STOP_RE.exec(afterPrefix);
-  const rawList = (stopMatch !== null ? afterPrefix.slice(0, stopMatch.index) : afterPrefix).replace(/[\s,]+$/u, "");
-  if (rawList.trim().length === 0) return undefined;
-
-  const fields: string[] = [];
-  const optionalFields: string[] = [];
-  const seen = new Set<string>();
-  const parts = rawList.split(/\s*(?:,\s*(?:and\s+)?|,|\s+and\s+)\s*/iu);
-  for (const part of parts) {
-    const cleanedPart = part.trim();
-    if (cleanedPart.length === 0) continue;
-    const isOptional = /\(\s*(?:optional|if\s+present|if\s+available)\s*\)/iu.test(cleanedPart);
-    const withoutNotes = cleanedPart.replace(/\([^)]*\)/gu, " ").replace(/\s+/gu, " ").trim();
-    if (withoutNotes.length === 0 || /[<>!=@]/u.test(withoutNotes)) return undefined;
-    const words = withoutNotes.toLowerCase().split(/\s+/u);
-    if (words.some((w) => FIELD_INVALID_WORDS.has(w))) return undefined;
-    const norm = normalizeIdentifier(withoutNotes);
-    if (!/^[a-z][a-z0-9_]*$/u.test(norm)) return undefined;
-    if (!seen.has(norm)) {
-      seen.add(norm);
-      fields.push(norm);
-      if (isOptional) optionalFields.push(norm);
-    }
-  }
-  if (fields.length === 0) return undefined;
-  return { fields, optionalFields, endLength: startOffset + rawList.length };
 }
 
 function buildTail(
@@ -165,212 +117,96 @@ function buildTail(
 
 function stripSearchPrefixInClause(
   segment: ClauseSegment
-): { readonly siteHint?: string; readonly query: string } | undefined {
+): { readonly siteHint?: string; readonly query: string; readonly searchScope?: string } | undefined {
   const m =
-    /^\s*(?:please\s+)?(?:search(?:\s+([a-zA-Z0-9.-]{1,24}))?\s+for|search(?:\s+for)?|look\s*up|lookup|query)\s+(?:"([^"]+)"|'([^']+)'|([a-zA-Z0-9][a-zA-Z0-9\s&+'/-]*))$/iu.exec(
+    /^\s*(?:please\s+)?(?:search(?:\s+for|\s+([a-zA-Z0-9.-]{1,24})\s+for)?|look\s*up|lookup|query)\s+(?:"([^"]+)"|'([^']+)'|([a-zA-Z0-9][a-zA-Z0-9\s&+'/-]*?))(?:\s+in\s+(?:the\s+)?(all\s+fields?|any\s+fields?|full\s+text|title|abstract|body|description|summary|subject|author|authors|name|names|tags?|metadata|content|everything)(?:\s+field|\s+scope|\s+mode|\s+only)?)?$/iu.exec(
       segment.text
     );
   if (m === null) return undefined;
   const query = (m[2] ?? m[3] ?? m[4] ?? "").trim();
   if (query.length === 0) return undefined;
   const site = m[1]?.trim();
+  const rawScope = m[5]?.trim();
+  const searchScope = rawScope !== undefined ? rawScope.toLowerCase().replace(/\s+/gu, "_") : undefined;
   return {
     ...(site !== undefined && site.length > 0 ? { siteHint: site } : {}),
-    query
+    query,
+    ...(searchScope !== undefined ? { searchScope } : {})
   };
 }
 
-function extractLeadingStepsBeforeIndex(
-  primaryText: string,
-  stopIndex: number,
-  globalSiteHint: string | undefined,
-  mask: boolean[],
-  intents: string[],
-  trace: string[]
-): GoalSpec[] {
-  const steps: GoalSpec[] = [];
-  if (stopIndex <= 0) return steps;
-  const prefixSegments = splitGoalClauses(primaryText.slice(0, stopIndex), 0);
-  for (const seg of prefixSegments) {
-    if (SEARCH_CLAUSE_RE.test(seg.text)) {
-      const parsedSearch = stripSearchPrefixInClause(seg);
-      if (parsedSearch !== undefined) {
-        const bindings: Record<string, JsonValue> = { targetQuery: parsedSearch.query };
-        const site = parsedSearch.siteHint ?? globalSiteHint;
-        if (site !== undefined) bindings.siteHint = site;
-        steps.push({
-          id: "english.search_catalog",
-          kind: "achieve_facts",
-          facts: [clause(atom("search_results_shown", lit(true)))],
-          inputBindings: bindings
-        });
-        intents.push("search_catalog");
-        trace.push(`stage:search_catalog("${parsedSearch.query}")`);
-        markRangeConsumed(mask, seg.start, seg.end);
-      }
-      continue;
-    }
-    if (NAV_CLAUSE_RE.test(seg.text)) {
-      const navDetails = extractSectionTargetDetails(seg.text);
-      if (navDetails !== undefined) {
-        const bindings: Record<string, JsonValue> = { targetSection: navDetails.section };
-        if (navDetails.siteHint ?? globalSiteHint) {
-          bindings.siteHint = (navDetails.siteHint ?? globalSiteHint)!;
-        }
-        if (navDetails.sectionLabel !== undefined) {
-          bindings.sectionLabel = navDetails.sectionLabel;
-        }
-        steps.push({
-          id: "english.navigate_section",
-          kind: "achieve_facts",
-          facts: [clause(atom("view_state", lit(navDetails.section)))],
-          inputBindings: bindings
-        });
-        intents.push("navigate_section");
-        trace.push(`stage:navigate_section(${navDetails.section})`);
-        markRangeConsumed(mask, seg.start, seg.end);
-      }
-    }
-  }
-  return steps;
+function singularStem(word: string): string {
+  const lower = word.toLowerCase();
+  if (/^[a-z]{2,}ies$/u.test(lower)) return `${lower.slice(0, -3)}y`;
+  if (/^[a-z]{2,}(?:sses|xes|zes|ches|shes)$/u.test(lower)) return lower.slice(0, -2);
+  if (/^[a-z]{2,}s$/u.test(lower)) return lower.slice(0, -1);
+  return lower;
 }
 
-function tryCompileForEach(
-  primaryText: string,
+function collectContextTokens(
   parsed: ParsedGoalConstraints,
-  goalHash: string | undefined
-): MultiClauseCompilationOutcome | undefined {
-  let match: RegExpExecArray | null = null;
-  let patternKind: "open_top" | "for_each" | "extract_then_open" | undefined;
-  for (const [kind, re] of [
-    ["open_top", FOR_EACH_OPEN_TOP_RE],
-    ["for_each", FOR_EACH_PREFIX_RE],
-    ["extract_then_open", FOR_EACH_EXTRACT_THEN_OPEN_RE]
-  ] as const) {
-    const candidate = re.exec(primaryText);
-    if (candidate !== null) {
-      match = candidate;
-      patternKind = kind;
-      break;
+  extraPhrases: readonly string[]
+): Set<string> {
+  const tokens = new Set<string>();
+  const addPhrase = (phrase: string | undefined): void => {
+    if (phrase === undefined) return;
+    for (const tok of phrase.toLowerCase().split(/[^a-z0-9]+/u)) {
+      if (tok.length >= 2 && !MODIFIER_FORBIDDEN_WORDS.has(tok)) {
+        tokens.add(tok);
+        tokens.add(singularStem(tok));
+      }
+    }
+  };
+  addPhrase(parsed.siteHint);
+  addPhrase(parsed.sourceHint);
+  if (typeof parsed.inputBindings.targetQuery === "string") addPhrase(parsed.inputBindings.targetQuery);
+  if (typeof parsed.inputBindings.sectionLabel === "string") addPhrase(parsed.inputBindings.sectionLabel);
+  for (const extra of extraPhrases) addPhrase(extra);
+  return tokens;
+}
+
+function consumeExtractionModifiersInSegment(
+  seg: ClauseSegment,
+  mask: boolean[],
+  contextTokens: ReadonlySet<string>
+): void {
+  const wordMatches = [...seg.text.matchAll(/[A-Za-z0-9_-]+/gu)];
+  const isContextMatch = (word: string): boolean => {
+    const lower = word.toLowerCase();
+    if (MODIFIER_FORBIDDEN_WORDS.has(lower)) return false;
+    return contextTokens.has(lower) || contextTokens.has(singularStem(lower));
+  };
+  const isModifierWord = (word: string): boolean => {
+    const lower = word.toLowerCase();
+    if (MODIFIER_FORBIDDEN_WORDS.has(lower)) return false;
+    return EXTRACT_STRUCTURAL_MODIFIERS.has(lower) || isContextMatch(lower);
+  };
+  for (let i = 0; i < wordMatches.length; i += 1) {
+    const m = wordMatches[i]!;
+    if (m.index === undefined) continue;
+    const tok = m[0];
+    const lowerTok = tok.toLowerCase();
+    const isRecordNoun = RECORD_NOUN_TOKEN_SET.has(lowerTok);
+    const prevWordLower = i > 0 ? wordMatches[i - 1]?.[0]?.toLowerCase() : undefined;
+    const isContextDirectObject =
+      isContextMatch(lowerTok) &&
+      (prevWordLower === "extract" || prevWordLower === "list" || prevWordLower === "collect" || prevWordLower === "return" || prevWordLower === "every" || prevWordLower === "each" || prevWordLower === "all");
+    if (isContextDirectObject) {
+      markRangeConsumed(mask, seg.start + m.index, seg.start + m.index + tok.length);
+    }
+    if (!isRecordNoun && !isContextDirectObject) continue;
+    // Walk backwards across contiguous structural or context-echoed modifiers directly preceding a record noun.
+    for (let j = i - 1; j >= 0 && i - j <= 4; j -= 1) {
+      const prev = wordMatches[j]!;
+      if (prev.index === undefined) break;
+      const prevWord = prev[0];
+      if (prevWord.toLowerCase() === "the" || prevWord.toLowerCase() === "a" || prevWord.toLowerCase() === "an") {
+        continue;
+      }
+      if (!isModifierWord(prevWord)) break;
+      markRangeConsumed(mask, seg.start + prev.index, seg.start + prev.index + prevWord.length);
     }
   }
-  if (match === null || patternKind === undefined || match.index === undefined) return undefined;
-
-  const limitRaw = match[1];
-  const itemNounRaw = (match[2] ?? "").trim();
-  const tailRaw = match[3] ?? "";
-  const parsedItemFields = parseItemExtractFields(tailRaw);
-  if (parsedItemFields === undefined) {
-    return {
-      matched: false,
-      reason: "Drill-down instruction does not enumerate clear fields to extract per item.",
-      unresolvedPhrases: [tailRaw.trim()]
-    };
-  }
-
-  const limit = limitRaw !== undefined ? Number.parseInt(limitRaw, 10) : parsed.rowLimit;
-  const sourceHint = itemNounRaw.length > 0 ? itemNounRaw.toLowerCase() : undefined;
-  const mask = createSpanMask(primaryText.length);
-  markRangesConsumed(mask, parsed.consumedRanges);
-  const intents: string[] = [];
-  const trace: string[] = [...parsed.trace];
-
-  const leadingSteps = extractLeadingStepsBeforeIndex(
-    primaryText,
-    match.index,
-    parsed.siteHint,
-    mask,
-    intents,
-    trace
-  );
-
-  // Mark the exact matched drill-down span up through the extracted field list.
-  const tailOffset = match[0].lastIndexOf(tailRaw);
-  const consumedEnd =
-    tailOffset >= 0
-      ? match.index + tailOffset + parsedItemFields.endLength
-      : match.index + match[0].length;
-  markRangeConsumed(mask, match.index, consumedEnd);
-
-  const residual = computeResidualCoverage(primaryText, mask);
-  if (!residual.covered) {
-    return {
-      matched: false,
-      reason: `Unhandled clause(s) or predicate(s) cannot be compiled losslessly: ${residual.unresolvedPhrases.join("; ")}.`,
-      unresolvedPhrases: residual.unresolvedPhrases
-    };
-  }
-
-  const sourceExtraction: {
-    rowLimit?: number;
-    batchLimit?: number;
-    sourceHint?: string;
-    sort?: NonNullable<typeof parsed.sortSpec>;
-  } = {};
-  if (limit !== undefined && Number.isInteger(limit) && limit > 0) {
-    sourceExtraction.rowLimit = limit;
-  }
-  if (parsed.batchLimit !== undefined) sourceExtraction.batchLimit = parsed.batchLimit;
-  if (sourceHint !== undefined) sourceExtraction.sourceHint = sourceHint;
-  if (parsed.sortSpec !== undefined) sourceExtraction.sort = { ...parsed.sortSpec };
-
-  const sourceGoal: ExtractDataGoalSpec = {
-    id: "english.for_each_source",
-    kind: "extract_data",
-    fields: [...DEFAULT_FOR_EACH_SOURCE_FIELDS],
-    ...(parsed.filterExpr !== undefined ? { filter: parsed.filterExpr } : {}),
-    ...(Object.keys(sourceExtraction).length > 0 ? { extraction: sourceExtraction } : {})
-  };
-
-  const itemGoal: ExtractDataGoalSpec = {
-    id: "english.for_each_item",
-    kind: "extract_data",
-    fields: [...parsedItemFields.fields],
-    ...(parsedItemFields.optionalFields.length > 0
-      ? { extraction: { optionalFields: [...parsedItemFields.optionalFields] } }
-      : {})
-  };
-
-  const forEachGoal: ForEachGoalSpec = {
-    id: "english.for_each",
-    kind: "for_each",
-    source: sourceGoal,
-    ...(limit !== undefined && Number.isInteger(limit) && limit > 0 ? { limit } : {}),
-    itemGoal,
-    returnToSource: true
-  };
-  intents.push("for_each_extract", "extract_records");
-  trace.push(`frame:for_each(${sourceHint ?? "items"},limit=${String(limit ?? "all")},fields=${parsedItemFields.fields.join(",")})`);
-
-  const tail = buildTail(
-    parsed.siteHint !== undefined ? { siteHint: parsed.siteHint } : {},
-    parsed.forbiddenActions,
-    goalHash
-  );
-
-  if (leadingSteps.length === 0) {
-    return {
-      matched: true,
-      goal: { ...forEachGoal, ...tail },
-      confidence: "compositional",
-      intents,
-      trace
-    };
-  }
-
-  return {
-    matched: true,
-    goal: {
-      id: "english.multi_stage",
-      kind: "sequence",
-      latchCompleted: true,
-      steps: [...leadingSteps, forEachGoal],
-      ...tail
-    },
-    confidence: "compositional",
-    intents,
-    trace
-  };
 }
 
 function shouldAttemptMultiClauseExtraction(
@@ -414,7 +250,7 @@ export function tryCompileMultiClauseGoal(
   goalHash?: string
 ): MultiClauseCompilationOutcome | undefined {
   // 1. Check drill-down (`for_each`) patterns before generic navigation/extract clauses.
-  const forEachOutcome = tryCompileForEach(primaryText, parsed, goalHash);
+  const forEachOutcome = tryCompileForEachGoal(primaryText, parsed, goalHash);
   if (forEachOutcome !== undefined) return forEachOutcome;
 
   if (!shouldAttemptMultiClauseExtraction(primaryText, parsed)) return undefined;
@@ -437,6 +273,7 @@ export function tryCompileMultiClauseGoal(
   const steps: GoalSpec[] = [];
   const intents: string[] = [];
   const trace: string[] = [...parsed.trace];
+  const extraContextPhrases: string[] = [];
   let sourceHint = parsed.sourceHint;
   let sawExtract = parsed.explicitFields !== undefined;
   let sawTriage = false;
@@ -447,13 +284,17 @@ export function tryCompileMultiClauseGoal(
     const segRangeUnconsumed = mask.slice(seg.start, seg.end).some((v) => !v);
     if (!segRangeUnconsumed) continue;
 
-    // 1. Search clause (e.g. `search for 'browser automation agent'`).
+    // 1. Search clause (e.g. `search for 'browser automation agent' in All fields`).
     if (SEARCH_CLAUSE_RE.test(seg.text)) {
       const searchParsed = stripSearchPrefixInClause(seg);
       if (searchParsed !== undefined) {
         const bindings: Record<string, JsonValue> = { targetQuery: searchParsed.query };
         const site = searchParsed.siteHint ?? parsed.siteHint;
         if (site !== undefined) bindings.siteHint = site;
+        if (searchParsed.searchScope !== undefined) {
+          bindings.searchScope = searchParsed.searchScope;
+          trace.push(`stage:searchScope=${searchParsed.searchScope}`);
+        }
         steps.push({
           id: "english.search_catalog",
           kind: "achieve_facts",
@@ -461,29 +302,38 @@ export function tryCompileMultiClauseGoal(
           inputBindings: bindings
         });
         intents.push("search_catalog");
+        extraContextPhrases.push(searchParsed.query);
         trace.push(`stage:search_catalog("${searchParsed.query}")`);
         markRangeConsumed(mask, seg.start, seg.end);
         continue;
       }
-      // If `targetQuery` was already extracted by `constraint-parser.ts` (e.g. `search for X and ...`), emit step!
+      // If `targetQuery` was already extracted by `constraint-parser.ts` (e.g. `search for X in All fields`), emit step and consume search scope modifier!
       if (typeof parsed.inputBindings.targetQuery === "string" && parsed.inputBindings.targetQuery.length > 0) {
+        let searchStepBindings: Record<string, JsonValue> = { targetQuery: parsed.inputBindings.targetQuery };
+        if (parsed.siteHint !== undefined) searchStepBindings.siteHint = parsed.siteHint;
+        const scopeMatch = SEARCH_SCOPE_MODIFIER_RE.exec(seg.text);
+        if (scopeMatch?.index !== undefined && scopeMatch[1] !== undefined) {
+          const scopeKey = scopeMatch[1].trim().toLowerCase().replace(/\s+/gu, "_");
+          searchStepBindings = { ...searchStepBindings, searchScope: scopeKey };
+          trace.push(`stage:searchScope=${scopeKey}`);
+          markRangeConsumed(mask, seg.start + scopeMatch.index, seg.start + scopeMatch.index + scopeMatch[0].length);
+        }
         if (!intents.includes("search_catalog")) {
-          const bindings: Record<string, JsonValue> = { targetQuery: parsed.inputBindings.targetQuery };
-          if (parsed.siteHint !== undefined) bindings.siteHint = parsed.siteHint;
           steps.push({
             id: "english.search_catalog",
             kind: "achieve_facts",
             facts: [clause(atom("search_results_shown", lit(true)))],
-            inputBindings: bindings
+            inputBindings: searchStepBindings
           });
           intents.push("search_catalog");
+          extraContextPhrases.push(parsed.inputBindings.targetQuery);
           trace.push(`stage:search_catalog("${parsed.inputBindings.targetQuery}")`);
         }
       }
       continue;
     }
 
-    // 2. Navigation clause (`open 'Show' (Show HN) section`, `go to eldorado.gg OSRS accounts section`, `open the article`).
+    // 2. Navigation clause (`open 'Show' (Show HN) section from the top navigation`, `go to eldorado.gg OSRS accounts section`, `open the article`).
     if (NAV_CLAUSE_RE.test(seg.text)) {
       const navDetails = extractSectionTargetDetails(seg.text);
       if (navDetails !== undefined) {
@@ -493,6 +343,7 @@ export function tryCompileMultiClauseGoal(
         }
         if (navDetails.sectionLabel !== undefined) {
           bindings.sectionLabel = navDetails.sectionLabel;
+          extraContextPhrases.push(navDetails.sectionLabel);
         }
         steps.push({
           id: "english.navigate_section",
@@ -503,6 +354,11 @@ export function tryCompileMultiClauseGoal(
         intents.push("navigate_section");
         trace.push(`stage:navigate_section(${navDetails.section})`);
         markRangeConsumed(mask, seg.start + navDetails.matchStart, seg.start + navDetails.matchEnd);
+        for (const navMod of seg.text.matchAll(NAV_SOURCE_MODIFIER_RE)) {
+          if (navMod.index === undefined) continue;
+          trace.push(`stage:navSource="${navMod[0].trim()}"`);
+          markRangeConsumed(mask, seg.start + navMod.index, seg.start + navMod.index + navMod[0].length);
+        }
         continue;
       }
     }
@@ -538,12 +394,41 @@ export function tryCompileMultiClauseGoal(
       }
     }
 
-    // 5. Mark `filter to`/`filter by` prefix only when a filter predicate/constraint was actually parsed.
+    // 4b. Structural & context-echoed modifiers directly preceding a record noun inside extract/filter clauses.
+    if (sawExtract || parsed.filterExpr !== undefined || parsed.hasFilterClause) {
+      const ctxTokens = collectContextTokens(
+        { ...parsed, ...(sourceHint !== undefined ? { sourceHint } : {}) },
+        extraContextPhrases
+      );
+      consumeExtractionModifiersInSegment(seg, mask, ctxTokens);
+    }
+
+    // 5. Mark `filter to`/`filter by`/`keeping <items>` prefix only when a filter predicate/constraint was actually parsed.
     if (parsed.filterExpr !== undefined || parsed.constraints.length > 0) {
+      const ctxTokensForKeeping = collectContextTokens(
+        { ...parsed, ...(sourceHint !== undefined ? { sourceHint } : {}) },
+        extraContextPhrases
+      );
       for (const m of seg.text.matchAll(FILTER_PREFIX_RE)) {
         if (m.index === undefined) continue;
         sawFilterStep = true;
         markRangeConsumed(mask, seg.start + m.index, seg.start + m.index + m[0].length);
+      }
+      for (const m of seg.text.matchAll(KEEPING_INTRO_RE)) {
+        if (m.index === undefined) continue;
+        const nounWord = m[1]?.toLowerCase();
+        const consumeNoun =
+          nounWord !== undefined &&
+          !MODIFIER_FORBIDDEN_WORDS.has(nounWord) &&
+          (RECORD_NOUN_TOKEN_SET.has(nounWord) ||
+            EXTRACT_STRUCTURAL_MODIFIERS.has(nounWord) ||
+            ctxTokensForKeeping.has(nounWord) ||
+            ctxTokensForKeeping.has(singularStem(nounWord)));
+        const keepEnd = consumeNoun
+          ? seg.start + m.index + m[0].length
+          : seg.start + m.index + "keeping".length;
+        sawFilterStep = true;
+        markRangeConsumed(mask, seg.start + m.index, keepEnd);
       }
     }
 

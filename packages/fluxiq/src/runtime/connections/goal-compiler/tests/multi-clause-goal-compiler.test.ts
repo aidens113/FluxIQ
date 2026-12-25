@@ -160,14 +160,27 @@ describe("multi-clause fail-closed goal compiler (Wave 2 WS-2)", () => {
       });
     });
 
-    it("3b. Wikipedia Apollo (semantic row predicate fails closed instead of silently returning search_catalog)", () => {
+    it("3b. Wikipedia Apollo (semantic row predicate compiles cleanly to matches_concept in latched sequence)", () => {
       const prompt =
         "On Wikipedia, search for 'Apollo program', open the article, find the table of crewed Apollo missions, and return only missions that landed on the Moon, with columns mission, launch date, crew, and duration.";
       const result = compilePlainEnglishGoal({ text: prompt, kb: v1Kb });
-      expect(result.ok).toBe(false);
-      if (result.ok) return;
-      expect(result.code).toBe("ambiguous");
-      expect(result.unresolvedPhrases.join(" ").toLowerCase()).toContain("landed");
+      expect(result.ok, result.ok ? "ok" : `${result.code}: ${result.reason}`).toBe(true);
+      if (!result.ok) return;
+      const goal = goalSpecSchema.parse(result.goal);
+      expect(goal.kind).toBe("sequence");
+      if (goal.kind !== "sequence") return;
+      expect(goal.latchCompleted).toBe(true);
+      const extractStep = goal.steps[2]!;
+      expect(extractStep.kind).toBe("extract_data");
+      if (extractStep.kind !== "extract_data") return;
+      expect(extractStep.fields).toEqual(["mission", "launch_date", "crew", "duration"]);
+      expect(extractStep.filter).toEqual({
+        kind: "predicate",
+        field: "label",
+        operator: "matches_concept",
+        value: { kind: "literal", value: "landed on the Moon" },
+        valueKind: "text"
+      });
     });
 
     it("4a. eldorado.gg OSRS accounts (top 200 with explicit columns compiles losslessly)", () => {

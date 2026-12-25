@@ -17,6 +17,9 @@ import type { SafeProbeCandidate, SelectSafeProbeInput } from "./types.ts";
 
 const EMPTY_PARAMS: Readonly<Record<string, JsonValue>> = Object.freeze({});
 
+/** Default bound on consecutive no-progress safe probes before escalating past safe probing. */
+export const DEFAULT_MAX_CONSECUTIVE_NO_PROGRESS_PROBES = 5;
+
 /** Optional goal and inference context enabling goal-guided safe probe ranking. */
 export type GoalGuidedSafeProbeInput = SelectSafeProbeInput & {
   readonly goal?: GoalSpec;
@@ -24,27 +27,8 @@ export type GoalGuidedSafeProbeInput = SelectSafeProbeInput & {
 };
 
 const STOP_WORDS = new Set<string>([
-  "a",
-  "an",
-  "the",
-  "of",
-  "to",
-  "in",
-  "for",
-  "and",
-  "or",
-  "by",
-  "on",
-  "is",
-  "at",
-  "as",
-  "be",
-  "with",
-  "from",
-  "into",
-  "that",
-  "this",
-  "all"
+  "a", "an", "the", "of", "to", "in", "for", "and", "or", "by", "on",
+  "is", "at", "as", "be", "with", "from", "into", "that", "this", "all"
 ]);
 
 const PREFERRED_CONTROL_CONCEPTS = new Set<string>([
@@ -60,26 +44,142 @@ const PREFERRED_CONTROL_CONCEPTS = new Set<string>([
   "search"
 ]);
 
-const PREFERRED_CONTROL_ROLES = new Set<string>([
+const DATA_CONTAINER_ROLES = new Set<string>([
   "list",
   "grid",
-  "data_grid",
   "datagrid",
+  "table",
   "rowgroup",
-  "row",
-  "record_row",
+  "feed",
+  "results"
+]);
+
+const CHROME_CONTAINER_ROLES = new Set<string>([
   "nav",
   "navigation",
+  "menu",
+  "menubar",
+  "toolbar",
+  "footer",
+  "contentinfo",
+  "banner",
+  "header",
+  "complementary",
+  "aside",
+  "breadcrumb"
+]);
+
+const INTERACTIVE_CONTROL_ROLES = new Set<string>([
+  "control",
+  "button",
+  "link",
+  "tab",
+  "menuitem",
+  "option",
+  "field",
+  "input",
   "search",
   "searchbox",
+  "textbox",
   "combobox",
   "listbox",
-  "option",
-  "control",
+  "select",
+  "checkbox",
+  "radio",
+  "switch",
+  "nav",
+  "navigation",
   "item",
-  "article",
+  "record",
+  "row"
+]);
+
+const PASSIVE_CONTENT_ROLES = new Set<string>([
+  "paragraph",
+  "text",
+  "static",
+  "description",
+  "caption",
+  "footer",
+  "contentinfo",
+  "banner",
+  "separator",
+  "spacer",
+  "image",
+  "img",
+  "icon",
+  "blockquote",
+  "code",
+  "pre",
+  "emphasis",
+  "strong",
+  "span",
+  "note",
+  "presentation",
+  "none",
+  "document",
   "heading"
 ]);
+
+const PASSIVE_PROBE_ACTIONS = new Set<string>([
+  "read",
+  "hover",
+  "focus",
+  "inspect"
+]);
+
+const CHROME_LABEL_TOKENS = new Set<string>([
+  "sponsor",
+  "sponsors",
+  "footer",
+  "breadcrumb",
+  "navigation",
+  "sidebar",
+  "cookie",
+  "cookies",
+  "related"
+]);
+
+function extractRoleTokens(node: WorkingMemoryNodeSnapshot): ReadonlySet<string> {
+  const tokens = new Set<string>();
+  for (const attrName of ["role", "kind"] as const) {
+    const raw = node.attributes[attrName];
+    if (typeof raw !== "string" || raw.trim().length === 0) continue;
+    for (const part of raw.toLowerCase().split(/[[\]\s,:/_-]+/)) {
+      if (part.length > 0) tokens.add(part);
+    }
+  }
+  return tokens;
+}
+
+function hasAnyRoleToken(tokens: ReadonlySet<string>, target: ReadonlySet<string>): boolean {
+  for (const token of tokens) {
+    if (target.has(token)) return true;
+  }
+  return false;
+}
+
+function countNodeSizeSignal(node: WorkingMemoryNodeSnapshot): number {
+  for (const key of ["rowCount", "row_count", "itemCount", "item_count", "count", "length"] as const) {
+    const value = node.attributes[key];
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+      return Math.max(value, node.childIds.length);
+    }
+  }
+  return node.childIds.length;
+}
+
+function nodeHasChromeLabel(node: WorkingMemoryNodeSnapshot): boolean {
+  for (const key of ["label", "title", "name", "heading"] as const) {
+    const raw = node.attributes[key];
+    if (typeof raw !== "string" || raw.trim().length === 0) continue;
+    const analyzed = analyzeText(raw);
+    for (const tok of analyzed.tokens) {
+      if (CHROME_LABEL_TOKENS.has(tok)) return true;
+    }
+  }
+  return false;
+}
 
 function actionAcceptsNodeTarget(decl: EnvironmentAction): boolean {
   return decl.offeredOn === "shown" || environmentActionNodeParams(decl).length > 0;
@@ -354,23 +454,45 @@ function scoreNodeForProbe(params: {
   readonly actionName: string;
   readonly workingMemory: WorkingMemoryState;
   readonly goalSignals: GoalProbeSignals;
+  readonly roleTokens: ReadonlySet<string>;
+  readonly isDataContainer: boolean;
+  readonly isInteractiveRole: boolean;
+  readonly isPassiveRole: boolean;
+  readonly hasInteractiveAction: boolean;
   readonly isSubtypeOf?: (child: string, ancestor: string) => boolean;
-}): number {
-  const { node, actionName, workingMemory, goalSignals, isSubtypeOf } = params;
+}): { readonly score: number; readonly matchedGoal: boolean } {
+  const {
+    node,
+    actionName,
+    workingMemory,
+    goalSignals,
+    roleTokens,
+    isDataContainer,
+    isInteractiveRole,
+    isPassiveRole,
+    hasInteractiveAction,
+    isSubtypeOf
+  } = params;
   let score = 0;
+  let matchedGoal = false;
 
   if (actionName === "read_list") {
-    score += goalSignals.prefersExtraction ? 6 : 2;
+    score += goalSignals.prefersExtraction ? 10 : 3;
+    if (isDataContainer) score += 8;
+    const sizeSignal = countNodeSizeSignal(node);
+    score += sizeSignal > 0 ? Math.round(Math.log2(sizeSignal + 1) * 6) : -3;
+    if (hasAnyRoleToken(roleTokens, CHROME_CONTAINER_ROLES)) score -= 10;
+    if (nodeHasChromeLabel(node)) score -= 8;
+  } else if (isDataContainer) {
+    score += goalSignals.prefersExtraction ? 4 : 2;
+  } else if (isInteractiveRole || hasInteractiveAction) {
+    score += goalSignals.prefersExtraction ? 2 : 4;
+  } else if (isPassiveRole) {
+    score -= 4;
   }
 
-  const roleValue =
-    typeof node.attributes.role === "string"
-      ? node.attributes.role.toLowerCase()
-      : typeof node.attributes.kind === "string"
-        ? node.attributes.kind.toLowerCase()
-        : undefined;
-  if (roleValue !== undefined && PREFERRED_CONTROL_ROLES.has(roleValue)) {
-    score += 2;
+  if (goalSignals.prefersExtraction && actionName === "hover") {
+    score -= 2;
   }
 
   const matchedPhrases = new Set<string>();
@@ -393,6 +515,7 @@ function scoreNodeForProbe(params: {
         analyzed.normalized.includes(phrase)
       ) {
         matchedPhrases.add(phrase);
+        matchedGoal = true;
         score += 10;
       }
     }
@@ -401,6 +524,7 @@ function scoreNodeForProbe(params: {
       if (token.length <= 1 || STOP_WORDS.has(token)) continue;
       if (goalSignals.tokens.has(token) && !matchedTokens.has(token)) {
         matchedTokens.add(token);
+        matchedGoal = true;
         score += 4;
         continue;
       }
@@ -411,6 +535,7 @@ function scoreNodeForProbe(params: {
             isSubtypeOf(token, goalConcept)
           ) {
             matchedTaxonomyTokens.add(goalConcept);
+            matchedGoal = true;
             score += 3;
           }
         }
@@ -438,11 +563,13 @@ function scoreNodeForProbe(params: {
     }
 
     if (goalSignals.concepts.has(concept) || goalSignals.tokens.has(concept)) {
+      matchedGoal = true;
       score += 4;
     } else if (isSubtypeOf !== undefined) {
       for (const goalConcept of goalSignals.concepts) {
         if (!matchedTaxonomyTokens.has(goalConcept) && isSubtypeOf(concept, goalConcept)) {
           matchedTaxonomyTokens.add(goalConcept);
+          matchedGoal = true;
           score += 3;
         }
       }
@@ -453,7 +580,7 @@ function scoreNodeForProbe(params: {
     score -= 2;
   }
 
-  return score;
+  return { score, matchedGoal };
 }
 
 type RankedProbeCandidate = {
@@ -474,6 +601,26 @@ export function selectSafeProbeCandidate(
   const { environment, workingMemory, triedProbeKeys, knowledgeBase, goal, inferenceState } = input;
   const effectiveKb = knowledgeBase ?? inferenceState?.kb;
   const goalSignals = extractGoalProbeSignals(goal);
+  if (
+    inferenceState !== undefined &&
+    !goalSignals.concepts.has("auth_view") &&
+    !goalSignals.concepts.has("login_control")
+  ) {
+    for (const [pred, facts] of inferenceState.derivedFactsByPredicate) {
+      if (
+        (pred === "auth_required" || pred.endsWith("auth_gate_active")) &&
+        facts.some((f) => f.truth === "true")
+      ) {
+        return undefined;
+      }
+      if (
+        pred === "view_state" &&
+        facts.some((f) => f.truth === "true" && f.args[0]?.kind === "literal" && f.args[0].value === "auth_view")
+      ) {
+        return undefined;
+      }
+    }
+  }
   const candidates: RankedProbeCandidate[] = [];
   const seenProbeKeys = new Set<string>();
 
@@ -485,6 +632,16 @@ export function selectSafeProbeCandidate(
     if (node.attributes.disabled === true || node.attributes.hidden === true) continue;
 
     const sortedActions = [...node.actions].sort(compareCodeUnits);
+    const roleTokens = extractRoleTokens(node);
+    if (roleTokens.has("credential") || roleTokens.has("secret")) continue;
+    const isDataContainer = hasAnyRoleToken(roleTokens, DATA_CONTAINER_ROLES);
+    const isInteractiveRole = hasAnyRoleToken(roleTokens, INTERACTIVE_CONTROL_ROLES);
+    const isPassiveRole = !isDataContainer && !isInteractiveRole && hasAnyRoleToken(roleTokens, PASSIVE_CONTENT_ROLES);
+    const hasInteractiveAction = sortedActions.some((name) => {
+      const actionDecl = environment.actions[name];
+      return actionDecl !== undefined && !PASSIVE_PROBE_ACTIONS.has(name) && (actionDecl.returns === "view" || name === "read_list");
+    });
+
     for (const actionName of sortedActions) {
       if (
         !isSafeExplorableCall({
@@ -510,17 +667,33 @@ export function selectSafeProbeCandidate(
       if (triedProbeKeys.has(probeKey) || seenProbeKeys.has(probeKey)) {
         continue;
       }
-      seenProbeKeys.add(probeKey);
 
-      const isReadOnly = safety === "read_only";
-      const actionKey = buildActionKey(actionName, node.nodeId, EMPTY_PARAMS);
-      const goalScore = scoreNodeForProbe({
+      const { score: goalScore, matchedGoal } = scoreNodeForProbe({
         node,
         actionName,
         workingMemory,
         goalSignals,
+        roleTokens,
+        isDataContainer,
+        isInteractiveRole,
+        isPassiveRole,
+        hasInteractiveAction,
         ...(effectiveKb !== undefined ? { isSubtypeOf: effectiveKb.isSubtypeOf } : {})
       });
+      // Skip passive inspection probes (e.g. `read` / `hover`) on static boilerplate nodes
+      // with no interactive role/action and zero goal relevance to prevent read storms.
+      if (
+        PASSIVE_PROBE_ACTIONS.has(actionName) &&
+        !matchedGoal &&
+        !hasInteractiveAction &&
+        (isPassiveRole || (!isDataContainer && !isInteractiveRole))
+      ) {
+        continue;
+      }
+      seenProbeKeys.add(probeKey);
+
+      const isReadOnly = safety === "read_only";
+      const actionKey = buildActionKey(actionName, node.nodeId, EMPTY_PARAMS);
 
       candidates.push({
         goalScore,

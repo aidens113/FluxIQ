@@ -71,7 +71,10 @@ function evaluateExtractDataGoal(
   const rowLimit = goal.extraction?.rowLimit ?? goal.select?.limit;
   const reachedBatchLimit = batchLimit !== undefined && effectiveBatchesRead >= batchLimit;
   const reachedRowLimit = rowLimit !== undefined && shaped.filteredRows.length >= rowLimit;
-  const noMoreBatches = !shaped.hasPendingCoverageMore && runState?.hasNextBatchControl !== true;
+  const noMoreBatches =
+    shaped.explicitCoverageMore === false
+      ? true
+      : !shaped.hasPendingCoverageMore && runState?.hasNextBatchControl !== true;
   const hasRecords = shaped.dedupedRecordCount > 0;
   const fieldsSatisfied = shaped.missingRequiredFields.length === 0;
   const shouldStop = reachedBatchLimit || reachedRowLimit || noMoreBatches;

@@ -16,6 +16,10 @@ import {
   isCandidateReturnControl, isNodeGroundedWithConcept, scoreCandidateForForEachItem
 } from "./candidate-eval.ts";
 import type { ForEachSourceItem, ScoredCandidate } from "./candidate-eval.ts";
+import {
+  scoreCandidateDataCollection,
+  scoreCandidateTargetMatch
+} from "./candidate-ranking.ts";
 import { buildKnowledgeGap } from "./gap-builder.ts";
 import { evaluateGoalSatisfaction } from "./goal-check.ts";
 import type { GoalEvaluationRunState } from "./goal-check.ts";
@@ -312,7 +316,10 @@ function resolveForEachStepPlan(
   if (activeItemId !== undefined) {
     const itemPayloads = payloads.slice(tracking?.activeItemDataStartIndex ?? payloads.length);
     const itemGoal = mergeActiveGoal(goal, goal.itemGoal);
-    const itemEval = evaluateGoalSatisfaction(itemGoal, input.inferenceState, input.workingMemory, itemPayloads, childRunState);
+    // Reset batchesRead for the active detail item so the outer source batch count
+    // never prematurely triggers itemGoal.extraction.batchLimit before item extraction runs.
+    const itemRunState: GoalEvaluationRunState = { ...childRunState, batchesRead: undefined };
+    const itemEval = evaluateGoalSatisfaction(itemGoal, input.inferenceState, input.workingMemory, itemPayloads, itemRunState);
     if (itemEval.truth !== "true") {
       return { phase: "run_item_goal", activeGoal: mergeActiveGoal(itemGoal, itemEval.activeSubgoal) };
     }
@@ -611,14 +618,55 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
 
   const alreadyReadThisView = batchReadStateKeys?.has(workingMemory.stateSignature) === true || batchFacts.length > 0;
   if (forEachPlan?.phase !== "open_next_item" || forEachPlan.targetItem === undefined) {
+    const targetMatchScores = new Map<ScoredCandidate, number>();
+    const dataCollectionScores = new Map<ScoredCandidate, number>();
+    if (activeGoal.kind === "achieve_facts" && activeGoal.select === undefined) {
+      for (const cand of rankedCandidates) {
+        targetMatchScores.set(cand, scoreCandidateTargetMatch(cand, activeGoal, workingMemory));
+      }
+    } else if (activeGoal.kind === "extract_data") {
+      for (const cand of rankedCandidates) {
+        dataCollectionScores.set(cand, scoreCandidateDataCollection(cand, activeGoal, workingMemory, input.environment));
+      }
+    }
     rankedCandidates.sort((left, right) => {
-      if (activeGoal.kind === "extract_data" && !alreadyReadThisView) {
+      if (activeGoal.kind === "extract_data") {
         const leftReads = input.environment?.actions[left.action.action]?.returns === "data";
         const rightReads = input.environment?.actions[right.action.action]?.returns === "data";
         const leftNext = isNodeGroundedWithConcept(workingMemory, left.action.targetNodeId, "next_batch");
         const rightNext = isNodeGroundedWithConcept(workingMemory, right.action.targetNodeId, "next_batch");
-        if (leftReads && rightNext) return -1;
-        if (rightReads && leftNext) return 1;
+        if (!alreadyReadThisView) {
+          if (leftReads && rightNext) return -1;
+          if (rightReads && leftNext) return 1;
+        } else {
+          // Primary collection on this view is already read; advance to next_batch
+          // instead of spending batchLimit reading secondary nav/sponsor lists.
+          if (leftNext && rightReads) return -1;
+          if (rightNext && leftReads) return 1;
+        }
+        if (
+          leftReads &&
+          rightReads &&
+          getLayerRank(left.layer) === getLayerRank(right.layer) &&
+          (alignmentByCandidate.get(left)?.totalMatchCount ?? 0) ===
+            (alignmentByCandidate.get(right)?.totalMatchCount ?? 0)
+        ) {
+          const lData = dataCollectionScores.get(left) ?? 0;
+          const rData = dataCollectionScores.get(right) ?? 0;
+          if (lData !== rData) return rData - lData;
+        }
+      }
+      if (
+        activeGoal.kind === "achieve_facts" &&
+        activeGoal.select === undefined &&
+        getLayerRank(left.layer) === getLayerRank(right.layer) &&
+        (alignmentByCandidate.get(left)?.totalMatchCount ?? 0) ===
+          (alignmentByCandidate.get(right)?.totalMatchCount ?? 0) &&
+        (left.ruleId === right.ruleId || left.scoreBreakdown.totalScore === right.scoreBreakdown.totalScore)
+      ) {
+        const lTarget = targetMatchScores.get(left) ?? 0;
+        const rTarget = targetMatchScores.get(right) ?? 0;
+        if (lTarget !== rTarget) return rTarget - lTarget;
       }
       return compareCandidatesWithGoalAlignment(left, right, alignmentByCandidate);
     });

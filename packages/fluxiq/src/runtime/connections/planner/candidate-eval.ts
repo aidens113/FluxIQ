@@ -461,13 +461,18 @@ export function isNodeGroundedWithConcept(
 ): boolean {
   if (nodeId === undefined) return false;
   const observations = workingMemory.observationsByNodeId.get(nodeId) ?? [];
-  return observations.some((obs) => {
-    if (obs.predicate !== "phrase_concept" || obs.truth !== "true") return false;
+  let matchedPositive = false;
+  for (const obs of observations) {
+    if (obs.predicate !== "phrase_concept" || obs.truth !== "true") continue;
     const conceptArg = obs.args[1];
+    if (conceptArg?.kind !== "literal" || conceptArg.value !== conceptName) continue;
     const polarityArg = obs.args[2];
-    if (conceptArg?.kind !== "literal" || conceptArg.value !== conceptName) return false;
-    return polarityArg?.kind !== "literal" || polarityArg.value !== "negative";
-  });
+    if (polarityArg?.kind === "literal" && polarityArg.value === "negative") {
+      return false;
+    }
+    matchedPositive = true;
+  }
+  return matchedPositive;
 }
 
 /** Detects whether the current view exposes an enabled, available `next_batch` control. */
