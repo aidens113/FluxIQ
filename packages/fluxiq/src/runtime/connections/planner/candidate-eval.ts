@@ -613,7 +613,7 @@ export function scoreCandidateForForEachItem(
       const value = current.attributes[key];
       if (typeof value === "string" && value.trim() === item.itemId) return 90;
     }
-    for (const key of ["label", "title", "name", "heading"]) {
+    for (const key of ["label", "title", "name", "heading", "text"]) {
       const value = current.attributes[key];
       if (typeof value !== "string" || value.trim().length === 0) continue;
       if (item.label !== undefined && value.trim().toLowerCase() === item.label.trim().toLowerCase()) {

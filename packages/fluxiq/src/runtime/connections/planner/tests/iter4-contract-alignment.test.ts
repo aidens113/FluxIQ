@@ -1,0 +1,478 @@
+import { describe, expect, it } from "vitest";
+import type { FactRule, TransitionRule } from "@fluxiq/contracts/connections";
+import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { FLUXIQ_GLOBAL_MODEL_V0, FLUXIQ_GLOBAL_MODEL_V1 } from "../../global-model/index.ts";
+import { compilePlainEnglishGoal } from "../../goal-compiler/index.ts";
+import { compileKnowledgeBase } from "../../knowledge-base/index.ts";
+import { runSymbolicBenchmarkLoop } from "../index.ts";
+import { atom, clause, createRichEnv, lit, makePack, makeTrans, v } from "./end-to-end-fixture.ts";
+
+function makeFactRule(
+  id: string,
+  stratum: number,
+  when: FactRule["when"],
+  assertAtom: FactRule["assert"]
+): FactRule {
+  return {
+    kind: "fact",
+    id,
+    name: id,
+    layer: "l2_environment",
+    evidenceGrade: "validated",
+    provenance: {
+      supportCount: 5,
+      distinctContextCount: 2,
+      logicalCounterexampleCount: 0,
+      environmentFaultCount: 0,
+      specificity: when.length,
+      recencyMs: 1_000,
+      linguisticMatchStrength: 1,
+      supportIds: ["iter4-test"],
+      logicalCounterexampleIds: [],
+      source: "iter4-test"
+    },
+    stratum,
+    when: [...when],
+    assert: assertAtom,
+    assertTruth: "true",
+    enabled: true
+  };
+}
+
+function makeCanonicalL2Rules(): readonly (FactRule | TransitionRule)[] {
+  return [
+    makeFactRule(
+      "l2.fact.search-query-entered",
+      1,
+      [
+        clause(atom("node_attr", v("f", "nodeId"), lit("kind"), lit("field[search]"))),
+        clause(atom("input_binding", lit("searchQuery"), v("q", "string"))),
+        clause(atom("matches_query", v("f", "nodeId"), lit("value"), v("q", "string")))
+      ],
+      atom("search_query_entered", lit(true))
+    ),
+    makeFactRule(
+      "l2.fact.view-state-search-results",
+      0,
+      [clause(atom("node_attr", v("n", "nodeId"), lit("status"), lit("search_results")))],
+      atom("view_state", lit("search_results"))
+    ),
+    makeFactRule(
+      "l2.fact.view-state-sorted-results",
+      0,
+      [clause(atom("node_attr", v("n", "nodeId"), lit("status"), lit("sorted_results")))],
+      atom("view_state", lit("sorted_results"))
+    ),
+    makeFactRule(
+      "l2.fact.view-state-show",
+      0,
+      [clause(atom("node_attr", v("n", "nodeId"), lit("status"), lit("show")))],
+      atom("view_state", lit("show"))
+    ),
+    makeFactRule(
+      "l2.fact.view-state-target",
+      0,
+      [clause(atom("node_attr", v("n", "nodeId"), lit("status"), lit("apollo_program")))],
+      atom("view_state", lit("apollo_program"))
+    ),
+    makeTrans(
+      "l2.trans.type-search-query",
+      [
+        clause(atom("node_attr", v("f", "nodeId"), lit("kind"), lit("field[search]"))),
+        clause(atom("input_binding", lit("searchQuery"), v("q", "string"))),
+        clause(atom("matches_query", v("f", "nodeId"), lit("value"), v("q", "string")), "unknown"),
+        clause(atom("offers_action", v("f", "nodeId"), lit("type")))
+      ],
+      "type",
+      v("f", "nodeId"),
+      "read_only",
+      { params: { text: v("q", "string") }, supportCount: 22 }
+    ),
+    makeTrans(
+      "l2.trans.click-search-submit-after-entry",
+      [
+        clause(atom("search_query_entered", lit(true))),
+        clause(atom("view_state", lit("search_results")), "unknown"),
+        clause(atom("node_attr", v("btn", "nodeId"), lit("kind"), lit("button"))),
+        clause(atom("phrase_concept", v("btn", "nodeId"), lit("search"), lit("neutral"))),
+        clause(atom("offers_action", v("btn", "nodeId"), lit("activate")))
+      ],
+      "activate",
+      v("btn", "nodeId"),
+      "read_only",
+      { supportCount: 21 }
+    ),
+    makeTrans(
+      "l2.trans.click-nav-category",
+      [
+        clause(atom("node_attr", v("ctrl", "nodeId"), lit("kind"), lit("nav_item"))),
+        clause(atom("input_binding", lit("navCategory"), v("cat", "string"))),
+        clause(atom("matches_query", v("ctrl", "nodeId"), v("cat", "string"))),
+        clause(atom("offers_action", v("ctrl", "nodeId"), lit("activate")))
+      ],
+      "activate",
+      v("ctrl", "nodeId"),
+      "read_only",
+      { supportCount: 23 }
+    ),
+    makeTrans(
+      "l2.trans.open-matching-target",
+      [
+        clause(atom("input_binding", lit("targetQuery"), v("q", "string"))),
+        clause(atom("matches_query", v("ctrl", "nodeId"), v("q", "string"))),
+        clause(atom("offers_action", v("ctrl", "nodeId"), lit("activate")))
+      ],
+      "activate",
+      v("ctrl", "nodeId"),
+      "read_only",
+      { supportCount: 18 }
+    ),
+    makeTrans(
+      "l2.trans.select-sort-option",
+      [
+        clause(atom("node_attr", v("sel", "nodeId"), lit("kind"), lit("select"))),
+        clause(atom("phrase_concept", v("sel", "nodeId"), lit("sort_control"), lit("neutral"))),
+        clause(atom("input_binding", lit("sortOption"), v("opt", "string"))),
+        clause(atom("matches_query", v("sel", "nodeId"), lit("value"), v("opt", "string")), "unknown"),
+        clause(atom("offers_action", v("sel", "nodeId"), lit("select")))
+      ],
+      "select",
+      v("sel", "nodeId"),
+      "read_only",
+      { params: { option: v("opt", "string") }, supportCount: 20 }
+    ),
+    makeTrans(
+      "l2.trans.read-list-extract",
+      [
+        clause(atom("active_goal_kind", lit("extract_data"))),
+        clause(atom("offers_action", v("list", "nodeId"), lit("read_list")))
+      ],
+      "read_list",
+      v("list", "nodeId"),
+      "read_only",
+      { supportCount: 20 }
+    ),
+    makeTrans(
+      "l2.trans.navigate-back-after-read",
+      [
+        clause(atom("input_binding", lit("returnToList"), lit(true))),
+        clause(atom("node_present", v("anyNode", "nodeId")))
+      ],
+      "press_key",
+      undefined,
+      "read_only",
+      { params: { key: lit("Escape") }, supportCount: 5 }
+    )
+  ];
+}
+
+describe("Iteration 4 canonical contract alignment between Goal Compiler and Planner", () => {
+  const compilerKb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V1]);
+
+  it("compiles search -> sort -> extract from plain English and runs canonical L2 rules (including FactRule on step-level searchQuery)", () => {
+    const env = createRichEnv();
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0, makePack(makeCanonicalL2Rules())], env);
+    const compiled = compilePlainEnglishGoal({
+      text: "On Catalog, search for 'symbolic agent' in All fields, sort the results by Submission date (newest first), and extract the records as a table with columns id, title, and submittedDate.",
+      kb: compilerKb
+    });
+    expect(compiled.ok, compiled.ok ? "ok" : `${compiled.code}: ${compiled.reason}`).toBe(true);
+    if (!compiled.ok) return;
+
+    const views: Record<string, EnvironmentView> = {
+      start: {
+        settled: true,
+        context: { screen: "home" },
+        nodes: [
+          { ref: "search-box", attributes: { kind: "field[search]", label: "Query", value: "" }, actions: ["type"] },
+          { ref: "search-go", attributes: { kind: "button", label: "Search" }, actions: ["activate"] }
+        ]
+      },
+      typed: {
+        settled: true,
+        context: { screen: "home" },
+        nodes: [
+          { ref: "search-box", attributes: { kind: "field[search]", label: "Query", value: "symbolic agent" }, actions: ["type"] },
+          { ref: "search-go", attributes: { kind: "button", label: "Search" }, actions: ["activate"] }
+        ]
+      },
+      results: {
+        settled: true,
+        context: { screen: "results" },
+        nodes: [
+          { ref: "state-marker", attributes: { status: "search_results", label: "Search results" }, actions: [] },
+          {
+            ref: "sort-sel",
+            attributes: {
+              kind: "select",
+              label: "Sort by",
+              options: ["Relevance", "Submission date (newest first)", "Submission date (oldest first)"],
+              value: "Relevance"
+            },
+            actions: ["select"]
+          }
+        ]
+      },
+      sorted: {
+        settled: true,
+        context: { screen: "sorted" },
+        nodes: [
+          { ref: "sorted-marker", attributes: { status: "sorted_results", label: "Sorted" }, actions: [] },
+          { ref: "records-grid", attributes: { role: "grid", label: "Results", rowCount: 2 }, actions: ["read_list"] }
+        ]
+      }
+    };
+
+    let current = "start";
+    const trace: string[] = [];
+    const run = runSymbolicBenchmarkLoop({
+      environment: env,
+      kb,
+      goal: compiled.goal,
+      maxCycleSafeSteps: 8,
+      world: {
+        currentView: () => views[current]!,
+        perform: (action, params) => {
+          trace.push(`${action}:${String(params.target ?? "")}:${String(params.option ?? params.text ?? "")}`);
+          if (action === "type" && params.target === "search-box") {
+            current = "typed";
+            return { ok: true };
+          }
+          if (action === "activate" && params.target === "search-go") {
+            current = "results";
+            return { ok: true };
+          }
+          if (action === "select" && params.target === "sort-sel") {
+            expect(params.option).toBe("Submission date (newest first)");
+            current = "sorted";
+            return { ok: true };
+          }
+          if (action === "read_list" && params.target === "records-grid") {
+            return {
+              ok: true,
+              data: {
+                rows: [{ id: "p1", title: "Symbolic Agent", submittedDate: "2026-12-01" }],
+                coverage: { more: false }
+              }
+            };
+          }
+          return { ok: false, error: `Unexpected ${action}` };
+        }
+      }
+    });
+
+    expect(run.status).toBe("achieved");
+    expect(trace).toEqual([
+      "type:search-box:symbolic agent",
+      "activate:search-go:",
+      "select:sort-sel:Submission date (newest first)",
+      "read_list:records-grid:"
+    ]);
+    expect([...(run.trackingState?.latchedStepIndices ?? [])].sort()).toEqual([0, 1, 2]);
+  });
+
+  it("compiles nav + extract and search + open-named-target directly against navCategory and targetQuery L2 rules", () => {
+    const env = createRichEnv();
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0, makePack(makeCanonicalL2Rules())], env);
+
+    const navCompiled = compilePlainEnglishGoal({
+      text: "On Demo, open the 'show' (Show Feed) section from the top navigation and extract records as a table with columns title and points.",
+      kb: compilerKb
+    });
+    expect(navCompiled.ok).toBe(true);
+    if (!navCompiled.ok) return;
+
+    let navKey = "home";
+    const navRun = runSymbolicBenchmarkLoop({
+      environment: env,
+      kb,
+      goal: navCompiled.goal,
+      maxCycleSafeSteps: 6,
+      world: {
+        currentView: () =>
+          navKey === "home"
+            ? {
+                settled: true,
+                context: { screen: "home" },
+                nodes: [{ ref: "nav-show", attributes: { kind: "nav_item", label: "show" }, actions: ["activate"] }]
+              }
+            : {
+                settled: true,
+                context: { screen: "show" },
+                nodes: [
+                  { ref: "show-flag", attributes: { status: "show", label: "Show" }, actions: [] },
+                  { ref: "list-show", attributes: { role: "grid", label: "Posts", rowCount: 1 }, actions: ["read_list"] }
+                ]
+              },
+        perform: (action, params) => {
+          if (action === "activate" && params.target === "nav-show") {
+            navKey = "show";
+            return { ok: true };
+          }
+          if (action === "read_list" && params.target === "list-show") {
+            return { ok: true, data: { rows: [{ title: "Item A", points: 42 }], coverage: { more: false } } };
+          }
+          return { ok: false, error: `Unexpected ${action}:${String(params.target ?? "")}` };
+        }
+      }
+    });
+    expect(navRun.status).toBe("achieved");
+    expect(navRun.steps[0]?.decision.proofTree.winner?.ruleId).toBe("l2.trans.click-nav-category");
+
+    const wikiCompiled = compilePlainEnglishGoal({
+      text: "On Encyclopedia, search for 'Apollo program', open the Apollo program article, and return entries as a table with columns mission and duration.",
+      kb: compilerKb
+    });
+    expect(wikiCompiled.ok).toBe(true);
+    if (!wikiCompiled.ok) return;
+
+    let wikiKey = "search";
+    const wikiTrace: string[] = [];
+    const wikiRun = runSymbolicBenchmarkLoop({
+      environment: env,
+      kb,
+      goal: wikiCompiled.goal,
+      maxCycleSafeSteps: 8,
+      world: {
+        currentView: () => {
+          if (wikiKey === "search") {
+            return {
+              settled: true,
+              context: { screen: "results" },
+              nodes: [
+                { ref: "sr-flag", attributes: { status: "search_results", label: "Search results" }, actions: [] },
+                { ref: "open-apollo", attributes: { kind: "item", label: "Apollo program" }, actions: ["activate"] },
+                { ref: "open-other", attributes: { kind: "item", label: "Apollo program in fiction" }, actions: ["activate"] }
+              ]
+            };
+          }
+          return {
+            settled: true,
+            context: { screen: "article" },
+            nodes: [
+              { ref: "art-flag", attributes: { status: "apollo_program", label: "Apollo program" }, actions: [] },
+              { ref: "tbl", attributes: { role: "grid", label: "Missions", rowCount: 1 }, actions: ["read_list"] }
+            ]
+          };
+        },
+        perform: (action, params) => {
+          wikiTrace.push(`${action}:${String(params.target ?? "")}`);
+          if (action === "activate" && params.target === "open-apollo") {
+            wikiKey = "article";
+            return { ok: true };
+          }
+          if (action === "read_list" && params.target === "tbl") {
+            return { ok: true, data: { rows: [{ mission: "Apollo 11", duration: "8d" }], coverage: { more: false } } };
+          }
+          return { ok: false, error: `Unexpected ${action}:${String(params.target ?? "")}` };
+        }
+      }
+    });
+    expect(wikiRun.status).toBe("achieved");
+    expect(wikiTrace).toEqual(["activate:open-apollo", "read_list:tbl"]);
+  });
+
+  it("collects for_each items from workingMemory grid fallback, binds targetQuery & returnToList, and matches text attribute", () => {
+    const env = createRichEnv();
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0, makePack(makeCanonicalL2Rules())], env);
+
+    const indexView: EnvironmentView = {
+      settled: true,
+      context: { screen: "index" },
+      nodes: [
+        {
+          ref: "tbl-methods",
+          attributes: { role: "grid", label: "Methods" },
+          actions: [],
+          children: [
+            {
+              ref: "hdr",
+              attributes: { role: "row" },
+              actions: [],
+              children: [
+                { ref: "h1", attributes: { role: "columnheader", label: "id" }, actions: [] },
+                { ref: "h2", attributes: { role: "columnheader", label: "title" }, actions: [] }
+              ]
+            },
+            {
+              ref: "r1",
+              attributes: { role: "row" },
+              actions: [],
+              children: [
+                { ref: "r1-c1", attributes: { role: "cell", label: "m-at" }, actions: [] },
+                { ref: "r1-c2", attributes: { role: "cell", label: "Array.at" }, actions: ["activate"] }
+              ]
+            },
+            {
+              ref: "r2",
+              attributes: { role: "row" },
+              actions: [],
+              children: [
+                { ref: "r2-c1", attributes: { role: "cell", label: "m-map" }, actions: [] },
+                { ref: "r2-c2", attributes: { role: "cell", label: "Array.map" }, actions: ["activate"] }
+              ]
+            }
+          ]
+        }
+      ]
+    };
+    const makeDetail = (id: string, summary: string): EnvironmentView => ({
+      settled: true,
+      context: { screen: `detail_${id}` },
+      nodes: [
+        { ref: `detail-${id}`, attributes: { role: "grid", label: summary, rowCount: 1 }, actions: ["read_list"] }
+      ]
+    });
+
+    let activeView = indexView;
+    const actions: string[] = [];
+    const run = runSymbolicBenchmarkLoop({
+      environment: env,
+      kb,
+      maxCycleSafeSteps: 10,
+      goal: {
+        id: "drill-wm-fallback",
+        kind: "for_each",
+        source: { id: "src", kind: "extract_data", fields: ["id", "title"], extraction: { rowLimit: 2 } },
+        limit: 2,
+        itemGoal: { id: "item", kind: "extract_data", fields: ["method", "summary", "url"] },
+        returnToSource: true
+      },
+      world: {
+        currentView: () => activeView,
+        perform: (action, params) => {
+          actions.push(`${action}:${String(params.target ?? params.key ?? "")}`);
+          if (action === "activate" && params.target === "r1-c2") {
+            activeView = makeDetail("m-at", "at summary");
+            return { ok: true };
+          }
+          if (action === "activate" && params.target === "r2-c2") {
+            activeView = makeDetail("m-map", "map summary");
+            return { ok: true };
+          }
+          if (action === "read_list" && params.target === "detail-m-at") {
+            return { ok: true, data: { rows: [{ method: "at", summary: "Returns element at index", url: "/at" }], coverage: { more: false } } };
+          }
+          if (action === "read_list" && params.target === "detail-m-map") {
+            return { ok: true, data: { rows: [{ method: "map", summary: "Maps elements", url: "/map" }], coverage: { more: false } } };
+          }
+          if (action === "press_key" && params.key === "Escape") {
+            activeView = indexView;
+            return { ok: true };
+          }
+          return { ok: false, error: `Unexpected ${action}:${String(params.target ?? "")}` };
+        }
+      }
+    });
+
+    expect(run.status).toBe("achieved");
+    expect(actions).toEqual([
+      "activate:r1-c2",
+      "read_list:detail-m-at",
+      "press_key:Escape",
+      "activate:r2-c2",
+      "read_list:detail-m-map",
+      "press_key:Escape"
+    ]);
+  });
+});

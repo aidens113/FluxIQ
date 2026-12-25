@@ -11,6 +11,16 @@ import type {
 import type { JsonValue } from "@fluxiq/contracts/core";
 import type { CompiledKnowledgeBase } from "../knowledge-base/index.ts";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
+import type { FactIndex } from "./fact-index.ts";
+
+/** Concrete assertion candidate from KB facts, observations, derived facts, or built-ins. */
+export type CandidateAssertion = {
+  readonly id: string;
+  readonly atom: FactAtom;
+  readonly truth: TruthValue;
+  readonly derivationStep: DerivationStep;
+  readonly matchStrength?: number;
+};
 
 /** Deterministic mapping from variable names to ground symbolic terms. */
 export type Bindings = Readonly<Record<string, FactTerm>>;
@@ -64,6 +74,11 @@ export type UnificationContext = {
   readonly derivedFactsByPredicate: ReadonlyMap<string, readonly DerivedFact[]>;
   readonly extraFacts: readonly KnowledgeFact[];
   readonly inputBindings: Readonly<Record<string, JsonValue>>;
+  /**
+   * Optional hash-join index covering KB facts, extraFacts, working-memory observations,
+   * and incrementally appended derived facts across strata.
+   */
+  readonly factIndex?: FactIndex;
   /**
    * Optional K3 completeness guard from a materialized `SnapshotKnowledgeSlice`.
    * When omitted, all predicates are treated as complete (`true`) so full-KB callers stay unchanged.

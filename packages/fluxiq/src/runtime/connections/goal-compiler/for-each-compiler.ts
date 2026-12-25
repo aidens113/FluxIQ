@@ -155,18 +155,21 @@ function buildTail(
 
 function stripSearchPrefixInClause(
   segment: ClauseSegment
-): { readonly siteHint?: string; readonly query: string } | undefined {
+): { readonly siteHint?: string; readonly query: string; readonly searchScope?: string } | undefined {
   const m =
-    /^\s*(?:please\s+)?(?:search(?:\s+for|\s+([a-zA-Z0-9.-]{1,24})\s+for)?|look\s*up|lookup|query)\s+(?:"([^"]+)"|'([^']+)'|([a-zA-Z0-9][a-zA-Z0-9\s&+'/-]*?))(?:\s+in\s+(?:the\s+)?(?:all\s+fields?|any\s+fields?|full\s+text|title|abstract|body|description|summary|subject|author|authors|name|names|tags?|metadata|content|everything)(?:\s+field|\s+scope|\s+mode|\s+only)?)?$/iu.exec(
+    /^\s*(?:please\s+)?(?:search(?:\s+for|\s+([a-zA-Z0-9.-]{1,24})\s+for)?|look\s*up|lookup|query)\s+(?:"([^"]+)"|'([^']+)'|([a-zA-Z0-9][a-zA-Z0-9\s&+'/-]*?))(?:\s+in\s+(?:the\s+)?(all\s+fields?|any\s+fields?|full\s+text|title|abstract|body|description|summary|subject|author|authors|name|names|tags?|metadata|content|everything)(?:\s+field|\s+scope|\s+mode|\s+only)?)?$/iu.exec(
       segment.text
     );
   if (m === null) return undefined;
   const query = (m[2] ?? m[3] ?? m[4] ?? "").trim();
   if (query.length === 0) return undefined;
   const site = m[1]?.trim();
+  const rawScope = m[5]?.trim();
+  const searchScope = rawScope !== undefined ? rawScope.toLowerCase().replace(/\s+/gu, "_") : undefined;
   return {
     ...(site !== undefined && site.length > 0 ? { siteHint: site } : {}),
-    query
+    query,
+    ...(searchScope !== undefined ? { searchScope } : {})
   };
 }
 
@@ -185,13 +188,17 @@ function extractLeadingStepsBeforeIndex(
     if (SEARCH_CLAUSE_RE.test(seg.text)) {
       const parsedSearch = stripSearchPrefixInClause(seg);
       if (parsedSearch !== undefined) {
-        const bindings: Record<string, JsonValue> = { targetQuery: parsedSearch.query };
+        const bindings: Record<string, JsonValue> = {
+          searchQuery: parsedSearch.query,
+          targetQuery: parsedSearch.query
+        };
         const site = parsedSearch.siteHint ?? globalSiteHint;
         if (site !== undefined) bindings.siteHint = site;
+        if (parsedSearch.searchScope !== undefined) bindings.searchScope = parsedSearch.searchScope;
         steps.push({
           id: "english.search_catalog",
           kind: "achieve_facts",
-          facts: [clause(atom("search_results_shown", lit(true)))],
+          facts: [clause(atom("view_state", lit("search_results")))],
           inputBindings: bindings
         });
         intents.push("search_catalog");
@@ -203,7 +210,11 @@ function extractLeadingStepsBeforeIndex(
     if (NAV_CLAUSE_RE.test(seg.text)) {
       const navDetails = extractSectionTargetDetails(seg.text);
       if (navDetails !== undefined) {
-        const bindings: Record<string, JsonValue> = { targetSection: navDetails.section };
+        const bindings: Record<string, JsonValue> = {
+          navCategory: navDetails.label,
+          targetQuery: navDetails.label,
+          targetSection: navDetails.section
+        };
         if (navDetails.siteHint ?? globalSiteHint) {
           bindings.siteHint = (navDetails.siteHint ?? globalSiteHint)!;
         }
@@ -217,7 +228,7 @@ function extractLeadingStepsBeforeIndex(
           inputBindings: bindings
         });
         intents.push("navigate_section");
-        trace.push(`stage:navigate_section(${navDetails.section})`);
+        trace.push(`stage:navigate_section(${navDetails.section},"${navDetails.label}")`);
         markRangeConsumed(mask, seg.start, seg.end);
       }
     }

@@ -27,8 +27,9 @@ function stripSequenceLatches(runState: GoalEvaluationRunState | undefined): Goa
 }
 
 function withInheritedInputs<T extends GoalSpec>(step: T, parentInputs: Readonly<Record<string, JsonValue>> | undefined): T {
-  if (step.inputBindings !== undefined || parentInputs === undefined) return step;
-  return { ...step, inputBindings: { ...parentInputs } };
+  if (parentInputs === undefined) return step;
+  if (step.inputBindings === undefined) return { ...step, inputBindings: { ...parentInputs } };
+  return { ...step, inputBindings: { ...parentInputs, ...step.inputBindings } };
 }
 
 function evaluateVerifyClauses(

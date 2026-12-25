@@ -148,13 +148,17 @@ export function hasDeleteIntent(text: string): boolean {
 /** Structured details extracted from a navigation clause. */
 export type ParsedSectionTarget = {
   readonly section: string;
+  readonly label: string;
   readonly siteHint?: string;
   readonly sectionLabel?: string;
   readonly matchStart: number;
   readonly matchEnd: number;
 };
 
-/** Extracts normalized section identifier, optional site host, and optional alias label. */
+const TRAILING_CONTAINER_NOUNS_RE =
+  /(?:\s+(?:article|section|page|screen|view|panel|tab|listing))+$/iu;
+
+/** Extracts normalized section identifier, clean display label, optional site host, and optional alias label. */
 export function extractSectionTargetDetails(text: string): ParsedSectionTarget | undefined {
   const match = SECTION_TARGET_RE.exec(text);
   if (match === null || match.index === undefined) return undefined;
@@ -163,20 +167,25 @@ export function extractSectionTargetDetails(text: string): ParsedSectionTarget |
   const quoted = (match[2] ?? match[3])?.trim();
   const unquoted = match[4]?.trim();
   const aliasLabel = match[5]?.trim();
-  const raw = (quoted ?? unquoted ?? "").trim().toLowerCase();
-  if (raw.length === 0) return undefined;
-  const cleaned = raw.replace(/\s+(?:page|screen|view|panel|section|tab)$/iu, "").trim();
-  if (cleaned.length === 0) return undefined;
+  const rawDisplay = (quoted ?? unquoted ?? "").trim();
+  if (rawDisplay.length === 0) return undefined;
+  const strippedDisplay = rawDisplay.replace(TRAILING_CONTAINER_NOUNS_RE, "").trim();
+  const displayLabel = strippedDisplay.length > 0 ? strippedDisplay : rawDisplay;
+  const rawLower = rawDisplay.toLowerCase();
+  const cleanedLower = displayLabel.toLowerCase();
   const explicitlyMarkedSection =
     quoted !== undefined ||
-    /\b(?:section|page|screen|view|panel|tab|dashboard|settings|account|profile|billing|signup|login|portal|console|overview|directory|article)\b/iu.test(
+    /\b(?:section|page|screen|view|panel|tab|listing|dashboard|settings|account|profile|billing|signup|login|portal|console|overview|directory|article)\b/iu.test(
       fullMatch
     );
-  if (!KNOWN_SECTION_WORDS.has(raw) && !KNOWN_SECTION_WORDS.has(cleaned) && !explicitlyMarkedSection) {
+  if (!KNOWN_SECTION_WORDS.has(rawLower) && !KNOWN_SECTION_WORDS.has(cleanedLower) && !explicitlyMarkedSection) {
     return undefined;
   }
+  const section = cleanedLower.replace(/[^a-z0-9]+/gu, "_").replace(/^_+|_+$/gu, "");
+  if (section.length === 0) return undefined;
   return {
-    section: cleaned.replace(/[^a-z0-9]+/gu, "_").replace(/^_+|_+$/gu, ""),
+    section,
+    label: displayLabel,
     ...(siteHint !== undefined && siteHint.length > 0 ? { siteHint } : {}),
     ...(aliasLabel !== undefined && aliasLabel.length > 0 ? { sectionLabel: aliasLabel } : {}),
     matchStart: match.index,

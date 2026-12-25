@@ -32,6 +32,8 @@ describe("multi-clause fail-closed goal compiler (Wave 2 WS-2)", () => {
           predicate: "view_state",
           args: [{ kind: "literal", value: "show" }]
         });
+        expect(navStep.inputBindings?.navCategory).toBe("Show");
+        expect(navStep.inputBindings?.targetQuery).toBe("Show");
         expect(navStep.inputBindings?.targetSection).toBe("show");
         expect(navStep.inputBindings?.sectionLabel).toBe("Show HN");
       }
@@ -81,16 +83,32 @@ describe("multi-clause fail-closed goal compiler (Wave 2 WS-2)", () => {
       expect(goal.kind).toBe("sequence");
       if (goal.kind !== "sequence") return;
       expect(goal.latchCompleted).toBe(true);
-      expect(goal.steps).toHaveLength(2);
+      expect(goal.steps).toHaveLength(3);
 
       const searchStep = goal.steps[0]!;
       expect(searchStep.kind).toBe("achieve_facts");
       if (searchStep.kind === "achieve_facts") {
-        expect(searchStep.facts[0]?.atom.predicate).toBe("search_results_shown");
+        expect(searchStep.facts[0]?.atom).toEqual({
+          predicate: "view_state",
+          args: [{ kind: "literal", value: "search_results" }]
+        });
+        expect(searchStep.inputBindings?.searchQuery).toBe("browser automation agent");
         expect(searchStep.inputBindings?.targetQuery).toBe("browser automation agent");
       }
 
-      const extractStep = goal.steps[1]!;
+      const sortStep = goal.steps[1]!;
+      expect(sortStep.kind).toBe("achieve_facts");
+      expect(sortStep.id).toBe("english.sort_results");
+      if (sortStep.kind === "achieve_facts") {
+        expect(sortStep.facts[0]?.atom).toEqual({
+          predicate: "view_state",
+          args: [{ kind: "literal", value: "sorted_results" }]
+        });
+        expect(sortStep.inputBindings?.sortOption).toBe("Submission date (newest first)");
+        expect(sortStep.inputBindings?.sortDirection).toBe("desc");
+      }
+
+      const extractStep = goal.steps[2]!;
       expect(extractStep.kind).toBe("extract_data");
       if (extractStep.kind !== "extract_data") return;
       expect(extractStep.fields).toEqual(["title", "authors", "submitted_date", "abstract"]);
@@ -144,6 +162,8 @@ describe("multi-clause fail-closed goal compiler (Wave 2 WS-2)", () => {
       expect(goal.steps[0]?.kind).toBe("achieve_facts");
       expect(goal.steps[1]?.kind).toBe("achieve_facts");
       if (goal.steps[1]?.kind === "achieve_facts") {
+        expect(goal.steps[1].inputBindings?.navCategory).toBe("article");
+        expect(goal.steps[1].inputBindings?.targetQuery).toBe("article");
         expect(goal.steps[1].inputBindings?.targetSection).toBe("article");
       }
       const extractStep = goal.steps[2]!;
@@ -198,6 +218,8 @@ describe("multi-clause fail-closed goal compiler (Wave 2 WS-2)", () => {
       const nav = goal.steps[0]!;
       if (nav.kind === "achieve_facts") {
         expect(nav.inputBindings?.siteHint).toBe("eldorado.gg");
+        expect(nav.inputBindings?.navCategory).toBe("OSRS accounts");
+        expect(nav.inputBindings?.targetQuery).toBe("OSRS accounts");
         expect(nav.inputBindings?.targetSection).toBe("osrs_accounts");
       }
       const ext = goal.steps[1]!;
@@ -253,7 +275,13 @@ describe("multi-clause fail-closed goal compiler (Wave 2 WS-2)", () => {
       expect(goal.kind).toBe("sequence");
       if (goal.kind !== "sequence") return;
       expect(goal.latchCompleted).toBe(true);
-      const ext = goal.steps[1]!;
+      expect(goal.steps).toHaveLength(3);
+      expect(goal.steps[1]?.id).toBe("english.sort_results");
+      if (goal.steps[1]?.kind === "achieve_facts") {
+        expect(goal.steps[1].inputBindings?.sortOption).toBe("stars (highest first)");
+        expect(goal.steps[1].inputBindings?.sortDirection).toBe("desc");
+      }
+      const ext = goal.steps[2]!;
       expect(ext.kind).toBe("extract_data");
       if (ext.kind !== "extract_data") return;
       expect(ext.fields).toEqual(["name", "stars", "language", "description"]);
@@ -316,7 +344,13 @@ describe("multi-clause fail-closed goal compiler (Wave 2 WS-2)", () => {
       expect(goal.kind).toBe("sequence");
       if (goal.kind !== "sequence") return;
       expect(goal.latchCompleted).toBe(true);
-      const ext = goal.steps[1]!;
+      expect(goal.steps).toHaveLength(3);
+      expect(goal.steps[1]?.id).toBe("english.sort_results");
+      if (goal.steps[1]?.kind === "achieve_facts") {
+        expect(goal.steps[1].inputBindings?.sortOption).toBe("downloads (highest first)");
+        expect(goal.steps[1].inputBindings?.sortDirection).toBe("desc");
+      }
+      const ext = goal.steps[2]!;
       expect(ext.kind).toBe("extract_data");
       if (ext.kind !== "extract_data") return;
       expect(ext.fields).toEqual(["name", "version", "downloads", "description"]);
@@ -350,6 +384,11 @@ describe("multi-clause fail-closed goal compiler (Wave 2 WS-2)", () => {
       const searchStep = goal.steps[0]!;
       expect(searchStep.kind).toBe("achieve_facts");
       if (searchStep.kind === "achieve_facts") {
+        expect(searchStep.facts[0]?.atom).toEqual({
+          predicate: "view_state",
+          args: [{ kind: "literal", value: "search_results" }]
+        });
+        expect(searchStep.inputBindings?.searchQuery).toBe("Array");
         expect(searchStep.inputBindings?.targetQuery).toBe("Array");
       }
       const drill = goal.steps[1]!;
@@ -375,7 +414,13 @@ describe("multi-clause fail-closed goal compiler (Wave 2 WS-2)", () => {
       expect(goal.kind).toBe("sequence");
       if (goal.kind !== "sequence") return;
       expect(goal.latchCompleted).toBe(true);
-      const ext = goal.steps[1]!;
+      expect(goal.steps).toHaveLength(3);
+      expect(goal.steps[1]?.id).toBe("english.sort_results");
+      if (goal.steps[1]?.kind === "achieve_facts") {
+        expect(goal.steps[1].inputBindings?.sortOption).toBe("votes (highest first)");
+        expect(goal.steps[1].inputBindings?.sortDirection).toBe("desc");
+      }
+      const ext = goal.steps[2]!;
       expect(ext.kind).toBe("extract_data");
       if (ext.kind !== "extract_data") return;
       expect(ext.fields).toEqual(["title", "votes", "answers", "views"]);
@@ -435,6 +480,13 @@ describe("multi-clause fail-closed goal compiler (Wave 2 WS-2)", () => {
       expect(goal.kind).toBe("sequence");
       if (goal.kind !== "sequence") return;
       expect(goal.latchCompleted).toBe(true);
+      const navStep = goal.steps[0]!;
+      expect(navStep.kind).toBe("achieve_facts");
+      if (navStep.kind === "achieve_facts") {
+        expect(navStep.inputBindings?.navCategory).toBe("active");
+        expect(navStep.inputBindings?.targetQuery).toBe("active");
+        expect(navStep.inputBindings?.targetSection).toBe("active");
+      }
       const ext = goal.steps[1]!;
       expect(ext.kind).toBe("extract_data");
       if (ext.kind !== "extract_data") return;

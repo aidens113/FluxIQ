@@ -9,7 +9,7 @@ import { AGGREGATE_BUILTIN_PREDICATES, resolveAggregateBuiltin } from "./aggrega
 import { COMPUTE_BUILTIN_PREDICATES, resolveComputeBuiltin } from "./compute-builtins.ts";
 import { FUZZY_BUILTIN_PREDICATES, resolveFuzzyBuiltin } from "./fuzzy-builtins.ts";
 import { resolveDisjointExclusionForIsA, resolveRelationalBuiltin } from "./relational-builtins.ts";
-import { resolveMatchesQuery, resolveTextContains } from "./text-match.ts";
+import { resolveContextMatches, resolveMatchesQuery, resolveTextContains } from "./text-match.ts";
 import type { BuiltinAssertion } from "./text-match.ts";
 import type { UnificationContext } from "./types.ts";
 
@@ -172,6 +172,7 @@ export function resolveBuiltinAssertions(
   if (atom.predicate === "input_binding") return resolveInputBinding(atom, context);
   if (atom.predicate === "text_contains") return resolveTextContains(atom, context);
   if (atom.predicate === "matches_query") return resolveMatchesQuery(atom, context);
+  if (atom.predicate === "context_matches") return resolveContextMatches(atom, context);
   if (COMPUTE_BUILTIN_PREDICATES.has(atom.predicate)) {
     return resolveComputeBuiltin(atom, context);
   }

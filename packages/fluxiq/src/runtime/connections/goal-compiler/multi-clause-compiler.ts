@@ -80,8 +80,138 @@ const FILTER_PREFIX_RE = /\bfilter(?:ing|ed)?(?:\s+(?:to|by|for|only))?\b/giu;
 
 const TRIAGE_CLAUSE_RE = /\b(?:flag|triage|escalate)\b(?:\s+(?:urgent|critical|flagged|matching|high[- ]priority|these|those|the|all))?(?:\s+(?:incidents?|items?|records?|entries|rows?|alerts?|issues?|cases?))?/giu;
 
+const SORT_TARGET_NOUN_SRC =
+  "(?:the\\s+)?(?:results?|items?|products?|rows?|records?|entries|cards?|listings?|posts?|stories|papers?|packages?|crates?|questions?|books?|quests?|repos?|repositories|them|list)";
+
+const SORT_DIR_EXPR_SRC =
+  "(?:newest\\s+first|oldest\\s+first|latest\\s+first|most\\s+recent\\s+first|earliest\\s+first|highest\\s+first|lowest\\s+first|largest\\s+first|smallest\\s+first|most\\s+first|least\\s+first|longest\\s+first|shortest\\s+first|high\\s+to\\s+low|low\\s+to\\s+high|ascending|descending|asc|desc|newest|oldest|latest|most\\s+recent|earliest|highest|lowest|largest|smallest|a\\s*(?:to|-)\\s*z|z\\s*(?:to|-)\\s*a)";
+
+const IMPERATIVE_SORT_CLAUSE_RE = new RegExp(
+  `^\\s*(?:please\\s+)?(?:sort|order)\\s+(?:(${SORT_TARGET_NOUN_SRC})\\s+)?by\\s+(.+)$`,
+  "iu"
+);
+
+const SORT_OPTION_PAREN_DIR_RE = new RegExp(
+  `^(.+?)\\s*\\(\\s*(${SORT_DIR_EXPR_SRC})\\s*\\)\\s*$`,
+  "iu"
+);
+
+const SORT_OPTION_INLINE_DIR_RE = new RegExp(
+  `^(.+?)\\s*,?\\s+(?:from\\s+)?(${SORT_DIR_EXPR_SRC})\\s*$`,
+  "iu"
+);
+
+const SORT_OPTION_FORBIDDEN_RE =
+  /\b(?:and|or|then|email|send|notify|delete|remove|publish|deploy|submit|buy|purchase)\b/iu;
+
 const VAGUE_COLUMNS_ON_RE =
   /\b(?:provide|give|return|extract|include|show|output)\s+columns?\s+(?:of\s+data\s+)?(?:on|for|about)\s+[^:;\n.,]+/giu;
+
+type ParsedImperativeSort = {
+  readonly rawOption: string;
+  readonly direction?: "asc" | "desc";
+  readonly hasExplicitTarget: boolean;
+};
+
+function parseSortDirectionHint(rawDir: string): "asc" | "desc" {
+  const lower = rawDir.toLowerCase().replace(/\s+/gu, " ").trim();
+  if (
+    lower.includes("high to low") ||
+    lower.includes("desc") ||
+    lower.includes("largest") ||
+    lower.includes("highest") ||
+    lower.includes("newest") ||
+    lower.includes("latest") ||
+    lower.includes("most recent") ||
+    lower.includes("longest") ||
+    lower === "most first" ||
+    lower.startsWith("z")
+  ) {
+    return "desc";
+  }
+  return "asc";
+}
+
+function parseImperativeSortClause(text: string): ParsedImperativeSort | undefined {
+  const match = IMPERATIVE_SORT_CLAUSE_RE.exec(text);
+  if (match === null || match[2] === undefined) return undefined;
+  const hasExplicitTarget = match[1] !== undefined;
+  const rawOption = match[2].trim().replace(/[.!?]+$/u, "").trim();
+  if (rawOption.length === 0 || SORT_OPTION_FORBIDDEN_RE.test(rawOption)) return undefined;
+  const parenMatch = SORT_OPTION_PAREN_DIR_RE.exec(rawOption);
+  if (parenMatch !== null && parenMatch[2] !== undefined) {
+    return {
+      rawOption,
+      direction: parseSortDirectionHint(parenMatch[2]),
+      hasExplicitTarget
+    };
+  }
+  const inlineMatch = SORT_OPTION_INLINE_DIR_RE.exec(rawOption);
+  if (inlineMatch !== null && inlineMatch[2] !== undefined) {
+    return {
+      rawOption,
+      direction: parseSortDirectionHint(inlineMatch[2]),
+      hasExplicitTarget
+    };
+  }
+  return { rawOption, hasExplicitTarget };
+}
+
+function buildSearchStep(params: {
+  readonly query: string;
+  readonly siteHint?: string;
+  readonly searchScope?: string;
+}): GoalSpec {
+  const bindings: Record<string, JsonValue> = {
+    searchQuery: params.query,
+    targetQuery: params.query
+  };
+  if (params.siteHint !== undefined) bindings.siteHint = params.siteHint;
+  if (params.searchScope !== undefined) bindings.searchScope = params.searchScope;
+  return {
+    id: "english.search_catalog",
+    kind: "achieve_facts",
+    facts: [clause(atom("view_state", lit("search_results")))],
+    inputBindings: bindings
+  };
+}
+
+function buildNavigateStep(params: {
+  readonly section: string;
+  readonly label: string;
+  readonly siteHint?: string;
+  readonly sectionLabel?: string;
+}): GoalSpec {
+  const bindings: Record<string, JsonValue> = {
+    navCategory: params.label,
+    targetQuery: params.label,
+    targetSection: params.section
+  };
+  if (params.siteHint !== undefined) bindings.siteHint = params.siteHint;
+  if (params.sectionLabel !== undefined) bindings.sectionLabel = params.sectionLabel;
+  return {
+    id: "english.navigate_section",
+    kind: "achieve_facts",
+    facts: [clause(atom("view_state", lit(params.section)))],
+    inputBindings: bindings
+  };
+}
+
+function buildSortStep(params: {
+  readonly sortOption: string;
+  readonly sortDirection?: "asc" | "desc";
+}): GoalSpec {
+  const bindings: Record<string, JsonValue> = {
+    sortOption: params.sortOption
+  };
+  if (params.sortDirection !== undefined) bindings.sortDirection = params.sortDirection;
+  return {
+    id: "english.sort_results",
+    kind: "achieve_facts",
+    facts: [clause(atom("view_state", lit("sorted_results")))],
+    inputBindings: bindings
+  };
+}
 
 function lit(value: string | number | boolean | null): FactTerm {
   return { kind: "literal", value };
@@ -160,6 +290,8 @@ function collectContextTokens(
   addPhrase(parsed.siteHint);
   addPhrase(parsed.sourceHint);
   if (typeof parsed.inputBindings.targetQuery === "string") addPhrase(parsed.inputBindings.targetQuery);
+  if (typeof parsed.inputBindings.searchQuery === "string") addPhrase(parsed.inputBindings.searchQuery);
+  if (typeof parsed.inputBindings.navCategory === "string") addPhrase(parsed.inputBindings.navCategory);
   if (typeof parsed.inputBindings.sectionLabel === "string") addPhrase(parsed.inputBindings.sectionLabel);
   for (const extra of extraPhrases) addPhrase(extra);
   return tokens;
@@ -271,6 +403,7 @@ export function tryCompileMultiClauseGoal(
 
   const segments = splitGoalClauses(primaryText, 0);
   const steps: GoalSpec[] = [];
+  const pendingSorts: ParsedImperativeSort[] = [];
   const intents: string[] = [];
   const trace: string[] = [...parsed.trace];
   const extraContextPhrases: string[] = [];
@@ -280,51 +413,51 @@ export function tryCompileMultiClauseGoal(
   let sawFilterStep = false;
 
   for (const seg of segments) {
+    // Capture imperative UI sort clauses even when `extraction-parser.ts` already marked the span consumed.
+    const imperativeSort = parseImperativeSortClause(seg.text);
+    if (imperativeSort !== undefined && mask.slice(seg.start, seg.end).every(Boolean)) {
+      pendingSorts.push(imperativeSort);
+      continue;
+    }
+
     // Check if the entire clause is already consumed by extraction/filter directives.
     const segRangeUnconsumed = mask.slice(seg.start, seg.end).some((v) => !v);
     if (!segRangeUnconsumed) continue;
 
-    // 1. Search clause (e.g. `search for 'browser automation agent' in All fields`).
+    // 1. Search clause (e.g. `search for 'agent framework' in All fields`).
     if (SEARCH_CLAUSE_RE.test(seg.text)) {
       const searchParsed = stripSearchPrefixInClause(seg);
       if (searchParsed !== undefined) {
-        const bindings: Record<string, JsonValue> = { targetQuery: searchParsed.query };
         const site = searchParsed.siteHint ?? parsed.siteHint;
-        if (site !== undefined) bindings.siteHint = site;
         if (searchParsed.searchScope !== undefined) {
-          bindings.searchScope = searchParsed.searchScope;
           trace.push(`stage:searchScope=${searchParsed.searchScope}`);
         }
-        steps.push({
-          id: "english.search_catalog",
-          kind: "achieve_facts",
-          facts: [clause(atom("search_results_shown", lit(true)))],
-          inputBindings: bindings
-        });
+        steps.push(buildSearchStep({
+          query: searchParsed.query,
+          ...(site !== undefined ? { siteHint: site } : {}),
+          ...(searchParsed.searchScope !== undefined ? { searchScope: searchParsed.searchScope } : {})
+        }));
         intents.push("search_catalog");
         extraContextPhrases.push(searchParsed.query);
         trace.push(`stage:search_catalog("${searchParsed.query}")`);
         markRangeConsumed(mask, seg.start, seg.end);
         continue;
       }
-      // If `targetQuery` was already extracted by `constraint-parser.ts` (e.g. `search for X in All fields`), emit step and consume search scope modifier!
+      // If `targetQuery` was already extracted by `constraint-parser.ts`, emit step and consume search scope modifier.
       if (typeof parsed.inputBindings.targetQuery === "string" && parsed.inputBindings.targetQuery.length > 0) {
-        let searchStepBindings: Record<string, JsonValue> = { targetQuery: parsed.inputBindings.targetQuery };
-        if (parsed.siteHint !== undefined) searchStepBindings.siteHint = parsed.siteHint;
+        let searchScope: string | undefined;
         const scopeMatch = SEARCH_SCOPE_MODIFIER_RE.exec(seg.text);
         if (scopeMatch?.index !== undefined && scopeMatch[1] !== undefined) {
-          const scopeKey = scopeMatch[1].trim().toLowerCase().replace(/\s+/gu, "_");
-          searchStepBindings = { ...searchStepBindings, searchScope: scopeKey };
-          trace.push(`stage:searchScope=${scopeKey}`);
+          searchScope = scopeMatch[1].trim().toLowerCase().replace(/\s+/gu, "_");
+          trace.push(`stage:searchScope=${searchScope}`);
           markRangeConsumed(mask, seg.start + scopeMatch.index, seg.start + scopeMatch.index + scopeMatch[0].length);
         }
         if (!intents.includes("search_catalog")) {
-          steps.push({
-            id: "english.search_catalog",
-            kind: "achieve_facts",
-            facts: [clause(atom("search_results_shown", lit(true)))],
-            inputBindings: searchStepBindings
-          });
+          steps.push(buildSearchStep({
+            query: parsed.inputBindings.targetQuery,
+            ...(parsed.siteHint !== undefined ? { siteHint: parsed.siteHint } : {}),
+            ...(searchScope !== undefined ? { searchScope } : {})
+          }));
           intents.push("search_catalog");
           extraContextPhrases.push(parsed.inputBindings.targetQuery);
           trace.push(`stage:search_catalog("${parsed.inputBindings.targetQuery}")`);
@@ -333,26 +466,23 @@ export function tryCompileMultiClauseGoal(
       continue;
     }
 
-    // 2. Navigation clause (`open 'Show' (Show HN) section from the top navigation`, `go to eldorado.gg OSRS accounts section`, `open the article`).
+    // 2. Navigation clause (`open 'Show' (Show Label) section from the top navigation`, `open the Named Target article`).
     if (NAV_CLAUSE_RE.test(seg.text)) {
       const navDetails = extractSectionTargetDetails(seg.text);
       if (navDetails !== undefined) {
-        const bindings: Record<string, JsonValue> = { targetSection: navDetails.section };
-        if (navDetails.siteHint ?? parsed.siteHint) {
-          bindings.siteHint = (navDetails.siteHint ?? parsed.siteHint)!;
-        }
+        const site = navDetails.siteHint ?? parsed.siteHint;
+        steps.push(buildNavigateStep({
+          section: navDetails.section,
+          label: navDetails.label,
+          ...(site !== undefined ? { siteHint: site } : {}),
+          ...(navDetails.sectionLabel !== undefined ? { sectionLabel: navDetails.sectionLabel } : {})
+        }));
+        intents.push("navigate_section");
+        extraContextPhrases.push(navDetails.label);
         if (navDetails.sectionLabel !== undefined) {
-          bindings.sectionLabel = navDetails.sectionLabel;
           extraContextPhrases.push(navDetails.sectionLabel);
         }
-        steps.push({
-          id: "english.navigate_section",
-          kind: "achieve_facts",
-          facts: [clause(atom("view_state", lit(navDetails.section)))],
-          inputBindings: bindings
-        });
-        intents.push("navigate_section");
-        trace.push(`stage:navigate_section(${navDetails.section})`);
+        trace.push(`stage:navigate_section(${navDetails.section},"${navDetails.label}")`);
         markRangeConsumed(mask, seg.start + navDetails.matchStart, seg.start + navDetails.matchEnd);
         for (const navMod of seg.text.matchAll(NAV_SOURCE_MODIFIER_RE)) {
           if (navMod.index === undefined) continue;
@@ -446,16 +576,28 @@ export function tryCompileMultiClauseGoal(
     parsed.inputBindings.targetQuery.length > 0 &&
     !intents.includes("search_catalog")
   ) {
-    const bindings: Record<string, JsonValue> = { targetQuery: parsed.inputBindings.targetQuery };
-    if (parsed.siteHint !== undefined) bindings.siteHint = parsed.siteHint;
-    steps.unshift({
-      id: "english.search_catalog",
-      kind: "achieve_facts",
-      facts: [clause(atom("search_results_shown", lit(true)))],
-      inputBindings: bindings
-    });
+    steps.unshift(buildSearchStep({
+      query: parsed.inputBindings.targetQuery,
+      ...(parsed.siteHint !== undefined ? { siteHint: parsed.siteHint } : {})
+    }));
     intents.unshift("search_catalog");
     trace.push(`stage:search_catalog("${parsed.inputBindings.targetQuery}")`);
+  }
+
+  // Emit latched UI sort steps after search/nav and before extract_data.
+  const hasPrecedingNavOrSearch =
+    intents.includes("search_catalog") || intents.includes("navigate_section");
+  for (const sortSpec of pendingSorts) {
+    if (hasPrecedingNavOrSearch || sortSpec.hasExplicitTarget) {
+      steps.push(buildSortStep({
+        sortOption: sortSpec.rawOption,
+        ...(sortSpec.direction !== undefined ? { sortDirection: sortSpec.direction } : {})
+      }));
+      intents.push("sort_results");
+      trace.push(
+        `stage:sort_results("${sortSpec.rawOption}"${sortSpec.direction !== undefined ? `,${sortSpec.direction}` : ""})`
+      );
+    }
   }
 
   // Check if any extract verb/noun appeared inside primaryText where already partially consumed.
@@ -518,7 +660,16 @@ export function tryCompileMultiClauseGoal(
 
   const sequenceTailBindings: Record<string, JsonValue> = {};
   for (const [key, val] of Object.entries(parsed.inputBindings)) {
-    if (steps.length > 1 && (key === "targetQuery" || key === "targetSection" || key === "sectionLabel")) {
+    if (
+      steps.length > 1 &&
+      (key === "targetQuery" ||
+        key === "searchQuery" ||
+        key === "targetSection" ||
+        key === "sectionLabel" ||
+        key === "navCategory" ||
+        key === "sortOption" ||
+        key === "sortDirection")
+    ) {
       continue;
     }
     sequenceTailBindings[key] = val;

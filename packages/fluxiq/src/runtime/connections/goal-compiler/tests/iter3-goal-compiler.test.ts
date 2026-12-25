@@ -19,6 +19,17 @@ describe("Iteration 3 real-human goal compiler coverage & miscompilation guards"
       if (goal.kind !== "sequence") return;
       expect(goal.latchCompleted).toBe(true);
       expect(goal.steps).toHaveLength(2);
+      expect(goal.inputBindings?.navCategory).toBeUndefined();
+      expect(goal.inputBindings?.targetQuery).toBeUndefined();
+      const nav = goal.steps[0]!;
+      expect(nav.kind).toBe("achieve_facts");
+      if (nav.kind === "achieve_facts") {
+        expect(nav.facts[0]?.atom).toEqual({ predicate: "view_state", args: [{ kind: "literal", value: "show" }] });
+        expect(nav.inputBindings?.navCategory).toBe("show");
+        expect(nav.inputBindings?.targetQuery).toBe("show");
+        expect(nav.inputBindings?.targetSection).toBe("show");
+        expect(nav.inputBindings?.sectionLabel).toBe("Show HN");
+      }
       const ext = goal.steps[1]!;
       expect(ext.kind).toBe("extract_data");
       if (ext.kind !== "extract_data") return;
@@ -59,6 +70,24 @@ describe("Iteration 3 real-human goal compiler coverage & miscompilation guards"
       expect(goal.kind).toBe("sequence");
       if (goal.kind !== "sequence") return;
       expect(goal.steps).toHaveLength(3);
+      expect(goal.inputBindings?.searchQuery).toBeUndefined();
+      expect(goal.inputBindings?.targetQuery).toBeUndefined();
+      expect(goal.inputBindings?.navCategory).toBeUndefined();
+      const searchStep = goal.steps[0]!;
+      expect(searchStep.kind).toBe("achieve_facts");
+      if (searchStep.kind === "achieve_facts") {
+        expect(searchStep.facts[0]?.atom).toEqual({ predicate: "view_state", args: [{ kind: "literal", value: "search_results" }] });
+        expect(searchStep.inputBindings?.searchQuery).toBe("Apollo program");
+        expect(searchStep.inputBindings?.targetQuery).toBe("Apollo program");
+      }
+      const navStep = goal.steps[1]!;
+      expect(navStep.kind).toBe("achieve_facts");
+      if (navStep.kind === "achieve_facts") {
+        expect(navStep.facts[0]?.atom).toEqual({ predicate: "view_state", args: [{ kind: "literal", value: "apollo_program" }] });
+        expect(navStep.inputBindings?.navCategory).toBe("Apollo program");
+        expect(navStep.inputBindings?.targetQuery).toBe("Apollo program");
+        expect(navStep.inputBindings?.targetSection).toBe("apollo_program");
+      }
       const ext = goal.steps[2]!;
       expect(ext.kind).toBe("extract_data");
       if (ext.kind !== "extract_data") return;
@@ -120,14 +149,26 @@ describe("Iteration 3 real-human goal compiler coverage & miscompilation guards"
       expect(goal.id).not.toBe("english.purchase_item");
       expect(goal.kind).toBe("sequence");
       if (goal.kind !== "sequence") return;
-      expect(goal.steps).toHaveLength(2);
+      expect(goal.steps).toHaveLength(3);
+      expect(goal.inputBindings?.searchQuery).toBeUndefined();
+      expect(goal.inputBindings?.sortOption).toBeUndefined();
       const searchStep = goal.steps[0]!;
       expect(searchStep.kind).toBe("achieve_facts");
       if (searchStep.kind === "achieve_facts") {
+        expect(searchStep.facts[0]?.atom).toEqual({ predicate: "view_state", args: [{ kind: "literal", value: "search_results" }] });
+        expect(searchStep.inputBindings?.searchQuery).toBe("browser automation agent");
         expect(searchStep.inputBindings?.targetQuery).toBe("browser automation agent");
         expect(searchStep.inputBindings?.searchScope).toBe("all_fields");
       }
-      const ext = goal.steps[1]!;
+      const sortStep = goal.steps[1]!;
+      expect(sortStep.kind).toBe("achieve_facts");
+      expect(sortStep.id).toBe("english.sort_results");
+      if (sortStep.kind === "achieve_facts") {
+        expect(sortStep.facts[0]?.atom).toEqual({ predicate: "view_state", args: [{ kind: "literal", value: "sorted_results" }] });
+        expect(sortStep.inputBindings?.sortOption).toBe("Submission date (newest first)");
+        expect(sortStep.inputBindings?.sortDirection).toBe("desc");
+      }
+      const ext = goal.steps[2]!;
       expect(ext.kind).toBe("extract_data");
       if (ext.kind !== "extract_data") return;
       expect(ext.fields).toEqual(["id", "title", "authors", "submittedDate"]);
@@ -170,6 +211,13 @@ describe("Iteration 3 real-human goal compiler coverage & miscompilation guards"
       expect(goal.id).not.toBe("english.publish_content");
       expect(goal.kind).toBe("sequence");
       if (goal.kind !== "sequence") return;
+      const searchStep = goal.steps[0]!;
+      expect(searchStep.kind).toBe("achieve_facts");
+      if (searchStep.kind === "achieve_facts") {
+        expect(searchStep.facts[0]?.atom).toEqual({ predicate: "view_state", args: [{ kind: "literal", value: "search_results" }] });
+        expect(searchStep.inputBindings?.searchQuery).toBe("fastapi");
+        expect(searchStep.inputBindings?.targetQuery).toBe("fastapi");
+      }
       const ext = goal.steps[1]!;
       expect(ext.kind).toBe("extract_data");
       if (ext.kind !== "extract_data") return;
@@ -178,7 +226,7 @@ describe("Iteration 3 real-human goal compiler coverage & miscompilation guards"
       expect(ext.extraction?.optionalFields).toEqual(["release_date"]);
     });
 
-    it("8. crates-io-async -> sequence(search -> extract_data) with sort by downloads", () => {
+    it("8. crates-io-async -> sequence(search -> sort -> extract_data) with canonical sortOption", () => {
       const prompt =
         "On crates.io, search for 'async', sort the results by Downloads, and extract the crate cards as a table with columns name, version, downloads, and description.";
       const res = compilePlainEnglishGoal({ text: prompt, kb: v1Kb });
@@ -187,7 +235,23 @@ describe("Iteration 3 real-human goal compiler coverage & miscompilation guards"
       const goal = goalSpecSchema.parse(res.goal);
       expect(goal.kind).toBe("sequence");
       if (goal.kind !== "sequence") return;
-      const ext = goal.steps[1]!;
+      expect(goal.steps).toHaveLength(3);
+      const searchStep = goal.steps[0]!;
+      expect(searchStep.kind).toBe("achieve_facts");
+      if (searchStep.kind === "achieve_facts") {
+        expect(searchStep.facts[0]?.atom).toEqual({ predicate: "view_state", args: [{ kind: "literal", value: "search_results" }] });
+        expect(searchStep.inputBindings?.searchQuery).toBe("async");
+        expect(searchStep.inputBindings?.targetQuery).toBe("async");
+      }
+      const sortStep = goal.steps[1]!;
+      expect(sortStep.kind).toBe("achieve_facts");
+      expect(sortStep.id).toBe("english.sort_results");
+      if (sortStep.kind === "achieve_facts") {
+        expect(sortStep.facts[0]?.atom).toEqual({ predicate: "view_state", args: [{ kind: "literal", value: "sorted_results" }] });
+        expect(sortStep.inputBindings?.sortOption).toBe("Downloads");
+        expect(sortStep.inputBindings?.sortDirection).toBeUndefined();
+      }
+      const ext = goal.steps[2]!;
       expect(ext.kind).toBe("extract_data");
       if (ext.kind !== "extract_data") return;
       expect(ext.fields).toEqual(["name", "version", "downloads", "description"]);
@@ -242,6 +306,13 @@ describe("Iteration 3 real-human goal compiler coverage & miscompilation guards"
       const goal = goalSpecSchema.parse(res.goal);
       expect(goal.kind).toBe("sequence");
       if (goal.kind !== "sequence") return;
+      const searchStep = goal.steps[0]!;
+      expect(searchStep.kind).toBe("achieve_facts");
+      if (searchStep.kind === "achieve_facts") {
+        expect(searchStep.facts[0]?.atom).toEqual({ predicate: "view_state", args: [{ kind: "literal", value: "search_results" }] });
+        expect(searchStep.inputBindings?.searchQuery).toBe("Clean Code");
+        expect(searchStep.inputBindings?.targetQuery).toBe("Clean Code");
+      }
       const ext = goal.steps[1]!;
       expect(ext.kind).toBe("extract_data");
       if (ext.kind !== "extract_data") return;
@@ -258,6 +329,14 @@ describe("Iteration 3 real-human goal compiler coverage & miscompilation guards"
       const goal = goalSpecSchema.parse(res.goal);
       expect(goal.kind).toBe("sequence");
       if (goal.kind !== "sequence") return;
+      const navStep = goal.steps[0]!;
+      expect(navStep.kind).toBe("achieve_facts");
+      if (navStep.kind === "achieve_facts") {
+        expect(navStep.facts[0]?.atom).toEqual({ predicate: "view_state", args: [{ kind: "literal", value: "newest" }] });
+        expect(navStep.inputBindings?.navCategory).toBe("Newest");
+        expect(navStep.inputBindings?.targetQuery).toBe("Newest");
+        expect(navStep.inputBindings?.targetSection).toBe("newest");
+      }
       const ext = goal.steps[1]!;
       expect(ext.kind).toBe("extract_data");
       if (ext.kind !== "extract_data") return;
@@ -372,6 +451,29 @@ describe("Iteration 3 real-human goal compiler coverage & miscompilation guards"
         expect(realDelete.goal.id).toBe("english.delete_resource");
         expect(realDelete.goal.inputBindings?.lastingIntent).toBe(true);
       }
+    });
+
+    it("splits 'and sort the results by ...' without a comma into a latched 3-step sequence", () => {
+      const res = compilePlainEnglishGoal({
+        text: "On Catalog, search for 'async' and sort the results by Downloads and extract the cards as a table with columns name, version, and downloads.",
+        kb: v1Kb
+      });
+      expect(res.ok, res.ok ? "ok" : `${res.code}: ${res.reason}`).toBe(true);
+      if (!res.ok) return;
+      const goal = goalSpecSchema.parse(res.goal);
+      expect(goal.kind).toBe("sequence");
+      if (goal.kind !== "sequence") return;
+      expect(goal.steps).toHaveLength(3);
+      expect(goal.steps[0]?.id).toBe("english.search_catalog");
+      expect(goal.steps[1]?.id).toBe("english.sort_results");
+      if (goal.steps[1]?.kind === "achieve_facts") {
+        expect(goal.steps[1].facts[0]?.atom).toEqual({
+          predicate: "view_state",
+          args: [{ kind: "literal", value: "sorted_results" }]
+        });
+        expect(goal.steps[1].inputBindings?.sortOption).toBe("Downloads");
+      }
+      expect(goal.steps[2]?.kind).toBe("extract_data");
     });
   });
 });

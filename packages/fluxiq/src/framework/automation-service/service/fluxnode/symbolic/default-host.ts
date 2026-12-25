@@ -153,58 +153,23 @@ function toAttributeMap(attributes: Readonly<Record<string, JsonValue>>): Enviro
 }
 
 function findGoalRustParityGap(goal: GoalSpec): string | undefined {
-  if (goal.kind === "for_each") {
-    return "Goal uses kind \"for_each\", which is evaluated by the TS reference planner.";
-  }
+  if (goal.kind === "for_each") return 'Goal uses kind "for_each", which is evaluated by the TS reference planner.';
   if (goal.kind === "extract_data") {
-    if (goal.fromPattern !== undefined) {
-      return "Goal uses extract_data.fromPattern, which is evaluated by the TS reference planner.";
-    }
-    if (goal.filter !== undefined) {
-      return "Goal uses extract_data.filter, which is evaluated by the TS reference planner.";
-    }
-    if (goal.extraction?.batchLimit !== undefined) {
-      return "Goal uses extract_data.extraction.batchLimit, which is evaluated by the TS reference planner.";
-    }
-    if (goal.extraction?.rowLimit !== undefined) {
-      return "Goal uses extract_data.extraction.rowLimit, which is evaluated by the TS reference planner.";
-    }
-    if (goal.extraction?.dedupeBy !== undefined) {
-      return "Goal uses extract_data.extraction.dedupeBy, which is evaluated by the TS reference planner.";
-    }
-    if (goal.extraction?.optionalFields !== undefined) {
-      return "Goal uses extract_data.extraction.optionalFields, which is evaluated by the TS reference planner.";
-    }
-    if (goal.extraction?.minFieldCoverage !== undefined) {
-      return "Goal uses extract_data.extraction.minFieldCoverage, which is evaluated by the TS reference planner.";
-    }
-    if (goal.extraction?.sort !== undefined) {
-      return "Goal uses extract_data.extraction.sort, which is evaluated by the TS reference planner.";
-    }
-    if (goal.extraction?.sourceHint !== undefined) {
-      return "Goal uses extract_data.extraction.sourceHint, which is evaluated by the TS reference planner.";
-    }
-    if (goal.extraction?.preserveOrder !== undefined) {
-      return "Goal uses extract_data.extraction.preserveOrder, which is evaluated by the TS reference planner.";
+    if (goal.fromPattern !== undefined) return "Goal uses extract_data.fromPattern, which is evaluated by the TS reference planner.";
+    if (goal.filter !== undefined) return "Goal uses extract_data.filter, which is evaluated by the TS reference planner.";
+    const ext = goal.extraction;
+    if (ext !== undefined) for (const key of ["batchLimit", "rowLimit", "dedupeBy", "optionalFields", "minFieldCoverage", "sort", "sourceHint", "preserveOrder"] as const) {
+      if (ext[key] !== undefined) return `Goal uses extract_data.extraction.${key}, which is evaluated by the TS reference planner.`;
     }
     return undefined;
   }
   if (goal.kind === "sequence") {
-    if (goal.latchCompleted === true) {
-      return "Goal uses latched sequence (latchCompleted: true), which is evaluated by the TS reference planner.";
-    }
-    for (const step of goal.steps) {
-      const nested = findGoalRustParityGap(step);
-      if (nested !== undefined) return nested;
-    }
+    if (goal.latchCompleted === true) return "Goal uses latched sequence (latchCompleted: true), which is evaluated by the TS reference planner.";
+    for (const step of goal.steps) { const nested = findGoalRustParityGap(step); if (nested !== undefined) return nested; }
     return undefined;
   }
   if (goal.kind === "any_of") {
-    for (const alt of goal.alternatives) {
-      const nested = findGoalRustParityGap(alt);
-      if (nested !== undefined) return nested;
-    }
-    return undefined;
+    for (const alt of goal.alternatives) { const nested = findGoalRustParityGap(alt); if (nested !== undefined) return nested; }
   }
   return undefined;
 }
@@ -304,17 +269,47 @@ function buildFieldAliasKb(store: NativeFxkmStore, environment: Environment): Co
   for (const layer of LAYER_ORDER) {
     const facts = byLayer.get(layer);
     if (facts === undefined || facts.length === 0) continue;
-    const payload: KnowledgePackDigestInput = {
-      schemaVersion: "1.0.0", id: `fxkm.field-aliases.${layer}`, version: "0.1.0", name: `FXKM Field Aliases (${layer})`,
-      description: "L1/L2 field_alias slice for symbolic output shaping.", layer, facts, lexicon: [], rules: []
-    };
+    const payload: KnowledgePackDigestInput = { schemaVersion: "1.0.0", id: `fxkm.field-aliases.${layer}`, version: "0.1.0", name: `FXKM Field Aliases (${layer})`, description: "L1/L2 field_alias slice for symbolic output shaping.", layer, facts, lexicon: [], rules: [] };
     packs.push({ ...payload, digest: computeKnowledgePackDigest(payload) });
   }
-  const compiled = compileKnowledgeBase(packs, environment);
-  return { ...compiled, isSubtypeOf: (child, ancestor) => store.isSubtypeOf(child, ancestor) };
+  return { ...compileKnowledgeBase(packs, environment), isSubtypeOf: (child, ancestor) => store.isSubtypeOf(child, ancestor) };
 }
 
-function buildTriggeredFallbackKb(store: NativeFxkmStore, environment: Environment, goal: GoalSpec, stepInput: ResolveSymbolicStepInput): CompiledKnowledgeBase {
+type FallbackKbCache = { fastKey?: string | undefined; triggerKey?: string | undefined; kb?: CompiledKnowledgeBase | undefined };
+
+function collectActiveInputBindings(
+  goal: GoalSpec, outerBindings?: Readonly<Record<string, JsonValue>>, latchedStepIndices?: ReadonlySet<number>, activeItemActive?: boolean
+): Readonly<Record<string, JsonValue>> | undefined {
+  const merged: Record<string, JsonValue> = {};
+  let hasAny = false;
+  const apply = (bindings: Readonly<Record<string, JsonValue>> | undefined, overwrite = true): void => {
+    if (bindings === undefined) return;
+    for (const [k, v] of Object.entries(bindings)) if (overwrite || !Object.hasOwn(merged, k)) { merged[k] = v; hasAny = true; }
+  };
+  apply(outerBindings);
+  apply(goal.inputBindings);
+  if (goal.kind === "sequence") {
+    const activeStep = goal.steps.find((_, i) => latchedStepIndices?.has(i) !== true) ?? goal.steps[goal.steps.length - 1];
+    if (activeStep !== undefined) apply(collectActiveInputBindings(activeStep));
+  } else if (goal.kind === "for_each") {
+    apply(collectActiveInputBindings(activeItemActive ? goal.itemGoal : goal.source));
+  } else if (goal.kind === "any_of") {
+    for (const alt of goal.alternatives) apply(collectActiveInputBindings(alt), false);
+  }
+  return hasAny ? merged : undefined;
+}
+
+function buildTriggeredFallbackKb(
+  store: NativeFxkmStore, environment: Environment, goal: GoalSpec, stepInput: ResolveSymbolicStepInput,
+  activeBindings: Readonly<Record<string, JsonValue>> | undefined, cache: FallbackKbCache
+): CompiledKnowledgeBase {
+  const latchedKey = stepInput.trackingState?.latchedStepIndices !== undefined ? [...stepInput.trackingState.latchedStepIndices].sort((a, b) => a - b).join(",") : "";
+  const factPreds = new Set<string>(stepInput.workingMemory.observationsByPredicate.keys());
+  const factPredsKey = [...factPreds].sort().join(",");
+  const activeGoalKey = `${goal.id ?? goal.kind}:${latchedKey}:${stepInput.trackingState?.activeItemId ?? ""}`;
+  const fastKey = `${stepInput.workingMemory.stateSignature}\0${activeGoalKey}\0${activeBindings !== undefined ? JSON.stringify(activeBindings) : ""}\0${factPredsKey}`;
+  if (cache.fastKey === fastKey && cache.kb !== undefined) return cache.kb;
+
   const goalPreds = new Set<string>();
   const concepts = new Set<string>();
   collectGoalSeeds(goal, goalPreds, concepts);
@@ -326,15 +321,10 @@ function buildTriggeredFallbackKb(store: NativeFxkmStore, environment: Environme
     if (trimmed.length === 0) return;
     if (!/\s/u.test(trimmed)) concepts.add(trimmed);
     const analyzed = analyzeText(trimmed);
-    for (const tok of analyzed.tokens) {
-      tokens.add(tok);
-      concepts.add(tok);
-    }
-    for (const lemma of analyzed.lemmas) {
-      tokens.add(lemma);
-      concepts.add(lemma);
-    }
+    for (const tok of analyzed.tokens) { tokens.add(tok); concepts.add(tok); }
+    for (const lemma of analyzed.lemmas) { tokens.add(lemma); concepts.add(lemma); }
   };
+  if (activeBindings !== undefined) for (const val of Object.values(activeBindings)) if (typeof val === "string") addText(val);
   for (const node of stepInput.workingMemory.nodes.values()) {
     for (const act of node.actions) offeredActions.add(act);
     for (const val of Object.values(node.attributes)) {
@@ -344,70 +334,51 @@ function buildTriggeredFallbackKb(store: NativeFxkmStore, environment: Environme
   }
   for (const val of Object.values(stepInput.workingMemory.context)) addText(val);
 
+  const joinSorted = (set: ReadonlySet<string>): string => [...set].sort().join("\u0001");
+  const triggerKey = `${joinSorted(goalPreds)}\0${factPredsKey}\0${joinSorted(offeredActions)}\0${joinSorted(tokens)}\0${joinSorted(concepts)}`;
+  if (cache.triggerKey === triggerKey && cache.kb !== undefined) { cache.fastKey = fastKey; return cache.kb; }
+
   const lexiconMap = new Map<string, ConceptLexiconEntry>();
-  if (tokens.size > 0) {
-    for (const bucket of Object.values(store.lookupLexiconByTokens([...tokens]))) {
-      for (const raw of bucket) {
-        const entry = decodeLexiconFromFxkm(raw);
-        lexiconMap.set(entry.id, entry);
-        concepts.add(entry.concept);
-        for (const neg of entry.negatesConcepts ?? []) concepts.add(neg);
-      }
+  if (tokens.size > 0) for (const bucket of Object.values(store.lookupLexiconByTokens([...tokens]))) {
+    for (const raw of bucket) {
+      const entry = decodeLexiconFromFxkm(raw);
+      lexiconMap.set(entry.id, entry);
+      concepts.add(entry.concept);
+      for (const neg of entry.negatesConcepts ?? []) concepts.add(neg);
     }
   }
-  const factPreds = new Set<string>(stepInput.workingMemory.observationsByPredicate.keys());
   const ruleMap = new Map<string, ConnectionRule>();
-  for (const raw of store.lookupRulesByTriggers([...goalPreds], [...factPreds], [...offeredActions], [...concepts])) {
-    const rule = decodeRuleFromFxkm(raw);
-    ruleMap.set(rule.id, rule);
-  }
+  for (const raw of store.lookupRulesByTriggers([...goalPreds], [...factPreds], [...offeredActions], [...concepts])) { const r = decodeRuleFromFxkm(raw); ruleMap.set(r.id, r); }
   const factMap = new Map<string, KnowledgeFact>();
-  for (const raw of store.lookupFacts("field_alias")) {
-    const fact = decodeFactFromFxkm(raw);
-    factMap.set(fact.id, fact);
-  }
+  const addFact = (raw: Parameters<typeof decodeFactFromFxkm>[0]): KnowledgeFact => { const f = decodeFactFromFxkm(raw); factMap.set(f.id, f); return f; };
+  for (const raw of store.lookupFacts("field_alias")) addFact(raw);
   const safetyConcepts = new Set<string>(offeredActions);
-  for (const actionName of offeredActions) {
-    for (const raw of store.lookupFacts("action_alias", actionName)) {
-      const fact = decodeFactFromFxkm(raw);
-      factMap.set(fact.id, fact);
-      const aliased = fact.args[1]?.kind === "literal" && typeof fact.args[1].value === "string" ? fact.args[1].value : undefined;
-      if (aliased !== undefined) safetyConcepts.add(aliased);
-    }
+  for (const actionName of offeredActions) for (const raw of store.lookupFacts("action_alias", actionName)) {
+    const f = addFact(raw);
+    const aliased = f.args[1]?.kind === "literal" && typeof f.args[1].value === "string" ? f.args[1].value : undefined;
+    if (aliased !== undefined) safetyConcepts.add(aliased);
   }
-  for (const concept of safetyConcepts) {
-    for (const raw of store.lookupFacts("action_risk", concept)) {
-      const fact = decodeFactFromFxkm(raw);
-      factMap.set(fact.id, fact);
-    }
-  }
+  for (const concept of safetyConcepts) for (const raw of store.lookupFacts("action_risk", concept)) addFact(raw);
 
   const byLayer = new Map<KnowledgeLayer, { facts: KnowledgeFact[]; lexicon: ConceptLexiconEntry[]; rules: ConnectionRule[] }>();
   const ensureLayer = (layer: KnowledgeLayer) => {
     let bucket = byLayer.get(layer);
-    if (bucket === undefined) {
-      bucket = { facts: [], lexicon: [], rules: [] };
-      byLayer.set(layer, bucket);
-    }
+    if (bucket === undefined) { bucket = { facts: [], lexicon: [], rules: [] }; byLayer.set(layer, bucket); }
     return bucket;
   };
   for (const fact of factMap.values()) ensureLayer(fact.layer).facts.push(fact);
   for (const lex of lexiconMap.values()) ensureLayer(lex.layer).lexicon.push(lex);
   for (const rule of ruleMap.values()) ensureLayer(rule.layer).rules.push(rule);
-
   const packs: KnowledgePack[] = [];
   for (const layer of LAYER_ORDER) {
     const bucket = byLayer.get(layer);
     if (bucket === undefined) continue;
-    const payload: KnowledgePackDigestInput = {
-      schemaVersion: "1.0.0", id: `fxkm.ts-fallback.${layer}`, version: "0.1.0", name: `FXKM TS Fallback (${layer})`,
-      description: "On-demand triggered slice materialized for TS reference fallback.", layer,
-      facts: bucket.facts, lexicon: bucket.lexicon, rules: bucket.rules
-    };
+    const payload: KnowledgePackDigestInput = { schemaVersion: "1.0.0", id: `fxkm.ts-fallback.${layer}`, version: "0.1.0", name: `FXKM TS Fallback (${layer})`, description: "On-demand triggered slice materialized for TS reference fallback.", layer, facts: bucket.facts, lexicon: bucket.lexicon, rules: bucket.rules };
     packs.push({ ...payload, digest: computeKnowledgePackDigest(payload) });
   }
-  const compiled = compileKnowledgeBase(packs, environment);
-  return { ...compiled, isSubtypeOf: (child, ancestor) => store.isSubtypeOf(child, ancestor) };
+  const result = { ...compileKnowledgeBase(packs, environment), isSubtypeOf: (child: string, ancestor: string) => store.isSubtypeOf(child, ancestor) };
+  cache.fastKey = fastKey; cache.triggerKey = triggerKey; cache.kb = result;
+  return result;
 }
 
 function buildStepsAndRecordings(environment: Environment, recordings: readonly SymbolicFluxNodeTraceRecording[]): { ok: true; steps: SymbolicRecordedStep[]; offlineRecording: OfflineFlowRecording } | { ok: false; reason: string; failedStepIndex?: number } {
@@ -621,6 +592,14 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
       let tsLogged = false;
       let recordedHistoryCount = 0;
       let pendingActionKey: string | undefined;
+      const fallbackKbCache: FallbackKbCache = {};
+      const clearFallbackKbCache = (): void => { fallbackKbCache.fastKey = undefined; fallbackKbCache.triggerKey = undefined; fallbackKbCache.kb = undefined; };
+      const wrappedTeacherPort: KnowledgeGapTeacherPort | undefined = activeTeacherPort !== undefined
+        ? { proposeResolution: async (req) => { const res = await activeTeacherPort.proposeResolution(req); clearFallbackKbCache(); return res; } }
+        : undefined;
+      const wrappedOnGapResolution = ports.onGapResolution !== undefined
+        ? async (resolution: KnowledgeGapResolution): Promise<void> => { clearFallbackKbCache(); await ports.onGapResolution?.(resolution); }
+        : undefined;
 
       const wrappedGetView = async (): Promise<EnvironmentView> => {
         const view = await ports.getView();
@@ -712,7 +691,11 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
         if (callerKb !== undefined || activeDb === undefined || resolvedGoal === undefined || latestCleanView === undefined) {
           return decideNextSymbolicStep(stepInput);
         }
-        const fallbackKb = buildTriggeredFallbackKb(activeDb.getNativeStore(), environment, resolvedGoal, stepInput);
+        const activeBindings = collectActiveInputBindings(
+          stepInput.goal, stepInput.goal !== resolvedGoal ? resolvedGoal.inputBindings : undefined,
+          stepInput.trackingState?.latchedStepIndices, stepInput.trackingState?.activeItemId !== undefined
+        );
+        const fallbackKb = buildTriggeredFallbackKb(activeDb.getNativeStore(), environment, resolvedGoal, stepInput, activeBindings, fallbackKbCache);
         const groundedWm = ingestEnvironmentView({
           environment, view: latestCleanView, lexicon: fallbackKb.lexicon,
           ...(previousFallbackWm !== undefined ? { previous: previousFallbackWm } : {}),
@@ -723,7 +706,7 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
         previousFallbackWm = groundedWm;
         const fallbackInf = runStratifiedInference({
           kb: fallbackKb, workingMemory: groundedWm,
-          ...(resolvedGoal.inputBindings !== undefined ? { inputBindings: resolvedGoal.inputBindings } : {})
+          ...(activeBindings !== undefined ? { inputBindings: activeBindings } : {})
         });
         return decideNextSymbolicStep({ ...stepInput, kb: fallbackKb, workingMemory: groundedWm, inferenceState: fallbackInf });
       };
@@ -781,9 +764,9 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
         ...(savedReplay !== undefined ? { savedReplay } : {}),
         verifyOffline, onSaveRecording,
         ...(hostPermission !== undefined ? { onLastingPermission: hostPermission } : {}),
-        ...(activeTeacherPort !== undefined ? { teacherPort: activeTeacherPort } : {}),
+        ...(wrappedTeacherPort !== undefined ? { teacherPort: wrappedTeacherPort } : {}),
         ...(ports.gapRecordings !== undefined ? { gapRecordings: ports.gapRecordings } : {}),
-        ...(ports.onGapResolution !== undefined ? { onGapResolution: ports.onGapResolution } : {}),
+        ...(wrappedOnGapResolution !== undefined ? { onGapResolution: wrappedOnGapResolution } : {}),
         getLlmCost: () => costLedger.totals(),
         decideStep,
         ...(ports.repeatGuardConfig !== undefined ? { repeatGuardConfig: ports.repeatGuardConfig } : {}),

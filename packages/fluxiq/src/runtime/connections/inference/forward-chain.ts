@@ -1,7 +1,9 @@
 import type { DerivationStep, FactAtom, FactRule, TruthValue } from "@fluxiq/contracts/connections";
 import type { JsonValue } from "@fluxiq/contracts/core";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
-import { buildAtomKey, isGroundAtom, sortBindings, substituteAtom } from "./terms.ts";
+import { createFactIndex, fastAtomKey } from "./fact-index.ts";
+import type { FactIndex } from "./fact-index.ts";
+import { isGroundAtom, sortBindings, substituteAtom } from "./terms.ts";
 import type {
   DerivedFact,
   InferenceState,
@@ -20,6 +22,7 @@ export type StratifiedForwardChainInput = StratifiedInferenceInput & {
 };
 
 const completenessByInferenceState = new WeakMap<InferenceState, (atom: FactAtom) => boolean>();
+const factIndexByInferenceState = new WeakMap<InferenceState, FactIndex>();
 
 /**
  * Returns an `InferenceState` associated with `isAtomComplete` so downstream callers
@@ -34,6 +37,10 @@ export function attachInferenceCompleteness(
   }
   const bound: InferenceState = { ...state };
   completenessByInferenceState.set(bound, isAtomComplete);
+  const existingIndex = factIndexByInferenceState.get(state);
+  if (existingIndex !== undefined) {
+    factIndexByInferenceState.set(bound, existingIndex);
+  }
   return bound;
 }
 
@@ -56,11 +63,12 @@ function averageMatchStrength(values: readonly number[]): number | undefined {
 
 /**
  * Runs stratified K3 forward chaining over `kb.factRulesByStratum` in ascending stratum order.
- * Pure and deterministic: never mutates `kb` or `workingMemory`.
+ * Maintains a single incremental hash-join `FactIndex` updated at the end of each stratum so
+ * every rule reads strictly lower-stratum derived facts without copying tables per stratum.
  */
 export function runStratifiedInference(input: StratifiedForwardChainInput): InferenceState {
   const { kb, workingMemory, isAtomComplete } = input;
-  const extraFacts = input.extraFacts !== undefined ? [...input.extraFacts] : [];
+  const extraFacts = input.extraFacts !== undefined ? Object.freeze([...input.extraFacts]) : Object.freeze([]);
   const inputBindings: Readonly<Record<string, JsonValue>> =
     input.inputBindings !== undefined ? Object.freeze({ ...input.inputBindings }) : Object.freeze({});
 
@@ -69,19 +77,21 @@ export function runStratifiedInference(input: StratifiedForwardChainInput): Infe
   const derivationSteps: DerivationStep[] = [];
   const derivationByFactId = new Map<string, DerivationStep>();
   const seenDerivedAtomKeys = new Set<string>();
+  const factIndex = createFactIndex(kb, workingMemory, extraFacts);
   let sequence = 0;
 
   for (const bucket of kb.factRulesByStratum) {
     // Evaluate every rule in this stratum against strictly lower-stratum derived facts only.
+    // Newly derived facts are appended to `derivedFacts`, `derivedFactsByPredicate`, and
+    // `factIndex` only after all rules in this stratum have finished.
     const stratumContext: UnificationContext = {
       kb,
       workingMemory,
-      derivedFacts: [...derivedFacts],
-      derivedFactsByPredicate: new Map(
-        [...derivedFactsByPredicate.entries()].map(([pred, list]) => [pred, [...list]])
-      ),
+      derivedFacts,
+      derivedFactsByPredicate,
       extraFacts,
       inputBindings,
+      factIndex,
       ...(isAtomComplete !== undefined ? { isAtomComplete } : {})
     };
 
@@ -101,7 +111,7 @@ export function runStratifiedInference(input: StratifiedForwardChainInput): Infe
         const groundedAtom = substituteAtom(rule.assert, match.bindings);
         if (!isGroundAtom(groundedAtom)) continue;
 
-        const dedupeKey = buildAtomKey(groundedAtom, assertedTruth);
+        const dedupeKey = fastAtomKey(groundedAtom, assertedTruth);
         if (seenDerivedAtomKeys.has(dedupeKey)) continue;
         seenDerivedAtomKeys.add(dedupeKey);
 
@@ -150,6 +160,7 @@ export function runStratifiedInference(input: StratifiedForwardChainInput): Infe
       } else {
         derivedFactsByPredicate.set(fact.predicate, [fact]);
       }
+      factIndex.addDerivedFact(fact);
     }
   }
 
@@ -161,10 +172,11 @@ export function runStratifiedInference(input: StratifiedForwardChainInput): Infe
     derivedFactsByPredicate,
     derivationSteps: Object.freeze(derivationSteps),
     derivationByFactId,
-    extraFacts: Object.freeze(extraFacts),
+    extraFacts,
     inputBindings,
     kb
   };
+  factIndexByInferenceState.set(state, factIndex);
   if (isAtomComplete !== undefined) {
     completenessByInferenceState.set(state, isAtomComplete);
   }
@@ -183,6 +195,21 @@ export function buildUnificationContext(
     ...(overrideInputBindings ?? {})
   };
   const resolvedCompleteness = isAtomComplete ?? completenessByInferenceState.get(inferenceState);
+  let factIndex = factIndexByInferenceState.get(inferenceState);
+  if (
+    factIndex === undefined ||
+    factIndex.kb !== inferenceState.kb ||
+    factIndex.workingMemory !== workingMemory ||
+    factIndex.extraFactsRef !== inferenceState.extraFacts
+  ) {
+    factIndex = createFactIndex(
+      inferenceState.kb,
+      workingMemory,
+      inferenceState.extraFacts,
+      inferenceState.derivedFactsByPredicate
+    );
+    factIndexByInferenceState.set(inferenceState, factIndex);
+  }
   return {
     kb: inferenceState.kb,
     workingMemory,
@@ -190,6 +217,7 @@ export function buildUnificationContext(
     derivedFactsByPredicate: inferenceState.derivedFactsByPredicate,
     extraFacts: inferenceState.extraFacts,
     inputBindings: Object.freeze(mergedInputs),
+    factIndex,
     ...(resolvedCompleteness !== undefined ? { isAtomComplete: resolvedCompleteness } : {})
   };
 }

@@ -1,0 +1,472 @@
+import type {
+  FactAtom,
+  FactTerm,
+  KnowledgeFact,
+  TruthValue
+} from "@fluxiq/contracts/connections";
+import { RELATIONAL_PREDICATE_NAMES } from "../knowledge-base/index.ts";
+import type { CompiledKnowledgeBase } from "../knowledge-base/index.ts";
+import type { WorkingMemoryState } from "../working-memory/index.ts";
+import { AGGREGATE_BUILTIN_PREDICATES } from "./aggregate-builtins.ts";
+import { COMPUTE_BUILTIN_PREDICATES } from "./compute-builtins.ts";
+import { FUZZY_BUILTIN_PREDICATES } from "./fuzzy-builtins.ts";
+import { buildAtomKey } from "./terms.ts";
+import type { CandidateAssertion, DerivedFact, UnificationContext } from "./types.ts";
+
+const MAX_INDEX_KEY_LEN = 256;
+const EMPTY_ASSERTIONS: readonly IndexedAssertion[] = Object.freeze([]);
+
+const CORE_BUILTIN_PREDICATES: ReadonlySet<string> = new Set([
+  "is_a",
+  "input_binding",
+  "text_contains",
+  "matches_query",
+  "context_matches",
+  ...COMPUTE_BUILTIN_PREDICATES,
+  ...AGGREGATE_BUILTIN_PREDICATES,
+  ...FUZZY_BUILTIN_PREDICATES,
+  ...RELATIONAL_PREDICATE_NAMES
+]);
+
+/** Indexed assertion carrying precomputed collision-free ground and per-argument hash keys. */
+export type IndexedAssertion = CandidateAssertion & {
+  readonly groundKey: string;
+  readonly argKeys: readonly (string | undefined)[];
+};
+
+type PredicateFactIndex = {
+  readonly all: IndexedAssertion[];
+  readonly byArg0: Map<string, IndexedAssertion[]>;
+  readonly byArg1: Map<string, IndexedAssertion[]>;
+  readonly byArg2: Map<string, IndexedAssertion[]>;
+  readonly byArg01: Map<string, IndexedAssertion[]>;
+  readonly byArg02: Map<string, IndexedAssertion[]>;
+  readonly byArg12: Map<string, IndexedAssertion[]>;
+  readonly seenDedup: Set<string>;
+  hasVariables: boolean;
+};
+
+/** Cardinality estimate used by selective conjunction ordering. */
+export type AtomCardinalityEstimate = {
+  readonly count: number;
+  readonly avgFanOut: number;
+  readonly indexedJoin: boolean;
+};
+
+/** Returns true when `predicate` may emit assertions from a built-in resolver. */
+export function isBuiltinPredicate(predicate: string): boolean {
+  return CORE_BUILTIN_PREDICATES.has(predicate);
+}
+
+/** Fast collision-free string key for a ground FactTerm without JSON serialization. */
+export function fastTermKey(term: FactTerm): string | undefined {
+  if (term.kind === "nodeId") return `n:${term.nodeId}`;
+  if (term.kind === "literal") {
+    const { value } = term;
+    if (typeof value === "string") return `s:${value}`;
+    if (typeof value === "number") return `d:${Object.is(value, -0) ? 0 : value}`;
+    if (typeof value === "boolean") return value ? "b:1" : "b:0";
+    return "z";
+  }
+  return undefined;
+}
+
+/** Fast collision-free key for a ground FactAtom (falls back to `buildAtomKey` if non-ground). */
+export function fastAtomKey(atom: FactAtom, truth?: TruthValue): string {
+  const { args } = atom;
+  let key = `${atom.predicate}(`;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === undefined) return buildAtomKey(atom, truth);
+    const termKey = fastTermKey(arg);
+    if (termKey === undefined) return buildAtomKey(atom, truth);
+    key += `${termKey.length}:${termKey},`;
+  }
+  key += ")";
+  return truth !== undefined ? `${key}=${truth}` : key;
+}
+
+function pairKey(left: string, right: string): string {
+  return `${left.length}:${left}|${right}`;
+}
+
+function pushBucket(map: Map<string, IndexedAssertion[]>, key: string, entry: IndexedAssertion): void {
+  const existing = map.get(key);
+  if (existing !== undefined) {
+    existing.push(entry);
+  } else {
+    map.set(key, [entry]);
+  }
+}
+
+function buildIndexedAssertion(candidate: CandidateAssertion): IndexedAssertion {
+  const { args } = candidate.atom;
+  const argKeys: (string | undefined)[] = new Array(args.length);
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    argKeys[i] = arg !== undefined ? fastTermKey(arg) : undefined;
+  }
+  return {
+    ...candidate,
+    groundKey: fastAtomKey(candidate.atom),
+    argKeys
+  };
+}
+
+function createPredicateIndex(): PredicateFactIndex {
+  return {
+    all: [],
+    byArg0: new Map(),
+    byArg1: new Map(),
+    byArg2: new Map(),
+    byArg01: new Map(),
+    byArg02: new Map(),
+    byArg12: new Map(),
+    seenDedup: new Set(),
+    hasVariables: false
+  };
+}
+
+function insertIntoPredicateIndex(index: PredicateFactIndex, candidate: CandidateAssertion): void {
+  const entry = buildIndexedAssertion(candidate);
+  const dedupKey = `${entry.groundKey}=${entry.truth}::${entry.id}`;
+  if (index.seenDedup.has(dedupKey)) return;
+  index.seenDedup.add(dedupKey);
+  index.all.push(entry);
+
+  const len = entry.argKeys.length;
+  for (let i = 0; i < len; i += 1) {
+    if (entry.argKeys[i] === undefined) {
+      index.hasVariables = true;
+    }
+  }
+
+  const k0 = len >= 1 ? entry.argKeys[0] : undefined;
+  const k1 = len >= 2 ? entry.argKeys[1] : undefined;
+  const k2 = len >= 3 ? entry.argKeys[2] : undefined;
+  const ok0 = k0 !== undefined && k0.length <= MAX_INDEX_KEY_LEN;
+  const ok1 = k1 !== undefined && k1.length <= MAX_INDEX_KEY_LEN;
+  const ok2 = k2 !== undefined && k2.length <= MAX_INDEX_KEY_LEN;
+
+  if (ok0) pushBucket(index.byArg0, k0, entry);
+  if (ok1) pushBucket(index.byArg1, k1, entry);
+  if (ok2) pushBucket(index.byArg2, k2, entry);
+  if (ok0 && ok1) pushBucket(index.byArg01, pairKey(k0, k1), entry);
+  if (ok0 && ok2) pushBucket(index.byArg02, pairKey(k0, k2), entry);
+  if (ok1 && ok2) pushBucket(index.byArg12, pairKey(k1, k2), entry);
+}
+
+function indexableKey(term: FactTerm | undefined): string | undefined {
+  if (term === undefined) return undefined;
+  const key = fastTermKey(term);
+  return key !== undefined && key.length <= MAX_INDEX_KEY_LEN ? key : undefined;
+}
+
+function selectSmallestBucket(
+  index: PredicateFactIndex,
+  args: readonly FactTerm[]
+): readonly IndexedAssertion[] {
+  if (index.all.length === 0) return EMPTY_ASSERTIONS;
+  if (index.hasVariables) return index.all;
+
+  const len = args.length;
+  const k0 = len >= 1 ? indexableKey(args[0]) : undefined;
+  const k1 = len >= 2 ? indexableKey(args[1]) : undefined;
+  const k2 = len >= 3 ? indexableKey(args[2]) : undefined;
+
+  let best: readonly IndexedAssertion[] | undefined;
+
+  const consider = (bucket: readonly IndexedAssertion[] | undefined): boolean => {
+    if (bucket === undefined) {
+      best = EMPTY_ASSERTIONS;
+      return true;
+    }
+    if (best === undefined || bucket.length < best.length) {
+      best = bucket;
+    }
+    return best.length === 0;
+  };
+
+  if (k0 !== undefined && k1 !== undefined && consider(index.byArg01.get(pairKey(k0, k1)))) {
+    return best ?? EMPTY_ASSERTIONS;
+  }
+  if (k0 !== undefined && k2 !== undefined && consider(index.byArg02.get(pairKey(k0, k2)))) {
+    return best ?? EMPTY_ASSERTIONS;
+  }
+  if (k1 !== undefined && k2 !== undefined && consider(index.byArg12.get(pairKey(k1, k2)))) {
+    return best ?? EMPTY_ASSERTIONS;
+  }
+  if (k0 !== undefined && consider(index.byArg0.get(k0))) {
+    return best ?? EMPTY_ASSERTIONS;
+  }
+  if (k1 !== undefined && consider(index.byArg1.get(k1))) {
+    return best ?? EMPTY_ASSERTIONS;
+  }
+  if (k2 !== undefined && consider(index.byArg2.get(k2))) {
+    return best ?? EMPTY_ASSERTIONS;
+  }
+
+  return best ?? index.all;
+}
+
+function ratioFanOut(total: number, distinctKeys: number): number {
+  return distinctKeys > 0 ? total / distinctKeys : total;
+}
+
+/**
+ * Lazy, incremental per-predicate hash-join index covering KB facts, `extraFacts`,
+ * working-memory observations, and derived facts added across strata.
+ */
+export class FactIndex {
+  readonly kb: CompiledKnowledgeBase;
+  readonly workingMemory: WorkingMemoryState;
+  readonly extraFactsRef: readonly KnowledgeFact[];
+  private readonly extraByPredicate = new Map<string, KnowledgeFact[]>();
+  private readonly derivedByPredicate = new Map<string, DerivedFact[]>();
+  private readonly predicateIndices = new Map<string, PredicateFactIndex>();
+  private derivedTotal = 0;
+
+  constructor(
+    kb: CompiledKnowledgeBase,
+    workingMemory: WorkingMemoryState,
+    extraFacts: readonly KnowledgeFact[],
+    initialDerived?: ReadonlyMap<string, readonly DerivedFact[]>
+  ) {
+    this.kb = kb;
+    this.workingMemory = workingMemory;
+    this.extraFactsRef = extraFacts;
+    for (const fact of extraFacts) {
+      const list = this.extraByPredicate.get(fact.predicate);
+      if (list !== undefined) {
+        list.push(fact);
+      } else {
+        this.extraByPredicate.set(fact.predicate, [fact]);
+      }
+    }
+    if (initialDerived !== undefined) {
+      for (const [pred, list] of initialDerived) {
+        if (list.length === 0) continue;
+        this.derivedByPredicate.set(pred, [...list]);
+        this.derivedTotal += list.length;
+      }
+    }
+  }
+
+  /** Verifies this index still matches the supplied unification context snapshot. */
+  matchesContext(context: UnificationContext): boolean {
+    return (
+      this.kb === context.kb &&
+      this.workingMemory === context.workingMemory &&
+      this.extraFactsRef === context.extraFacts &&
+      this.derivedTotal === context.derivedFacts.length
+    );
+  }
+
+  /** Incrementally records a newly derived fact at the end of a stratum. */
+  addDerivedFact(fact: DerivedFact): void {
+    const list = this.derivedByPredicate.get(fact.predicate);
+    if (list !== undefined) {
+      list.push(fact);
+    } else {
+      this.derivedByPredicate.set(fact.predicate, [fact]);
+    }
+    this.derivedTotal += 1;
+
+    const existingIndex = this.predicateIndices.get(fact.predicate);
+    if (existingIndex !== undefined) {
+      insertIntoPredicateIndex(existingIndex, {
+        id: fact.id,
+        atom: { predicate: fact.predicate, args: fact.args },
+        truth: fact.truth,
+        ...(fact.matchStrength !== undefined ? { matchStrength: fact.matchStrength } : {}),
+        derivationStep: fact.derivationStep
+      });
+    }
+  }
+
+  /** Fast check returning false when no base, extra, observed, or derived assertion exists for `predicate`. */
+  hasAnyAssertions(predicate: string): boolean {
+    const existing = this.predicateIndices.get(predicate);
+    if (existing !== undefined) return existing.all.length > 0;
+    const kbFacts = this.kb.factsByPredicate.get(predicate);
+    if (kbFacts !== undefined && kbFacts.length > 0) return true;
+    const extraFacts = this.extraByPredicate.get(predicate);
+    if (extraFacts !== undefined && extraFacts.length > 0) return true;
+    const obs = this.workingMemory.observationsByPredicate.get(predicate);
+    if (obs !== undefined && obs.length > 0) return true;
+    const derived = this.derivedByPredicate.get(predicate);
+    return derived !== undefined && derived.length > 0;
+  }
+
+  /** Returns the smallest indexed candidate bucket that can unify with `atom`. */
+  lookupCandidates(atom: FactAtom): readonly IndexedAssertion[] {
+    if (!this.hasAnyAssertions(atom.predicate)) return EMPTY_ASSERTIONS;
+    const index = this.ensurePredicateIndex(atom.predicate);
+    return selectSmallestBucket(index, atom.args);
+  }
+
+  /** Estimates exact bucket size (when unjoined) or average indexed fan-out (when joining on `boundVars`). */
+  estimateCardinality(atom: FactAtom, boundVars: ReadonlySet<string>): AtomCardinalityEstimate {
+    if (!this.hasAnyAssertions(atom.predicate)) {
+      return { count: 0, avgFanOut: 0, indexedJoin: false };
+    }
+    const index = this.ensurePredicateIndex(atom.predicate);
+    const total = index.all.length;
+    if (total === 0) {
+      return { count: 0, avgFanOut: 0, indexedJoin: false };
+    }
+
+    const len = atom.args.length;
+    const isBoundArg = (idx: number): boolean => {
+      if (idx >= len) return false;
+      const term = atom.args[idx];
+      if (term === undefined) return false;
+      return term.kind !== "variable" || boundVars.has(term.name);
+    };
+
+    const b0 = isBoundArg(0);
+    const b1 = isBoundArg(1);
+    const b2 = isBoundArg(2);
+    const hasVarJoin =
+      (b0 && atom.args[0]?.kind === "variable") ||
+      (b1 && atom.args[1]?.kind === "variable") ||
+      (b2 && atom.args[2]?.kind === "variable");
+
+    if (!hasVarJoin) {
+      const bucket = selectSmallestBucket(index, atom.args);
+      return { count: bucket.length, avgFanOut: bucket.length, indexedJoin: false };
+    }
+
+    let bestFanOut = total;
+    if (b0 && b1 && index.byArg01.size > 0) {
+      bestFanOut = Math.min(bestFanOut, ratioFanOut(total, index.byArg01.size));
+    }
+    if (b0 && b2 && index.byArg02.size > 0) {
+      bestFanOut = Math.min(bestFanOut, ratioFanOut(total, index.byArg02.size));
+    }
+    if (b1 && b2 && index.byArg12.size > 0) {
+      bestFanOut = Math.min(bestFanOut, ratioFanOut(total, index.byArg12.size));
+    }
+    if (b0 && index.byArg0.size > 0) {
+      bestFanOut = Math.min(bestFanOut, ratioFanOut(total, index.byArg0.size));
+    }
+    if (b1 && index.byArg1.size > 0) {
+      bestFanOut = Math.min(bestFanOut, ratioFanOut(total, index.byArg1.size));
+    }
+    if (b2 && index.byArg2.size > 0) {
+      bestFanOut = Math.min(bestFanOut, ratioFanOut(total, index.byArg2.size));
+    }
+
+    return { count: total, avgFanOut: bestFanOut, indexedJoin: b0 || b1 || b2 };
+  }
+
+  private ensurePredicateIndex(predicate: string): PredicateFactIndex {
+    const existing = this.predicateIndices.get(predicate);
+    if (existing !== undefined) return existing;
+
+    const index = createPredicateIndex();
+    const kbFacts = this.kb.factsByPredicate.get(predicate);
+    if (kbFacts !== undefined) {
+      for (const fact of kbFacts) {
+        const factAtom: FactAtom = { predicate: fact.predicate, args: fact.args };
+        const truth = fact.truth ?? "true";
+        insertIntoPredicateIndex(index, {
+          id: fact.id,
+          atom: factAtom,
+          truth,
+          derivationStep: {
+            id: `drv_fact_${fact.id}`,
+            kind: "fact",
+            sourceId: fact.id,
+            atom: factAtom,
+            truth,
+            layer: fact.layer,
+            evidenceGrade: fact.evidenceGrade
+          }
+        });
+      }
+    }
+
+    const extraFacts = this.extraByPredicate.get(predicate);
+    if (extraFacts !== undefined) {
+      for (const fact of extraFacts) {
+        const factAtom: FactAtom = { predicate: fact.predicate, args: fact.args };
+        const truth = fact.truth ?? "true";
+        insertIntoPredicateIndex(index, {
+          id: fact.id,
+          atom: factAtom,
+          truth,
+          derivationStep: {
+            id: `drv_extra_${fact.id}`,
+            kind: "fact",
+            sourceId: fact.id,
+            atom: factAtom,
+            truth,
+            layer: fact.layer,
+            evidenceGrade: fact.evidenceGrade
+          }
+        });
+      }
+    }
+
+    const observations = this.workingMemory.observationsByPredicate.get(predicate);
+    if (observations !== undefined) {
+      for (const obs of observations) {
+        const obsAtom: FactAtom = { predicate: obs.predicate, args: obs.args };
+        insertIntoPredicateIndex(index, {
+          id: obs.id,
+          atom: obsAtom,
+          truth: obs.truth,
+          ...(obs.matchStrength !== undefined ? { matchStrength: obs.matchStrength } : {}),
+          derivationStep: {
+            id: `drv_obs_${obs.id}`,
+            kind: "observation",
+            sourceId: obs.id,
+            atom: obsAtom,
+            truth: obs.truth,
+            evidenceGrade: obs.evidenceGrade
+          }
+        });
+      }
+    }
+
+    const derived = this.derivedByPredicate.get(predicate);
+    if (derived !== undefined) {
+      for (const fact of derived) {
+        insertIntoPredicateIndex(index, {
+          id: fact.id,
+          atom: { predicate: fact.predicate, args: fact.args },
+          truth: fact.truth,
+          ...(fact.matchStrength !== undefined ? { matchStrength: fact.matchStrength } : {}),
+          derivationStep: fact.derivationStep
+        });
+      }
+    }
+
+    this.predicateIndices.set(predicate, index);
+    return index;
+  }
+}
+
+/** Creates a new lazy, incremental `FactIndex` for a KB, working memory, and optional extra/derived facts. */
+export function createFactIndex(
+  kb: CompiledKnowledgeBase,
+  workingMemory: WorkingMemoryState,
+  extraFacts: readonly KnowledgeFact[],
+  initialDerived?: ReadonlyMap<string, readonly DerivedFact[]>
+): FactIndex {
+  return new FactIndex(kb, workingMemory, extraFacts, initialDerived);
+}
+
+/** Returns `context.factIndex` when valid for `context`, otherwise constructs a fresh index. */
+export function getOrCreateFactIndex(context: UnificationContext): FactIndex {
+  if (context.factIndex !== undefined && context.factIndex.matchesContext(context)) {
+    return context.factIndex;
+  }
+  return new FactIndex(
+    context.kb,
+    context.workingMemory,
+    context.extraFacts,
+    context.derivedFactsByPredicate
+  );
+}

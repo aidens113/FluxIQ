@@ -25,7 +25,7 @@ import {
   CONSTRAINED_ITEM_DESCRIPTOR_SKIP,
   ENGLISH_GOAL_PATTERNS as P,
   extractActionTarget,
-  extractSectionTarget,
+  extractSectionTargetDetails,
   hasDeleteIntent,
   hasFormFieldBindings,
   hasPublishIntent,
@@ -482,16 +482,27 @@ export function compilePlainEnglishGoal(
 
   // Navigation / open section (fail closed if trailing clauses remain unhandled).
   if (P.navigateVerb.test(primaryText)) {
-    const section = extractSectionTarget(primaryText);
+    const navDetails = extractSectionTargetDetails(primaryText);
     const hasTrailingClause = /[,;]\s*\S|\b(?:and|then)\s+(?:email|send|export|compare|compute|calculate|delete|publish|log\s+out|sign\s+out)\b/iu.test(primaryText);
-    if (section !== undefined && !hasTrailingClause) {
-      trace.push(`frame:navigate_section(${section})`);
+    if (navDetails !== undefined && !hasTrailingClause) {
+      trace.push(`frame:navigate_section(${navDetails.section})`);
       return finalizeGoal(
         {
           id: "english.navigate_section",
           kind: "achieve_facts",
-          facts: [clause(atom("view_state", lit(section)))],
-          ...attachCommonTail({ ...parsed.inputBindings, targetSection: section }, exclusion.forbiddenActions, false, input.goalHash)
+          facts: [clause(atom("view_state", lit(navDetails.section)))],
+          ...attachCommonTail(
+            {
+              ...parsed.inputBindings,
+              navCategory: navDetails.label,
+              targetQuery: navDetails.label,
+              targetSection: navDetails.section,
+              ...(navDetails.sectionLabel !== undefined ? { sectionLabel: navDetails.sectionLabel } : {})
+            },
+            exclusion.forbiddenActions,
+            false,
+            input.goalHash
+          )
         },
         "exact",
         ["navigate_section", ...grounded.intents],
@@ -519,10 +530,15 @@ export function compilePlainEnglishGoal(
         {
           id: "english.search_catalog",
           kind: "achieve_facts",
-          facts: [clause(atom("search_results_shown", lit(true)))],
+          facts: [clause(atom("view_state", lit("search_results")))],
           ...(parsed.constraints.length > 0 ? { constraints: [...parsed.constraints] } : {}),
           ...(parsed.select !== undefined ? { select: parsed.select } : {}),
-          ...attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, false, input.goalHash)
+          ...attachCommonTail(
+            { ...parsed.inputBindings, searchQuery: rawQuery, targetQuery: rawQuery },
+            exclusion.forbiddenActions,
+            false,
+            input.goalHash
+          )
         },
         parsed.constraints.length > 0 || parsed.select !== undefined ? "compositional" : "exact",
         ["search_catalog", ...grounded.intents],
@@ -537,7 +553,7 @@ export function compilePlainEnglishGoal(
         {
           id: "english.search_catalog",
           kind: "achieve_facts",
-          facts: [clause(atom("search_results_shown", lit(true)))],
+          facts: [clause(atom("view_state", lit("search_results")))],
           ...(itemConstraints.length > 0 ? { constraints: itemConstraints } : {}),
           ...(select !== undefined ? { select } : {}),
           ...attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, false, input.goalHash)
