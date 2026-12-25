@@ -741,11 +741,23 @@ impl FxkmLayeredStore {
     ) -> HashMap<String, Vec<LexiconResult>> {
         let snap = self.snapshot.read().unwrap().clone();
         let wal = self.wal.read().unwrap();
+        let layers = snap.layers_desc();
+        let views: Vec<_> = layers
+            .iter()
+            .map(|f| (*f, f.dict(), f.lexicon()))
+            .collect();
+        let needs_dedup = views.len() > 1 || !wal.lexicon.is_empty();
+        let has_tombstones = !wal.lex_tombstones.is_empty();
         let mut res = HashMap::with_capacity(tokens.len());
+        let mut concept_buf = Vec::with_capacity(64);
 
         for tok in tokens {
             let lower = tok.to_ascii_lowercase();
-            let mut seen = HashSet::new();
+            let mut seen = if needs_dedup {
+                HashSet::with_capacity(limit_per_token.min(16))
+            } else {
+                HashSet::new()
+            };
             let mut hits = Vec::with_capacity(limit_per_token.min(16));
 
             if let Some(ks) = wal.lex_by_token.get(&lower) {
@@ -772,24 +784,32 @@ impl FxkmLayeredStore {
                 }
             }
 
-            for f in snap.layers_desc() {
+            let fetch_pad = if needs_dedup || has_tombstones { 8 } else { 0 };
+            for &(f, ref d, ref lv) in &views {
                 if hits.len() >= limit_per_token {
                     break;
                 }
-                let d = f.dict();
-                for lh in f.lexicon().lookup_by_token(&lower, limit_per_token.saturating_sub(hits.len()) + 8) {
+                let ask = limit_per_token.saturating_sub(hits.len()) + fetch_pad;
+                for lh in lv.lookup_by_token(&lower, ask) {
                     if hits.len() >= limit_per_token {
                         break;
                     }
-                    let concept = d.get(lh.concept_id).unwrap_or_default();
-                    let primary = lh
-                        .surface_forms
-                        .first()
-                        .map(|s| s.to_ascii_lowercase())
-                        .unwrap_or_default();
-                    let sk = semantic_lexicon_key(&concept, &primary, lh.polarity);
-                    if wal.lex_tombstones.contains(&sk) || !seen.insert(sk) {
-                        continue;
+                    let concept = d
+                        .read_into(lh.concept_id, &mut concept_buf)
+                        .unwrap_or("")
+                        .to_owned();
+                    if needs_dedup || has_tombstones {
+                        let primary = lh
+                            .surface_forms
+                            .first()
+                            .map(|s| s.to_ascii_lowercase())
+                            .unwrap_or_default();
+                        let sk = semantic_lexicon_key(&concept, &primary, lh.polarity);
+                        if (has_tombstones && wal.lex_tombstones.contains(&sk))
+                            || (needs_dedup && !seen.insert(sk))
+                        {
+                            continue;
+                        }
                     }
                     hits.push(LexiconResult {
                         id: format_typed_id(f.header.layer, RecordKind::Lexicon, lh.seq),

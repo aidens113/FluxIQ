@@ -30,6 +30,9 @@ import { FLUXIQ_GLOBAL_MODEL_V1 } from "../../packages/fluxiq/src/runtime/connec
 import { verifyKnowledgeBase } from "../../packages/fluxiq/src/runtime/connections/index.ts";
 import { runFiveEnvironmentVerification } from "./assemble-cli.ts";
 import {
+  buildCodingOntology,
+  buildMathOntology,
+  buildScienceOntology,
   buildUiWorkflowPack,
   buildCuratedPurchaseFrame,
   buildInteractionTaxonomy,
@@ -50,8 +53,11 @@ import {
   CONCEPTNET_LICENSE,
   ISO_4217_LIST_ONE_LICENSE,
   ISO_4217_LIST_ONE_SOURCE,
+  NIST_CODATA_SOURCE,
   OEWN_2026_SOURCE,
   parseOewnArchiveBuffer,
+  PUBCHEM_PERIODIC_SOURCE,
+  PUBLIC_DOMAIN_LICENSE,
   SCHEMA_ORG_FULL_SOURCE,
   VERBNET_3_4_SOURCE,
   VERBNET_3_X_LICENSE,
@@ -238,7 +244,7 @@ export function buildGlobalModelLicense(includeShareAlikeConceptNet = false): st
   const permissiveAttributions = [
     `SPDX-License-Expression: ${PERMISSIVE_GLOBAL_MODEL_LICENSE_EXPRESSION}`,
     `${VERBNET_3_4_SOURCE}: VerbNet 3.0/3.X Copyright 2009 by University of Colorado. All rights reserved. THIS SOFTWARE AND DATABASE IS PROVIDED \"AS IS\" AND THE UNIVERSITY OF COLORADO MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR IMPLIED. BY WAY OF EXAMPLE, BUT NOT LIMITATION, UNIVERSITY OF COLORADO MAKES NO REPRESENTATIONS OR WARRANTIES OF MERCHANTABILITY OR FITNESS FOR ANY PARTICULAR PURPOSE OR THAT THE USE OF THE LICENSED SOFTWARE, DATABASE OR DOCUMENTATION WILL NOT INFRINGE ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR OTHER RIGHTS. Reference: Karin Kipper, Anna Korhonen, Neville Ryant, Martha Palmer, A Large-scale Classification of English Verbs, Language Resources and Evaluation Journal, 42(1), 21-40, 2008. ${VERBNET_3_X_LICENSE}: https://verbs.colorado.edu/verbnet_downloads/downloads.html`,
-    `${WIKIDATA_PRACTICAL_SOURCE}: structured data ${WIKIDATA_STRUCTURED_DATA_LICENSE} (https://creativecommons.org/publicdomain/zero/1.0/). ${ISO_4217_LIST_ONE_SOURCE}: ${ISO_4217_LIST_ONE_LICENSE}; https://www.six-group.com/en/products-services/financial-information/market-reference-data/data-standards.html`,
+    `${WIKIDATA_PRACTICAL_SOURCE}: structured data ${WIKIDATA_STRUCTURED_DATA_LICENSE} (https://creativecommons.org/publicdomain/zero/1.0/). ${ISO_4217_LIST_ONE_SOURCE}: ${ISO_4217_LIST_ONE_LICENSE}; https://www.six-group.com/en/products-services/financial-information/market-reference-data/data-standards.html. ${NIST_CODATA_SOURCE} and ${PUBCHEM_PERIODIC_SOURCE}: US Gov Public Domain (${PUBLIC_DOMAIN_LICENSE}).`,
     "Open English WordNet: CC-BY-4.0 (https://github.com/globalwordnet/english-wordnet). Schema.org and FluxIQ-curated data: Apache-2.0 (https://schema.org/docs/terms.html). WAI-ARIA role and state names: W3C document terms at https://www.w3.org/policies/#copyright."
   ];
   if (!includeShareAlikeConceptNet) {
@@ -341,6 +347,9 @@ export async function buildGlobalModelDatabase(options: BuildGlobalDbOptions = {
   }
   const iso4217 = buildIso4217CurrencyPack(isoXml, { countryNodeByName });
   const units = buildUnitsAndMeasurements();
+  const math = buildMathOntology();
+  const coding = buildCodingOntology();
+  const science = buildScienceOntology();
   const ui = buildUiWorkflowPack();
   const interaction = buildInteractionTaxonomy();
   const purchaseFrameFacts = buildCuratedPurchaseFrame();
@@ -351,6 +360,9 @@ export async function buildGlobalModelDatabase(options: BuildGlobalDbOptions = {
     { name: "core-v1", facts: FLUXIQ_GLOBAL_MODEL_V1.facts, lexicon: FLUXIQ_GLOBAL_MODEL_V1.lexicon, rules: FLUXIQ_GLOBAL_MODEL_V1.rules },
     { name: "ui-workflow", facts: ui.facts, lexicon: ui.lexicon, rules: ui.allGlobalRules },
     { name: "units", facts: units.facts, lexicon: units.lexicon, rules: [] },
+    { name: "math-ontology", facts: math.facts, lexicon: math.lexicon, rules: [] },
+    { name: "coding-ontology", facts: coding.facts, lexicon: coding.lexicon, rules: [] },
+    { name: "science-ontology", facts: science.facts, lexicon: science.lexicon, rules: [] },
     { name: "interaction-taxonomy", facts: interaction.facts, lexicon: interaction.lexicon, rules: [] },
     { name: "purchase-frame", facts: purchaseFrameFacts, lexicon: [], rules: [] },
     { name: "ISO-4217", facts: iso4217.facts, lexicon: iso4217.lexicon, rules: [] },

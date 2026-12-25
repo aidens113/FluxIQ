@@ -11,6 +11,7 @@ import type {
 import { environmentNodeKeyDigest } from "@fluxiq/contracts/environment-nodes";
 import type { Environment } from "@fluxiq/contracts/environment-nodes";
 import { compareCodeUnits, getEvidenceGradeRank, getLayerRank } from "./ranking.ts";
+import { buildRelationClosureIndex } from "./relation-closures.ts";
 import type { CompiledKnowledgeBase, FactRuleStratumBucket } from "./types.ts";
 
 function normalizeSurfaceForm(raw: string): string {
@@ -202,8 +203,14 @@ export function compileKnowledgeBase(
     }
   }
 
+  const directChildrenByConcept = invertEdges(directParentsByConcept);
   const ancestorsOf = createLazyClosure(directParentsByConcept);
-  const descendantsOf = createLazyClosure(invertEdges(directParentsByConcept));
+  const descendantsOf = createLazyClosure(directChildrenByConcept);
+  const relations = buildRelationClosureIndex(
+    facts,
+    directParentsByConcept,
+    directChildrenByConcept
+  );
 
   const stratumMap = new Map<number, FactRule[]>();
   const factRulesByPredicate = new Map<string, FactRule[]>();
@@ -280,6 +287,7 @@ export function compileKnowledgeBase(
     ancestorsOf,
     descendantsOf,
     isSubtypeOf,
+    relations,
     lexicon: Object.freeze(lexicon),
     lexiconById,
     lexiconByConcept,

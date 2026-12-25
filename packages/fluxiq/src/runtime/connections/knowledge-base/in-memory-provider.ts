@@ -21,6 +21,7 @@ import type {
   SnapshotKnowledgeSlice
 } from "./query-provider.ts";
 import { compareCodeUnits, getEvidenceGradeRank, getLayerRank } from "./ranking.ts";
+import { buildRelationClosureIndex } from "./relation-closures.ts";
 import {
   KB_SLICE_RETRIEVAL_POLICY_VERSION,
   computeSliceDigest,
@@ -349,6 +350,7 @@ function buildSliceKnowledgeBase(
     ...(baseKb.environmentId !== undefined ? { environmentId: baseKb.environmentId } : {}),
     facts: Object.freeze([...selectedFacts]), factsById, factsByPredicate, directParentsByConcept,
     ancestorsOf, descendantsOf,
+    relations: buildRelationClosureIndex(selectedFacts, directParentsByConcept),
     isSubtypeOf: (child: string, ancestor: string) => child === ancestor || ancestorsOf(child).has(ancestor),
     lexicon: Object.freeze([...selectedLexicon]), lexiconById, lexiconByConcept, lexiconBySurfaceForm,
     factRules: Object.freeze(sortedFactRules), factRulesByStratum: Object.freeze(factRulesByStratum),

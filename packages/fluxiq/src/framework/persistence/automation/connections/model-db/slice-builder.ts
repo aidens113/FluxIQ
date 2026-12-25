@@ -1,4 +1,4 @@
-import type { NativeFxkmStore } from "@fluxiq/fxkm";
+import type { FxkmStoreStats, NativeFxkmStore } from "@fluxiq/fxkm";
 import type {
   ConceptLexiconEntry,
   ConditionClause,
@@ -12,6 +12,7 @@ import type {
   TransitionRule
 } from "@fluxiq/contracts/connections";
 import {
+  buildRelationClosureIndex,
   getEvidenceGradeRank,
   getLayerRank,
   type CompiledKnowledgeBase,
@@ -229,7 +230,13 @@ export function buildSliceKnowledgeBase(
     }
   }
   const ancestorsOf = createLazyClosure(directParentsByConcept);
-  const descendantsOf = createLazyClosure(invertEdges(directParentsByConcept));
+  let lazyDescendantsOf: ((concept: string) => ReadonlySet<string>) | undefined;
+  const descendantsOf = (concept: string): ReadonlySet<string> => {
+    if (lazyDescendantsOf === undefined) {
+      lazyDescendantsOf = createLazyClosure(invertEdges(directParentsByConcept));
+    }
+    return lazyDescendantsOf(concept);
+  };
 
   const lexiconById = new Map<string, ConceptLexiconEntry>();
   const lexiconByConcept = new Map<string, ConceptLexiconEntry[]>();
@@ -294,6 +301,7 @@ export function buildSliceKnowledgeBase(
     directParentsByConcept,
     ancestorsOf,
     descendantsOf,
+    relations: buildRelationClosureIndex(selectedFacts, directParentsByConcept),
     isSubtypeOf: (child: string, ancestor: string) =>
       child === ancestor || ancestorsOf(child).has(ancestor) || isSubtypeFallback(child, ancestor),
     lexicon: Object.freeze([...selectedLexicon]),
@@ -311,9 +319,156 @@ export function buildSliceKnowledgeBase(
   });
 }
 
-/** Extracts sorted layer digest provenance records from an FXKM store. */
-export function buildMountedLayerDigests(store: NativeFxkmStore): readonly MountedLayerDigest[] {
-  const stats = store.getStats();
+export interface CachedLexiconPhrase {
+  readonly tokens: readonly string[];
+  readonly lemmas: readonly string[];
+}
+
+export interface CachedSliceLexiconEntry {
+  readonly entry: ConceptLexiconEntry;
+  readonly phrases: readonly CachedLexiconPhrase[];
+}
+
+export interface CachedIsAEdge {
+  readonly fact: KnowledgeFact;
+  readonly parent?: string;
+}
+
+export interface EpochSliceCache {
+  epochKey: string;
+  workspaceEpoch: number;
+  mountedLayers: readonly MountedLayerDigest[];
+  currencyEntries: ConceptLexiconEntry[];
+  factRules: FactRule[];
+  factRulePredicates: Set<string>;
+  readonly lexiconById: Map<string, CachedSliceLexiconEntry>;
+  readonly tokenLexicon: Map<string, readonly CachedSliceLexiconEntry[]>;
+  readonly isAEdgesByConcept: Map<string, readonly CachedIsAEdge[]>;
+  readonly exactFactsByKey: Map<string, readonly KnowledgeFact[]>;
+  readonly sparsePredicates: Map<string, boolean>;
+  readonly emptyPredicates: Map<string, boolean>;
+  readonly rulesById: Map<string, ConnectionRule>;
+  getTokenLexicon(token: string): readonly CachedSliceLexiconEntry[] | undefined;
+  setTokenLexicon(token: string, entries: readonly CachedSliceLexiconEntry[]): void;
+  matchesTokens(
+    cached: CachedSliceLexiconEntry,
+    activeTokens: ReadonlySet<string>,
+    activeLemmas: ReadonlySet<string>
+  ): boolean;
+  reset(epochKey: string, workspaceEpoch: number, mountedLayers: readonly MountedLayerDigest[]): void;
+  clear(): void;
+}
+
+/** Creates an epoch-scoped LRU-ordered slice cache invalidated on epoch change or `close()`. */
+export function createEpochSliceCache(tokenCacheMaxEntries?: number): EpochSliceCache {
+  const maxEntries =
+    tokenCacheMaxEntries !== undefined && Number.isFinite(tokenCacheMaxEntries)
+      ? Math.max(1, Math.floor(tokenCacheMaxEntries))
+      : undefined;
+  const lexiconById = new Map<string, CachedSliceLexiconEntry>();
+  const tokenLexicon = new Map<string, readonly CachedSliceLexiconEntry[]>();
+  const isAEdgesByConcept = new Map<string, readonly CachedIsAEdge[]>();
+  const exactFactsByKey = new Map<string, readonly KnowledgeFact[]>();
+  const sparsePredicates = new Map<string, boolean>();
+  const emptyPredicates = new Map<string, boolean>();
+  const rulesById = new Map<string, ConnectionRule>();
+
+  const clearMaps = (): void => {
+    lexiconById.clear();
+    tokenLexicon.clear();
+    isAEdgesByConcept.clear();
+    exactFactsByKey.clear();
+    sparsePredicates.clear();
+    emptyPredicates.clear();
+    rulesById.clear();
+  };
+
+  return {
+    epochKey: "",
+    workspaceEpoch: -1,
+    mountedLayers: Object.freeze([]),
+    currencyEntries: [],
+    factRules: [],
+    factRulePredicates: new Set<string>(),
+    lexiconById,
+    tokenLexicon,
+    isAEdgesByConcept,
+    exactFactsByKey,
+    sparsePredicates,
+    emptyPredicates,
+    rulesById,
+    getTokenLexicon(token: string): readonly CachedSliceLexiconEntry[] | undefined {
+      const hit = tokenLexicon.get(token);
+      if (hit === undefined) return undefined;
+      // Move hit to MRU tail.
+      tokenLexicon.delete(token);
+      tokenLexicon.set(token, hit);
+      return hit;
+    },
+    setTokenLexicon(token: string, entries: readonly CachedSliceLexiconEntry[]): void {
+      if (tokenLexicon.has(token)) tokenLexicon.delete(token);
+      while (maxEntries !== undefined && tokenLexicon.size >= maxEntries) {
+        const oldestKey = tokenLexicon.keys().next().value;
+        if (oldestKey === undefined) break;
+        tokenLexicon.delete(oldestKey);
+      }
+      tokenLexicon.set(token, entries);
+    },
+    matchesTokens(
+      cached: CachedSliceLexiconEntry,
+      activeTokens: ReadonlySet<string>,
+      activeLemmas: ReadonlySet<string>
+    ): boolean {
+      for (const phrase of cached.phrases) {
+        if (phrase.tokens.length <= activeTokens.size) {
+          let allTokens = true;
+          for (const token of phrase.tokens) {
+            if (!activeTokens.has(token)) {
+              allTokens = false;
+              break;
+            }
+          }
+          if (allTokens) return true;
+        }
+        if (phrase.lemmas.length <= activeLemmas.size) {
+          let allLemmas = true;
+          for (const lemma of phrase.lemmas) {
+            if (!activeLemmas.has(lemma)) {
+              allLemmas = false;
+              break;
+            }
+          }
+          if (allLemmas) return true;
+        }
+      }
+      return false;
+    },
+    reset(epochKey: string, workspaceEpoch: number, mountedLayers: readonly MountedLayerDigest[]): void {
+      clearMaps();
+      this.epochKey = epochKey;
+      this.workspaceEpoch = workspaceEpoch;
+      this.mountedLayers = mountedLayers;
+      this.currencyEntries = [];
+      this.factRules = [];
+      this.factRulePredicates = new Set<string>();
+    },
+    clear(): void {
+      clearMaps();
+      this.epochKey = "";
+      this.workspaceEpoch = -1;
+      this.mountedLayers = Object.freeze([]);
+      this.currencyEntries = [];
+      this.factRules = [];
+      this.factRulePredicates = new Set<string>();
+    }
+  };
+}
+
+/** Extracts sorted layer digest provenance records from an FXKM store or pre-read stats snapshot. */
+export function buildMountedLayerDigests(
+  source: NativeFxkmStore | FxkmStoreStats
+): readonly MountedLayerDigest[] {
+  const stats = "getStats" in source ? source.getStats() : source;
   const layers: MountedLayerDigest[] = [];
   if (stats.l1DigestHex.length > 0) {
     layers.push({ layer: "l1_global", packId: "l1_global", digest: stats.l1DigestHex });

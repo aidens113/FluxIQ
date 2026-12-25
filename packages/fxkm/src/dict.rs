@@ -2,6 +2,9 @@
 //! + deterministic parallel partitioned CHD MPHF for O(1) exact lookup.
 
 use std::cmp::Ordering;
+use std::fs::{self, File};
+use std::io::{BufReader, BufWriter, Read, Write};
+use std::path::Path;
 
 use rayon::prelude::*;
 
@@ -14,6 +17,326 @@ const CHD_TARGET_PART_KEYS: usize = 32_768;
 const CHD_BUCKET_DIV: usize = 3;
 const CHD_OVERFLOW_SENTINEL: u16 = u16::MAX;
 const PART_META_SIZE: usize = 16;
+
+/// Streams unique, `cmp_symbol_order`-sorted symbols straight into a serialized `[S1]` file on disk,
+/// avoiding holding `Vec<String>` or all CHD partitions in memory simultaneously.
+pub fn build_dict_section_streaming<F>(
+    mut next_sym: F,
+    work_dir: &Path,
+    out_path: &Path,
+    tag: &str,
+) -> Result<u32, String>
+where
+    F: FnMut() -> Result<Option<String>, String>,
+{
+    let blocks_path = work_dir.join(format!("{tag}_blocks.bin"));
+    let hashes_path = work_dir.join(format!("{tag}_hashes.bin"));
+    let mut blocks_w = BufWriter::with_capacity(
+        512 * 1024,
+        File::create(&blocks_path).map_err(|e| e.to_string())?,
+    );
+    let mut hashes_w = BufWriter::with_capacity(
+        512 * 1024,
+        File::create(&hashes_path).map_err(|e| e.to_string())?,
+    );
+
+    let mut block_offsets: Vec<u64> = Vec::new();
+    let mut block_data_len = 0u64;
+    let mut cur_block = Vec::with_capacity(1024);
+    let mut prev = Vec::with_capacity(64);
+    let mut sym_count = 0u32;
+    let mut slot = 0usize;
+
+    while let Some(key) = next_sym()? {
+        if slot == 0 {
+            block_offsets.push(block_data_len);
+            cur_block.clear();
+            let kb = key.as_bytes();
+            put_varint(&mut cur_block, kb.len() as u64);
+            cur_block.extend_from_slice(kb);
+            prev.clear();
+            prev.extend_from_slice(kb);
+        } else {
+            let kb = key.as_bytes();
+            let mut common = 0usize;
+            let limit = prev.len().min(kb.len()).min(255);
+            while common < limit && prev[common] == kb[common] {
+                common += 1;
+            }
+            cur_block.push(common as u8);
+            put_varint(&mut cur_block, (kb.len() - common) as u64);
+            cur_block.extend_from_slice(&kb[common..]);
+            prev.clear();
+            prev.extend_from_slice(kb);
+        }
+        let (h1, h2) = hash128(key.as_bytes());
+        hashes_w.write_all(&h1.to_le_bytes()).map_err(|e| e.to_string())?;
+        hashes_w.write_all(&h2.to_le_bytes()).map_err(|e| e.to_string())?;
+        hashes_w.write_all(&sym_count.to_le_bytes()).map_err(|e| e.to_string())?;
+
+        sym_count += 1;
+        slot += 1;
+        if slot == DICT_BLOCK_SIZE {
+            blocks_w.write_all(&cur_block).map_err(|e| e.to_string())?;
+            block_data_len += cur_block.len() as u64;
+            slot = 0;
+        }
+    }
+    if slot > 0 {
+        blocks_w.write_all(&cur_block).map_err(|e| e.to_string())?;
+        block_data_len += cur_block.len() as u64;
+    }
+    block_offsets.push(block_data_len);
+    blocks_w.flush().map_err(|e| e.to_string())?;
+    hashes_w.flush().map_err(|e| e.to_string())?;
+    drop(blocks_w);
+    drop(hashes_w);
+    drop(cur_block);
+    drop(prev);
+
+    let mphf_path = work_dir.join(format!("{tag}_mphf.bin"));
+    let mphf_len = build_partitioned_chd_streaming(&hashes_path, sym_count as usize, work_dir, &mphf_path, tag)?;
+    let _ = fs::remove_file(&hashes_path);
+
+    // Assemble `[S1]` file on disk.
+    let num_blocks = if sym_count == 0 {
+        0u32
+    } else {
+        (sym_count + DICT_BLOCK_SIZE as u32 - 1) / DICT_BLOCK_SIZE as u32
+    };
+    let header_len = 48u64;
+    let block_offsets_off = header_len;
+    let block_data_off = block_offsets_off + (block_offsets.len() as u64) * 8;
+    let mphf_off_raw = block_data_off + block_data_len;
+    let mphf_off = (mphf_off_raw + 7) & !7;
+
+    let mut out = BufWriter::with_capacity(
+        1024 * 1024,
+        File::create(out_path).map_err(|e| e.to_string())?,
+    );
+    out.write_all(&sym_count.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&num_blocks.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&block_offsets_off.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&block_data_off.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&mphf_off.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&block_data_len.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&mphf_len.to_le_bytes()).map_err(|e| e.to_string())?;
+    for &off in &block_offsets {
+        out.write_all(&off.to_le_bytes()).map_err(|e| e.to_string())?;
+    }
+    let mut copy_buf = vec![0u8; 512 * 1024];
+    {
+        let mut src = File::open(&blocks_path).map_err(|e| e.to_string())?;
+        loop {
+            let n = src.read(&mut copy_buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            out.write_all(&copy_buf[..n]).map_err(|e| e.to_string())?;
+        }
+    }
+    let _ = fs::remove_file(&blocks_path);
+    for _ in mphf_off_raw..mphf_off {
+        out.write_all(&[0]).map_err(|e| e.to_string())?;
+    }
+    {
+        let mut src = File::open(&mphf_path).map_err(|e| e.to_string())?;
+        loop {
+            let n = src.read(&mut copy_buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            out.write_all(&copy_buf[..n]).map_err(|e| e.to_string())?;
+        }
+    }
+    let _ = fs::remove_file(&mphf_path);
+    out.flush().map_err(|e| e.to_string())?;
+    Ok(sym_count)
+}
+
+fn build_partitioned_chd_streaming(
+    hashes_path: &Path,
+    n: usize,
+    work_dir: &Path,
+    out_path: &Path,
+    tag: &str,
+) -> Result<u64, String> {
+    if n == 0 {
+        let mut w = BufWriter::new(File::create(out_path).map_err(|e| e.to_string())?);
+        w.write_all(&[0u8; 16]).map_err(|e| e.to_string())?;
+        w.flush().map_err(|e| e.to_string())?;
+        return Ok(16);
+    }
+
+    let num_parts = (n / CHD_TARGET_PART_KEYS).max(1);
+    // Group partitions into bounded-RAM batches (~1M keys per batch max!) so even 1B symbols
+    // build CHD within ~60-80 MB RAM.
+    let target_batch_parts = (1_048_576 / CHD_TARGET_PART_KEYS).max(1);
+    let num_batches = ((num_parts + target_batch_parts - 1) / target_batch_parts).max(1);
+
+    let batch_paths: Vec<_> = (0..num_batches)
+        .map(|b| work_dir.join(format!("{tag}_chd_b_{b}.bin")))
+        .collect();
+    if num_batches > 1 {
+        let mut bws: Vec<BufWriter<File>> = Vec::with_capacity(num_batches);
+        for bp in &batch_paths {
+            bws.push(BufWriter::with_capacity(
+                128 * 1024,
+                File::create(bp).map_err(|e| e.to_string())?,
+            ));
+        }
+        let mut r = BufReader::with_capacity(
+            512 * 1024,
+            File::open(hashes_path).map_err(|e| e.to_string())?,
+        );
+        let mut rec = [0u8; 20];
+        for _ in 0..n {
+            r.read_exact(&mut rec).map_err(|e| e.to_string())?;
+            let h1 = u64::from_le_bytes(rec[0..8].try_into().unwrap());
+            let p = (h1 as usize) % num_parts;
+            let b = p / target_batch_parts;
+            bws[b].write_all(&rec).map_err(|e| e.to_string())?;
+        }
+        for mut bw in bws {
+            bw.flush().map_err(|e| e.to_string())?;
+        }
+    }
+
+    let pilots_path = work_dir.join(format!("{tag}_pilots.bin"));
+    let slots_path = work_dir.join(format!("{tag}_slots.bin"));
+    let mut pilots_w = BufWriter::with_capacity(
+        256 * 1024,
+        File::create(&pilots_path).map_err(|e| e.to_string())?,
+    );
+    let mut slots_w = BufWriter::with_capacity(
+        512 * 1024,
+        File::create(&slots_path).map_err(|e| e.to_string())?,
+    );
+
+    let mut total_buckets = 0usize;
+    let mut total_slots = 0usize;
+    let mut overflow: Vec<(u64, u64, u32)> = Vec::new();
+    let mut part_meta: Vec<(u32, u32, u32, u32)> = Vec::with_capacity(num_parts);
+
+    for b in 0..num_batches {
+        let p_start = b * target_batch_parts;
+        let p_end = (p_start + target_batch_parts).min(num_parts);
+        let local_parts = p_end - p_start;
+        let mut part_items: Vec<Vec<(u64, u64, u32)>> = vec![Vec::new(); local_parts];
+        let src_path = if num_batches == 1 {
+            hashes_path
+        } else {
+            &batch_paths[b]
+        };
+        let mut r = BufReader::with_capacity(
+            512 * 1024,
+            File::open(src_path).map_err(|e| e.to_string())?,
+        );
+        let mut rec = [0u8; 20];
+        loop {
+            match r.read_exact(&mut rec) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(e) => return Err(e.to_string()),
+            }
+            let h1 = u64::from_le_bytes(rec[0..8].try_into().unwrap());
+            let h2 = u64::from_le_bytes(rec[8..16].try_into().unwrap());
+            let sym_id = u32::from_le_bytes(rec[16..20].try_into().unwrap());
+            let p = (h1 as usize) % num_parts;
+            part_items[p - p_start].push((h1, h2, sym_id));
+        }
+        drop(r);
+        if num_batches > 1 {
+            let _ = fs::remove_file(&batch_paths[b]);
+        }
+        let results: Vec<PartBuildResult> = part_items
+            .into_par_iter()
+            .map(build_single_chd_partition)
+            .collect();
+        for res in results {
+            part_meta.push((
+                total_buckets as u32,
+                res.num_buckets,
+                total_slots as u32,
+                res.slot_cap,
+            ));
+            total_buckets += res.num_buckets as usize;
+            total_slots += res.slot_cap as usize;
+            for &pilot in &res.pilots {
+                pilots_w
+                    .write_all(&pilot.to_le_bytes())
+                    .map_err(|e| e.to_string())?;
+            }
+            for &s in &res.slots {
+                slots_w
+                    .write_all(&s.to_le_bytes())
+                    .map_err(|e| e.to_string())?;
+            }
+            overflow.extend_from_slice(&res.overflow);
+        }
+    }
+    pilots_w.flush().map_err(|e| e.to_string())?;
+    slots_w.flush().map_err(|e| e.to_string())?;
+    drop(pilots_w);
+    drop(slots_w);
+
+    overflow.sort_unstable_by_key(|&(h1, h2, _)| (h1, h2));
+    let pilots_pad = if total_buckets % 2 == 1 { 2usize } else { 0 };
+    let mphf_len = 16u64
+        + (num_parts * PART_META_SIZE) as u64
+        + (total_buckets * 2 + pilots_pad) as u64
+        + (total_slots * 4) as u64
+        + (overflow.len() * 24) as u64;
+
+    let mut out = BufWriter::with_capacity(
+        1024 * 1024,
+        File::create(out_path).map_err(|e| e.to_string())?,
+    );
+    out.write_all(&(num_parts as u32).to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&(total_buckets as u32).to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&(total_slots as u32).to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&(overflow.len() as u32).to_le_bytes()).map_err(|e| e.to_string())?;
+    for (bo, nb, so, sc) in part_meta {
+        out.write_all(&bo.to_le_bytes()).map_err(|e| e.to_string())?;
+        out.write_all(&nb.to_le_bytes()).map_err(|e| e.to_string())?;
+        out.write_all(&so.to_le_bytes()).map_err(|e| e.to_string())?;
+        out.write_all(&sc.to_le_bytes()).map_err(|e| e.to_string())?;
+    }
+    let mut copy_buf = vec![0u8; 512 * 1024];
+    {
+        let mut src = File::open(&pilots_path).map_err(|e| e.to_string())?;
+        loop {
+            let nread = src.read(&mut copy_buf).map_err(|e| e.to_string())?;
+            if nread == 0 {
+                break;
+            }
+            out.write_all(&copy_buf[..nread]).map_err(|e| e.to_string())?;
+        }
+    }
+    let _ = fs::remove_file(&pilots_path);
+    for _ in 0..pilots_pad {
+        out.write_all(&[0]).map_err(|e| e.to_string())?;
+    }
+    {
+        let mut src = File::open(&slots_path).map_err(|e| e.to_string())?;
+        loop {
+            let nread = src.read(&mut copy_buf).map_err(|e| e.to_string())?;
+            if nread == 0 {
+                break;
+            }
+            out.write_all(&copy_buf[..nread]).map_err(|e| e.to_string())?;
+        }
+    }
+    let _ = fs::remove_file(&slots_path);
+    for &(h1, h2, sym_id) in &overflow {
+        out.write_all(&h1.to_le_bytes()).map_err(|e| e.to_string())?;
+        out.write_all(&h2.to_le_bytes()).map_err(|e| e.to_string())?;
+        out.write_all(&sym_id.to_le_bytes()).map_err(|e| e.to_string())?;
+        out.write_all(&0u32.to_le_bytes()).map_err(|e| e.to_string())?;
+    }
+    out.flush().map_err(|e| e.to_string())?;
+    Ok(mphf_len)
+}
 
 /// Serializes `[S1]` from strictly unique, `cmp_symbol_order`-sorted strings.
 ///

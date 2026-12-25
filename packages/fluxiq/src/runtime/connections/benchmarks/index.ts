@@ -5,3 +5,6 @@ export * from "./form-submission.ts";
 export * from "./paginated-directory.ts";
 export * from "./shared-environment.ts";
 export * from "./simulator.ts";
+export * from "./extended/index.ts";
+export * from "./stem/index.ts";
+export * from "./randomized/index.ts";

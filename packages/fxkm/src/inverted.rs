@@ -2,15 +2,623 @@
 //! Both use tiered postings: pre-sorted uncompressed top-K head (by importance DESC,
 //! text_len ASC, sym_id ASC) + delta-varint sorted tail for fast AND/paging.
 
-use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::cmp::{Ordering, Reverse};
+use std::collections::{BinaryHeap, HashMap};
+use std::fs::{self, File};
+use std::io::{BufReader, BufWriter, Read, Write};
+use std::path::{Path, PathBuf};
 
-use crate::dict::build_dict_section;
-use crate::dict::DictView;
+use crate::dict::{build_dict_section, build_dict_section_streaming, DictView};
 use crate::format::{
     cmp_symbol_order, encode_trigram_key, extract_trigrams_lower, put_varint, read_u16, read_u32,
     read_u64, read_varint, tokenize_lowercase, TOP_K_HEAD, TRIGRAM_HEAD_K, TRIGRAM_MAX_TAIL,
 };
+
+const MAX_MERGE_FANIN: usize = 64;
+
+#[derive(Clone, Eq, PartialEq)]
+struct WordRunItem {
+    tok: String,
+    imp: u16,
+    len: u16,
+    sym_id: u32,
+}
+
+impl Ord for WordRunItem {
+    fn cmp(&self, other: &Self) -> Ordering {
+        cmp_symbol_order(&self.tok, &other.tok)
+            .then_with(|| other.imp.cmp(&self.imp))
+            .then_with(|| self.len.cmp(&other.len))
+            .then_with(|| self.sym_id.cmp(&other.sym_id))
+    }
+}
+
+impl PartialOrd for WordRunItem {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+struct TrigramRunItem {
+    key: u64,
+    imp: u16,
+    len: u16,
+    sym_id: u32,
+}
+
+impl Ord for TrigramRunItem {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.key
+            .cmp(&other.key)
+            .then_with(|| other.imp.cmp(&self.imp))
+            .then_with(|| self.len.cmp(&other.len))
+            .then_with(|| self.sym_id.cmp(&other.sym_id))
+    }
+}
+
+impl PartialOrd for TrigramRunItem {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+fn write_word_run(path: &Path, items: &mut Vec<WordRunItem>) -> Result<(), String> {
+    items.sort_unstable();
+    let mut w = BufWriter::with_capacity(
+        512 * 1024,
+        File::create(path).map_err(|e| e.to_string())?,
+    );
+    for it in items.iter() {
+        let b = it.tok.as_bytes();
+        w.write_all(&(b.len() as u16).to_le_bytes()).map_err(|e| e.to_string())?;
+        w.write_all(b).map_err(|e| e.to_string())?;
+        w.write_all(&it.imp.to_le_bytes()).map_err(|e| e.to_string())?;
+        w.write_all(&it.len.to_le_bytes()).map_err(|e| e.to_string())?;
+        w.write_all(&it.sym_id.to_le_bytes()).map_err(|e| e.to_string())?;
+    }
+    w.flush().map_err(|e| e.to_string())?;
+    items.clear();
+    Ok(())
+}
+
+fn read_opt_word_item(r: &mut BufReader<File>) -> Result<Option<WordRunItem>, String> {
+    let mut lb = [0u8; 2];
+    match r.read_exact(&mut lb) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    }
+    let tl = u16::from_le_bytes(lb) as usize;
+    let mut tbuf = vec![0u8; tl];
+    r.read_exact(&mut tbuf).map_err(|e| e.to_string())?;
+    let mut meta = [0u8; 8];
+    r.read_exact(&mut meta).map_err(|e| e.to_string())?;
+    let tok = String::from_utf8(tbuf).map_err(|e| e.to_string())?;
+    Ok(Some(WordRunItem {
+        tok,
+        imp: u16::from_le_bytes([meta[0], meta[1]]),
+        len: u16::from_le_bytes([meta[2], meta[3]]),
+        sym_id: u32::from_le_bytes([meta[4], meta[5], meta[6], meta[7]]),
+    }))
+}
+
+fn reduce_word_runs(mut runs: Vec<PathBuf>, work_dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut pass = 0usize;
+    while runs.len() > MAX_MERGE_FANIN {
+        let mut next = Vec::new();
+        for (ci, chunk) in runs.chunks(MAX_MERGE_FANIN).enumerate() {
+            let out_p = work_dir.join(format!("s2_merge_{pass}_{ci}.bin"));
+            let mut readers = Vec::with_capacity(chunk.len());
+            let mut heap: BinaryHeap<Reverse<(WordRunItem, usize)>> = BinaryHeap::new();
+            for (ri, p) in chunk.iter().enumerate() {
+                let mut r = BufReader::with_capacity(128 * 1024, File::open(p).map_err(|e| e.to_string())?);
+                if let Some(it) = read_opt_word_item(&mut r)? {
+                    heap.push(Reverse((it, ri)));
+                }
+                readers.push(r);
+            }
+            let mut w = BufWriter::with_capacity(512 * 1024, File::create(&out_p).map_err(|e| e.to_string())?);
+            while let Some(Reverse((it, ri))) = heap.pop() {
+                let b = it.tok.as_bytes();
+                w.write_all(&(b.len() as u16).to_le_bytes()).map_err(|e| e.to_string())?;
+                w.write_all(b).map_err(|e| e.to_string())?;
+                w.write_all(&it.imp.to_le_bytes()).map_err(|e| e.to_string())?;
+                w.write_all(&it.len.to_le_bytes()).map_err(|e| e.to_string())?;
+                w.write_all(&it.sym_id.to_le_bytes()).map_err(|e| e.to_string())?;
+                if let Some(nxt) = read_opt_word_item(&mut readers[ri])? {
+                    heap.push(Reverse((nxt, ri)));
+                }
+            }
+            w.flush().map_err(|e| e.to_string())?;
+            drop(readers);
+            for p in chunk {
+                let _ = fs::remove_file(p);
+            }
+            next.push(out_p);
+        }
+        runs = next;
+        pass += 1;
+    }
+    Ok(runs)
+}
+
+/// Bounded-RAM streaming builder for `[S2]` word-token inverted index over `[S1]` symbols.
+pub fn build_word_index_streaming(
+    dict: &DictView<'_>,
+    importance: &[u16],
+    work_dir: &Path,
+    run_budget: usize,
+    out_path: &Path,
+) -> Result<(), String> {
+    let mut buf: Vec<WordRunItem> = Vec::new();
+    let mut buf_bytes = 0usize;
+    let mut runs: Vec<PathBuf> = Vec::new();
+    let mut sym_buf = Vec::with_capacity(64);
+    let sym_count = dict.len();
+
+    for sym_id in 0..sym_count {
+        if let Some(sym) = dict.read_into(sym_id, &mut sym_buf) {
+            let imp = importance.get(sym_id as usize).copied().unwrap_or(0);
+            let len = sym.len().min(u16::MAX as usize) as u16;
+            for tok in tokenize_lowercase(sym) {
+                if tok.len() <= u16::MAX as usize {
+                    buf_bytes += tok.len() + 36;
+                    buf.push(WordRunItem {
+                        tok,
+                        imp,
+                        len,
+                        sym_id,
+                    });
+                }
+            }
+            if buf_bytes >= run_budget {
+                let p = work_dir.join(format!("s2_run_{}.bin", runs.len()));
+                write_word_run(&p, &mut buf)?;
+                runs.push(p);
+                buf_bytes = 0;
+            }
+        }
+    }
+    if !buf.is_empty() {
+        let p = work_dir.join(format!("s2_run_{}.bin", runs.len()));
+        write_word_run(&p, &mut buf)?;
+        runs.push(p);
+    }
+    drop(buf);
+    drop(sym_buf);
+
+    let runs = reduce_word_runs(runs, work_dir)?;
+
+    let toks_path = work_dir.join("s2_toks.bin");
+    let data_path = work_dir.join("s2_data.bin");
+    let mut toks_w = BufWriter::with_capacity(256 * 1024, File::create(&toks_path).map_err(|e| e.to_string())?);
+    let mut data_w = BufWriter::with_capacity(512 * 1024, File::create(&data_path).map_err(|e| e.to_string())?);
+    let mut list_offsets: Vec<u64> = Vec::new();
+    let mut data_len = 0u64;
+
+    let mut readers = Vec::with_capacity(runs.len());
+    let mut heap: BinaryHeap<Reverse<(WordRunItem, usize)>> = BinaryHeap::new();
+    for (ri, p) in runs.iter().enumerate() {
+        let mut r = BufReader::with_capacity(128 * 1024, File::open(p).map_err(|e| e.to_string())?);
+        if let Some(it) = read_opt_word_item(&mut r)? {
+            heap.push(Reverse((it, ri)));
+        }
+        readers.push(r);
+    }
+
+    let mut cur_tok: Option<String> = None;
+    let mut head: Vec<u32> = Vec::with_capacity(TOP_K_HEAD);
+    let mut tail: Vec<u32> = Vec::new();
+    let mut total = 0u32;
+    let mut enc_buf = Vec::with_capacity(2048);
+
+    let flush_tok = |tok: &str,
+                     head: &mut Vec<u32>,
+                     tail: &mut Vec<u32>,
+                     total: u32,
+                     toks_w: &mut BufWriter<File>,
+                     data_w: &mut BufWriter<File>,
+                     list_offsets: &mut Vec<u64>,
+                     data_len: &mut u64,
+                     enc_buf: &mut Vec<u8>|
+     -> Result<(), String> {
+        let tb = tok.as_bytes();
+        toks_w.write_all(&(tb.len() as u32).to_le_bytes()).map_err(|e| e.to_string())?;
+        toks_w.write_all(tb).map_err(|e| e.to_string())?;
+
+        list_offsets.push(*data_len);
+        tail.sort_unstable();
+        enc_buf.clear();
+        enc_buf.extend_from_slice(&total.to_le_bytes());
+        enc_buf.extend_from_slice(&(head.len() as u16).to_le_bytes());
+        enc_buf.extend_from_slice(&0u16.to_le_bytes());
+        enc_buf.extend_from_slice(&(tail.len() as u32).to_le_bytes());
+        let tail_len_pos = enc_buf.len();
+        enc_buf.extend_from_slice(&0u32.to_le_bytes());
+        for &id in head.iter() {
+            enc_buf.extend_from_slice(&id.to_le_bytes());
+        }
+        let tail_start = enc_buf.len();
+        let mut prev = 0u32;
+        for &id in tail.iter() {
+            put_varint(enc_buf, (id - prev) as u64);
+            prev = id;
+        }
+        let tbl = (enc_buf.len() - tail_start) as u32;
+        enc_buf[tail_len_pos..tail_len_pos + 4].copy_from_slice(&tbl.to_le_bytes());
+        data_w.write_all(enc_buf).map_err(|e| e.to_string())?;
+        *data_len += enc_buf.len() as u64;
+        head.clear();
+        tail.clear();
+        Ok(())
+    };
+
+    while let Some(Reverse((it, ri))) = heap.pop() {
+        if let Some(ref ct) = cur_tok {
+            if ct != &it.tok {
+                flush_tok(
+                    ct,
+                    &mut head,
+                    &mut tail,
+                    total,
+                    &mut toks_w,
+                    &mut data_w,
+                    &mut list_offsets,
+                    &mut data_len,
+                    &mut enc_buf,
+                )?;
+                cur_tok = Some(it.tok);
+                total = 0;
+            }
+        } else {
+            cur_tok = Some(it.tok);
+        }
+        if head.len() < TOP_K_HEAD {
+            head.push(it.sym_id);
+        } else {
+            tail.push(it.sym_id);
+        }
+        total += 1;
+        if let Some(nxt) = read_opt_word_item(&mut readers[ri])? {
+            heap.push(Reverse((nxt, ri)));
+        }
+    }
+    if let Some(ref ct) = cur_tok {
+        flush_tok(
+            ct,
+            &mut head,
+            &mut tail,
+            total,
+            &mut toks_w,
+            &mut data_w,
+            &mut list_offsets,
+            &mut data_len,
+            &mut enc_buf,
+        )?;
+    }
+    list_offsets.push(data_len);
+    toks_w.flush().map_err(|e| e.to_string())?;
+    data_w.flush().map_err(|e| e.to_string())?;
+    drop(toks_w);
+    drop(data_w);
+    drop(readers);
+    for p in runs {
+        let _ = fs::remove_file(p);
+    }
+
+    let tok_dict_path = work_dir.join("s2_dict.bin");
+    let mut tr = BufReader::with_capacity(256 * 1024, File::open(&toks_path).map_err(|e| e.to_string())?);
+    let tok_count = build_dict_section_streaming(
+        || {
+            let mut lb = [0u8; 4];
+            match tr.read_exact(&mut lb) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
+                Err(e) => return Err(e.to_string()),
+            }
+            let l = u32::from_le_bytes(lb) as usize;
+            let mut b = vec![0u8; l];
+            tr.read_exact(&mut b).map_err(|e| e.to_string())?;
+            String::from_utf8(b).map(Some).map_err(|e| e.to_string())
+        },
+        work_dir,
+        &tok_dict_path,
+        "s2_tok",
+    )?;
+    drop(tr);
+    let _ = fs::remove_file(&toks_path);
+
+    let tok_dict_len = fs::metadata(&tok_dict_path).map_err(|e| e.to_string())?.len();
+    let dict_off = 40u64;
+    let offsets_off = (dict_off + tok_dict_len + 7) & !7;
+    let data_off = offsets_off + (list_offsets.len() as u64) * 8;
+
+    let mut out = BufWriter::with_capacity(1024 * 1024, File::create(out_path).map_err(|e| e.to_string())?);
+    out.write_all(&tok_count.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&0u32.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&dict_off.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&tok_dict_len.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&offsets_off.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&data_off.to_le_bytes()).map_err(|e| e.to_string())?;
+    copy_file_into(&tok_dict_path, &mut out)?;
+    let _ = fs::remove_file(&tok_dict_path);
+    for _ in (dict_off + tok_dict_len)..offsets_off {
+        out.write_all(&[0]).map_err(|e| e.to_string())?;
+    }
+    for &off in &list_offsets {
+        out.write_all(&off.to_le_bytes()).map_err(|e| e.to_string())?;
+    }
+    copy_file_into(&data_path, &mut out)?;
+    let _ = fs::remove_file(&data_path);
+    out.flush().map_err(|e| e.to_string())
+}
+
+fn write_trigram_run(path: &Path, items: &mut Vec<TrigramRunItem>) -> Result<(), String> {
+    items.sort_unstable();
+    let mut w = BufWriter::with_capacity(
+        512 * 1024,
+        File::create(path).map_err(|e| e.to_string())?,
+    );
+    for it in items.iter() {
+        w.write_all(&it.key.to_le_bytes()).map_err(|e| e.to_string())?;
+        w.write_all(&it.imp.to_le_bytes()).map_err(|e| e.to_string())?;
+        w.write_all(&it.len.to_le_bytes()).map_err(|e| e.to_string())?;
+        w.write_all(&it.sym_id.to_le_bytes()).map_err(|e| e.to_string())?;
+    }
+    w.flush().map_err(|e| e.to_string())?;
+    items.clear();
+    Ok(())
+}
+
+fn read_opt_trigram_item(r: &mut BufReader<File>) -> Result<Option<TrigramRunItem>, String> {
+    let mut b = [0u8; 16];
+    match r.read_exact(&mut b) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    }
+    Ok(Some(TrigramRunItem {
+        key: u64::from_le_bytes(b[0..8].try_into().unwrap()),
+        imp: u16::from_le_bytes([b[8], b[9]]),
+        len: u16::from_le_bytes([b[10], b[11]]),
+        sym_id: u32::from_le_bytes([b[12], b[13], b[14], b[15]]),
+    }))
+}
+
+fn reduce_trigram_runs(mut runs: Vec<PathBuf>, work_dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut pass = 0usize;
+    while runs.len() > MAX_MERGE_FANIN {
+        let mut next = Vec::new();
+        for (ci, chunk) in runs.chunks(MAX_MERGE_FANIN).enumerate() {
+            let out_p = work_dir.join(format!("s3_merge_{pass}_{ci}.bin"));
+            let mut readers = Vec::with_capacity(chunk.len());
+            let mut heap: BinaryHeap<Reverse<(TrigramRunItem, usize)>> = BinaryHeap::new();
+            for (ri, p) in chunk.iter().enumerate() {
+                let mut r = BufReader::with_capacity(128 * 1024, File::open(p).map_err(|e| e.to_string())?);
+                if let Some(it) = read_opt_trigram_item(&mut r)? {
+                    heap.push(Reverse((it, ri)));
+                }
+                readers.push(r);
+            }
+            let mut w = BufWriter::with_capacity(512 * 1024, File::create(&out_p).map_err(|e| e.to_string())?);
+            while let Some(Reverse((it, ri))) = heap.pop() {
+                w.write_all(&it.key.to_le_bytes()).map_err(|e| e.to_string())?;
+                w.write_all(&it.imp.to_le_bytes()).map_err(|e| e.to_string())?;
+                w.write_all(&it.len.to_le_bytes()).map_err(|e| e.to_string())?;
+                w.write_all(&it.sym_id.to_le_bytes()).map_err(|e| e.to_string())?;
+                if let Some(nxt) = read_opt_trigram_item(&mut readers[ri])? {
+                    heap.push(Reverse((nxt, ri)));
+                }
+            }
+            w.flush().map_err(|e| e.to_string())?;
+            drop(readers);
+            for p in chunk {
+                let _ = fs::remove_file(p);
+            }
+            next.push(out_p);
+        }
+        runs = next;
+        pass += 1;
+    }
+    Ok(runs)
+}
+
+/// Bounded-RAM streaming builder for `[S3]` optional bounded trigram index over `[S1]` symbols.
+pub fn build_trigram_index_streaming(
+    dict: &DictView<'_>,
+    importance: &[u16],
+    max_tail_per_trigram: usize,
+    work_dir: &Path,
+    run_budget: usize,
+    out_path: &Path,
+) -> Result<(), String> {
+    let cap_tail = max_tail_per_trigram.min(TRIGRAM_MAX_TAIL);
+    let max_items = (run_budget / 16).max(1024);
+    let mut buf: Vec<TrigramRunItem> = Vec::with_capacity(max_items.min(2_000_000));
+    let mut runs: Vec<PathBuf> = Vec::new();
+    let mut sym_buf = Vec::with_capacity(64);
+    let sym_count = dict.len();
+
+    for sym_id in 0..sym_count {
+        if let Some(sym) = dict.read_into(sym_id, &mut sym_buf) {
+            let imp = importance.get(sym_id as usize).copied().unwrap_or(0);
+            let len = sym.len().min(u16::MAX as usize) as u16;
+            for key in extract_trigrams_lower(sym) {
+                buf.push(TrigramRunItem {
+                    key,
+                    imp,
+                    len,
+                    sym_id,
+                });
+                if buf.len() >= max_items {
+                    let p = work_dir.join(format!("s3_run_{}.bin", runs.len()));
+                    write_trigram_run(&p, &mut buf)?;
+                    runs.push(p);
+                }
+            }
+        }
+    }
+    if !buf.is_empty() {
+        let p = work_dir.join(format!("s3_run_{}.bin", runs.len()));
+        write_trigram_run(&p, &mut buf)?;
+        runs.push(p);
+    }
+    drop(buf);
+    drop(sym_buf);
+
+    let runs = reduce_trigram_runs(runs, work_dir)?;
+
+    let data_path = work_dir.join("s3_data.bin");
+    let mut data_w = BufWriter::with_capacity(512 * 1024, File::create(&data_path).map_err(|e| e.to_string())?);
+    let mut keys: Vec<u64> = Vec::new();
+    let mut list_offsets: Vec<u64> = Vec::new();
+    let mut data_len = 0u64;
+
+    let mut readers = Vec::with_capacity(runs.len());
+    let mut heap: BinaryHeap<Reverse<(TrigramRunItem, usize)>> = BinaryHeap::new();
+    for (ri, p) in runs.iter().enumerate() {
+        let mut r = BufReader::with_capacity(128 * 1024, File::open(p).map_err(|e| e.to_string())?);
+        if let Some(it) = read_opt_trigram_item(&mut r)? {
+            heap.push(Reverse((it, ri)));
+        }
+        readers.push(r);
+    }
+
+    let mut cur_key: Option<u64> = None;
+    let mut head: Vec<u32> = Vec::with_capacity(TRIGRAM_HEAD_K);
+    let mut tail: Vec<u32> = Vec::new();
+    let mut total = 0u32;
+    let mut truncated = false;
+    let mut enc_buf = Vec::with_capacity(2048);
+
+    let flush_key = |key: u64,
+                     head: &mut Vec<u32>,
+                     tail: &mut Vec<u32>,
+                     total: u32,
+                     truncated: bool,
+                     keys: &mut Vec<u64>,
+                     list_offsets: &mut Vec<u64>,
+                     data_w: &mut BufWriter<File>,
+                     data_len: &mut u64,
+                     enc_buf: &mut Vec<u8>|
+     -> Result<(), String> {
+        keys.push(key);
+        list_offsets.push(*data_len);
+        tail.sort_unstable();
+        let flags: u16 = if truncated { 1 } else { 0 };
+        enc_buf.clear();
+        enc_buf.extend_from_slice(&total.to_le_bytes());
+        enc_buf.extend_from_slice(&(head.len() as u16).to_le_bytes());
+        enc_buf.extend_from_slice(&flags.to_le_bytes());
+        enc_buf.extend_from_slice(&(tail.len() as u32).to_le_bytes());
+        let tail_len_pos = enc_buf.len();
+        enc_buf.extend_from_slice(&0u32.to_le_bytes());
+        for &id in head.iter() {
+            enc_buf.extend_from_slice(&id.to_le_bytes());
+        }
+        let tail_start = enc_buf.len();
+        let mut prev = 0u32;
+        for &id in tail.iter() {
+            put_varint(enc_buf, (id - prev) as u64);
+            prev = id;
+        }
+        let tbl = (enc_buf.len() - tail_start) as u32;
+        enc_buf[tail_len_pos..tail_len_pos + 4].copy_from_slice(&tbl.to_le_bytes());
+        data_w.write_all(enc_buf).map_err(|e| e.to_string())?;
+        *data_len += enc_buf.len() as u64;
+        head.clear();
+        tail.clear();
+        Ok(())
+    };
+
+    while let Some(Reverse((it, ri))) = heap.pop() {
+        if let Some(ck) = cur_key {
+            if ck != it.key {
+                flush_key(
+                    ck,
+                    &mut head,
+                    &mut tail,
+                    total,
+                    truncated,
+                    &mut keys,
+                    &mut list_offsets,
+                    &mut data_w,
+                    &mut data_len,
+                    &mut enc_buf,
+                )?;
+                cur_key = Some(it.key);
+                total = 0;
+                truncated = false;
+            }
+        } else {
+            cur_key = Some(it.key);
+        }
+        if head.len() < TRIGRAM_HEAD_K {
+            head.push(it.sym_id);
+        } else if tail.len() < cap_tail {
+            tail.push(it.sym_id);
+        } else {
+            truncated = true;
+        }
+        total += 1;
+        if let Some(nxt) = read_opt_trigram_item(&mut readers[ri])? {
+            heap.push(Reverse((nxt, ri)));
+        }
+    }
+    if let Some(ck) = cur_key {
+        flush_key(
+            ck,
+            &mut head,
+            &mut tail,
+            total,
+            truncated,
+            &mut keys,
+            &mut list_offsets,
+            &mut data_w,
+            &mut data_len,
+            &mut enc_buf,
+        )?;
+    }
+    list_offsets.push(data_len);
+    data_w.flush().map_err(|e| e.to_string())?;
+    drop(data_w);
+    drop(readers);
+    for p in runs {
+        let _ = fs::remove_file(p);
+    }
+
+    let keys_off = 32u64;
+    let offsets_off = keys_off + (keys.len() as u64) * 8;
+    let data_off = offsets_off + (list_offsets.len() as u64) * 8;
+    let mut out = BufWriter::with_capacity(1024 * 1024, File::create(out_path).map_err(|e| e.to_string())?);
+    out.write_all(&(keys.len() as u32).to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&0u32.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&keys_off.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&offsets_off.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&data_off.to_le_bytes()).map_err(|e| e.to_string())?;
+    for &k in &keys {
+        out.write_all(&k.to_le_bytes()).map_err(|e| e.to_string())?;
+    }
+    for &off in &list_offsets {
+        out.write_all(&off.to_le_bytes()).map_err(|e| e.to_string())?;
+    }
+    copy_file_into(&data_path, &mut out)?;
+    let _ = fs::remove_file(&data_path);
+    out.flush().map_err(|e| e.to_string())
+}
+
+fn copy_file_into(src_path: &Path, dst: &mut BufWriter<File>) -> Result<(), String> {
+    let mut src = File::open(src_path).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; 512 * 1024];
+    loop {
+        let n = src.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            return Ok(());
+        }
+        dst.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+    }
+}
 
 /// Build `[S2]` word-token inverted index over `[S1]` indexed symbols ONLY.
 pub fn build_word_index_section(

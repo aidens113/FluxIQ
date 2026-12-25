@@ -1,12 +1,12 @@
 //! Binary format constants, contract enums, header/directory/trailer structs,
-//! deterministic hashing, and packed metadata helpers for `.fxkm` v1 files.
+//! deterministic hashing, and packed metadata helpers for `.fxkm` v2 files.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const FXKM_MAGIC: [u8; 4] = *b"FXKM";
 pub const FXKM_TRAILER_MAGIC: [u8; 4] = *b"MKXF";
-pub const FXKM_FORMAT_VERSION: u16 = 1;
+pub const FXKM_FORMAT_VERSION: u16 = 2;
 pub const FXKM_PAGE_ALIGN: usize = 4096;
 pub const FXKM_HEADER_SIZE: usize = 64;
 pub const FXKM_DIR_HEADER_SIZE: usize = 64;

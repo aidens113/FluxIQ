@@ -1,4 +1,4 @@
-import type { NativeFxkmStore } from "@fluxiq/fxkm";
+import type { FxkmLexiconEntry, FxkmRule, NativeFxkmStore } from "@fluxiq/fxkm";
 import type {
   ConceptLexiconEntry,
   ConditionClause,
@@ -35,17 +35,24 @@ import {
   buildSliceKnowledgeBase,
   collectAtomTerms,
   compareRulePriority,
+  createEpochSliceCache,
   factTermsMatch,
   literalStringAt,
   ruleMatchesActiveContext,
   summarizeGoal,
   termLookupKey,
-  uniqueSorted
+  uniqueSorted,
+  type CachedIsAEdge,
+  type CachedLexiconPhrase,
+  type CachedSliceLexiconEntry
 } from "./slice-builder.ts";
 import type { LayeredModelDatabase } from "./types.ts";
 
 const BUILTIN_PREDICATES = new Set(["is_a", "input_binding", "text_contains", "matches_query"]);
 const EXACT_SAFETY_PREDICATES = new Set(["action_alias", "action_risk"]);
+const EMPTY_ISA_EDGES: readonly CachedIsAEdge[] = Object.freeze([]);
+const EMPTY_LEXICON_BUCKET: readonly CachedSliceLexiconEntry[] = Object.freeze([]);
+const EMPTY_FACTS: readonly KnowledgeFact[] = Object.freeze([]);
 
 /** Optional settings for `createFxkmKbQueryProvider`. */
 export interface FxkmKbQueryProviderOptions {
@@ -53,6 +60,7 @@ export interface FxkmKbQueryProviderOptions {
   readonly lexiconLimitPerToken?: number;
   readonly factLimitPerLookup?: number;
   readonly packIds?: readonly string[];
+  readonly tokenCacheMaxEntries?: number;
 }
 
 function unwrapNativeStore(db: NativeFxkmStore | LayeredModelDatabase): NativeFxkmStore {
@@ -75,11 +83,120 @@ export function createFxkmKbQueryProvider(
   const ownsStore = options.ownsStore ?? false;
   const requestedLexPerToken = options.lexiconLimitPerToken;
   const requestedFactsPerKey = options.factLimitPerLookup;
+  const cache = createEpochSliceCache(options.tokenCacheMaxEntries);
 
-  let cachedKey = "";
-  let cachedCurrencyEntries: ConceptLexiconEntry[] = [];
-  let cachedFactRules: FactRule[] = [];
-  let cachedFactRulePredicates = new Set<string>();
+  function getOrDecodeLexicon(raw: FxkmLexiconEntry): CachedSliceLexiconEntry {
+    const existing = cache.lexiconById.get(raw.id);
+    if (existing !== undefined) return existing;
+    const entry = decodeLexiconFromFxkm(raw);
+    const phrases: CachedLexiconPhrase[] = [];
+    for (const form of entry.surfaceForms) {
+      const analyzed = analyzeText(form);
+      if (analyzed.tokens.length > 0) {
+        phrases.push({ tokens: analyzed.tokens, lemmas: analyzed.lemmas });
+      }
+    }
+    if (entry.synonyms !== undefined) {
+      for (const synonym of entry.synonyms) {
+        const analyzed = analyzeText(synonym);
+        if (analyzed.tokens.length > 0) {
+          phrases.push({ tokens: analyzed.tokens, lemmas: analyzed.lemmas });
+        }
+      }
+    }
+    const cached: CachedSliceLexiconEntry = { entry, phrases };
+    cache.lexiconById.set(raw.id, cached);
+    return cached;
+  }
+
+  function getOrDecodeRule(raw: FxkmRule): ConnectionRule {
+    const existing = cache.rulesById.get(raw.id);
+    if (existing !== undefined) return existing;
+    const decoded = decodeRuleFromFxkm(raw);
+    cache.rulesById.set(raw.id, decoded);
+    return decoded;
+  }
+
+  function isPredicateSparseCached(predicate: string): boolean {
+    const cached = cache.sparsePredicates.get(predicate);
+    if (cached !== undefined) return cached;
+    const sparse = store.isPredicateSparseOrAbsent(predicate);
+    cache.sparsePredicates.set(predicate, sparse);
+    return sparse;
+  }
+
+  function isPredicateEmptyCached(predicate: string): boolean {
+    const cached = cache.emptyPredicates.get(predicate);
+    if (cached !== undefined) return cached;
+    const empty = store.lookupFacts(predicate, undefined, 1).length === 0;
+    cache.emptyPredicates.set(predicate, empty);
+    return empty;
+  }
+
+  function lookupExactCached(predicate: string, key: string): readonly KnowledgeFact[] {
+    const cacheKey = `${predicate}::${key}`;
+    const cached = cache.exactFactsByKey.get(cacheKey);
+    if (cached !== undefined) return cached;
+    const rawRows = store.lookupFacts(predicate, key, requestedFactsPerKey);
+    const rows = rawRows.length === 0 ? EMPTY_FACTS : rawRows.map(decodeFactFromFxkm);
+    cache.exactFactsByKey.set(cacheKey, rows);
+    return rows;
+  }
+
+  function lookupExactProbeCached(
+    predicate: string,
+    key: string,
+    probeLimit: number | undefined
+  ): readonly KnowledgeFact[] {
+    const cacheKey = `probe::${predicate}::${key}`;
+    const cached = cache.exactFactsByKey.get(cacheKey);
+    if (cached !== undefined) return cached;
+    const rawRows = store.lookupFacts(predicate, key, probeLimit);
+    const rows = rawRows.length === 0 ? EMPTY_FACTS : rawRows.map(decodeFactFromFxkm);
+    cache.exactFactsByKey.set(cacheKey, rows);
+    return rows;
+  }
+
+  function lookupExactInProbeCached(
+    predicate: string,
+    key: string,
+    probeLimit: number | undefined
+  ): readonly KnowledgeFact[] {
+    const cacheKey = `probe-in::${predicate}::${key}`;
+    const cached = cache.exactFactsByKey.get(cacheKey);
+    if (cached !== undefined) return cached;
+    const rawRows = store.lookupFactsForConcept(key, "in", predicate, probeLimit);
+    const rows = rawRows.length === 0 ? EMPTY_FACTS : rawRows.map(decodeFactFromFxkm);
+    cache.exactFactsByKey.set(cacheKey, rows);
+    return rows;
+  }
+
+  function lookupSparsePredicateCached(predicate: string): readonly KnowledgeFact[] {
+    const cacheKey = `all::${predicate}`;
+    const cached = cache.exactFactsByKey.get(cacheKey);
+    if (cached !== undefined) return cached;
+    const rawRows = store.lookupFacts(predicate, undefined, 4096);
+    const rows = rawRows.length === 0 ? EMPTY_FACTS : rawRows.map(decodeFactFromFxkm);
+    cache.exactFactsByKey.set(cacheKey, rows);
+    return rows;
+  }
+
+  function lookupIsAEdgesCached(concept: string): readonly CachedIsAEdge[] {
+    const cached = cache.isAEdgesByConcept.get(concept);
+    if (cached !== undefined) return cached;
+    const rows = store.lookupFacts("is_a", concept, requestedFactsPerKey);
+    if (rows.length === 0) {
+      cache.isAEdgesByConcept.set(concept, EMPTY_ISA_EDGES);
+      return EMPTY_ISA_EDGES;
+    }
+    const edges: CachedIsAEdge[] = rows.map((raw) => {
+      const fact = decodeFactFromFxkm(raw);
+      const parent = literalStringAt(fact, 1);
+      return parent !== undefined ? { fact, parent } : { fact };
+    });
+    cache.isAEdgesByConcept.set(concept, edges);
+    return edges;
+  }
 
   function ensureEpochCache(): {
     readonly workspaceEpoch: number;
@@ -87,10 +204,12 @@ export function createFxkmKbQueryProvider(
   } {
     const stats = store.getStats();
     const key = `${stats.l1DigestHex}|${stats.l2DigestHexes.join(",")}|${stats.l25BaseDigestHex ?? ""}|${String(stats.workspaceEpoch)}`;
-    const mountedLayers = buildMountedLayerDigests(store);
-    if (key === cachedKey) {
-      return { workspaceEpoch: stats.workspaceEpoch, mountedLayers };
+    if (key === cache.epochKey) {
+      return { workspaceEpoch: cache.workspaceEpoch, mountedLayers: cache.mountedLayers };
     }
+
+    const mountedLayers = buildMountedLayerDigests(stats);
+    cache.reset(key, stats.workspaceEpoch, mountedLayers);
 
     const currencyFacts = store.lookupFacts("currency_kind", undefined, 512).map(decodeFactFromFxkm);
     const currencyCodes = uniqueSorted(
@@ -101,21 +220,20 @@ export function createFxkmKbQueryProvider(
     const currencyMap = new Map<string, ConceptLexiconEntry>();
     for (const code of currencyCodes) {
       for (const raw of store.lookupLexiconByConcept(code, 8)) {
-        const entry = decodeLexiconFromFxkm(raw);
-        if (entry.partOfSpeech === "symbol") {
-          currencyMap.set(entry.id, entry);
+        const cached = getOrDecodeLexicon(raw);
+        if (cached.entry.partOfSpeech === "symbol") {
+          currencyMap.set(cached.entry.id, cached.entry);
         }
       }
     }
-    cachedCurrencyEntries = [...currencyMap.values()];
+    cache.currencyEntries = [...currencyMap.values()];
 
-    const allRules = store.getAllRules(false).map(decodeRuleFromFxkm);
-    cachedFactRules = allRules
+    const allRules = store.getAllRules(false).map(getOrDecodeRule);
+    cache.factRules = allRules
       .filter((rule): rule is FactRule => rule.kind === "fact")
       .sort((a, b) => (a.stratum !== b.stratum ? a.stratum - b.stratum : compareRulePriority(a, b)));
-    cachedFactRulePredicates = new Set(cachedFactRules.map((rule) => rule.assert.predicate));
-    cachedKey = key;
-    return { workspaceEpoch: stats.workspaceEpoch, mountedLayers };
+    cache.factRulePredicates = new Set(cache.factRules.map((rule) => rule.assert.predicate));
+    return { workspaceEpoch: cache.workspaceEpoch, mountedLayers: cache.mountedLayers };
   }
 
   async function materializeWorkingSet(
@@ -160,30 +278,51 @@ export function createFxkmKbQueryProvider(
     for (const item of input.viewNodeTexts) addTextSeeds(item.text);
     for (const value of input.viewContextValues) addTextSeeds(value);
 
-    // Phase 1A: Single batched FFI lexicon lookup + epoch-cached currency symbol entries.
+    // Phase 1A: Epoch-cached normalized token -> lexicon entries + single batched FFI miss fetch.
     const selectedLexiconMap = new Map<string, ConceptLexiconEntry>();
-    for (const entry of cachedCurrencyEntries) {
+    for (const entry of cache.currencyEntries) {
       selectedLexiconMap.set(entry.id, entry);
     }
     const queryTokens = uniqueSorted([...activeTokens, ...activeLemmas]);
     if (queryTokens.length > 0) {
-      const grouped = store.lookupLexiconByTokens(queryTokens, requestedLexPerToken);
-      for (const entries of Object.values(grouped)) {
-        for (const raw of entries) {
-          if (selectedLexiconMap.has(raw.id)) continue;
-          const entry = decodeLexiconFromFxkm(raw);
-          const forms = entry.synonyms !== undefined ? [...entry.surfaceForms, ...entry.synonyms] : entry.surfaceForms;
-          const matched = forms.some((form) => {
-            const analyzed = analyzeText(form);
-            if (analyzed.tokens.length === 0) return false;
-            return (
-              analyzed.tokens.every((token) => activeTokens.has(token)) ||
-              analyzed.lemmas.every((lemma) => activeLemmas.has(lemma))
-            );
-          });
-          if (matched) {
-            selectedLexiconMap.set(entry.id, entry);
+      const candidateEntries = new Map<string, CachedSliceLexiconEntry>();
+      const uncachedTokens: string[] = [];
+      for (const token of queryTokens) {
+        const cachedBucket = cache.getTokenLexicon(token);
+        if (cachedBucket !== undefined) {
+          for (const cached of cachedBucket) {
+            if (!selectedLexiconMap.has(cached.entry.id)) {
+              candidateEntries.set(cached.entry.id, cached);
+            }
           }
+        } else {
+          uncachedTokens.push(token);
+        }
+      }
+
+      if (uncachedTokens.length > 0) {
+        const grouped = store.lookupLexiconByTokens(uncachedTokens, requestedLexPerToken);
+        for (const token of uncachedTokens) {
+          const rawEntries = grouped[token];
+          if (rawEntries === undefined || rawEntries.length === 0) {
+            cache.setTokenLexicon(token, EMPTY_LEXICON_BUCKET);
+            continue;
+          }
+          const decodedBucket: CachedSliceLexiconEntry[] = [];
+          for (const raw of rawEntries) {
+            const cached = getOrDecodeLexicon(raw);
+            decodedBucket.push(cached);
+            if (!selectedLexiconMap.has(cached.entry.id)) {
+              candidateEntries.set(cached.entry.id, cached);
+            }
+          }
+          cache.setTokenLexicon(token, decodedBucket);
+        }
+      }
+
+      for (const cached of candidateEntries.values()) {
+        if (cache.matchesTokens(cached, activeTokens, activeLemmas)) {
+          selectedLexiconMap.set(cached.entry.id, cached.entry);
         }
       }
     }
@@ -213,7 +352,7 @@ export function createFxkmKbQueryProvider(
       uniqueSorted([...activeConcepts, ...activeLexiconConcepts])
     );
     for (const rawRule of triggeredRaw) {
-      const rule = decodeRuleFromFxkm(rawRule);
+      const rule = getOrDecodeRule(rawRule);
       if (rule.enabled === false) continue;
       if (rule.kind === "method") {
         if (!goalSummary.goalPredicates.has(rule.goal.predicate)) continue;
@@ -236,7 +375,7 @@ export function createFxkmKbQueryProvider(
     }
 
     const producedByActiveFactRules = new Set<string>();
-    for (const rule of cachedFactRules) {
+    for (const rule of cache.factRules) {
       if (rule.enabled === false || rule.evidenceGrade === "refuted" || rule.evidenceGrade === "needs_refinement") continue;
       if (!ruleMatchesActiveContext(rule.when, offeredActions, activeLexiconConcepts, goalSummary.goalKinds)) continue;
       const missingDerivedDep = rule.when.some((clause) => {
@@ -244,9 +383,9 @@ export function createFxkmKbQueryProvider(
         const pred = clause.atom.predicate;
         if (BUILTIN_PREDICATES.has(pred)) return false;
         return (
-          cachedFactRulePredicates.has(pred) &&
-          store.isPredicateSparseOrAbsent(pred) &&
-          store.lookupFacts(pred, undefined, 1).length === 0 &&
+          cache.factRulePredicates.has(pred) &&
+          isPredicateSparseCached(pred) &&
+          isPredicateEmptyCached(pred) &&
           !producedByActiveFactRules.has(pred)
         );
       });
@@ -269,8 +408,7 @@ export function createFxkmKbQueryProvider(
     const sortedSafetyActions = uniqueSorted([...safetyActionNames]);
     const safetyConcepts = new Set<string>(sortedSafetyActions);
     for (const actionName of sortedSafetyActions) {
-      for (const raw of store.lookupFacts("action_alias", actionName, requestedFactsPerKey)) {
-        const fact = decodeFactFromFxkm(raw);
+      for (const fact of lookupExactCached("action_alias", actionName)) {
         selectedFactsMap.set(fact.id, fact);
         const aliased = literalStringAt(fact, 1);
         if (aliased !== undefined) {
@@ -281,25 +419,24 @@ export function createFxkmKbQueryProvider(
       addBoundKey(completeBoundKeys, "action_alias", formatArg0BoundKey({ kind: "literal", value: actionName }));
     }
     for (const concept of uniqueSorted([...safetyConcepts])) {
-      for (const raw of store.lookupFacts("action_risk", concept, requestedFactsPerKey)) {
-        const fact = decodeFactFromFxkm(raw);
+      for (const fact of lookupExactCached("action_risk", concept)) {
         selectedFactsMap.set(fact.id, fact);
       }
       addBoundKey(completeBoundKeys, "action_risk", formatArg0BoundKey({ kind: "literal", value: concept }));
     }
 
-    // Phase 1D: Exact, unbudgeted `is_a` ancestor closure (cycle-safe iterative BFS).
+    // Phase 1D: Exact, unbudgeted `is_a` ancestor closure (epoch-cached, O(V+E) cursor BFS).
     const visitedConcepts = new Set<string>();
     const queue = uniqueSorted([...activeConcepts]);
-    while (queue.length > 0) {
-      const current = queue.shift();
+    for (let head = 0; head < queue.length; head += 1) {
+      const current = queue[head];
       if (current === undefined || visitedConcepts.has(current)) continue;
       visitedConcepts.add(current);
-      for (const raw of store.lookupFacts("is_a", current, requestedFactsPerKey)) {
-        const fact = decodeFactFromFxkm(raw);
-        selectedFactsMap.set(fact.id, fact);
-        const parent = literalStringAt(fact, 1);
-        if (parent !== undefined && !visitedConcepts.has(parent)) queue.push(parent);
+      for (const edge of lookupIsAEdgesCached(current)) {
+        selectedFactsMap.set(edge.fact.id, edge.fact);
+        if (edge.parent !== undefined && !visitedConcepts.has(edge.parent)) {
+          queue.push(edge.parent);
+        }
       }
       addBoundKey(completeBoundKeys, "is_a", formatArg0BoundKey({ kind: "literal", value: current }));
     }
@@ -315,12 +452,11 @@ export function createFxkmKbQueryProvider(
         const key = termLookupKey(arg0);
         if (key !== undefined) {
           const probeLimit = requestedFactsPerKey !== undefined ? requestedFactsPerKey + 1 : undefined;
-          const rows = store.lookupFacts(pred, key, probeLimit);
+          const rows = lookupExactProbeCached(pred, key, probeLimit);
           if (requestedFactsPerKey !== undefined && rows.length > requestedFactsPerKey) {
             truncatedPredicates.add(pred);
           } else {
-            for (const raw of rows) {
-              const fact = decodeFactFromFxkm(raw);
+            for (const fact of rows) {
               if (fact.args[0] !== undefined && factTermsMatch(fact.args[0], arg0)) {
                 selectedFactsMap.set(fact.id, fact);
               }
@@ -334,12 +470,11 @@ export function createFxkmKbQueryProvider(
         const key = termLookupKey(arg1);
         if (key !== undefined) {
           const probeLimit = requestedFactsPerKey !== undefined ? requestedFactsPerKey + 1 : undefined;
-          const rows = store.lookupFactsForConcept(key, "in", pred, probeLimit);
+          const rows = lookupExactInProbeCached(pred, key, probeLimit);
           if (requestedFactsPerKey !== undefined && rows.length > requestedFactsPerKey) {
             truncatedPredicates.add(pred);
           } else {
-            for (const raw of rows) {
-              const fact = decodeFactFromFxkm(raw);
+            for (const fact of rows) {
               if (fact.args[1] !== undefined && factTermsMatch(fact.args[1], arg1)) {
                 selectedFactsMap.set(fact.id, fact);
               }
@@ -349,10 +484,8 @@ export function createFxkmKbQueryProvider(
             }
           }
         }
-      } else if (store.isPredicateSparseOrAbsent(pred)) {
-        const rows = store.lookupFacts(pred, undefined, 4096);
-        for (const raw of rows) {
-          const fact = decodeFactFromFxkm(raw);
+      } else if (isPredicateSparseCached(pred)) {
+        for (const fact of lookupSparsePredicateCached(pred)) {
           selectedFactsMap.set(fact.id, fact);
         }
         completePredicates.add(pred);
@@ -560,6 +693,7 @@ export function createFxkmKbQueryProvider(
     lookupRulesForIncrementalVerify,
     checkIsA: async (child: string, ancestor: string) => store.isSubtypeOf(child, ancestor),
     close: async () => {
+      cache.clear();
       if (ownsStore) {
         store.close();
       }

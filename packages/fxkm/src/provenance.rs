@@ -3,6 +3,9 @@
 //! legacy `external_id_mphf` is intentionally omitted per user decision (saves ~400 MB at 1B).
 
 use std::collections::{HashMap, VecDeque};
+use std::fs::File;
+use std::io::{self, BufWriter, Read, Write};
+use std::path::Path;
 use std::sync::Mutex;
 
 use crate::format::{read_u32, read_u64, RecordKind, PROVENANCE_FRAME_TARGET_BYTES};
@@ -16,6 +19,164 @@ pub struct ProvenanceRecord {
 
 const FRAME_INDEX_ENTRY_SIZE: usize = 20; // [first_seq: u32][comp_off: u64][comp_len: u32][raw_len: u32]
 const LRU_MAX_FRAMES: usize = 64; // ~4 MB decoded hot cache max
+
+/// Streaming writer for one provenance record group (`facts`, `lexicon`, or `rules`).
+/// Holds at most one 64 KB uncompressed frame in RAM at a time!
+pub struct ProvenanceFrameStream {
+    comp_writer: BufWriter<File>,
+    comp_path: std::path::PathBuf,
+    comp_len: u64,
+    frames_meta: Vec<(u32, u64, u32, u32)>,
+    frame_raw: Vec<u8>,
+    frame_offsets: Vec<u32>,
+    first_seq: u32,
+    rec_count: u32,
+}
+
+impl ProvenanceFrameStream {
+    pub fn new(comp_path: &Path) -> Result<Self, String> {
+        let f = File::create(comp_path).map_err(|e| e.to_string())?;
+        Ok(Self {
+            comp_writer: BufWriter::with_capacity(256 * 1024, f),
+            comp_path: comp_path.to_path_buf(),
+            comp_len: 0,
+            frames_meta: Vec::new(),
+            frame_raw: Vec::with_capacity(PROVENANCE_FRAME_TARGET_BYTES + 4096),
+            frame_offsets: Vec::new(),
+            first_seq: 0,
+            rec_count: 0,
+        })
+    }
+
+    pub fn push(&mut self, source: &str, license: &str, metadata_json: &str) -> Result<(), String> {
+        let seq = self.rec_count;
+        self.rec_count += 1;
+        if self.frame_raw.len() >= PROVENANCE_FRAME_TARGET_BYTES && !self.frame_offsets.is_empty() {
+            self.flush_frame()?;
+            self.first_seq = seq;
+        }
+        if self.frame_offsets.is_empty() {
+            self.first_seq = seq;
+        }
+        self.frame_offsets.push(self.frame_raw.len() as u32);
+        let sb = source.as_bytes();
+        let lb = license.as_bytes();
+        let mb = metadata_json.as_bytes();
+        let s_len = sb.len().min(u16::MAX as usize);
+        let l_len = lb.len().min(u16::MAX as usize);
+        self.frame_raw.extend_from_slice(&(s_len as u16).to_le_bytes());
+        self.frame_raw.extend_from_slice(&(l_len as u16).to_le_bytes());
+        self.frame_raw.extend_from_slice(&(mb.len() as u32).to_le_bytes());
+        self.frame_raw.extend_from_slice(&sb[..s_len]);
+        self.frame_raw.extend_from_slice(&lb[..l_len]);
+        self.frame_raw.extend_from_slice(mb);
+        Ok(())
+    }
+
+    fn flush_frame(&mut self) -> Result<(), String> {
+        if self.frame_offsets.is_empty() {
+            return Ok(());
+        }
+        let count = self.frame_offsets.len() as u32;
+        let hdr_size = 4 + (self.frame_offsets.len() + 1) * 4;
+        let mut assembled = Vec::with_capacity(hdr_size + self.frame_raw.len());
+        assembled.extend_from_slice(&count.to_le_bytes());
+        for &off in &self.frame_offsets {
+            assembled.extend_from_slice(&(off + hdr_size as u32).to_le_bytes());
+        }
+        assembled.extend_from_slice(&(self.frame_raw.len() as u32 + hdr_size as u32).to_le_bytes());
+        assembled.extend_from_slice(&self.frame_raw);
+
+        let compressed = zstd::bulk::compress(&assembled, 3).unwrap_or_else(|_| assembled.clone());
+        let comp_off = self.comp_len;
+        self.comp_writer
+            .write_all(&compressed)
+            .map_err(|e| e.to_string())?;
+        self.comp_len += compressed.len() as u64;
+        self.frames_meta.push((
+            self.first_seq,
+            comp_off,
+            compressed.len() as u32,
+            assembled.len() as u32,
+        ));
+        self.frame_raw.clear();
+        self.frame_offsets.clear();
+        Ok(())
+    }
+
+    pub fn finish(mut self) -> Result<ProvenanceGroupMeta, String> {
+        self.flush_frame()?;
+        self.comp_writer.flush().map_err(|e| e.to_string())?;
+        let total_len = 24 + (self.frames_meta.len() as u64) * (FRAME_INDEX_ENTRY_SIZE as u64) + self.comp_len;
+        Ok(ProvenanceGroupMeta {
+            comp_path: self.comp_path,
+            rec_count: self.rec_count,
+            frames_meta: self.frames_meta,
+            comp_len: self.comp_len,
+            total_len,
+        })
+    }
+}
+
+pub struct ProvenanceGroupMeta {
+    pub comp_path: std::path::PathBuf,
+    pub rec_count: u32,
+    pub frames_meta: Vec<(u32, u64, u32, u32)>,
+    pub comp_len: u64,
+    pub total_len: u64,
+}
+
+/// Assembles `[S9]` from three streamed compressed group files into `out_path` in bounded RAM.
+pub fn assemble_provenance_section_streaming(
+    facts: ProvenanceGroupMeta,
+    lexicon: ProvenanceGroupMeta,
+    rules: ProvenanceGroupMeta,
+    out_path: &Path,
+) -> Result<(), String> {
+    let mut out = BufWriter::with_capacity(
+        1024 * 1024,
+        File::create(out_path).map_err(|e| e.to_string())?,
+    );
+    let f_off = 48u64;
+    let l_off = f_off + facts.total_len;
+    let r_off = l_off + lexicon.total_len;
+    out.write_all(&f_off.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&facts.total_len.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&l_off.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&lexicon.total_len.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&r_off.to_le_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(&rules.total_len.to_le_bytes()).map_err(|e| e.to_string())?;
+
+    let mut copy_buf = vec![0u8; 256 * 1024];
+    for grp in [facts, lexicon, rules] {
+        let data_off = 24u64 + (grp.frames_meta.len() as u64) * (FRAME_INDEX_ENTRY_SIZE as u64);
+        out.write_all(&grp.rec_count.to_le_bytes()).map_err(|e| e.to_string())?;
+        out.write_all(&(grp.frames_meta.len() as u32).to_le_bytes()).map_err(|e| e.to_string())?;
+        out.write_all(&data_off.to_le_bytes()).map_err(|e| e.to_string())?;
+        out.write_all(&grp.comp_len.to_le_bytes()).map_err(|e| e.to_string())?;
+        for &(fseq, coff, clen, rlen) in &grp.frames_meta {
+            out.write_all(&fseq.to_le_bytes()).map_err(|e| e.to_string())?;
+            out.write_all(&coff.to_le_bytes()).map_err(|e| e.to_string())?;
+            out.write_all(&clen.to_le_bytes()).map_err(|e| e.to_string())?;
+            out.write_all(&rlen.to_le_bytes()).map_err(|e| e.to_string())?;
+        }
+        let mut src = File::open(&grp.comp_path).map_err(|e| e.to_string())?;
+        copy_stream(&mut src, &mut out, &mut copy_buf).map_err(|e| e.to_string())?;
+        drop(src);
+        let _ = std::fs::remove_file(&grp.comp_path);
+    }
+    out.flush().map_err(|e| e.to_string())
+}
+
+fn copy_stream<R: Read, W: Write>(src: &mut R, dst: &mut W, buf: &mut [u8]) -> io::Result<()> {
+    loop {
+        let n = src.read(buf)?;
+        if n == 0 {
+            return Ok(());
+        }
+        dst.write_all(&buf[..n])?;
+    }
+}
 
 fn build_group_frames(records: &[ProvenanceRecord]) -> Vec<u8> {
     let mut frames_meta: Vec<(u32, u64, u32, u32)> = Vec::new();

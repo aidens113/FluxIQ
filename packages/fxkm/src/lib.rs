@@ -1,5 +1,6 @@
 //! `@fluxiq/fxkm` — Zero-copy `mmap` billion-scale symbolic model database engine.
 
+pub mod bitpack;
 pub mod builder;
 pub mod dict;
 pub mod facts;
@@ -1207,5 +1208,329 @@ mod tests {
         assert!(raw.dict().lookup("target_0049").is_some());
         drop(raw);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v2_compact_encoding_hubs_duplicates_codebook_and_all_pass_spilling() {
+        let dir = temp_test_dir("v2-stress");
+        let fxkm_path = dir.join("v2_stress.fxkm");
+        let mut builder = StreamingBuilder::new(BuildOptions {
+            layer: KnowledgeLayer::L1Global,
+            with_trigram: true,
+            with_provenance: true,
+            mem_budget_bytes: 64 * 1024, // forces multi-run spilling in ALL passes!
+            scratch_dir: Some(dir.clone()),
+            ..BuildOptions::default()
+        })
+        .unwrap();
+
+        // 1. Mega-hub `super_hub` with 320 outgoing and 320 incoming edges across predicates
+        //    (exercises chunk skip directories >64, `hub_seq_index` >256, `hub_topk` >256).
+        let mut hub_out_seqs = Vec::new();
+        for i in 0..320u32 {
+            let pred = match i % 3 {
+                0 => "is_a",
+                1 => "used_for",
+                _ => "rel_aux",
+            };
+            let target = format!("item_{:04}", i);
+            let seq = builder
+                .push_fact(&RawFactInput {
+                    predicate: pred.to_owned(),
+                    arg0: "super_hub".to_owned(),
+                    arg1: Some(target.clone()),
+                    layer: KnowledgeLayer::L1Global,
+                    grade: EvidenceGrade::from_u8((i % 5) as u8),
+                    truth: if i % 17 == 0 {
+                        TruthValue::False
+                    } else {
+                        TruthValue::True
+                    },
+                    extras: if i % 19 == 0 {
+                        Some(format!("{{\"i\":{i}}}").into_bytes())
+                    } else {
+                        None
+                    },
+                    source: "hub_out".to_owned(),
+                    license: "Apache-2.0".to_owned(),
+                    metadata_json: format!("{{\"i\":{i}}}"),
+                })
+                .unwrap();
+            hub_out_seqs.push((seq, pred, target));
+
+            builder
+                .push_fact(&RawFactInput {
+                    predicate: pred.to_owned(),
+                    arg0: format!("src_{:04}", i),
+                    arg1: Some("super_hub".to_owned()),
+                    layer: KnowledgeLayer::L1Global,
+                    grade: EvidenceGrade::Validated,
+                    truth: TruthValue::True,
+                    extras: None,
+                    source: "hub_in".to_owned(),
+                    license: "Apache-2.0".to_owned(),
+                    metadata_json: "{}".to_owned(),
+                })
+                .unwrap();
+        }
+
+        // 2. Duplicate `(arg0, pred, arg1)` facts with distinct `extras` and `seq`.
+        let dup_seq_a = builder
+            .push_fact(&RawFactInput {
+                predicate: "dup_rel".to_owned(),
+                arg0: "super_hub".to_owned(),
+                arg1: Some("item_0001".to_owned()),
+                layer: KnowledgeLayer::L1Global,
+                grade: EvidenceGrade::Corroborated,
+                truth: TruthValue::True,
+                extras: Some(b"{\"v\":1}".to_vec()),
+                source: "dup_a".to_owned(),
+                license: "CC0-1.0".to_owned(),
+                metadata_json: "{}".to_owned(),
+            })
+            .unwrap();
+        let dup_seq_b = builder
+            .push_fact(&RawFactInput {
+                predicate: "dup_rel".to_owned(),
+                arg0: "super_hub".to_owned(),
+                arg1: Some("item_0001".to_owned()),
+                layer: KnowledgeLayer::L1Global,
+                grade: EvidenceGrade::ObservedFact,
+                truth: TruthValue::True,
+                extras: Some(b"{\"v\":2}".to_vec()),
+                source: "dup_b".to_owned(),
+                license: "CC0-1.0".to_owned(),
+                metadata_json: "{}".to_owned(),
+            })
+            .unwrap();
+
+        // 3. Arity-1 fact (`arg1 = None`).
+        let unary_seq = builder
+            .push_fact(&RawFactInput {
+                predicate: "is_terminal".to_owned(),
+                arg0: "item_0002".to_owned(),
+                arg1: None,
+                layer: KnowledgeLayer::L1Global,
+                grade: EvidenceGrade::ObservedFact,
+                truth: TruthValue::True,
+                extras: None,
+                source: "unary".to_owned(),
+                license: "CC0-1.0".to_owned(),
+                metadata_json: "{}".to_owned(),
+            })
+            .unwrap();
+
+        // 4. Dense predicate (>4096 facts) verifying `NONE_U32` sentinel.
+        for i in 0..4100u32 {
+            builder
+                .push_fact(&RawFactInput {
+                    predicate: "dense_pred".to_owned(),
+                    arg0: format!("d_{:04}", i),
+                    arg1: Some(format!("t_{:03}", i % 500)),
+                    layer: KnowledgeLayer::L1Global,
+                    grade: EvidenceGrade::Hypothesis,
+                    truth: TruthValue::True,
+                    extras: None,
+                    source: "dense".to_owned(),
+                    license: "CC0-1.0".to_owned(),
+                    metadata_json: "{}".to_owned(),
+                })
+                .unwrap();
+        }
+
+        // 5. Lexicon entries testing codebook multi-word, uppercase, punctuation, Unicode,
+        //    negates, synonyms, >6 surface forms, and >64 entries for one token (tail varints!).
+        for i in 0..100u32 {
+            builder
+                .push_lexicon(&RawLexiconInput {
+                    concept: format!("item_{:04}", i),
+                    surface_forms: if i == 0 {
+                        vec![
+                            "confirm action".to_owned(),
+                            "Confirm Action!".to_owned(),
+                            "café menu".to_owned(),
+                            "sf4".to_owned(),
+                            "sf5".to_owned(),
+                            "sf6".to_owned(),
+                            "sf7".to_owned(),
+                            "sf8".to_owned(),
+                        ]
+                    } else {
+                        vec![format!("confirm entry_{i}"), "confirm action".to_owned()]
+                    },
+                    polarity: if i % 5 == 0 {
+                        Polarity::Negative
+                    } else {
+                        Polarity::Positive
+                    },
+                    pos: if i == 1 {
+                        None
+                    } else {
+                        Some(PartOfSpeech::from_u8((i % 6) as u8).unwrap())
+                    },
+                    layer: if i == 2 {
+                        KnowledgeLayer::L2Environment
+                    } else {
+                        KnowledgeLayer::L1Global
+                    },
+                    grade: EvidenceGrade::from_u8((i % 8) as u8),
+                    weight_q8: (150 + (i % 106)) as u8,
+                    negates: if i == 0 {
+                        vec!["cancel".to_owned()]
+                    } else {
+                        Vec::new()
+                    },
+                    synonyms: if i == 0 {
+                        vec!["apply now".to_owned()]
+                    } else {
+                        Vec::new()
+                    },
+                    source: "lex_v2".to_owned(),
+                    license: "CC-BY-4.0".to_owned(),
+                    metadata_json: "{}".to_owned(),
+                })
+                .unwrap();
+        }
+
+        let summary = builder.finish(&fxkm_path).unwrap();
+        assert_eq!(summary.rule_count, 0);
+
+        let raw = FxkmFile::open(&fxkm_path).unwrap();
+        raw.verify_all_checksums().unwrap();
+        assert_eq!(raw.header.format_version, 2);
+
+        let dict = raw.dict();
+        let fv = raw.facts();
+        let lv = raw.lexicon();
+
+        // Verify dense predicate returns `None` (NOT `Some(0)`)!
+        let dense_id = dict.lookup("dense_pred").unwrap();
+        assert_eq!(fv.sparse_pred_count(dense_id), None);
+        let dup_id = dict.lookup("dup_rel").unwrap();
+        assert_eq!(fv.sparse_pred_count(dup_id), Some(2));
+
+        // Verify mega-hub `get_by_seq` via `hub_seq_index` for every single pushed hub edge.
+        for (seq, pred, target) in &hub_out_seqs {
+            let e = fv.get_by_seq(*seq).expect("missing hub seq");
+            assert_eq!(dict.get(e.arg0).as_deref(), Some("super_hub"));
+            assert_eq!(dict.get(e.pred).as_deref(), Some(*pred));
+            assert_eq!(dict.get(e.arg1).as_deref(), Some(target.as_str()));
+        }
+
+        // Verify unary fact.
+        let ue = fv.get_by_seq(unary_seq).unwrap();
+        assert_eq!(ue.arg1, crate::format::NONE_U32);
+        assert_eq!(dict.get(ue.arg0).as_deref(), Some("item_0002"));
+
+        // Verify duplicate `(super_hub, dup_rel, item_0001)` edges resolve EXACT distinct `seq`s via `CSR-In`!
+        let item1_id = dict.lookup("item_0001").unwrap();
+        let dup_in = fv.lookup_in(item1_id, Some(dup_id), 10);
+        assert_eq!(dup_in.len(), 2);
+        assert_eq!(dup_in[0].seq, dup_seq_a);
+        assert_eq!(dup_in[1].seq, dup_seq_b);
+        assert_eq!(fv.get_extras(dup_seq_a), Some(b"{\"v\":1}".as_slice()));
+        assert_eq!(fv.get_extras(dup_seq_b), Some(b"{\"v\":2}".as_slice()));
+
+        // Verify mega-hub `lookup_out(super_hub, Some(used_for))` returns all ~107 edges.
+        let hub_id = dict.lookup("super_hub").unwrap();
+        let uf_id = dict.lookup("used_for").unwrap();
+        let hub_uf = fv.lookup_out(hub_id, Some(uf_id), 500);
+        assert_eq!(hub_uf.len(), 107);
+        // Verify mega-hub `lookup_in(super_hub, None)` serves top-64 head directly.
+        let hub_in_topk = fv.lookup_in(hub_id, None, 64);
+        assert_eq!(hub_in_topk.len(), 64);
+        // Verify mega-hub `lookup_in(super_hub, Some(used_for))` resolves all incoming edges.
+        let hub_in_uf = fv.lookup_in(hub_id, Some(uf_id), 500);
+        assert_eq!(hub_in_uf.len(), 107);
+
+        // Verify lexicon lossless round-trip for entry 0, None pos (1), custom layer (2), and tail (>64).
+        let l0 = lv.get_by_seq(0).unwrap();
+        assert_eq!(l0.surface_forms.len(), 8);
+        assert_eq!(l0.surface_forms[0], "confirm action");
+        assert_eq!(l0.surface_forms[1], "Confirm Action!");
+        assert_eq!(l0.surface_forms[2], "café menu");
+        assert_eq!(l0.surface_forms[7], "sf8");
+        assert_eq!(l0.negates, vec!["cancel".to_owned()]);
+        assert_eq!(l0.synonyms, vec!["apply now".to_owned()]);
+        let l1 = lv.get_by_seq(1).unwrap();
+        assert_eq!(l1.pos, None);
+        let l2 = lv.get_by_seq(2).unwrap();
+        assert_eq!(l2.layer, KnowledgeLayer::L2Environment);
+        let tok_hits = lv.lookup_by_token("confirm", 100);
+        assert_eq!(tok_hits.len(), 100);
+        let mut sorted_weights: Vec<u8> = tok_hits.iter().take(64).map(|h| h.weight_q8).collect();
+        let mut expected_sorted = sorted_weights.clone();
+        expected_sorted.sort_unstable_by(|a, b| b.cmp(a));
+        assert_eq!(sorted_weights, expected_sorted);
+        sorted_weights.clear();
+
+        drop(raw);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v2_taxonomy_matches_brute_force_reachability_on_dag_with_cycles_and_leaves() {
+        use crate::taxonomy::build_taxonomy_section;
+        use crate::taxonomy::TaxonomyView;
+        use std::collections::VecDeque;
+
+        let n = 80usize;
+        let mut edges: Vec<(u32, u32)> = Vec::new();
+        // Build multi-parent DAG with single-parent leaves, multi-parent leaves, and 2 cycles!
+        for i in 1..40u32 {
+            edges.push((i, i / 2));
+            if i % 3 == 0 && i > 3 {
+                edges.push((i, (i / 3) - 1));
+            }
+        }
+        // Single-parent leaves (40..60)
+        for i in 40..60u32 {
+            edges.push((i, i - 25));
+        }
+        // Multi-parent leaves (60..72)
+        for i in 60..72u32 {
+            edges.push((i, i - 50));
+            edges.push((i, i - 35));
+        }
+        // Non-trivial cycle inside Core (10 -> 11 -> 12 -> 10) + isolated leaf cycle (72 <-> 73)
+        edges.push((10, 11));
+        edges.push((11, 12));
+        edges.push((12, 10));
+        edges.push((72, 73));
+        edges.push((73, 72));
+        // Node 74 attaches to leaf cycle (making 72/73 Core!)
+        edges.push((74, 72));
+        // Nodes 75..80 are disconnected (not in taxonomy)
+
+        let (bytes, diag) = build_taxonomy_section(n, &edges);
+        assert_eq!(diag.nontrivial_sccs, 2);
+        let view = TaxonomyView::open(&bytes).unwrap();
+
+        // Brute-force BFS ground truth for all 80x80 pairs!
+        let mut adj = vec![Vec::new(); n];
+        for &(c, p) in &edges {
+            adj[c as usize].push(p as usize);
+        }
+        for u in 0..n {
+            let mut seen = vec![false; n];
+            let mut q = VecDeque::new();
+            seen[u] = true;
+            q.push_back(u);
+            while let Some(cur) = q.pop_front() {
+                for &nxt in &adj[cur] {
+                    if !seen[nxt] {
+                        seen[nxt] = true;
+                        q.push_back(nxt);
+                    }
+                }
+            }
+            for v in 0..n {
+                assert_eq!(
+                    view.is_subtype_of(u as u32, v as u32),
+                    seen[v],
+                    "mismatch for ({u}, {v})"
+                );
+            }
+        }
     }
 }

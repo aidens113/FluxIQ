@@ -82,87 +82,69 @@ const EVIDENCE_GRADE_RANK: Readonly<Record<EvidenceGrade, number>> = {
   observed_fact: 7
 };
 
+interface CachedPhrase {
+  readonly tokens: readonly string[];
+  readonly lemmas: readonly string[];
+  readonly normalized: string;
+  readonly isSynonym: boolean;
+  spanTokens?: ReadonlySet<string>;
+}
+
+interface CachedEntryPhrases {
+  readonly entry: ConceptLexiconEntry;
+  readonly entryWeight: number;
+  readonly sourceClass: {
+    readonly isCuratedOrDomain: boolean;
+    readonly isGenericDictionary: boolean;
+  };
+  readonly domainPrior: number;
+  readonly evidenceScore: number;
+  readonly normalizedConcept: string;
+  readonly phrases: readonly CachedPhrase[];
+  conceptTokens?: readonly string[];
+  glossTokens?: readonly string[];
+}
+
+interface CachedPhraseHit {
+  readonly cached: CachedEntryPhrases;
+  readonly phrase: CachedPhrase;
+}
+
+interface TokenInvertedIndex {
+  readonly byToken: ReadonlyMap<string, readonly CachedPhraseHit[]>;
+  readonly byLemma: ReadonlyMap<string, readonly CachedPhraseHit[]>;
+}
+
+const entryPhraseCache = new WeakMap<ConceptLexiconEntry, CachedEntryPhrases>();
+const invertedIndexCache = new WeakMap<readonly ConceptLexiconEntry[], TokenInvertedIndex>();
+
 const ACTIONABLE_ROLE_TOKENS = new Set([
-  "button",
-  "action",
-  "control",
-  "trigger",
-  "command",
-  "menuitem",
-  "submit",
-  "operator",
-  "tool",
-  "activator",
-  "switch",
-  "toggle"
+  "button", "action", "control", "trigger", "command", "menuitem",
+  "submit", "operator", "tool", "activator", "switch", "toggle"
 ]);
 
 const DISPLAY_ROLE_TOKENS = new Set([
-  "label",
-  "heading",
-  "title",
-  "status",
-  "badge",
-  "metric",
-  "summary",
-  "card",
-  "item",
-  "panel",
-  "section",
-  "container",
-  "group",
-  "dialog",
-  "region",
-  "field",
-  "input",
-  "textbox",
-  "cell",
-  "row",
-  "column",
-  "list",
-  "option",
-  "indicator",
-  "banner"
+  "label", "heading", "title", "status", "badge", "metric", "summary", "card",
+  "item", "panel", "section", "container", "group", "dialog", "region", "field",
+  "input", "textbox", "cell", "row", "column", "list", "option", "indicator", "banner"
 ]);
 
-const NAVIGATION_ROLE_TOKENS = new Set([
-  "navigation",
-  "nav",
-  "switch",
-  "toggle",
-  "breadcrumb",
-  "stepper"
-]);
+const NAVIGATION_ROLE_TOKENS = new Set(["navigation", "nav", "switch", "toggle", "breadcrumb", "stepper"]);
 
 const IGNORED_IDENTIFIER_TOKENS = new Set([
-  "l1",
-  "l2",
-  "l3",
-  "lex",
-  "wn",
-  "oewn",
-  "synset",
-  "wordnet",
-  "wiktionary",
-  "gloss",
-  "n",
-  "v",
-  "a",
-  "r",
-  "s"
+  "l1", "l2", "l3", "lex", "wn", "oewn", "synset", "wordnet",
+  "wiktionary", "gloss", "n", "v", "a", "r", "s"
 ]);
 
 const CURATED_SOURCE_PATTERN = /\b(curated|workflow|domain|core|manual|taught|verified|pack)\b/iu;
-const DICTIONARY_SOURCE_PATTERN =
-  /\b(wordnet|wiktionary|dictionary|synset|conceptnet|omw|gloss)\b/iu;
+const DICTIONARY_SOURCE_PATTERN = /\b(wordnet|wiktionary|dictionary|synset|conceptnet|omw|gloss)\b/iu;
 const RAW_OEWN_SOURCE_PATTERN = /^oewn(?:$|[-_](?!curated))/iu;
 const SYNSET_ID_OR_CONCEPT_PATTERN =
   /(?:^|[._-])(?:wn|oewn|synset|wordnet|wiktionary|gloss)(?:[._-]|$)|[._-][nvars][._-]\d{2,}$/iu;
 
 function clampStrength(value: number): number {
   if (value <= 0) return 0;
-  if (value >= 1) return 1;
-  return Math.round(value * STRENGTH_PRECISION) / STRENGTH_PRECISION;
+  return value >= 1 ? 1 : Math.round(value * STRENGTH_PRECISION) / STRENGTH_PRECISION;
 }
 
 function roundScore(value: number): number {
@@ -170,28 +152,18 @@ function roundScore(value: number): number {
 }
 
 function compareStrings(left: string, right: string): number {
-  if (left < right) return -1;
-  if (left > right) return 1;
-  return 0;
+  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 function extractSemanticTokens(raw: string): string[] {
-  const spaced = raw
-    .replace(/([a-z0-9])([A-Z])/gu, "$1 $2")
-    .replace(/[._:/-]+/gu, " ");
+  const spaced = raw.replace(/([a-z0-9])([A-Z])/gu, "$1 $2").replace(/[._:/-]+/gu, " ");
   const analyzed = analyzeText(spaced);
   const out = new Set<string>();
   for (const token of analyzed.tokens) {
-    if (token.length <= 1 || /^\d+$/u.test(token) || IGNORED_IDENTIFIER_TOKENS.has(token)) {
-      continue;
-    }
-    out.add(token);
+    if (token.length > 1 && !/^\d+$/u.test(token) && !IGNORED_IDENTIFIER_TOKENS.has(token)) out.add(token);
   }
   for (const lemma of analyzed.lemmas) {
-    if (lemma.length <= 1 || /^\d+$/u.test(lemma) || IGNORED_IDENTIFIER_TOKENS.has(lemma)) {
-      continue;
-    }
-    out.add(lemma);
+    if (lemma.length > 1 && !/^\d+$/u.test(lemma) && !IGNORED_IDENTIFIER_TOKENS.has(lemma)) out.add(lemma);
   }
   return [...out];
 }
@@ -331,67 +303,35 @@ function matchPhrase(
 ): SpanMatch | undefined {
   const exactStart = findContiguousSpan(inputTokens, phraseTokens);
   if (exactStart !== undefined) {
-    return {
-      startIndex: exactStart,
-      exactTokens: true,
-      contiguous: true,
-      phraseLength: phraseTokens.length
-    };
+    return { startIndex: exactStart, exactTokens: true, contiguous: true, phraseLength: phraseTokens.length };
   }
-
   const lemmaStart = findContiguousSpan(inputLemmas, phraseLemmas);
   if (lemmaStart !== undefined) {
-    return {
-      startIndex: lemmaStart,
-      exactTokens: false,
-      contiguous: true,
-      phraseLength: phraseLemmas.length
-    };
+    return { startIndex: lemmaStart, exactTokens: false, contiguous: true, phraseLength: phraseLemmas.length };
   }
-
   const gappedStart = findSingleGapSpan(inputLemmas, phraseLemmas);
   if (gappedStart !== undefined) {
-    return {
-      startIndex: gappedStart,
-      exactTokens: false,
-      contiguous: false,
-      phraseLength: phraseLemmas.length
-    };
+    return { startIndex: gappedStart, exactTokens: false, contiguous: false, phraseLength: phraseLemmas.length };
   }
-
   return undefined;
 }
 
-function computeMatchStrength(
-  span: SpanMatch,
-  inputTokenCount: number,
-  entryWeight: number
-): number {
+function computeMatchStrength(span: SpanMatch, inputTokenCount: number, entryWeight: number): number {
   const coverage = span.phraseLength / inputTokenCount;
-  const coverageFactor =
-    span.phraseLength === inputTokenCount ? EXACT_FULL_STRENGTH : (1 + coverage) / 2;
-  const modeFactor = !span.contiguous
-    ? GAPPED_DISCOUNT
-    : span.exactTokens
-      ? EXACT_FULL_STRENGTH
-      : LEMMA_DISCOUNT;
+  const coverageFactor = span.phraseLength === inputTokenCount ? EXACT_FULL_STRENGTH : (1 + coverage) / 2;
+  const modeFactor = !span.contiguous ? GAPPED_DISCOUNT : span.exactTokens ? EXACT_FULL_STRENGTH : LEMMA_DISCOUNT;
   return clampStrength(coverageFactor * modeFactor * entryWeight);
 }
 
 function computeSpecificityScore(span: SpanMatch, isSynonym: boolean): number {
-  if (!span.contiguous) {
-    return isSynonym ? 0.48 : 0.55;
-  }
+  if (!span.contiguous) return isSynonym ? 0.48 : 0.55;
   if (span.phraseLength > 1) {
     const multiWordBonus = Math.min(0.4, (span.phraseLength - 1) * 0.15);
-    if (!isSynonym) {
-      return (span.exactTokens ? 1.0 : 0.94) + multiWordBonus;
-    }
-    return (span.exactTokens ? 0.88 : 0.82) + multiWordBonus * 0.8;
+    return isSynonym
+      ? (span.exactTokens ? 0.88 : 0.82) + multiWordBonus * 0.8
+      : (span.exactTokens ? 1.0 : 0.94) + multiWordBonus;
   }
-  if (!isSynonym) {
-    return span.exactTokens ? 0.85 : 0.75;
-  }
+  if (!isSynonym) return span.exactTokens ? 0.85 : 0.75;
   return span.exactTokens ? 0.65 : 0.58;
 }
 
@@ -454,9 +394,120 @@ function countDiscriminatingOverlap(
   return count;
 }
 
+function getCachedEntry(entry: ConceptLexiconEntry): CachedEntryPhrases {
+  const existing = entryPhraseCache.get(entry);
+  if (existing !== undefined) return existing;
+
+  const sourceClass = classifyEntrySource(entry);
+  const domainPrior = sourceClass.isCuratedOrDomain ? 0.45 : sourceClass.isGenericDictionary ? -0.25 : 0;
+  const phrases: CachedPhrase[] = [];
+  for (const form of entry.surfaceForms) {
+    const analyzed = analyzeText(form);
+    if (analyzed.tokens.length === 0) continue;
+    phrases.push({ tokens: analyzed.tokens, lemmas: analyzed.lemmas, normalized: analyzed.normalized, isSynonym: false });
+  }
+  for (const synonym of entry.synonyms ?? []) {
+    const analyzed = analyzeText(synonym);
+    if (analyzed.tokens.length === 0) continue;
+    phrases.push({ tokens: analyzed.tokens, lemmas: analyzed.lemmas, normalized: analyzed.normalized, isSynonym: true });
+  }
+
+  const cached: CachedEntryPhrases = {
+    entry,
+    entryWeight: entry.matchWeight ?? EXACT_FULL_STRENGTH,
+    sourceClass,
+    domainPrior,
+    evidenceScore: computeEvidenceScore(entry.evidenceGrade),
+    normalizedConcept: entry.concept.trim().toLowerCase(),
+    phrases
+  };
+  entryPhraseCache.set(entry, cached);
+  return cached;
+}
+
+function getOrComputeSpanTokens(phrase: CachedPhrase): ReadonlySet<string> {
+  if (phrase.spanTokens === undefined) {
+    phrase.spanTokens = new Set<string>([...phrase.tokens, ...phrase.lemmas]);
+  }
+  return phrase.spanTokens;
+}
+
+function getOrComputeConceptTokens(cached: CachedEntryPhrases): readonly string[] {
+  if (cached.conceptTokens === undefined) {
+    cached.conceptTokens = extractSemanticTokens(cached.entry.concept);
+  }
+  return cached.conceptTokens;
+}
+
+function getOrComputeGlossTokens(cached: CachedEntryPhrases): readonly string[] {
+  if (cached.glossTokens === undefined) {
+    const tokens = new Set<string>();
+    for (const form of cached.entry.surfaceForms) {
+      for (const token of extractSemanticTokens(form)) tokens.add(token);
+    }
+    for (const synonym of cached.entry.synonyms ?? []) {
+      for (const token of extractSemanticTokens(synonym)) tokens.add(token);
+    }
+    cached.glossTokens = [...tokens];
+  }
+  return cached.glossTokens;
+}
+
+function pickRarestTerm(terms: readonly string[], freq: ReadonlyMap<string, number>): string {
+  let best = terms[0] ?? "";
+  let bestCount = freq.get(best) ?? 0;
+  for (let i = 1; i < terms.length; i += 1) {
+    const term = terms[i]!;
+    const count = freq.get(term) ?? 0;
+    if (count < bestCount) {
+      best = term;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+function pushHit(map: Map<string, CachedPhraseHit[]>, key: string, hit: CachedPhraseHit): void {
+  const bucket = map.get(key);
+  if (bucket !== undefined) bucket.push(hit);
+  else map.set(key, [hit]);
+}
+
+function getInvertedIndex(lexicon: readonly ConceptLexiconEntry[]): TokenInvertedIndex | undefined {
+  if (lexicon.length <= 32) return undefined;
+  const cachedIndex = invertedIndexCache.get(lexicon);
+  if (cachedIndex !== undefined) return cachedIndex;
+
+  const entries: CachedEntryPhrases[] = new Array(lexicon.length);
+  const tokenFreq = new Map<string, number>();
+  const lemmaFreq = new Map<string, number>();
+  for (let i = 0; i < lexicon.length; i += 1) {
+    const cached = getCachedEntry(lexicon[i]!);
+    entries[i] = cached;
+    for (const phrase of cached.phrases) {
+      for (const token of phrase.tokens) tokenFreq.set(token, (tokenFreq.get(token) ?? 0) + 1);
+      for (const lemma of phrase.lemmas) lemmaFreq.set(lemma, (lemmaFreq.get(lemma) ?? 0) + 1);
+    }
+  }
+
+  const byToken = new Map<string, CachedPhraseHit[]>();
+  const byLemma = new Map<string, CachedPhraseHit[]>();
+  for (const cached of entries) {
+    for (const phrase of cached.phrases) {
+      const hit: CachedPhraseHit = { cached, phrase };
+      pushHit(byToken, pickRarestTerm(phrase.tokens, tokenFreq), hit);
+      pushHit(byLemma, pickRarestTerm(phrase.lemmas, lemmaFreq), hit);
+    }
+  }
+
+  const built: TokenInvertedIndex = { byToken, byLemma };
+  invertedIndexCache.set(lexicon, built);
+  return built;
+}
+
 function computeContextAlignment(
-  entry: ConceptLexiconEntry,
-  spanTokens: ReadonlySet<string>,
+  cached: CachedEntryPhrases,
+  phrase: CachedPhrase,
   prepared: PreparedWsdContext
 ): { readonly score: number; readonly aligned: boolean } {
   if (
@@ -467,55 +518,35 @@ function computeContextAlignment(
     return { score: 0, aligned: false };
   }
 
+  const spanTokens = getOrComputeSpanTokens(phrase);
   let score = 0;
   let strongMatch = false;
 
-  const normalizedConcept = entry.concept.trim().toLowerCase();
-  if (prepared.conceptExact.has(normalizedConcept) || prepared.actionExact.has(normalizedConcept)) {
+  if (prepared.conceptExact.has(cached.normalizedConcept) || prepared.actionExact.has(cached.normalizedConcept)) {
     score += 0.8;
     strongMatch = true;
   }
 
-  const conceptTokens = extractSemanticTokens(entry.concept);
-  const actionConceptOverlap = countDiscriminatingOverlap(
-    conceptTokens,
-    prepared.actionTokens,
-    spanTokens
-  );
+  const conceptTokens = getOrComputeConceptTokens(cached);
+  const actionConceptOverlap = countDiscriminatingOverlap(conceptTokens, prepared.actionTokens, spanTokens);
   if (actionConceptOverlap > 0) {
     score += Math.min(0.7, actionConceptOverlap * 0.35);
     strongMatch = true;
   }
 
-  const coConceptOverlap = countDiscriminatingOverlap(
-    conceptTokens,
-    prepared.conceptTokens,
-    spanTokens
-  );
+  const coConceptOverlap = countDiscriminatingOverlap(conceptTokens, prepared.conceptTokens, spanTokens);
   if (coConceptOverlap > 0) {
     score += Math.min(0.75, coConceptOverlap * 0.3);
     strongMatch = true;
   }
 
-  const roleConceptOverlap = countDiscriminatingOverlap(
-    conceptTokens,
-    prepared.roleTokens,
-    spanTokens
-  );
+  const roleConceptOverlap = countDiscriminatingOverlap(conceptTokens, prepared.roleTokens, spanTokens);
   if (roleConceptOverlap > 0) {
     score += Math.min(0.45, roleConceptOverlap * 0.3);
     strongMatch = true;
   }
 
-  const glossTokens = new Set<string>();
-  for (const form of entry.surfaceForms) {
-    for (const token of extractSemanticTokens(form)) glossTokens.add(token);
-  }
-  for (const synonym of entry.synonyms ?? []) {
-    for (const token of extractSemanticTokens(synonym)) glossTokens.add(token);
-  }
-  const glossTokenList = [...glossTokens];
-
+  const glossTokenList = getOrComputeGlossTokens(cached);
   const glossOverlapCount =
     countDiscriminatingOverlap(glossTokenList, prepared.actionTokens, spanTokens) +
     countDiscriminatingOverlap(glossTokenList, prepared.conceptTokens, spanTokens) +
@@ -525,9 +556,7 @@ function computeContextAlignment(
     strongMatch = true;
   }
 
-  const posScore = computePosAlignment(entry.partOfSpeech, prepared);
-  score += posScore;
-
+  score += computePosAlignment(cached.entry.partOfSpeech, prepared);
   return { score, aligned: strongMatch };
 }
 
@@ -575,85 +604,83 @@ export function matchLexicon(
     }
   };
 
-  for (const entry of lexicon) {
-    const entryWeight = entry.matchWeight ?? EXACT_FULL_STRENGTH;
-    const sourceClass = classifyEntrySource(entry);
-    const domainPrior = sourceClass.isCuratedOrDomain
-      ? 0.45
-      : sourceClass.isGenericDictionary
-        ? -0.25
-        : 0;
+  const evaluatePhrase = (cached: CachedEntryPhrases, phrase: CachedPhrase): void => {
+    if (phrase.tokens.length > analyzed.tokens.length) return;
+    const span = matchPhrase(analyzed.tokens, analyzed.lemmas, phrase.tokens, phrase.lemmas);
+    if (span === undefined) return;
+
+    const { entry } = cached;
+    const externallyNegated = negatedIndices.has(span.startIndex);
+    const effectivePolarity = externallyNegated ? flipPolarity(entry.polarity) : entry.polarity;
+    const strength = computeMatchStrength(span, analyzed.tokens.length, cached.entryWeight);
+    const specificityScore = computeSpecificityScore(span, phrase.isSynonym);
     const layerScore = computeLayerScore(entry.layer, prepared);
-    const evidenceScore = computeEvidenceScore(entry.evidenceGrade);
+    const contextAlignment = computeContextAlignment(cached, phrase, prepared);
+    const wsdScore = roundScore(
+      strength + specificityScore + layerScore + cached.evidenceScore + cached.domainPrior + contextAlignment.score
+    );
 
-    const candidatePhrases: Array<{ readonly phrase: string; readonly isSynonym: boolean }> = [];
-    for (const form of entry.surfaceForms) {
-      candidatePhrases.push({ phrase: form, isSynonym: false });
-    }
-    for (const synonym of entry.synonyms ?? []) {
-      candidatePhrases.push({ phrase: synonym, isSynonym: true });
-    }
-
-    for (const { phrase, isSynonym } of candidatePhrases) {
-      const analyzedPhrase = analyzeText(phrase);
-      if (analyzedPhrase.tokens.length === 0) continue;
-
-      const span = matchPhrase(
-        analyzed.tokens,
-        analyzed.lemmas,
-        analyzedPhrase.tokens,
-        analyzedPhrase.lemmas
-      );
-      if (span === undefined) continue;
-
-      const externallyNegated = negatedIndices.has(span.startIndex);
-      const effectivePolarity = externallyNegated
-        ? flipPolarity(entry.polarity)
-        : entry.polarity;
-      const strength = computeMatchStrength(span, analyzed.tokens.length, entryWeight);
-
-      const spanTokens = new Set<string>([...analyzedPhrase.tokens, ...analyzedPhrase.lemmas]);
-      const specificityScore = computeSpecificityScore(span, isSynonym);
-      const contextAlignment = computeContextAlignment(entry, spanTokens, prepared);
-      const wsdScore = roundScore(
-        strength +
-          specificityScore +
-          layerScore +
-          evidenceScore +
-          domainPrior +
-          contextAlignment.score
-      );
-
-      const negatedTargets: LexiconMatch[] = [];
-      if (entry.negatesConcepts !== undefined) {
-        const impliedPolarity: Polarity = externallyNegated ? "positive" : "negative";
-        for (const negatedConcept of entry.negatesConcepts) {
-          negatedTargets.push({
-            concept: negatedConcept,
-            polarity: impliedPolarity,
-            strength,
-            matchedPhrase: analyzedPhrase.normalized,
-            entryId: entry.id
-          });
-        }
-      }
-
-      recordPrimary({
-        match: {
-          concept: entry.concept,
-          polarity: effectivePolarity,
+    const negatedTargets: LexiconMatch[] = [];
+    if (entry.negatesConcepts !== undefined) {
+      const impliedPolarity: Polarity = externallyNegated ? "positive" : "negative";
+      for (const negatedConcept of entry.negatesConcepts) {
+        negatedTargets.push({
+          concept: negatedConcept,
+          polarity: impliedPolarity,
           strength,
-          matchedPhrase: analyzedPhrase.normalized,
+          matchedPhrase: phrase.normalized,
           entryId: entry.id
-        },
-        spanStart: span.startIndex,
-        spanLength: span.phraseLength,
-        wsdScore,
-        isCuratedOrDomain: sourceClass.isCuratedOrDomain,
-        isGenericDictionary: sourceClass.isGenericDictionary,
-        hasContextAlignment: contextAlignment.aligned,
-        negatedTargets
-      });
+        });
+      }
+    }
+
+    recordPrimary({
+      match: {
+        concept: entry.concept,
+        polarity: effectivePolarity,
+        strength,
+        matchedPhrase: phrase.normalized,
+        entryId: entry.id
+      },
+      spanStart: span.startIndex,
+      spanLength: span.phraseLength,
+      wsdScore,
+      isCuratedOrDomain: cached.sourceClass.isCuratedOrDomain,
+      isGenericDictionary: cached.sourceClass.isGenericDictionary,
+      hasContextAlignment: contextAlignment.aligned,
+      negatedTargets
+    });
+  };
+
+  const index = getInvertedIndex(lexicon);
+  if (index === undefined) {
+    for (const entry of lexicon) {
+      const cached = getCachedEntry(entry);
+      for (const phrase of cached.phrases) {
+        evaluatePhrase(cached, phrase);
+      }
+    }
+  } else {
+    const visitedPhrases = new Set<CachedPhrase>();
+    const inputTokenSet = new Set(analyzed.tokens);
+    for (const token of inputTokenSet) {
+      const bucket = index.byToken.get(token);
+      if (bucket === undefined) continue;
+      for (const hit of bucket) {
+        if (visitedPhrases.has(hit.phrase)) continue;
+        visitedPhrases.add(hit.phrase);
+        evaluatePhrase(hit.cached, hit.phrase);
+      }
+    }
+    const inputLemmaSet = new Set(analyzed.lemmas);
+    for (const lemma of inputLemmaSet) {
+      const bucket = index.byLemma.get(lemma);
+      if (bucket === undefined) continue;
+      for (const hit of bucket) {
+        if (visitedPhrases.has(hit.phrase)) continue;
+        visitedPhrases.add(hit.phrase);
+        evaluatePhrase(hit.cached, hit.phrase);
+      }
     }
   }
 
@@ -733,9 +760,7 @@ export function matchLexicon(
   return [...finalByKey.values()]
     .sort((left, right) => {
       if (left.wsdScore !== right.wsdScore) return right.wsdScore - left.wsdScore;
-      if (left.match.strength !== right.match.strength) {
-        return right.match.strength - left.match.strength;
-      }
+      if (left.match.strength !== right.match.strength) return right.match.strength - left.match.strength;
       const conceptOrder = compareStrings(left.match.concept, right.match.concept);
       if (conceptOrder !== 0) return conceptOrder;
       const polarityOrder = compareStrings(left.match.polarity, right.match.polarity);

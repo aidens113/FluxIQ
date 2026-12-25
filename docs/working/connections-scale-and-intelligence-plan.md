@@ -1,7 +1,7 @@
 # Connections Billion-Scale Storage, Abstract Intelligence & Roadmap Plan
 
 Status: Active
-Status detail: Wave 1 (M0 fixes, permissive L1 default + is_a cycle filter, M1 Rust `@fluxiq/fxkm`, M2 Abstract IR, M3b Live KB Seam) and Wave 2 (Rust FXKM cutover + live 40.6 MiB `global-model.fxkm`, live planner slice + WSD, FluxNode single-entry symbolic wiring) complete; final verification running.
+Status detail: Waves 1–4 complete and verified in Core (`@fluxiq/fxkm` v2 26.2 MB permissive STEM L1 / 399.7 MiB @ 10M, 14 logical/relational operators + 5 compute built-ins, Trends + Relational ILP + Subgoal Chunking, Benchmarks 1–13 + 25/25 Randomized FluxNode Stress Harness passing at 0.169 ms p50, 0 LLM calls); moving to Wave 5 downstream Web Extension `exp/connections` validation.
 Created: 2026-12-24
 Last updated: 2026-12-24
 Owner: Senior supervisor agent
@@ -241,9 +241,87 @@ Full 25-row point-by-point verdict table: [consultant-critique-and-roadmap-archi
 - Definition of done: Targeted vitest over `service/fluxnode/tests/fluxnode-symbolic.test.ts` + `service/fluxnode/tests/fluxnode-runs.test.ts` passes + `node scripts/typecheck-changed.mjs` passes with 0 errors + `structure-audit` clean on touched files.
 - Report to: `docs/working/connections-scale-and-intelligence-plan/reports/exec-w2-fluxnode-symbolic-wire.md`
 
+### Brief: exec-w3-fast-grounding
+- Repository: this repository
+- Track/Model/Effort: Gemini track, `worker-heavy` (Gemini 4 Neon, high effort)
+- Task: Eliminate the ~100 ms/step JS-side `analyzeText` bottleneck during live 112k-lexicon grounding: (1) add a `WeakMap<ConceptLexiconEntry, AnalyzedPhraseCache>` + O(1) token-intersection prefilter in `grounding/lexicon-match.ts` so phrases are analyzed once per entry (never re-analyzed on every attribute string) and non-matching entries skip `matchPhrase` immediately; (2) add epoch-keyed normalized-text LRU caching & tight candidate pre-filtering in `model-db/slice-builder.ts` and `model-db/fxkm-kb-provider.ts`; (3) add `model-db/tests/fxkm-live-perf.test.ts` measuring live 5-env speedup over large lexicons and `.fluxiq/models/global-model.fxkm` (targeting <=2-5 ms/step warm!).
+- Required reads: Current State; `packages/fluxiq/src/runtime/connections/grounding/lexicon-match.ts`; `packages/fluxiq/src/framework/persistence/automation/connections/model-db/{slice-builder.ts,fxkm-kb-provider.ts}`.
+- Owns (may edit): `packages/fluxiq/src/runtime/connections/grounding/lexicon-match.ts`, `packages/fluxiq/src/runtime/connections/grounding/tests/lexicon-match.test.ts`, `packages/fluxiq/src/framework/persistence/automation/connections/model-db/{slice-builder.ts,fxkm-kb-provider.ts,tests/fxkm-live-perf.test.ts}`, and report file.
+- Must not touch: `packages/fxkm/`, `packages/contracts/`, `packages/fluxiq/src/runtime/connections/{working-memory,learning,chunking,benchmarks,inference,planner}/**`, `tools/`, git.
+- Definition of done: `grounding/tests/` and `model-db/tests/` pass with verified >=10x speedup on large lexicons, `typecheck-changed.mjs` 0 errors, `structure-audit` 0 violations.
+- Report to: `docs/working/connections-scale-and-intelligence-plan/reports/exec-w3-fast-grounding.md`
+
+### Brief: exec-w3-fxkm-billion-pack
+- Repository: this repository
+- Track/Model/Effort: Gemini track, `worker-heavy` (Gemini 4 Neon, high effort)
+- Task: Upgrade `@fluxiq/fxkm` (`packages/fxkm/`) for 100M–1B byte density & bounded-RAM streaming builds (keeping public TS/napi APIs 100% compatible!): (1) compress `[S4]` Fact CSR (`CSR-Out`/`CSR-In` delta-varint edge encoding + compact `indptr`), `[S5]` Lexicon CSR varint postings, and `[S7]` compact/sparse root-hub & BFL tables to cut 10M size from `818.7 MiB` (`85.85 B/entry`) toward `~300–450 MiB` (`~30–46 B/entry`); (2) add external disk run spilling in `StreamingBuilder` Pass 2–4 respecting `mem_budget_bytes` so 10M+ builds stay low-RSS; (3) run `cargo test --release`, rebuild `native/fxkm.win32-x64.node` + `dist/`, verify `fxkm.test.ts`, and run `fxkm-bench --sizes 1000000,10000000` reporting exact before/after size, RSS, and latency!
+- Required reads: Current State; `docs/working/connections-scale-and-intelligence-plan/reports/exec-m1-fxkm-rust.md`; `packages/fxkm/src/{format,facts,lexicon,taxonomy,builder,reader,layered}.rs`.
+- Owns (may edit): `packages/fxkm/**` and report file only.
+- Must not touch: Anything outside `packages/fxkm/**` and report file; git; `.fluxiq/models/`.
+- Definition of done: `cargo test --release --no-default-features` passes, `fxkm.test.ts` passes, `fxkm-bench` confirms significant size & RSS reduction while keeping sub-ms 10M search/lookup latencies.
+- Report to: `docs/working/connections-scale-and-intelligence-plan/reports/exec-w3-fxkm-billion-pack.md`
+
+### Brief: exec-w3-benchmarks-and-ilp
+- Repository: this repository
+- Track/Model/Effort: Gemini track, `worker-heavy` (Gemini 4 Neon, high effort)
+- Task: Build Wave 3 reactive intelligence upgrades & Benchmarks 6–10 (domain-neutral, zero web/pixel/game/LLM vocabulary): (1) `working-memory/trends.ts` (bounded snapshot ring buffer emitting `metric_rate`, `metric_trend`, `approaching`, `receding`, `converging_to`, `stalled` + `node_agency` exogenous-drift detection) exported from `working-memory/index.ts`; (2) `learning/relational-ilp.ts` (Popper-inspired deterministic Generate->Test->Constrain relational rule induction over bounded multi-entity joins + MDL predicate abstraction) exported from `learning/index.ts`; (3) `chunking/subgoal-chunk.ts` & `chunking/utility-pruner.ts` (subgoal-segmented `MethodRule` chunking + utility tracking & dominated-chunk pruning) exported from `chunking/index.ts`; (4) Benchmarks 6–10 under `benchmarks/` (#6 2.5D spatial/occlusion/reference frames, #7 temporal deadlines/lifecycles/unsafe-retry, #8 closed-loop approach/dynamic-agent, #9 cross-domain affordance + `ObservabilityGapReport`, #10 polysemy + 10k distractor-rule swamping stress test) with full unit tests!
+- Required reads: Current State; `docs/working/connections-scale-and-intelligence-plan/reports/knowledge-and-abstraction-architect.md` (Sections 3.2–3.7 & 5.2); `packages/contracts/src/connections/{recovery,lifecycle,spatial,temporal}/index.ts`; `packages/fluxiq/src/runtime/connections/{working-memory,learning,chunking,benchmarks}/index.ts`.
+- Owns (may edit): `packages/fluxiq/src/runtime/connections/{working-memory,learning,chunking,benchmarks}/**` and report file.
+- Must not touch: `packages/fxkm/`, `packages/contracts/`, `packages/fluxiq/src/framework/`, `packages/fluxiq/src/runtime/connections/{grounding,inference,planner,knowledge-base,knowledge-gap,inspector-api}/**`, `tools/`, git.
+- Definition of done: Targeted vitest across `working-memory/tests/`, `learning/tests/`, `chunking/tests/`, `benchmarks/tests/` passes, `typecheck-changed.mjs` 0 errors, `structure-audit` 0 violations (all files <=800 lines, barrels, zero web words).
+- Report to: `docs/working/connections-scale-and-intelligence-plan/reports/exec-w3-benchmarks-and-ilp.md`
+
+### Brief: plan-w4-stem-operators
+- Repository: this repository
+- Track/Model/Effort: Gemini track, `worker` (Gemini 4 Neon, medium effort)
+- Task: Read-only architecture design for Wave 4: adding **Math concepts**, **Coding/Software concepts**, **Science concepts**, and **expanded Logical & Relational Operators** (`contains`, `inside`, `part_of` transitive, `equivalent_to`, `disjoint_with` K3 mutual exclusion, `opposite_of`, `precedes`/`follows`, `depends_on`/`requires`, `causes`/`enables`/`prevents`, `subset_of`/`member_of`, deterministic `math_eval`, `unit_convert` dimensional analysis, Allen temporal built-ins, frame-checked `spatial_distance`) into Core's `inference/builtins.ts` and strictly permissive L1 knowledge trainer (`tools/knowledge-trainer/full-global/`). Specify exact built-in signatures, L1 ontology modules, permissive-only sources (zero CC BY-SA / zero NC), anti-bloat discipline, and acceptance benchmarks.
+- Required reads: Current State; `packages/fluxiq/src/runtime/connections/inference/builtins.ts`; `packages/fluxiq/src/runtime/connections/knowledge-base/compile.ts`; `tools/knowledge-trainer/full-global/{index.ts,units-measurements.ts,universal-l1-rules.ts}`.
+- Owns (may edit): `docs/working/connections-scale-and-intelligence-plan/reports/plan-w4-stem-operators.md` only.
+- Must not touch: any source files, tests, other working docs, or git.
+- Definition of done: Concrete, file-partitioned Wave 4 implementation blueprint ready to dispatch immediately after Wave 3.
+- Report to: `docs/working/connections-scale-and-intelligence-plan/reports/plan-w4-stem-operators.md`
+
+### Brief: exec-w4-relational-core
+- Repository: this repository
+- Track/Model/Effort: Gemini track, `worker-heavy` (Gemini 4 Neon, high effort)
+- Task: Implement lazy `RelationClosureIndex` (`kb.relations`) in `knowledge-base/{relation-closures.ts,types.ts,compile.ts,index.ts}` + mark pure compute built-ins complete in `slice-completeness.ts` + implement all 14 extended logical/relational built-ins (`part_of`/`contains`, `inside`, `equivalent_to`, `disjoint_with`, `is_a` K3 mutual exclusion, `opposite_of`/`antonym_of`, `precedes`/`follows`, `depends_on`/`requires`, `causes`/`enables`/`prevents`, `subset_of`/`member_of`) with dynamic working-memory overlay in `inference/relational-builtins.ts` + comprehensive unit tests.
+- Required reads: Current State; `docs/working/connections-scale-and-intelligence-plan/reports/plan-w4-stem-operators.md` (Sections 1–2 & 5); `packages/fluxiq/src/runtime/connections/knowledge-base/{compile,types,slice-completeness,index}.ts`; `packages/fluxiq/src/runtime/connections/inference/{builtins,types}.ts`.
+- Owns (may edit): `packages/fluxiq/src/runtime/connections/knowledge-base/{relation-closures.ts,types.ts,compile.ts,slice-completeness.ts,index.ts,tests/relation-closures.test.ts}`, `packages/fluxiq/src/runtime/connections/inference/{relational-builtins.ts,tests/relational-builtins.test.ts}`, and report file.
+- Must not touch: `inference/{builtins.ts,index.ts,compute-builtins.ts,unit-convert.ts,format-valid.ts}`, `model-db/`, `packages/fxkm/`, `packages/contracts/`, `tools/`, `benchmarks/`, git.
+- Definition of done: Targeted vitest over `knowledge-base/tests/` + `inference/tests/relational-builtins.test.ts` passes, `typecheck-changed.mjs` 0 errors in owned files, `structure-audit` 0 violations in owned files.
+- Report to: `docs/working/connections-scale-and-intelligence-plan/reports/exec-w4-relational-core.md`
+
+### Brief: exec-w4-compute-core
+- Repository: this repository
+- Track/Model/Effort: Gemini track, `worker` (Gemini 4 Neon, medium effort)
+- Task: Implement all 5 pure deterministic computational built-ins (`math_eval` with 16+ ops + `gt`/`gte`/`lt`/`lte`, 16-dimension affine `unit_convert` with `K < 0` & no-static-FX guards, clock-free Allen `temporal_rel`, frame-checked 2D/3D `spatial_distance`, ReDoS-safe `format_valid` across 7 formats) under `inference/{unit-convert.ts,format-valid.ts,compute-builtins.ts,tests/compute-builtins.test.ts}`.
+- Required reads: Current State; `docs/working/connections-scale-and-intelligence-plan/reports/plan-w4-stem-operators.md` (Sections 3 & 5); `packages/fluxiq/src/runtime/connections/inference/{builtins,types}.ts`.
+- Owns (may edit): `packages/fluxiq/src/runtime/connections/inference/{unit-convert.ts,format-valid.ts,compute-builtins.ts,tests/compute-builtins.test.ts}`, and report file.
+- Must not touch: `inference/{builtins.ts,index.ts,relational-builtins.ts}`, `knowledge-base/`, `model-db/`, `packages/fxkm/`, `packages/contracts/`, `tools/`, `benchmarks/`, git.
+- Definition of done: `compute-builtins.test.ts` passes covering all ops, affine temperature, K3 `"unknown"` guards, frame mismatch, leap years, and ReDoS bounds; `typecheck-changed.mjs` 0 errors in owned files; `structure-audit` 0 violations.
+- Report to: `docs/working/connections-scale-and-intelligence-plan/reports/exec-w4-compute-core.md`
+
+### Brief: exec-w4-stem-ontologies
+- Repository: this repository
+- Track/Model/Effort: Gemini track, `worker` (Gemini 4 Neon, medium effort)
+- Task: Build strictly permissive L1 STEM ontology modules (`math-ontology.ts`, `coding-ontology.ts`, `science-ontology.ts` incl. NIST CODATA 2022 constants + compact 118-element periodic table + GHS hazards), expand `units-measurements.ts` to 16 dimensions (fixing temperature delta vs affine labeling), add non-recursive stratified STEM L1 rules in `universal-l1-rules.ts`, add strictly capped (`sitelinks >= 25`, `<= 1,500`) practical STEM families in `wikidata-practical-entities.ts`, and wire into `build-global-db-cli.ts` + `tests/stem-ontologies.test.ts`. Do NOT run full `.fxkm` build in this worker (supervisor rebuilds after Wave 3+4 integration).
+- Required reads: Current State; `docs/working/connections-scale-and-intelligence-plan/reports/plan-w4-stem-operators.md` (Sections 4 & 5); `tools/knowledge-trainer/full-global/{index,units-measurements,universal-l1-rules,wikidata-practical-entities}.ts`; `tools/knowledge-trainer/build-global-db-cli.ts`.
+- Owns (may edit): `tools/knowledge-trainer/full-global/{math-ontology.ts,coding-ontology.ts,science-ontology.ts,units-measurements.ts,universal-l1-rules.ts,wikidata-practical-entities.ts,index.ts,tests/stem-ontologies.test.ts}`, `tools/knowledge-trainer/build-global-db-cli.ts`, and report file.
+- Must not touch: `packages/`, `.fluxiq/models/`, `docs/working/connections-scale-and-intelligence-plan.md`, git.
+- Definition of done: `tools/knowledge-trainer/full-global/tests/` passes (verifying 0 verifier errors, 0 `is_a` cycles, 0 `is_a`/`disjoint_with` contradictions, 0 CC BY-SA/NC, 0 web vocab, polysemy `matchWeight <= 0.78`, 0 1-char bare lexicon forms), `typecheck-changed.mjs` 0 errors in owned files, `structure-audit` 0 violations.
+- Report to: `docs/working/connections-scale-and-intelligence-plan/reports/exec-w4-stem-ontologies.md`
+
 ---
 
 ## Work Ledger
+
+### 2026-12-25 — Wave 3 & Wave 4 complete: FXKM v2 (41.9 B/entry, 300.8 MiB RSS @ 10M), Fast Grounding (0.014 ms), Trends/Relational ILP/Subgoal Chunking, 14 Relational + 5 Compute Built-ins, Permissive STEM L1 (26.2 MB), Benchmarks 6–13 & 25/25 Randomized FluxNodes
+- Agent: supervisor, with `exec-w3-fast-grounding`, `exec-w3-fxkm-billion-pack`, `exec-w3-benchmarks-and-ilp`, `plan-w4-stem-operators`, `exec-w4-relational-core`, `exec-w4-compute-core`, `exec-w4-stem-ontologies`, `exec-w4-random-fluxnodes`
+- Changed: `packages/fxkm/**`, `packages/fluxiq/src/runtime/connections/{grounding,inference,knowledge-base,working-memory,learning,chunking,benchmarks}/**`, `packages/fluxiq/src/framework/persistence/automation/connections/model-db/{slice-builder.ts,fxkm-kb-provider.ts,tests/fxkm-live-perf.test.ts}`, `tools/knowledge-trainer/{build-global-db-cli.ts,full-global/**}`, `scripts/structure-audit/bounds-register.json`, `docs/working/connections-scale-and-intelligence-plan.md`, `docs/working/README.md`
+- Why: Achieve 100M–1B byte density and bounded build RAM in `@fluxiq/fxkm`, crush JS grounding latency, add trend/derivative detection + Popper-inspired relational ILP + subgoal chunking with utility pruning, add 14 extended logical/relational operators + 5 deterministic computational built-ins + strictly permissive Math/Coding/Science L1 ontologies, and prove reliability across Benchmarks 1–13 and 25 procedurally randomized FluxNode environments.
+- Validation: `cargo test --release --no-default-features` -> 4/4 passed; `fxkm-bench --sizes 10000000` -> 399.71 MiB (41.91 B/entry), peak RSS 300.8 MiB (12.7x lower), cold open 0.806 ms; `build-global-db-cli.ts` -> `.fluxiq/models/global-model.fxkm` 26.2 MB (9.67x smaller than SQLite, 204,510 facts, 112,867 lexicon, 85 rules, 0 ConceptNet CC BY-SA, 0 `is_a` cycles, search 0.067–0.078 ms, landmarks 0.763 ms, 5/5 PASS); `fxkm-live-perf.test.ts` -> 50k warm `matchLexicon` 0.023 ms, `materializeWorkingSet` 0.481 ms; `inference/tests` + `knowledge-base/tests` -> 50/50 passed; `working-memory`/`learning`/`chunking`/`benchmarks/tests` -> 100% passing incl. Benchmarks 6–13 + 25/25 randomized FluxNodes (25/25 offline verified, 25/25 replay0, 0 unsafe retries, 0 unpermitted lasting acts, 0 LLM calls, p50 0.169 ms / p95 2.001 ms); `tools/knowledge-trainer/full-global/tests/` -> 30/30 passed; `typecheck-changed.mjs` -> 0 errors; `structure-audit.mjs` -> passed (0 violations).
+- Outcome: Accepted
+- Follow-up: Commit & push Waves 3 + 4 to `origin/exp/connections`, then begin Wave 5 on downstream `F:\!FluxIQWebExtension` (`exp/connections` branch off `dev`).
 
 ### 2026-12-24 — Wave 1 & Wave 2 complete: M0 fixes, Rust `@fluxiq/fxkm` cutover, M2 Abstract IR, Live KB Seam + WSD, FluxNode symbolic wiring
 - Agent: supervisor, with `exec-m0-runtime-fixes`, `exec-m0-permissive-cycles`, `exec-m1-fxkm-rust`, `exec-m2-abstract-ir`, `exec-m3b-kb-query-seam`, `exec-w2-fxkm-cutover`, `exec-w2-planner-live-slice`, `exec-w2-fluxnode-symbolic-wire`

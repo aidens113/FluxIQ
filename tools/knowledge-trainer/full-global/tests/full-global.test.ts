@@ -96,7 +96,7 @@ describe("units-measurements", () => {
   it("emits exact conversions, currency symbols, and domain-neutral lexicon entries", () => {
     const result = buildUnitsAndMeasurements();
 
-    expect(result.stats.dimensionCount).toBe(10);
+    expect(result.stats.dimensionCount).toBeGreaterThanOrEqual(16);
     expect(result.stats.currencyCount).toBeGreaterThanOrEqual(25);
     expect(result.stats.unitCount).toBeGreaterThanOrEqual(90);
 

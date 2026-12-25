@@ -5060,6 +5060,128 @@
         "reason": "byte or character size of a stored or compared route signature or stop list; a storage format size"
       }
     },
+    "packages/fluxiq/src/runtime/connections/benchmarks/extended/closed-loop-dynamic.ts": {
+      "maxDurationMs": {
+        "class": "timing",
+        "reason": "Synthetic benchmark fixture safety ceiling for supervisory step_toward execution mode."
+      },
+      "stallWindowMs": {
+        "class": "timing",
+        "reason": "Synthetic benchmark fixture window for testing stalled trend detection."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/benchmarks/extended/cross-domain-affordance.ts": {
+      "maxBodyLiterals": {
+        "class": "rule",
+        "reason": "Synthetic benchmark fixture hypothesis language size for relational ILP verification."
+      },
+      "maxVariables": {
+        "class": "rule",
+        "reason": "Synthetic benchmark fixture variable bound for relational ILP verification."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/benchmarks/extended/polysemy-swamping.ts": {
+      "maxSensesPerSpan": {
+        "class": "model-view",
+        "reason": "Synthetic benchmark fixture sense cap verifying WSD polysemy suppression."
+      },
+      "minFiresForZeroUtilityPrune": {
+        "class": "threshold",
+        "reason": "Synthetic benchmark fixture threshold verifying zero-utility chunk pruning."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/benchmarks/extended/temporal-lifecycle.ts": {
+      "deadlineAtMs": {
+        "class": "timing",
+        "reason": "Synthetic benchmark fixture timestamp representing an item expiration deadline."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/chunking/subgoal-chunk.ts": {
+      "buildCompositeId:slice:8": {
+        "class": "numeric",
+        "reason": "Short deterministic SHA-256 hex prefix (8 hex chars) for readable chunk identifiers; full lineage is retained separately."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/chunking/utility-pruner.ts": {
+      "minFiresForZeroUtilityPrune": {
+        "class": "threshold",
+        "reason": "Default minimum evaluation count before a zero-utility chunk is eligible for dominance pruning."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/inference/format-valid.ts": {
+      "MAX_FORMAT_LEN": {
+        "class": "safety",
+        "reason": "ReDoS/CPU guard capping linear format validation input length for identifiers; oversized strings cleanly return false."
+      },
+      "MAX_JSON_LEN": {
+        "class": "safety",
+        "reason": "CPU/memory guard capping JSON.parse validation input length; oversized strings cleanly return false."
+      },
+      "isValidEmail:length:63": {
+        "class": "rule",
+        "reason": "RFC 1035 DNS label maximum length of 63 octets for domain validation."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/inference/relational-builtins.ts": {
+      "TRANSITIVE_MAX_DEPTH": {
+        "class": "safety",
+        "reason": "Cycle-safe hop bound for transitive relation closures (part_of, inside, precedes, depends_on, subset_of) preventing unbounded walks."
+      },
+      "CAUSAL_MAX_DEPTH": {
+        "class": "safety",
+        "reason": "Hop bound for causal/enables/prevents propagation chains preventing runaway transitive inference."
+      },
+      "MAX_ENUMERATED_PAIRS": {
+        "class": "safety",
+        "reason": "Enumeration cap only on fully unbound (v, v) relational queries to prevent quadratic memory blowup; ground and half-bound queries are exact."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/learning/mdl-abstraction.ts": {
+      "DEFAULT_MIN_CONTEXTS": {
+        "class": "threshold",
+        "reason": "Minimum distinct contexts required before MDL predicate abstraction invents a reusable derived FactRule."
+      },
+      "size": {
+        "class": "rule",
+        "reason": "Bounded connected-subgraph pattern size (2-3 literals) searched during MDL predicate abstraction."
+      },
+      "maxSubgraphSize": {
+        "class": "rule",
+        "reason": "Upper bound on connected-subgraph size evaluated for MDL predicate invention."
+      },
+      "maxInputStratum": {
+        "class": "rule",
+        "reason": "Tracks highest stratum of input rules so invented abstractions sit strictly above them in stratified inference."
+      },
+      "extractMdlPredicateAbstractions:slice:8": {
+        "class": "numeric",
+        "reason": "Short deterministic SHA-256 hex suffix (8 hex chars) naming invented MDL predicates."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/learning/relational-ilp.ts": {
+      "DEFAULT_MAX_BODY_LITERALS": {
+        "class": "rule",
+        "reason": "Default hypothesis language body-length ceiling for Popper-style counterexample-guided relational ILP."
+      },
+      "DEFAULT_MAX_VARIABLES": {
+        "class": "rule",
+        "reason": "Default variable count ceiling for Popper-style relational ILP hypothesis search."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/working-memory/trends.ts": {
+      "DEFAULT_WINDOW_SIZE": {
+        "class": "timing",
+        "reason": "Default rolling observation snapshot count used to compute finite-difference metric rates and trends."
+      },
+      "DEFAULT_STALL_WINDOW_MS": {
+        "class": "timing",
+        "reason": "Default elapsed time with zero rate change before emitting a stalled observation."
+      },
+      "ROUND_PRECISION": {
+        "class": "numeric",
+        "reason": "Decimal rounding multiplier for deterministic rate/ETA observation values."
+      }
+    },
     "packages/fluxiq/src/runtime/conversations/assistant/allowance.ts": {
       "PANEL_ASSISTANT_DEFAULT_ALLOWANCE_USD": {
         "class": "rule",

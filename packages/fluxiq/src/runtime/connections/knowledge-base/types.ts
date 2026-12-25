@@ -8,6 +8,8 @@ import type {
   TransitionRule
 } from "@fluxiq/contracts/connections";
 
+import type { RelationClosureIndex } from "./relation-closures.ts";
+
 /** One stratum bucket of compiled FactRules, evaluated in ascending stratum order. */
 export type FactRuleStratumBucket = {
   readonly stratum: number;
@@ -29,6 +31,8 @@ export type CompiledKnowledgeBase = {
   /** Every concept that is a kind of this one along `is_a`, computed when first asked and remembered. */
   readonly descendantsOf: (concept: string) => ReadonlySet<string>;
   readonly isSubtypeOf: (child: string, ancestor: string) => boolean;
+  /** Lazy, cycle-safe adjacency and closure index for the 14 canonical binary relations. */
+  readonly relations: RelationClosureIndex;
   readonly lexicon: readonly ConceptLexiconEntry[];
   readonly lexiconById: ReadonlyMap<string, ConceptLexiconEntry>;
   readonly lexiconByConcept: ReadonlyMap<string, readonly ConceptLexiconEntry[]>;

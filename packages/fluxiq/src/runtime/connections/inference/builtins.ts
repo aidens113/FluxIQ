@@ -5,6 +5,8 @@ import type {
   TruthValue
 } from "@fluxiq/contracts/connections";
 import { compareCodeUnits } from "../knowledge-base/index.ts";
+import { COMPUTE_BUILTIN_PREDICATES, resolveComputeBuiltin } from "./compute-builtins.ts";
+import { resolveDisjointExclusionForIsA, resolveRelationalBuiltin } from "./relational-builtins.ts";
 import { resolveMatchesQuery, resolveTextContains } from "./text-match.ts";
 import type { BuiltinAssertion } from "./text-match.ts";
 import type { UnificationContext } from "./types.ts";
@@ -154,14 +156,22 @@ function resolveInputBinding(atom: FactAtom, context: UnificationContext): reado
   return results;
 }
 
-/** Resolves read-only built-in predicates (`is_a`, `input_binding`, `text_contains`, `matches_query`). */
+/** Resolves read-only built-in predicates (taxonomy, relational closures, computational built-ins, and text/query matchers). */
 export function resolveBuiltinAssertions(
   atom: FactAtom,
   context: UnificationContext
 ): readonly BuiltinAssertion[] {
-  if (atom.predicate === "is_a") return resolveTransitiveIsA(atom, context);
+  if (atom.predicate === "is_a") {
+    return [
+      ...resolveTransitiveIsA(atom, context),
+      ...resolveDisjointExclusionForIsA(atom, context)
+    ];
+  }
   if (atom.predicate === "input_binding") return resolveInputBinding(atom, context);
   if (atom.predicate === "text_contains") return resolveTextContains(atom, context);
   if (atom.predicate === "matches_query") return resolveMatchesQuery(atom, context);
-  return [];
+  if (COMPUTE_BUILTIN_PREDICATES.has(atom.predicate)) {
+    return resolveComputeBuiltin(atom, context);
+  }
+  return resolveRelationalBuiltin(atom, context);
 }

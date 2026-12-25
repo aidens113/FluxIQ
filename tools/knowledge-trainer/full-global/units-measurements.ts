@@ -30,10 +30,13 @@ type CurrencySpec = readonly [
 ];
 
 type ConversionSpec = readonly [from: string, to: string, factor: number];
+type AffineTemperatureSpec = readonly [from: string, to: string, scale: number, offset: number];
 
 const MEASUREMENT_DIMENSIONS: readonly string[] = [
   "currency", "mass", "volume", "length", "time",
-  "digital_storage", "temperature", "rating", "percentage", "quantity"
+  "digital_storage", "temperature", "rating", "percentage", "quantity",
+  "area", "speed", "force", "energy", "power", "pressure", "frequency",
+  "angle", "data_rate"
 ];
 
 const CURRENCY_SPECS: readonly CurrencySpec[] = [
@@ -76,8 +79,9 @@ const UNIT_SPECS: readonly UnitSpec[] = [
   ["gbp_pence", "currency", ["pence", "penny sterling"]],
 
   // Mass / Weight
+  ["ug", "mass", ["ug", "mcg", "microgram", "micrograms"]],
   ["mg", "mass", ["mg", "milligram", "milligrams"]],
-  ["g", "mass", ["g", "gram", "grams"], ["gm", "gms"]],
+  ["g", "mass", ["gram", "grams", "gm", "gms"]],
   ["kg", "mass", ["kg", "kilogram", "kilograms"], ["kilo", "kilos", "kgs"]],
   ["metric_ton", "mass", ["metric ton", "tonne", "tonnes"], ["mt"]],
   ["oz", "mass", ["oz", "ounce", "ounces"]],
@@ -89,7 +93,8 @@ const UNIT_SPECS: readonly UnitSpec[] = [
   ["ml", "volume", ["ml", "milliliter", "milliliters"], ["millilitre", "millilitres"]],
   ["cl", "volume", ["cl", "centiliter", "centiliters"], ["centilitre"]],
   ["dl", "volume", ["dl", "deciliter", "deciliters"], ["decilitre"]],
-  ["l", "volume", ["l", "liter", "liters"], ["litre", "litres"]],
+  ["l", "volume", ["liter", "liters", "litre", "litres"]],
+  ["cubic_cm", "volume", ["cm3", "cc", "cubic centimeter", "cubic centimeters"]],
   ["cubic_meter", "volume", ["cubic meter", "cubic meters", "m3"], ["cubic metre"]],
   ["tsp", "volume", ["tsp", "teaspoon", "teaspoons"]],
   ["tbsp", "volume", ["tbsp", "tablespoon", "tablespoons"]],
@@ -100,30 +105,34 @@ const UNIT_SPECS: readonly UnitSpec[] = [
   ["gallon", "volume", ["gallon", "gallons", "gal"]],
 
   // Length / Distance
+  ["nm", "length", ["nm", "nanometer", "nanometers"], ["nanometre"]],
+  ["um", "length", ["um", "micrometer", "micrometers"], ["micron", "microns"]],
   ["mm", "length", ["mm", "millimeter", "millimeters"], ["millimetre", "millimetres"]],
   ["cm", "length", ["cm", "centimeter", "centimeters"], ["centimetre", "centimetres"]],
   ["dm", "length", ["dm", "decimeter", "decimeters"]],
-  ["m", "length", ["m", "meter", "meters"], ["metre", "metres"]],
+  ["m", "length", ["meter", "meters", "metre", "metres"]],
   ["km", "length", ["km", "kilometer", "kilometers"], ["kilometre", "kilometres"]],
-  ["inch", "length", ["in", "inch", "inches"], ["\""]],
-  ["foot", "length", ["ft", "foot", "feet"], ["'"]],
+  ["inch", "length", ["in", "inch", "inches"]],
+  ["foot", "length", ["ft", "foot", "feet"]],
   ["yard", "length", ["yd", "yard", "yards"]],
   ["mile", "length", ["mi", "mile", "miles"]],
   ["nautical_mile", "length", ["nmi", "nautical mile", "nautical miles"]],
 
   // Time / Duration
+  ["ns", "time", ["ns", "nanosecond", "nanoseconds"]],
+  ["us", "time", ["us", "microsecond", "microseconds"]],
   ["ms", "time", ["ms", "millisecond", "milliseconds"]],
-  ["second", "time", ["sec", "second", "seconds"], ["secs", "s"]],
+  ["second", "time", ["sec", "second", "seconds"], ["secs"]],
   ["minute", "time", ["min", "minute", "minutes"], ["mins"]],
-  ["hour", "time", ["hr", "hour", "hours"], ["hrs", "h"]],
-  ["day", "time", ["day", "days", "d"]],
+  ["hour", "time", ["hr", "hour", "hours"], ["hrs"]],
+  ["day", "time", ["day", "days"]],
   ["week", "time", ["wk", "week", "weeks"], ["wks"]],
   ["month", "time", ["mo", "month", "months"], ["mos"]],
   ["year", "time", ["yr", "year", "years"], ["yrs"]],
 
-  // Digital Storage
-  ["bit", "digital_storage", ["bit", "bits", "b"]],
-  ["byte", "digital_storage", ["byte", "bytes", "B"]],
+  // Digital Storage / Data Size
+  ["bit", "digital_storage", ["bit", "bits"]],
+  ["byte", "digital_storage", ["byte", "bytes"]],
   ["kb", "digital_storage", ["kb", "kilobyte", "kilobytes"]],
   ["mb", "digital_storage", ["mb", "megabyte", "megabytes"]],
   ["gb", "digital_storage", ["gb", "gigabyte", "gigabytes"]],
@@ -133,11 +142,95 @@ const UNIT_SPECS: readonly UnitSpec[] = [
   ["mib", "digital_storage", ["mib", "mebibyte", "mebibytes"]],
   ["gib", "digital_storage", ["gib", "gibibyte", "gibibytes"]],
   ["tib", "digital_storage", ["tib", "tebibyte", "tebibytes"]],
+  ["pib", "digital_storage", ["pib", "pebibyte", "pebibytes"]],
 
-  // Temperature
+  // Temperature (affine scale; delta factors emitted separately via `temperature_delta_conversion`)
   ["celsius", "temperature", ["celsius", "°c", "deg c"], ["centigrade"]],
   ["fahrenheit", "temperature", ["fahrenheit", "°f", "deg f"]],
-  ["kelvin", "temperature", ["kelvin", "k"]],
+  ["kelvin", "temperature", ["kelvin", "kelvins"]],
+
+  // Area
+  ["mm2", "area", ["mm2", "square millimeter", "square millimeters"]],
+  ["cm2", "area", ["cm2", "square centimeter", "square centimeters"]],
+  ["m2", "area", ["m2", "square meter", "square meters"], ["sq m"]],
+  ["hectare", "area", ["ha", "hectare", "hectares"]],
+  ["km2", "area", ["km2", "square kilometer", "square kilometers"]],
+  ["sq_in", "area", ["sq in", "square inch", "square inches"]],
+  ["sq_ft", "area", ["sq ft", "square foot", "square feet"]],
+  ["sq_yd", "area", ["sq yd", "square yard", "square yards"]],
+  ["acre", "area", ["acre", "acres"]],
+  ["sq_mi", "area", ["sq mi", "square mile", "square miles"]],
+
+  // Speed
+  ["m_per_s", "speed", ["m/s", "meters per second", "metres per second"]],
+  ["km_per_h", "speed", ["km/h", "kph", "kilometers per hour"]],
+  ["mph", "speed", ["mph", "miles per hour"]],
+  ["ft_per_s", "speed", ["ft/s", "feet per second"]],
+  ["knot", "speed", ["knot", "knots", "kn"]],
+
+  // Force
+  ["mN", "force", ["mN", "millinewton", "millinewtons"]],
+  ["newton", "force", ["newton", "newtons"]],
+  ["kN", "force", ["kN", "kilonewton", "kilonewtons"]],
+  ["lbf", "force", ["lbf", "pound force", "pounds force"]],
+  ["dyne", "force", ["dyne", "dynes"]],
+
+  // Energy
+  ["joule", "energy", ["joule", "joules"]],
+  ["kJ", "energy", ["kJ", "kilojoule", "kilojoules"]],
+  ["MJ", "energy", ["MJ", "megajoule", "megajoules"]],
+  ["cal", "energy", ["cal", "calorie", "calories"]],
+  ["kcal", "energy", ["kcal", "kilocalorie", "kilocalories"]],
+  ["wh", "energy", ["Wh", "watt hour", "watt hours"]],
+  ["kwh", "energy", ["kWh", "kilowatt hour", "kilowatt hours"]],
+  ["ev", "energy", ["eV", "electronvolt", "electronvolts"]],
+  ["btu", "energy", ["btu", "british thermal unit"]],
+
+  // Power
+  ["mW", "power", ["mW", "milliwatt", "milliwatts"]],
+  ["watt", "power", ["watt", "watts"]],
+  ["kW", "power", ["kW", "kilowatt", "kilowatts"]],
+  ["MW", "power", ["MW", "megawatt", "megawatts"]],
+  ["hp", "power", ["hp", "horsepower"]],
+
+  // Pressure
+  ["pascal", "pressure", ["Pa", "pascal", "pascals"]],
+  ["kPa", "pressure", ["kPa", "kilopascal", "kilopascals"]],
+  ["MPa", "pressure", ["MPa", "megapascal", "megapascals"]],
+  ["bar", "pressure", ["bar", "bars"]],
+  ["mbar", "pressure", ["mbar", "millibar", "millibars"]],
+  ["atm", "pressure", ["atm", "standard atmosphere"]],
+  ["psi", "pressure", ["psi", "pounds per square inch"]],
+  ["mmHg", "pressure", ["mmHg", "millimeters of mercury"]],
+  ["torr", "pressure", ["torr"]],
+
+  // Frequency
+  ["hz", "frequency", ["Hz", "hertz"]],
+  ["kHz", "frequency", ["kHz", "kilohertz"]],
+  ["MHz", "frequency", ["MHz", "megahertz"]],
+  ["GHz", "frequency", ["GHz", "gigahertz"]],
+  ["rpm", "frequency", ["rpm", "revolutions per minute"]],
+
+  // Angle
+  ["radian", "angle", ["rad", "radian", "radians"]],
+  ["degree", "angle", ["deg", "degree", "degrees"]],
+  ["arcminute", "angle", ["arcmin", "arcminute", "arcminutes"]],
+  ["arcsecond", "angle", ["arcsec", "arcsecond", "arcseconds"]],
+  ["gradian", "angle", ["grad", "gradian", "gradians"]],
+  ["turn", "angle", ["turn", "turns", "full revolution"]],
+
+  // Data Rate
+  ["bps", "data_rate", ["bps", "bits per second"]],
+  ["kbps", "data_rate", ["kbps", "kilobits per second"]],
+  ["mbps", "data_rate", ["mbps", "megabits per second"]],
+  ["gbps", "data_rate", ["gbps", "gigabits per second"]],
+  ["Bps", "data_rate", ["Bps", "bytes per second"]],
+  ["kBps", "data_rate", ["kBps", "kilobytes per second"]],
+  ["MBps", "data_rate", ["MBps", "megabytes per second"]],
+  ["GBps", "data_rate", ["GBps", "gigabytes per second"]],
+  ["KiBps", "data_rate", ["KiBps", "kibibytes per second"]],
+  ["MiBps", "data_rate", ["MiBps", "mebibytes per second"]],
+  ["GiBps", "data_rate", ["GiBps", "gibibytes per second"]],
 
   // Rating
   ["five_star_scale", "rating", ["5 stars", "out of 5", "star rating"], ["stars"]],
@@ -174,6 +267,7 @@ const EXACT_CONVERSIONS: readonly ConversionSpec[] = [
   ["GBP", "gbp_pence", 100],
 
   // Mass
+  ["mg", "ug", 1000],
   ["g", "mg", 1000],
   ["kg", "g", 1000],
   ["metric_ton", "kg", 1000],
@@ -188,6 +282,7 @@ const EXACT_CONVERSIONS: readonly ConversionSpec[] = [
   ["l", "ml", 1000],
   ["l", "cl", 100],
   ["l", "dl", 10],
+  ["cubic_cm", "ml", 1],
   ["cubic_meter", "l", 1000],
   ["tbsp", "tsp", 3],
   ["fl_oz", "tbsp", 2],
@@ -201,6 +296,8 @@ const EXACT_CONVERSIONS: readonly ConversionSpec[] = [
   ["cup", "ml", 236.5882365],
 
   // Length
+  ["um", "nm", 1000],
+  ["mm", "um", 1000],
   ["cm", "mm", 10],
   ["m", "cm", 100],
   ["m", "mm", 1000],
@@ -217,6 +314,8 @@ const EXACT_CONVERSIONS: readonly ConversionSpec[] = [
   ["nautical_mile", "m", 1852],
 
   // Time
+  ["us", "ns", 1000],
+  ["ms", "us", 1000],
   ["second", "ms", 1000],
   ["minute", "second", 60],
   ["hour", "minute", 60],
@@ -238,10 +337,83 @@ const EXACT_CONVERSIONS: readonly ConversionSpec[] = [
   ["mib", "kib", 1024],
   ["gib", "mib", 1024],
   ["tib", "gib", 1024],
+  ["pib", "tib", 1024],
 
-  // Temperature scale deltas
-  ["celsius", "fahrenheit", 1.8],
-  ["celsius", "kelvin", 1],
+  // Area
+  ["cm2", "mm2", 100],
+  ["m2", "cm2", 10000],
+  ["hectare", "m2", 10000],
+  ["km2", "hectare", 100],
+  ["km2", "m2", 1000000],
+  ["sq_ft", "sq_in", 144],
+  ["sq_yd", "sq_ft", 9],
+  ["acre", "sq_yd", 4840],
+  ["sq_mi", "acre", 640],
+  ["sq_ft", "m2", 0.09290304],
+
+  // Speed
+  ["m_per_s", "km_per_h", 3.6],
+  ["mph", "m_per_s", 0.44704],
+  ["ft_per_s", "m_per_s", 0.3048],
+  ["knot", "km_per_h", 1.852],
+
+  // Force
+  ["newton", "mN", 1000],
+  ["kN", "newton", 1000],
+  ["lbf", "newton", 4.44822161526],
+  ["newton", "dyne", 100000],
+
+  // Energy
+  ["kJ", "joule", 1000],
+  ["MJ", "kJ", 1000],
+  ["cal", "joule", 4.184],
+  ["kcal", "cal", 1000],
+  ["wh", "joule", 3600],
+  ["kwh", "wh", 1000],
+  ["kwh", "joule", 3600000],
+  ["btu", "joule", 1055.05585262],
+  ["ev", "joule", 1.602176634e-19],
+
+  // Power
+  ["watt", "mW", 1000],
+  ["kW", "watt", 1000],
+  ["MW", "kW", 1000],
+  ["hp", "watt", 745.699871582],
+
+  // Pressure
+  ["kPa", "pascal", 1000],
+  ["MPa", "kPa", 1000],
+  ["bar", "pascal", 100000],
+  ["bar", "mbar", 1000],
+  ["atm", "pascal", 101325],
+  ["psi", "pascal", 6894.75729317],
+  ["mmHg", "pascal", 133.322387415],
+  ["torr", "pascal", 133.322368421],
+
+  // Frequency
+  ["kHz", "hz", 1000],
+  ["MHz", "kHz", 1000],
+  ["GHz", "MHz", 1000],
+  ["hz", "rpm", 60],
+
+  // Angle
+  ["degree", "arcminute", 60],
+  ["arcminute", "arcsecond", 60],
+  ["turn", "degree", 360],
+  ["turn", "gradian", 400],
+  ["degree", "radian", 0.0174532925199],
+
+  // Data Rate
+  ["kbps", "bps", 1000],
+  ["mbps", "kbps", 1000],
+  ["gbps", "mbps", 1000],
+  ["Bps", "bps", 8],
+  ["kBps", "Bps", 1000],
+  ["MBps", "kBps", 1000],
+  ["GBps", "MBps", 1000],
+  ["KiBps", "Bps", 1024],
+  ["MiBps", "KiBps", 1024],
+  ["GiBps", "MiBps", 1024],
 
   // Rating scale normalization
   ["five_star_scale", "ten_point_scale", 2],
@@ -262,6 +434,23 @@ const EXACT_CONVERSIONS: readonly ConversionSpec[] = [
   ["gross", "piece", 144]
 ];
 
+/**
+ * Temperature scale factors apply ONLY to temperature differences (`temperature_delta`),
+ * never to absolute temperatures. Absolute temperature conversion is affine via Kelvin.
+ */
+const TEMPERATURE_DELTA_CONVERSIONS: readonly ConversionSpec[] = [
+  ["celsius", "fahrenheit", 1.8],
+  ["celsius", "kelvin", 1],
+  ["kelvin", "fahrenheit", 1.8]
+];
+
+/** Exact affine temperature mappings to Kelvin: `K = value * scale + offset`. */
+const TEMPERATURE_AFFINE_TO_KELVIN: readonly AffineTemperatureSpec[] = [
+  ["celsius", "kelvin", 1, 273.15],
+  ["fahrenheit", "kelvin", roundFactor(5 / 9), roundFactor(273.15 - (32 * 5) / 9)],
+  ["kelvin", "kelvin", 1, 0]
+];
+
 export type UnitsExtractionOptions = {
   readonly layer?: KnowledgeLayer;
   readonly includeInverseConversions?: boolean;
@@ -272,6 +461,7 @@ export type UnitsExtractionStats = {
   readonly unitCount: number;
   readonly currencyCount: number;
   readonly conversionFacts: number;
+  readonly temperatureDeltaConversionFacts: number;
   readonly currencySymbolFacts: number;
   readonly totalFacts: number;
   readonly lexiconEntries: number;
@@ -325,6 +515,8 @@ export function buildUnitsAndMeasurements(
   for (const dimension of MEASUREMENT_DIMENSIONS) {
     pushFact(`l1.units.is_a.${dimension}.measurement_dimension`, "is_a", [dimension, "measurement_dimension"]);
   }
+  pushFact("l1.units.is_a.temperature_delta.temperature", "is_a", ["temperature_delta", "temperature"]);
+  pushFact("l1.units.equivalent_to.data_size.digital_storage", "equivalent_to", ["data_size", "digital_storage"]);
 
   const pushLexicon = (
     id: string,
@@ -379,6 +571,32 @@ export function buildUnitsAndMeasurements(
     }
   }
 
+  let temperatureDeltaConversionFacts = 0;
+  for (const [from, to, factor] of TEMPERATURE_DELTA_CONVERSIONS) {
+    pushFact(
+      `l1.units.temp_delta.${from.toLowerCase()}.to.${to.toLowerCase()}`,
+      "temperature_delta_conversion",
+      [from, to, factor]
+    );
+    temperatureDeltaConversionFacts += 1;
+    if (includeInverse && factor !== 0) {
+      pushFact(
+        `l1.units.temp_delta.${to.toLowerCase()}.to.${from.toLowerCase()}`,
+        "temperature_delta_conversion",
+        [to, from, roundFactor(1 / factor)]
+      );
+      temperatureDeltaConversionFacts += 1;
+    }
+  }
+
+  for (const [from, to, scale, offset] of TEMPERATURE_AFFINE_TO_KELVIN) {
+    pushFact(
+      `l1.units.temp_affine.${from.toLowerCase()}.to.${to.toLowerCase()}`,
+      "temperature_scale_affine",
+      [from, to, scale, offset]
+    );
+  }
+
   const cleanFacts = filterDomainNeutralFacts(rawFacts);
   const cleanLexicon = filterDomainNeutralLexicon(rawLexicon);
 
@@ -390,6 +608,7 @@ export function buildUnitsAndMeasurements(
       unitCount: UNIT_SPECS.length + CURRENCY_SPECS.length,
       currencyCount: CURRENCY_SPECS.length,
       conversionFacts,
+      temperatureDeltaConversionFacts,
       currencySymbolFacts,
       totalFacts: cleanFacts.kept.length,
       lexiconEntries: cleanLexicon.kept.length

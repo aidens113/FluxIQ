@@ -7,6 +7,18 @@ import { compareCodeUnits, getLayerRank } from "./ranking.ts";
 export const KB_SLICE_RETRIEVAL_POLICY_VERSION = "fluxiq.kb-slice.v1" as const;
 
 /**
+ * Pure deterministic computational built-ins that depend on zero KB facts and are therefore
+ * unconditionally complete regardless of slice truncation.
+ */
+export const PURE_COMPUTE_BUILTIN_PREDICATES: ReadonlySet<string> = new Set([
+  "math_eval",
+  "unit_convert",
+  "temporal_rel",
+  "spatial_distance",
+  "format_valid"
+]);
+
+/**
  * Soundness guarantee for a predicate inside a materialized `SnapshotKnowledgeSlice`:
  * - `"complete"`: every matching row across all mounted layers is present in the slice.
  * - `"complete_for_bound"`: complete only for specific `(predicate, boundArgs)` keys.
@@ -97,6 +109,9 @@ export function getPredicateCompleteness(
   manifest: SliceManifest,
   predicate: string
 ): PredicateCompleteness {
+  if (PURE_COMPUTE_BUILTIN_PREDICATES.has(predicate)) {
+    return "complete";
+  }
   if (manifest.truncatedPredicates.includes(predicate)) {
     return "truncated";
   }
@@ -116,6 +131,9 @@ export function getPredicateCompleteness(
  * Always fails closed (`false`) on truncated or unlisted predicates.
  */
 export function isAtomCompleteInManifest(manifest: SliceManifest, atom: FactAtom): boolean {
+  if (PURE_COMPUTE_BUILTIN_PREDICATES.has(atom.predicate)) {
+    return true;
+  }
   if (manifest.truncatedPredicates.includes(atom.predicate)) {
     return false;
   }

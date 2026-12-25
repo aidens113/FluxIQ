@@ -309,6 +309,307 @@ const UNIVERSAL_FULL_RULE_SPECS: readonly RuleSpec[] = [
     stratum: 2,
     when: [when(atom("destructive_control", v("node", "nodeId")))],
     assert: atom("requires_explicit_confirmation", v("node", "nodeId"))
+  },
+
+  // --- Wave 4 Strictly Stratified Non-Recursive STEM L1 Rules (Strata 0–2) ---
+  // Stratum 0: math thresholds/tolerance, coding format/failure/retry/window, science units/pH/hazards
+  {
+    id: "l1.stem.math.metric-exceeds-threshold",
+    name: "Detect metric exceeding upper limit",
+    description: "Asserts metric_exceeds_threshold when a numeric reading exceeds its upper limit.",
+    stratum: 0,
+    when: [
+      when(atom("metric_value", v("node", "nodeId"), v("metric", "string"), v("actual", "number"))),
+      when(atom("metric_upper_limit", v("metric", "string"), v("limit", "number"))),
+      when(atom("math_eval", lit("gt"), v("actual", "number"), v("limit", "number")))
+    ],
+    assert: atom("metric_exceeds_threshold", v("node", "nodeId"), v("metric", "string"))
+  },
+  {
+    id: "l1.stem.math.metric-below-threshold",
+    name: "Detect metric below lower limit",
+    description: "Asserts metric_below_threshold when a numeric reading falls below its lower limit.",
+    stratum: 0,
+    when: [
+      when(atom("metric_value", v("node", "nodeId"), v("metric", "string"), v("actual", "number"))),
+      when(atom("metric_lower_limit", v("metric", "string"), v("limit", "number"))),
+      when(atom("math_eval", lit("lt"), v("actual", "number"), v("limit", "number")))
+    ],
+    assert: atom("metric_below_threshold", v("node", "nodeId"), v("metric", "string"))
+  },
+  {
+    id: "l1.stem.math.metric-within-tolerance",
+    name: "Classify metric within tolerance band",
+    description: "Asserts metric_within_tolerance when actual value lies within target +/- tolerance.",
+    stratum: 0,
+    when: [
+      when(atom("metric_value", v("node", "nodeId"), v("metric", "string"), v("actual", "number"))),
+      when(atom("metric_target_band", v("metric", "string"), v("target", "number"), v("tol", "number"))),
+      when(atom("math_eval", lit("within_tolerance"), v("actual", "number"), v("target", "number"), v("tol", "number")))
+    ],
+    assert: atom("metric_within_tolerance", v("node", "nodeId"), v("metric", "string"))
+  },
+  {
+    id: "l1.stem.math.metric-tolerance-breach",
+    name: "Classify metric breaching tolerance band",
+    description: "Asserts metric_tolerance_breach when actual value violates target +/- tolerance.",
+    stratum: 0,
+    when: [
+      when(atom("metric_value", v("node", "nodeId"), v("metric", "string"), v("actual", "number"))),
+      when(atom("metric_target_band", v("metric", "string"), v("target", "number"), v("tol", "number"))),
+      when(
+        atom("math_eval", lit("within_tolerance"), v("actual", "number"), v("target", "number"), v("tol", "number")),
+        "false"
+      )
+    ],
+    assert: atom("metric_tolerance_breach", v("node", "nodeId"), v("metric", "string"))
+  },
+  {
+    id: "l1.stem.math.metric-relative-deviation",
+    name: "Compute relative deviation of metric from target",
+    description: "Computes (actual - target) / target via pure math_eval built-ins.",
+    stratum: 0,
+    when: [
+      when(atom("metric_value", v("node", "nodeId"), v("metric", "string"), v("actual", "number"))),
+      when(atom("metric_target_band", v("metric", "string"), v("target", "number"), v("tol", "number"))),
+      when(atom("math_eval", lit("delta"), v("actual", "number"), v("target", "number"), v("delta", "number"))),
+      when(atom("math_eval", lit("ratio"), v("delta", "number"), v("target", "number"), v("ratio", "number")))
+    ],
+    assert: atom("metric_relative_deviation", v("node", "nodeId"), v("metric", "string"), v("ratio", "number"))
+  },
+  {
+    id: "l1.stem.coding.input-format-invalid",
+    name: "Detect invalid typed format on node attribute",
+    description: "Flags input_format_invalid when a node value fails its expected format_valid check.",
+    stratum: 0,
+    when: [
+      when(atom("node_attr", v("node", "nodeId"), v("attr", "string"), v("val", "string"))),
+      when(atom("expected_value_type", v("node", "nodeId"), v("concept", "string"))),
+      when(atom("validated_by_format_kind", v("concept", "string"), v("kind", "string"))),
+      when(atom("format_valid", v("kind", "string"), v("val", "string")), "false")
+    ],
+    assert: atom("input_format_invalid", v("node", "nodeId"), v("kind", "string"))
+  },
+  {
+    id: "l1.stem.coding.input-format-valid",
+    name: "Confirm valid typed format on node attribute",
+    description: "Marks input_format_valid when a node value satisfies its expected format_valid check.",
+    stratum: 0,
+    when: [
+      when(atom("node_attr", v("node", "nodeId"), v("attr", "string"), v("val", "string"))),
+      when(atom("expected_value_type", v("node", "nodeId"), v("concept", "string"))),
+      when(atom("validated_by_format_kind", v("concept", "string"), v("kind", "string"))),
+      when(atom("format_valid", v("kind", "string"), v("val", "string")), "true")
+    ],
+    assert: atom("input_format_valid", v("node", "nodeId"), v("kind", "string"))
+  },
+  {
+    id: "l1.stem.coding.operation-blocked-by-failure",
+    name: "Derive blocked operation from active failure via prevents closure",
+    description: "Propagates an active failure across prevents + requires chains to block dependent operations.",
+    stratum: 0,
+    when: [
+      when(atom("active_failure", v("failure", "string"))),
+      when(atom("prevents", v("failure", "string"), v("op", "string")))
+    ],
+    assert: atom("operation_blocked_by_failure", v("op", "string"), v("failure", "string"))
+  },
+  {
+    id: "l1.stem.coding.unsafe-auto-retry-timeout",
+    name: "Forbid blind retry of non-idempotent operation on timeout",
+    description: "Blocks automatic retry on timeout_error when is_a(op, idempotent_operation) is false via disjoint_with.",
+    stratum: 0,
+    when: [
+      when(atom("active_failure", lit("timeout_error"))),
+      when(atom("candidate_operation", v("op", "string"))),
+      when(atom("is_a", v("op", "string"), lit("idempotent_operation")), "false")
+    ],
+    assert: atom("unsafe_auto_retry", v("op", "string"), lit("timeout_error"))
+  },
+  {
+    id: "l1.stem.coding.safe-auto-retry-timeout",
+    name: "Allow retry of idempotent operation on timeout",
+    description: "Marks timeout retry safe when candidate operation is proven idempotent.",
+    stratum: 0,
+    when: [
+      when(atom("active_failure", lit("timeout_error"))),
+      when(atom("candidate_operation", v("op", "string"))),
+      when(atom("is_a", v("op", "string"), lit("idempotent_operation")), "true")
+    ],
+    assert: atom("safe_auto_retry", v("op", "string"), lit("timeout_error"))
+  },
+  {
+    id: "l1.stem.coding.safe-auto-retry-rate-limit",
+    name: "Allow retry of idempotent operation on rate limit",
+    description: "Marks rate_limit_error retry safe when candidate operation is proven idempotent.",
+    stratum: 0,
+    when: [
+      when(atom("active_failure", lit("rate_limit_error"))),
+      when(atom("candidate_operation", v("op", "string"))),
+      when(atom("is_a", v("op", "string"), lit("idempotent_operation")), "true")
+    ],
+    assert: atom("safe_auto_retry", v("op", "string"), lit("rate_limit_error"))
+  },
+  {
+    id: "l1.stem.coding.within-maintenance-window",
+    name: "Verify operation window falls during maintenance window",
+    description: "Uses clock-free Allen temporal_rel(during) to verify maintenance window containment.",
+    stratum: 0,
+    when: [
+      when(atom("operation_window", v("op", "string"), v("aStart", "string"), v("aEnd", "string"))),
+      when(atom("maintenance_window", v("windowId", "string"), v("bStart", "string"), v("bEnd", "string"))),
+      when(
+        atom("temporal_rel", lit("during"), v("aStart", "string"), v("aEnd", "string"), v("bStart", "string"), v("bEnd", "string"))
+      )
+    ],
+    assert: atom("within_maintenance_window", v("op", "string"), v("windowId", "string"))
+  },
+  {
+    id: "l1.stem.science.sensor-reading-celsius",
+    name: "Normalize temperature sensor reading to Celsius",
+    description: "Uses affine unit_convert to convert temperature readings into Celsius.",
+    stratum: 0,
+    when: [
+      when(atom("sensor_reading", v("sensor", "nodeId"), v("val", "number"), v("unit", "string"))),
+      when(atom("unit_of", v("unit", "string"), lit("temperature"))),
+      when(atom("unit_convert", v("val", "number"), v("unit", "string"), lit("celsius"), v("valC", "number")))
+    ],
+    assert: atom("sensor_temperature_celsius", v("sensor", "nodeId"), v("valC", "number"))
+  },
+  {
+    id: "l1.stem.science.sensor-reading-kpa",
+    name: "Normalize pressure sensor reading to kilopascals",
+    description: "Uses dimensional unit_convert to convert pressure readings into kPa.",
+    stratum: 0,
+    when: [
+      when(atom("sensor_reading", v("sensor", "nodeId"), v("val", "number"), v("unit", "string"))),
+      when(atom("unit_of", v("unit", "string"), lit("pressure"))),
+      when(atom("unit_convert", v("val", "number"), v("unit", "string"), lit("kPa"), v("valKpa", "number")))
+    ],
+    assert: atom("sensor_pressure_kpa", v("sensor", "nodeId"), v("valKpa", "number"))
+  },
+  {
+    id: "l1.stem.science.ph-acidic",
+    name: "Classify solution with pH below 7 as acidic",
+    description: "Asserts ph_classified(sample, acid) when measured pH is strictly below 7.",
+    stratum: 0,
+    when: [
+      when(atom("solution_ph", v("sample", "nodeId"), v("ph", "number"))),
+      when(atom("math_eval", lit("lt"), v("ph", "number"), lit(7)))
+    ],
+    assert: atom("ph_classified", v("sample", "nodeId"), lit("acid"))
+  },
+  {
+    id: "l1.stem.science.ph-alkaline",
+    name: "Classify solution with pH above 7 as alkaline",
+    description: "Asserts ph_classified(sample, base_alkali) when measured pH is strictly above 7.",
+    stratum: 0,
+    when: [
+      when(atom("solution_ph", v("sample", "nodeId"), v("ph", "number"))),
+      when(atom("math_eval", lit("gt"), v("ph", "number"), lit(7)))
+    ],
+    assert: atom("ph_classified", v("sample", "nodeId"), lit("base_alkali"))
+  },
+  {
+    id: "l1.stem.science.hazard-mix-incompatibility",
+    name: "Detect GHS hazard incompatibility between co-located reagents",
+    description: "Flags hazard_incompatibility when two reagents in one container belong to incompatible hazard classes.",
+    stratum: 0,
+    when: [
+      when(atom("container_reagent", v("container", "nodeId"), v("r1", "string"))),
+      when(atom("container_reagent", v("container", "nodeId"), v("r2", "string"))),
+      when(atom("is_a", v("r1", "string"), v("h1", "string"))),
+      when(atom("is_a", v("r2", "string"), v("h2", "string"))),
+      when(atom("incompatible_with", v("h1", "string"), v("h2", "string")))
+    ],
+    assert: atom("hazard_incompatibility", v("container", "nodeId"), v("h1", "string"), v("h2", "string"))
+  },
+
+  // Stratum 1: derived STEM constraint violations, thermal limits, blocked actions
+  {
+    id: "l1.stem.math.constraint-violated-upper",
+    name: "Mark constraint violated on upper threshold breach",
+    description: "Propagates metric_exceeds_threshold into constraint_status(constraint_violated).",
+    stratum: 1,
+    when: [when(atom("metric_exceeds_threshold", v("node", "nodeId"), v("metric", "string")))],
+    assert: atom("constraint_status", v("node", "nodeId"), lit("constraint_violated"))
+  },
+  {
+    id: "l1.stem.math.constraint-violated-lower",
+    name: "Mark constraint violated on lower threshold breach",
+    description: "Propagates metric_below_threshold into constraint_status(constraint_violated).",
+    stratum: 1,
+    when: [when(atom("metric_below_threshold", v("node", "nodeId"), v("metric", "string")))],
+    assert: atom("constraint_status", v("node", "nodeId"), lit("constraint_violated"))
+  },
+  {
+    id: "l1.stem.math.constraint-violated-tolerance",
+    name: "Mark constraint violated on tolerance breach",
+    description: "Propagates metric_tolerance_breach into constraint_status(constraint_violated).",
+    stratum: 1,
+    when: [when(atom("metric_tolerance_breach", v("node", "nodeId"), v("metric", "string")))],
+    assert: atom("constraint_status", v("node", "nodeId"), lit("constraint_violated"))
+  },
+  {
+    id: "l1.stem.coding.operation-blocked-by-invalid-input",
+    name: "Block operation fed by invalid formatted input",
+    description: "Marks an operation blocked when an input feeding it fails format_valid.",
+    stratum: 1,
+    when: [
+      when(atom("input_format_invalid", v("node", "nodeId"), v("kind", "string"))),
+      when(atom("feeds_operation", v("node", "nodeId"), v("op", "string")))
+    ],
+    assert: atom("operation_blocked_by_input", v("op", "string"), v("node", "nodeId"), v("kind", "string"))
+  },
+  {
+    id: "l1.stem.science.thermal-boiling-exceeded",
+    name: "Detect Celsius reading exceeding water boiling point",
+    description: "Compares normalized Celsius sensor temperature against NIST water_boiling_celsius constant.",
+    stratum: 1,
+    when: [
+      when(atom("sensor_temperature_celsius", v("sensor", "nodeId"), v("valC", "number"))),
+      when(atom("physical_constant", lit("water_boiling_celsius"), v("boilC", "number"), lit("celsius"))),
+      when(atom("math_eval", lit("gt"), v("valC", "number"), v("boilC", "number")))
+    ],
+    assert: atom("thermal_limit_exceeded", v("sensor", "nodeId"), lit("water_boiling_celsius"))
+  },
+  {
+    id: "l1.stem.science.hazard-mix-blocked",
+    name: "Block reagent mixing when hazard incompatibility exists",
+    description: "Asserts action_blocked_reason for mix_reagents whenever hazard_incompatibility is derived.",
+    stratum: 1,
+    when: [
+      when(atom("hazard_incompatibility", v("container", "nodeId"), v("h1", "string"), v("h2", "string")))
+    ],
+    assert: atom("action_blocked_reason", v("container", "nodeId"), lit("mix_reagents"), lit("hazard_incompatibility"))
+  },
+
+  // Stratum 2: STEM safety alerts & manual reconciliation gates
+  {
+    id: "l1.stem.science.sensor-alert-critical",
+    name: "Raise safety alert on thermal limit breach",
+    description: "Promotes thermal_limit_exceeded to a critical safety_alert.",
+    stratum: 2,
+    when: [when(atom("thermal_limit_exceeded", v("sensor", "nodeId"), v("limitName", "string")))],
+    assert: atom("safety_alert", v("sensor", "nodeId"), lit("thermal_limit_exceeded"))
+  },
+  {
+    id: "l1.stem.science.hazard-alert-critical",
+    name: "Raise safety alert on blocked hazardous reagent mix",
+    description: "Promotes blocked mix_reagents hazard incompatibility to a critical safety_alert.",
+    stratum: 2,
+    when: [
+      when(atom("action_blocked_reason", v("container", "nodeId"), lit("mix_reagents"), lit("hazard_incompatibility")))
+    ],
+    assert: atom("safety_alert", v("container", "nodeId"), lit("hazard_incompatibility"))
+  },
+  {
+    id: "l1.stem.coding.retry-blocked-escalation",
+    name: "Require manual reconciliation for unsafe auto-retry",
+    description: "Promotes unsafe_auto_retry to requires_manual_reconciliation.",
+    stratum: 2,
+    when: [when(atom("unsafe_auto_retry", v("op", "string"), v("failure", "string")))],
+    assert: atom("requires_manual_reconciliation", v("op", "string"), v("failure", "string"))
   }
 ];
 

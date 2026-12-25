@@ -9,11 +9,15 @@ export const WIKIDATA_STRUCTURED_DATA_LICENSE = "CC0-1.0" as const;
 export const WIKIDATA_SPARQL_ENDPOINT = "https://query.wikidata.org/sparql" as const;
 export const WIKIDATA_SELECTION_POLICY_VERSION = "sitelinks-ranked-v1" as const;
 
+export const WIKIDATA_STEM_MIN_SITELINKS = 25 as const;
+export const WIKIDATA_STEM_TOTAL_LIMIT = 1_500 as const;
+
 export type WikidataFamily = {
   readonly id: string;
   readonly rootQid: string;
   readonly label: string;
   readonly limit: number;
+  readonly minSitelinks?: number;
 };
 export type WikidataPracticalEntity = {
   readonly qid: string;
@@ -44,6 +48,21 @@ function isMissingFileError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }
 
+/**
+ * Strictly capped (`sitelinks >= 25`, total `<= 1,500`, `CC0-1.0`) practical STEM Wikidata families
+ * to prevent encyclopedia/trivia bloat while preserving high-signal canonical STEM entities.
+ */
+export const WIKIDATA_PRACTICAL_STEM_FAMILIES: readonly WikidataFamily[] = [
+  { id: "programming_language", rootQid: "Q9143", label: "programming_language", limit: 350, minSitelinks: WIKIDATA_STEM_MIN_SITELINKS },
+  { id: "physical_quantity", rootQid: "Q107715", label: "physical_quantity", limit: 350, minSitelinks: WIKIDATA_STEM_MIN_SITELINKS },
+  { id: "chemical_compound_common", rootQid: "Q11173", label: "chemical_compound", limit: 400, minSitelinks: WIKIDATA_STEM_MIN_SITELINKS },
+  { id: "mathematical_concept", rootQid: "Q151885", label: "mathematical_concept", limit: 400, minSitelinks: WIKIDATA_STEM_MIN_SITELINKS }
+];
+
+const WIKIDATA_STEM_FAMILY_IDS: ReadonlySet<string> = new Set(
+  WIKIDATA_PRACTICAL_STEM_FAMILIES.map((family) => family.id)
+);
+
 export const WIKIDATA_PRACTICAL_FAMILIES: readonly WikidataFamily[] = [
   { id: "software", rootQid: "Q7397", label: "software", limit: 9_000 },
   { id: "file_format", rootQid: "Q235557", label: "file_format", limit: 5_000 },
@@ -52,7 +71,8 @@ export const WIKIDATA_PRACTICAL_FAMILIES: readonly WikidataFamily[] = [
   { id: "symbol", rootQid: "Q80071", label: "symbol", limit: 4_000 },
   { id: "country", rootQid: "Q6256", label: "country", limit: 500 },
   { id: "region", rootQid: "Q56061", label: "geographic_region", limit: 4_000 },
-  { id: "currency", rootQid: "Q8142", label: "currency", limit: 500 }
+  { id: "currency", rootQid: "Q8142", label: "currency", limit: 500 },
+  ...WIKIDATA_PRACTICAL_STEM_FAMILIES
 ];
 
 type Binding = { readonly value?: unknown };
@@ -123,10 +143,13 @@ export function buildWikidataQuery(family: WikidataFamily): string {
   };
   const orderedFields = familyFields[family.id] ?? [];
   const orderBy = ["?item", ...orderedFields.map((field) => `?${field}`)].join(" ");
+  const sitelinkFilter =
+    family.minSitelinks !== undefined ? [`  FILTER(?sitelinks >= ${String(family.minSitelinks)})`] : [];
   return [
     "SELECT DISTINCT ?item ?itemLabel ?sitelinks ?alpha2 ?alpha3 ?numeric ?regionCode ?currencyCode ?extension WHERE {",
     ...selectedPattern,
     "  ?item wikibase:sitelinks ?sitelinks.",
+    ...sitelinkFilter,
     "  SERVICE wikibase:label { bd:serviceParam wikibase:language \"en\". }",
     "}",
     `ORDER BY DESC(?sitelinks) ${orderBy}`,
@@ -138,7 +161,7 @@ export function buildWikidataQuery(family: WikidataFamily): string {
 export async function fetchWikidataPracticalEntities(options: FetchWikidataOptions = {}): Promise<readonly WikidataPracticalEntity[]> {
   const endpoint = options.endpoint ?? WIKIDATA_SPARQL_ENDPOINT;
   const families = options.families ?? WIKIDATA_PRACTICAL_FAMILIES;
-  const totalLimit = Math.min(50_000, Math.max(1, Math.floor(options.totalLimit ?? 45_000)));
+  const totalLimit = Math.min(50_000, Math.max(1, Math.floor(options.totalLimit ?? 46_500)));
   const cacheDir = options.cacheDir ?? path.resolve(process.cwd(), ".tmp", "knowledge-trainer-cache");
   const cachePath = path.join(cacheDir, "wikidata-practical-entities.json");
   if (options.forceRefresh !== true) {
@@ -298,15 +321,20 @@ export function buildWikidataPracticalPack(entities: readonly WikidataPracticalE
         forms.push(entity.fileExtension, `.${entity.fileExtension}`);
         fileFormats += 1;
       }
+      const isStemFamily = WIKIDATA_STEM_FAMILY_IDS.has(entity.family);
+      const filteredForms = isStemFamily
+        ? [...new Set(forms)].filter((form) => form.trim().length >= 2)
+        : [...new Set(forms)];
+      if (filteredForms.length === 0) continue;
       lexicon.push(conceptLexiconEntrySchema.parse({
         id: `l1.wikidata.lex.${entity.qid.toLowerCase()}`,
         concept,
-        surfaceForms: [...new Set(forms)],
+        surfaceForms: filteredForms,
         polarity: "neutral",
         partOfSpeech: "noun",
         layer,
         evidenceGrade: "promoted",
-        matchWeight: 0.9,
+        matchWeight: isStemFamily ? 0.78 : 0.9,
         source: WIKIDATA_PRACTICAL_SOURCE,
         license: WIKIDATA_STRUCTURED_DATA_LICENSE
       }));

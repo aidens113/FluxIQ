@@ -18,6 +18,60 @@ use fxkm::layered::FxkmLayeredStore;
 use fxkm::reader::FxkmFile;
 use fxkm::synth::generate_synthetic_corpus;
 
+#[cfg(windows)]
+fn peak_rss_mib() -> Option<f64> {
+    #[repr(C)]
+    struct ProcessMemoryCounters {
+        cb: u32,
+        page_fault_count: u32,
+        peak_working_set_size: usize,
+        working_set_size: usize,
+        quota_peak_paged_pool_usage: usize,
+        quota_paged_pool_usage: usize,
+        quota_peak_non_paged_pool_usage: usize,
+        quota_non_paged_pool_usage: usize,
+        pagefile_usage: usize,
+        peak_pagefile_usage: usize,
+    }
+    extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn K32GetProcessMemoryInfo(
+            process: isize,
+            ppsmem_counters: *mut ProcessMemoryCounters,
+            cb: u32,
+        ) -> i32;
+    }
+    let mut pmc = ProcessMemoryCounters {
+        cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
+        page_fault_count: 0,
+        peak_working_set_size: 0,
+        working_set_size: 0,
+        quota_peak_paged_pool_usage: 0,
+        quota_paged_pool_usage: 0,
+        quota_peak_non_paged_pool_usage: 0,
+        quota_non_paged_pool_usage: 0,
+        pagefile_usage: 0,
+        peak_pagefile_usage: 0,
+    };
+    let ok = unsafe {
+        K32GetProcessMemoryInfo(
+            GetCurrentProcess(),
+            &mut pmc,
+            std::mem::size_of::<ProcessMemoryCounters>() as u32,
+        )
+    };
+    if ok != 0 {
+        Some(pmc.peak_working_set_size as f64 / (1024.0 * 1024.0))
+    } else {
+        None
+    }
+}
+
+#[cfg(not(windows))]
+fn peak_rss_mib() -> Option<f64> {
+    None
+}
+
 fn percentile_us(samples: &mut [f64], p: f64) -> f64 {
     if samples.is_empty() {
         return 0.0;
@@ -67,6 +121,9 @@ fn run_scale(entries: usize, with_trigram: bool, keep: bool, mem_budget_mb: usiz
         "Build time:      {build_ms:.1} ms ({:.0} rec/s)",
         entries as f64 / (build_ms / 1000.0)
     );
+    if let Some(rss) = peak_rss_mib() {
+        println!("Peak RSS (post): {rss:.1} MiB");
+    }
     println!(
         "File size:       {} B ({:.2} MiB, {:.2} B/entry)",
         summary.file_size,
@@ -294,6 +351,9 @@ fn run_scale(entries: usize, with_trigram: bool, keep: bool, mem_budget_mb: usiz
         percentile_us(&mut lat, 0.95)
     );
 
+    if let Some(rss) = peak_rss_mib() {
+        println!("Peak RSS (end):  {rss:.1} MiB");
+    }
     drop(store);
     if !keep {
         let _ = fs::remove_dir_all(&dir);

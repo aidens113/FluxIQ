@@ -1,19 +1,22 @@
-//! Streaming bounded-RAM external merge-sort builder for 4 KB-aligned immutable `.fxkm` v1 files.
-//! Spills sorted symbol runs to scratch files during Pass 1, k-way merges unique symbols into `[S1]`,
-//! then resolves Pass 2 strings directly via the mapped `[S1]` MPHF with zero giant `HashMap`.
+//! Streaming bounded-RAM external merge-sort builder for 4 KB-aligned immutable `.fxkm` v2 files.
+//! Spills sorted runs to scratch files across ALL passes (Pass 1 symbols, Pass 2/3 `[S2]`/`[S3]`
+//! inverted indexes, `[S4]` Fact CSR-Out/In, `[S5]` Lexicon concept/token CSR, `[S9]` 64 KB zstd
+//! provenance frames) and builds + streams each section one at a time before dropping it.
 
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap};
 use std::fs::{self, File};
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 
 use memmap2::Mmap;
 use sha2::{Digest, Sha256};
 
-use crate::dict::{build_dict_section, DictView};
-use crate::facts::{build_facts_section, FactBuildRecord};
+use crate::dict::{build_dict_section_streaming, DictView};
+use crate::facts::{
+    build_facts_section_streaming, make_spilled_meta, write_spilled_edge_run, SpilledFactEdge,
+};
 use crate::format::{
     align_up_u64, cmp_symbol_order, EvidenceGrade, FxkmHeader, KnowledgeLayer, PartOfSpeech,
     Polarity, RuleKind, SectionDirEntry, TruthValue, FLAG_CYCLES_QUARANTINED, FLAG_HAS_PROVENANCE,
@@ -22,17 +25,18 @@ use crate::format::{
     SECTION_FACTS_CSR, SECTION_LEXICON_CSR, SECTION_PROVENANCE, SECTION_RULES, SECTION_SUMMARY,
     SECTION_TAXONOMY, SECTION_TRIGRAM_INDEX, SECTION_WORD_INDEX, TRIGRAM_MAX_TAIL,
 };
-use crate::inverted::{build_trigram_index_section, build_word_index_section};
-use crate::lexicon::{build_lexicon_section, LexiconBuildRecord};
-use crate::provenance::{build_provenance_section, ProvenanceRecord};
+use crate::inverted::{build_trigram_index_streaming, build_word_index_streaming};
+use crate::lexicon::{build_lexicon_section_streaming, write_slim_lex_record, LexiconBuildRecord};
+use crate::provenance::{assemble_provenance_section_streaming, ProvenanceFrameStream};
 use crate::rules::{build_rules_section, RuleRecord};
 use crate::summary::{
     build_summary_section, compute_importance, ConceptSummary, LandmarkEdge, LandmarkNode,
-    LandmarkSnapshot,
+    LandmarkSnapshot, CONCEPT_SUMMARY_SIZE,
 };
-use crate::taxonomy::{build_taxonomy_section, TaxonomyDiagnostics};
+use crate::taxonomy::{build_taxonomy_section_from_file, TaxonomyDiagnostics};
 
 static SCRATCH_COUNTER: AtomicU64 = AtomicU64::new(0);
+const MAX_MERGE_FANIN: usize = 64;
 
 #[derive(Debug, Clone)]
 pub struct BuildOptions {
@@ -177,14 +181,22 @@ impl StreamingBuilder {
     }
 
     #[inline]
+    fn sym_spill_threshold(&self) -> usize {
+        if self.options.mem_budget_bytes < 1024 * 1024 {
+            (self.options.mem_budget_bytes / 2).max(1024)
+        } else {
+            (self.options.mem_budget_bytes / 6).max(16 * 1024)
+        }
+    }
+
+    #[inline]
     fn note_symbol(&mut self, sym: &str) -> Result<(), String> {
         if sym.is_empty() {
             return Ok(());
         }
         self.sym_buf_bytes += sym.len() + 24;
         self.sym_buf.push(sym.to_owned());
-        let spill_threshold = (self.options.mem_budget_bytes / 6).max(8 * 1024 * 1024);
-        if self.sym_buf_bytes >= spill_threshold {
+        if self.sym_buf_bytes >= self.sym_spill_threshold() {
             self.spill_sym_run()?;
         }
         Ok(())
@@ -327,41 +339,59 @@ impl StreamingBuilder {
         self.lex_writer.flush().map_err(|e| e.to_string())?;
         self.rules_writer.flush().map_err(|e| e.to_string())?;
 
-        // Pass 1: Produce unique sorted symbols via k-way merge of spilled runs.
-        let sorted_syms = if self.sym_run_paths.is_empty() {
+        let run_budget = (self.options.mem_budget_bytes / 6).max(32 * 1024);
+
+        // Pass 1: Stream deduplicated sorted symbols straight into `[S1]` on disk (zero Vec<String>!).
+        let s1_path = self.work_dir.join("s1.bin");
+        let sym_count = if self.sym_run_paths.is_empty() {
             let mut v = std::mem::take(&mut self.sym_buf);
             v.sort_unstable_by(|a, b| cmp_symbol_order(a, b));
             v.dedup();
-            v
+            let mut idx = 0usize;
+            build_dict_section_streaming(
+                || {
+                    if idx < v.len() {
+                        let s = std::mem::take(&mut v[idx]);
+                        idx += 1;
+                        Ok(Some(s))
+                    } else {
+                        Ok(None)
+                    }
+                },
+                &self.work_dir,
+                &s1_path,
+                "s1",
+            )? as usize
         } else {
             self.spill_sym_run()?;
-            kway_merge_symbols(&self.sym_run_paths)?
+            let runs = reduce_sym_runs(std::mem::take(&mut self.sym_run_paths), &self.work_dir)?;
+            let mut merger = SymMerger::open(&runs)?;
+            let cnt = build_dict_section_streaming(
+                || merger.next_unique(),
+                &self.work_dir,
+                &s1_path,
+                "s1",
+            )? as usize;
+            drop(merger);
+            for p in runs {
+                let _ = fs::remove_file(p);
+            }
+            cnt
         };
-        let sym_count = sorted_syms.len();
 
-        // Build [S1] and mmap it so Pass 2 resolves strings with O(1) MPHF lookup.
-        let s1_bytes = build_dict_section(&sorted_syms);
-        let s1_path = self.work_dir.join("s1.bin");
-        fs::write(&s1_path, &s1_bytes).map_err(|e| e.to_string())?;
+        // Memory-map `[S1]` for O(1) Pass 2 symbol ID resolution.
         let s1_file = File::open(&s1_path).map_err(|e| e.to_string())?;
         let s1_mmap = unsafe { Mmap::map(&s1_file) }.map_err(|e| e.to_string())?;
         let dict = DictView::open(&s1_mmap)?;
-
         let is_a_sym = dict.lookup("is_a").unwrap_or(NONE_U32);
 
-        // Pass 2: Read streamed records & map symbols -> u32 IDs.
-        let mut facts = Vec::with_capacity(self.fact_count as usize);
-        let mut facts_prov = Vec::with_capacity(if self.options.with_provenance {
-            self.fact_count as usize
-        } else {
-            0
-        });
-        let mut is_a_edges: Vec<(u32, u32)> = Vec::new();
+        // Pass 2: Stream facts, lexicon, rules into compact binary runs + 64 KB zstd provenance streams.
         let mut deg_out = vec![0u32; sym_count];
         let mut deg_in = vec![0u32; sym_count];
         let mut lex_cnt = vec![0u32; sym_count];
         let mut best_layer = vec![255u8; sym_count];
         let mut best_grade = vec![255u8; sym_count];
+        let mut pred_counts: HashMap<u32, u32> = HashMap::new();
 
         let update_meta = |s: u32,
                            layer: KnowledgeLayer,
@@ -379,11 +409,43 @@ impl StreamingBuilder {
             }
         };
 
+        let s4_seq_arg0_path = self.work_dir.join("s4_seq_arg0.bin");
+        let s4_extras_blob_path = self.work_dir.join("s4_extras_blob.bin");
+        let s7_isa_path = self.work_dir.join("s7_isa.bin");
+        let mut extras_idx: Vec<(u32, u64, u32)> = Vec::new();
+        let mut out_runs: Vec<PathBuf> = Vec::new();
+        let mut in_runs: Vec<PathBuf> = Vec::new();
+
+        let mut s9_facts_stream = if self.options.with_provenance {
+            Some(ProvenanceFrameStream::new(&self.work_dir.join("s9_f.comp"))?)
+        } else {
+            None
+        };
+
+        let max_edge_items = (run_budget / 2 / std::mem::size_of::<SpilledFactEdge>()).max(1024);
         {
             let mut r = BufReader::with_capacity(
                 1024 * 1024,
                 File::open(self.work_dir.join("facts.bin")).map_err(|e| e.to_string())?,
             );
+            let mut seq_arg0_w = BufWriter::with_capacity(
+                512 * 1024,
+                File::create(&s4_seq_arg0_path).map_err(|e| e.to_string())?,
+            );
+            let mut extras_w = BufWriter::with_capacity(
+                256 * 1024,
+                File::create(&s4_extras_blob_path).map_err(|e| e.to_string())?,
+            );
+            let mut extras_off = 0u64;
+            let mut isa_w = BufWriter::with_capacity(
+                512 * 1024,
+                File::create(&s7_isa_path).map_err(|e| e.to_string())?,
+            );
+            let mut out_buf: Vec<SpilledFactEdge> =
+                Vec::with_capacity(max_edge_items.min(2_000_000));
+            let mut in_buf: Vec<SpilledFactEdge> =
+                Vec::with_capacity(max_edge_items.min(2_000_000));
+
             for seq in 0..self.fact_count {
                 let pred_s = read_str(&mut r)?;
                 let arg0_s = read_str(&mut r)?;
@@ -401,23 +463,22 @@ impl StreamingBuilder {
                 let truth = TruthValue::from_u8(meta[2]);
                 let mut elen = [0u8; 4];
                 r.read_exact(&mut elen).map_err(|e| e.to_string())?;
-                let elen = u32::from_le_bytes(elen) as usize;
-                let extras = if elen > 0 {
-                    let mut b = vec![0u8; elen];
+                let elen = u32::from_le_bytes(elen);
+                let has_extra = elen > 0;
+                if has_extra {
+                    let mut b = vec![0u8; elen as usize];
                     r.read_exact(&mut b).map_err(|e| e.to_string())?;
-                    Some(b)
-                } else {
-                    None
-                };
+                    extras_idx.push((seq, extras_off, elen));
+                    extras_w.write_all(&b).map_err(|e| e.to_string())?;
+                    extras_off += elen as u64;
+                }
                 if self.options.with_provenance {
                     let source = read_str(&mut r)?;
                     let license = read_str(&mut r)?;
                     let metadata_json = read_str(&mut r)?;
-                    facts_prov.push(ProvenanceRecord {
-                        source,
-                        license,
-                        metadata_json,
-                    });
+                    if let Some(ref mut st) = s9_facts_stream {
+                        st.push(&source, &license, &metadata_json)?;
+                    }
                 }
 
                 let pred = dict.lookup(&pred_s).unwrap_or(NONE_U32);
@@ -427,6 +488,12 @@ impl StreamingBuilder {
                     .and_then(|s| dict.lookup(s))
                     .unwrap_or(NONE_U32);
 
+                seq_arg0_w
+                    .write_all(&arg0.to_le_bytes())
+                    .map_err(|e| e.to_string())?;
+                if pred != NONE_U32 {
+                    *pred_counts.entry(pred).or_insert(0) += 1;
+                }
                 if (arg0 as usize) < sym_count {
                     deg_out[arg0 as usize] += 1;
                     update_meta(arg0, layer, grade, &mut best_layer, &mut best_grade);
@@ -435,33 +502,81 @@ impl StreamingBuilder {
                     deg_in[arg1 as usize] += 1;
                     update_meta(arg1, layer, grade, &mut best_layer, &mut best_grade);
                 }
-                if pred == is_a_sym && truth == TruthValue::True && arg0 != NONE_U32 && arg1 != NONE_U32 {
-                    is_a_edges.push((arg0, arg1));
+                if pred == is_a_sym
+                    && truth == TruthValue::True
+                    && arg0 != NONE_U32
+                    && arg1 != NONE_U32
+                {
+                    isa_w
+                        .write_all(&arg0.to_le_bytes())
+                        .map_err(|e| e.to_string())?;
+                    isa_w
+                        .write_all(&arg1.to_le_bytes())
+                        .map_err(|e| e.to_string())?;
                 }
 
-                facts.push(FactBuildRecord {
-                    seq,
-                    arg0,
-                    pred,
-                    arg1,
-                    layer,
-                    grade,
-                    truth,
-                    extras,
-                });
+                let mbyte = make_spilled_meta(layer, grade, truth, has_extra);
+                if (arg0 as usize) < sym_count {
+                    out_buf.push(SpilledFactEdge {
+                        owner: arg0,
+                        pred,
+                        target: arg1,
+                        seq,
+                        meta: mbyte,
+                    });
+                    if out_buf.len() >= max_edge_items {
+                        let p = self.work_dir.join(format!("s4_or_{}.bin", out_runs.len()));
+                        write_spilled_edge_run(&p, &mut out_buf)?;
+                        out_runs.push(p);
+                    }
+                }
+                if arg1 != NONE_U32 && (arg1 as usize) < sym_count {
+                    in_buf.push(SpilledFactEdge {
+                        owner: arg1,
+                        pred,
+                        target: arg0,
+                        seq,
+                        meta: mbyte,
+                    });
+                    if in_buf.len() >= max_edge_items {
+                        let p = self.work_dir.join(format!("s4_ir_{}.bin", in_runs.len()));
+                        write_spilled_edge_run(&p, &mut in_buf)?;
+                        in_runs.push(p);
+                    }
+                }
             }
+            if !out_buf.is_empty() {
+                let p = self.work_dir.join(format!("s4_or_{}.bin", out_runs.len()));
+                write_spilled_edge_run(&p, &mut out_buf)?;
+                out_runs.push(p);
+            }
+            if !in_buf.is_empty() {
+                let p = self.work_dir.join(format!("s4_ir_{}.bin", in_runs.len()));
+                write_spilled_edge_run(&p, &mut in_buf)?;
+                in_runs.push(p);
+            }
+            seq_arg0_w.flush().map_err(|e| e.to_string())?;
+            extras_w.flush().map_err(|e| e.to_string())?;
+            isa_w.flush().map_err(|e| e.to_string())?;
         }
+        let _ = fs::remove_file(self.work_dir.join("facts.bin"));
 
-        let mut lex_entries = Vec::with_capacity(self.lex_count as usize);
-        let mut lex_prov = Vec::with_capacity(if self.options.with_provenance {
-            self.lex_count as usize
+        // Stream lexicon -> `lex_slim.bin` + `tok_counts` + 64 KB zstd provenance stream.
+        let lex_slim_path = self.work_dir.join("lex_slim.bin");
+        let mut lex_tok_counts: HashMap<String, u32> = HashMap::new();
+        let mut s9_lex_stream = if self.options.with_provenance {
+            Some(ProvenanceFrameStream::new(&self.work_dir.join("s9_l.comp"))?)
         } else {
-            0
-        });
+            None
+        };
         {
             let mut r = BufReader::with_capacity(
                 1024 * 1024,
                 File::open(self.work_dir.join("lex.bin")).map_err(|e| e.to_string())?,
+            );
+            let mut sw = BufWriter::with_capacity(
+                1024 * 1024,
+                File::create(&lex_slim_path).map_err(|e| e.to_string())?,
             );
             for seq in 0..self.lex_count {
                 let concept_s = read_str(&mut r)?;
@@ -479,18 +594,21 @@ impl StreamingBuilder {
                     let source = read_str(&mut r)?;
                     let license = read_str(&mut r)?;
                     let metadata_json = read_str(&mut r)?;
-                    lex_prov.push(ProvenanceRecord {
-                        source,
-                        license,
-                        metadata_json,
-                    });
+                    if let Some(ref mut st) = s9_lex_stream {
+                        st.push(&source, &license, &metadata_json)?;
+                    }
                 }
                 let concept_id = dict.lookup(&concept_s).unwrap_or(NONE_U32);
                 if (concept_id as usize) < sym_count {
                     lex_cnt[concept_id as usize] += 1;
                     update_meta(concept_id, layer, grade, &mut best_layer, &mut best_grade);
                 }
-                lex_entries.push(LexiconBuildRecord {
+                for sf in surface_forms.iter().chain(synonyms.iter()) {
+                    for tok in crate::format::tokenize_lowercase(sf) {
+                        *lex_tok_counts.entry(tok).or_insert(0) += 1;
+                    }
+                }
+                let rec = LexiconBuildRecord {
                     seq,
                     concept_id,
                     surface_forms,
@@ -501,17 +619,22 @@ impl StreamingBuilder {
                     weight_q8,
                     negates,
                     synonyms,
-                });
+                };
+                write_slim_lex_record(&mut sw, &rec)?;
             }
+            sw.flush().map_err(|e| e.to_string())?;
         }
+        let _ = fs::remove_file(self.work_dir.join("lex.bin"));
 
-        let mut rules = Vec::with_capacity(self.rule_count as usize);
-        let mut rules_prov = Vec::with_capacity(if self.options.with_provenance {
-            self.rule_count as usize
+        // Stream rules -> `[S6]` file + 64 KB zstd provenance stream.
+        let s6_path = self.work_dir.join("s6.bin");
+        let mut s9_rules_stream = if self.options.with_provenance {
+            Some(ProvenanceFrameStream::new(&self.work_dir.join("s9_r.comp"))?)
         } else {
-            0
-        });
+            None
+        };
         {
+            let mut rules = Vec::with_capacity(self.rule_count as usize);
             let mut r = BufReader::with_capacity(
                 256 * 1024,
                 File::open(self.work_dir.join("rules.bin")).map_err(|e| e.to_string())?,
@@ -537,11 +660,9 @@ impl StreamingBuilder {
                     let source = read_str(&mut r)?;
                     let license = read_str(&mut r)?;
                     let metadata_json = read_str(&mut r)?;
-                    rules_prov.push(ProvenanceRecord {
-                        source,
-                        license,
-                        metadata_json,
-                    });
+                    if let Some(ref mut st) = s9_rules_stream {
+                        st.push(&source, &license, &metadata_json)?;
+                    }
                 }
                 let resolve_vec = |xs: Vec<String>| -> Vec<u32> {
                     xs.into_iter().filter_map(|s| dict.lookup(&s)).collect()
@@ -561,28 +682,67 @@ impl StreamingBuilder {
                     body_json,
                 });
             }
+            let s6_bytes = build_rules_section(&rules);
+            fs::write(&s6_path, &s6_bytes).map_err(|e| e.to_string())?;
         }
+        let _ = fs::remove_file(self.work_dir.join("rules.bin"));
 
-        drop(s1_mmap);
-        drop(s1_file);
+        // Finalize `[S9]` provenance immediately to free scratch streams.
+        let s9_path = if let (Some(sf), Some(sl), Some(sr)) =
+            (s9_facts_stream, s9_lex_stream, s9_rules_stream)
+        {
+            let mf = sf.finish()?;
+            let ml = sl.finish()?;
+            let mr = sr.finish()?;
+            let p = self.work_dir.join("s9.bin");
+            assemble_provenance_section_streaming(mf, ml, mr, &p)?;
+            Some(p)
+        } else {
+            None
+        };
 
-        // Compute [S8] concept summaries & importance scores.
-        let mut summaries = Vec::with_capacity(sym_count);
+        // Compute `[S8]` summaries, `importance`, `top_hub_syms`, and `lm_nodes`, then write `s8_sum.bin`.
         let mut importance = Vec::with_capacity(sym_count);
-        for i in 0..sym_count {
-            let imp = compute_importance(deg_in[i], deg_out[i], lex_cnt[i], best_layer[i], best_grade[i]);
-            importance.push(imp);
-            summaries.push(ConceptSummary {
-                deg_in: deg_in[i],
-                deg_out: deg_out[i],
-                lex_cnt: lex_cnt[i],
-                best_layer: best_layer[i],
-                best_grade: best_grade[i],
-                importance_score: imp,
-            });
+        let s8_sum_path = self.work_dir.join("s8_sum.bin");
+        let mut top_hub_cands: Vec<(u32, u32)> = Vec::new();
+        {
+            let mut sum_w = BufWriter::with_capacity(
+                512 * 1024,
+                File::create(&s8_sum_path).map_err(|e| e.to_string())?,
+            );
+            for i in 0..sym_count {
+                let imp = compute_importance(
+                    deg_out[i].max(0) * 0 + deg_in[i],
+                    deg_out[i],
+                    lex_cnt[i],
+                    best_layer[i],
+                    best_grade[i],
+                );
+                importance.push(imp);
+                let mut sb = [0u8; CONCEPT_SUMMARY_SIZE];
+                sb[0..4].copy_from_slice(&deg_in[i].to_le_bytes());
+                sb[4..8].copy_from_slice(&deg_out[i].to_le_bytes());
+                sb[8..12].copy_from_slice(&lex_cnt[i].to_le_bytes());
+                sb[12] = best_layer[i];
+                sb[13] = best_grade[i];
+                sb[14..16].copy_from_slice(&imp.to_le_bytes());
+                sum_w.write_all(&sb).map_err(|e| e.to_string())?;
+                let tot_deg = deg_in[i].saturating_add(deg_out[i]);
+                if tot_deg >= 4 {
+                    top_hub_cands.push((i as u32, tot_deg));
+                }
+            }
+            sum_w.flush().map_err(|e| e.to_string())?;
         }
+        // Pick top-255 hubs for `[S4]` compact target coding.
+        top_hub_cands.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        let top_hub_syms: Vec<u32> = top_hub_cands
+            .into_iter()
+            .take(255)
+            .map(|(s, _)| s)
+            .collect();
 
-        // Pre-materialize top landmark concepts & connecting edges.
+        // Pick top landmark nodes.
         let mut top_ids: Vec<u32> = (0..sym_count as u32)
             .filter(|&i| deg_in[i as usize] + deg_out[i as usize] + lex_cnt[i as usize] > 0)
             .collect();
@@ -601,128 +761,203 @@ impl StreamingBuilder {
                 .then_with(|| a.cmp(&b))
         });
         let mut lm_flag = vec![false; sym_count];
+        let mut lm_nodes = Vec::with_capacity(top_ids.len());
         for &id in &top_ids {
-            lm_flag[id as usize] = true;
-        }
-        let lm_nodes: Vec<LandmarkNode> = top_ids
-            .iter()
-            .map(|&id| LandmarkNode {
+            let iu = id as usize;
+            lm_flag[iu] = true;
+            lm_nodes.push(LandmarkNode {
                 sym_id: id,
-                summary: summaries[id as usize],
-            })
-            .collect();
-        let mut lm_edges = Vec::new();
-        for f in &facts {
-            if lm_edges.len() >= self.options.landmark_edge_limit {
-                break;
-            }
-            if f.arg1 != NONE_U32
-                && (f.arg0 as usize) < sym_count
-                && (f.arg1 as usize) < sym_count
-                && lm_flag[f.arg0 as usize]
-                && lm_flag[f.arg1 as usize]
-            {
-                lm_edges.push(LandmarkEdge {
-                    seq: f.seq,
-                    arg0: f.arg0,
-                    pred: f.pred,
-                    arg1: f.arg1,
-                    layer: f.layer,
-                    grade: f.grade,
-                    truth: f.truth,
-                });
-            }
+                summary: ConceptSummary {
+                    deg_in: deg_in[iu],
+                    deg_out: deg_out[iu],
+                    lex_cnt: lex_cnt[iu],
+                    best_layer: best_layer[iu],
+                    best_grade: best_grade[iu],
+                    importance_score: importance[iu],
+                },
+            });
         }
-        let landmarks = LandmarkSnapshot {
-            nodes: lm_nodes,
-            edges: lm_edges,
-        };
+        drop(deg_in);
+        drop(deg_out);
+        drop(lex_cnt);
+        drop(best_layer);
+        drop(best_grade);
 
-        // Build all sections.
-        let s2_bytes = build_word_index_section(&sorted_syms, &importance);
-        let s3_bytes = if self.options.with_trigram {
-            Some(build_trigram_index_section(
-                &sorted_syms,
+        // Build `[S2]` Word Index & `[S3]` Trigram Index directly from mapped `[S1]`.
+        let s2_path = self.work_dir.join("s2.bin");
+        build_word_index_streaming(&dict, &importance, &self.work_dir, run_budget, &s2_path)?;
+        let s3_path = if self.options.with_trigram {
+            let p = self.work_dir.join("s3.bin");
+            build_trigram_index_streaming(
+                &dict,
                 &importance,
                 self.options.trigram_max_tail,
-            ))
+                &self.work_dir,
+                run_budget,
+                &p,
+            )?;
+            Some(p)
         } else {
             None
         };
-        let s4_bytes = build_facts_section(sym_count, &facts, &importance);
-        let s5_bytes = build_lexicon_section(sym_count, &lex_entries);
-        let s6_bytes = build_rules_section(&rules);
-        let (s7_bytes, taxonomy_diag) = build_taxonomy_section(sym_count, &is_a_edges);
-        let s8_bytes = build_summary_section(&summaries, &landmarks);
-        let s9_bytes = if self.options.with_provenance {
-            Some(build_provenance_section(&facts_prov, &lex_prov, &rules_prov))
-        } else {
-            None
-        };
+        drop(s1_mmap);
+        drop(s1_file);
 
-        // Assemble 4 KB-aligned `.fxkm` file with SHA-256 digest + CRC32C + `MKXF` trailer.
+        // Build `[S4]` Compressed Fact CSR via streaming k-way merge -> returns landmark edges.
+        let s4_path = self.work_dir.join("s4.bin");
+        let lm_edges: Vec<LandmarkEdge> = build_facts_section_streaming(
+            sym_count,
+            self.fact_count,
+            self.options.layer,
+            &pred_counts,
+            &top_hub_syms,
+            &importance,
+            &lm_flag,
+            self.options.landmark_edge_limit,
+            out_runs,
+            in_runs,
+            &s4_seq_arg0_path,
+            &extras_idx,
+            &s4_extras_blob_path,
+            &self.work_dir,
+            &s4_path,
+        )?;
+        let _ = fs::remove_file(&s4_seq_arg0_path);
+        let _ = fs::remove_file(&s4_extras_blob_path);
+        drop(pred_counts);
+        drop(extras_idx);
+        drop(importance);
+        drop(lm_flag);
+
+        // Assemble `[S8]` straight from `s8_sum.bin` + `LandmarkSnapshot`.
+        let s8_path = self.work_dir.join("s8.bin");
+        {
+            let lm_snap = LandmarkSnapshot {
+                nodes: lm_nodes,
+                edges: lm_edges,
+            };
+            let lm_bytes = build_summary_section(&[], &lm_snap);
+            // `build_summary_section(&[], &lm_snap)` has a 32-byte header followed immediately by `lm_bytes[32..]`.
+            let lm_payload = &lm_bytes[32..];
+            let sum_data_len = (sym_count as u64) * (CONCEPT_SUMMARY_SIZE as u64);
+            let sum_off = 32u64;
+            let lm_off = sum_off + sum_data_len;
+            let mut out = BufWriter::with_capacity(
+                1024 * 1024,
+                File::create(&s8_path).map_err(|e| e.to_string())?,
+            );
+            out.write_all(&(sym_count as u32).to_le_bytes()).map_err(|e| e.to_string())?;
+            out.write_all(&0u32.to_le_bytes()).map_err(|e| e.to_string())?;
+            out.write_all(&sum_off.to_le_bytes()).map_err(|e| e.to_string())?;
+            out.write_all(&lm_off.to_le_bytes()).map_err(|e| e.to_string())?;
+            out.write_all(&(lm_payload.len() as u64).to_le_bytes()).map_err(|e| e.to_string())?;
+            let mut src = File::open(&s8_sum_path).map_err(|e| e.to_string())?;
+            let mut cbuf = vec![0u8; 512 * 1024];
+            loop {
+                let n = src.read(&mut cbuf).map_err(|e| e.to_string())?;
+                if n == 0 {
+                    break;
+                }
+                out.write_all(&cbuf[..n]).map_err(|e| e.to_string())?;
+            }
+            out.write_all(lm_payload).map_err(|e| e.to_string())?;
+            out.flush().map_err(|e| e.to_string())?;
+        }
+        let _ = fs::remove_file(&s8_sum_path);
+
+        // Build `[S5]` Compressed Lexicon CSR via streaming k-way merge.
+        let s5_path = self.work_dir.join("s5.bin");
+        build_lexicon_section_streaming(
+            sym_count,
+            self.lex_count,
+            self.options.layer,
+            lex_tok_counts,
+            &lex_slim_path,
+            &self.work_dir,
+            run_budget,
+            &s5_path,
+        )?;
+        let _ = fs::remove_file(&lex_slim_path);
+
+        // Build `[S7]` Compact Taxonomy Oracle.
+        let s7_path = self.work_dir.join("s7.bin");
+        let taxonomy_diag = {
+            let (s7_bytes, diag) = build_taxonomy_section_from_file(sym_count, &s7_isa_path)?;
+            fs::write(&s7_path, &s7_bytes).map_err(|e| e.to_string())?;
+            diag
+        };
+        let _ = fs::remove_file(&s7_isa_path);
+
+        // Stream-assemble 4 KB-aligned `.fxkm` v2 file with incremental SHA-256 & CRC32C!
         let out_path = out_path.as_ref();
         if let Some(parent) = out_path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         let tmp_out = out_path.with_extension("fxkm.tmp");
-        let mut out =
-            BufWriter::with_capacity(2 * 1024 * 1024, File::create(&tmp_out).map_err(|e| e.to_string())?);
+        let mut out = BufWriter::with_capacity(
+            2 * 1024 * 1024,
+            File::create(&tmp_out).map_err(|e| e.to_string())?,
+        );
         let mut digest_hasher = Sha256::new();
         let mut section_entries = Vec::with_capacity(9);
         let mut section_sizes = Vec::with_capacity(9);
 
-        // Placeholder header padded to 4 KB so [S1] starts at offset 4096.
         let zeros = vec![0u8; FXKM_PAGE_ALIGN];
         out.write_all(&zeros).map_err(|e| e.to_string())?;
         let mut cursor = FXKM_PAGE_ALIGN as u64;
+        let mut copy_buf = vec![0u8; 1024 * 1024];
 
-        let mut write_section = |kind: u32, data: &[u8]| -> Result<(), String> {
+        let mut stream_section = |kind: u32, path: &Path| -> Result<(), String> {
             let aligned = align_up_u64(cursor, FXKM_PAGE_ALIGN as u64);
             if aligned > cursor {
                 let pad = vec![0u8; (aligned - cursor) as usize];
                 out.write_all(&pad).map_err(|e| e.to_string())?;
                 cursor = aligned;
             }
-            let crc = crc32c::crc32c(data);
+            let mut crc = 0u32;
+            let mut sec_len = 0u64;
             digest_hasher.update(kind.to_le_bytes());
-            digest_hasher.update(data);
-            out.write_all(data).map_err(|e| e.to_string())?;
+            {
+                let mut src = File::open(path).map_err(|e| e.to_string())?;
+                loop {
+                    let n = src.read(&mut copy_buf).map_err(|e| e.to_string())?;
+                    if n == 0 {
+                        break;
+                    }
+                    let slice = &copy_buf[..n];
+                    crc = crc32c::crc32c_append(crc, slice);
+                    digest_hasher.update(slice);
+                    out.write_all(slice).map_err(|e| e.to_string())?;
+                    sec_len += n as u64;
+                }
+            }
+            let _ = fs::remove_file(path);
             section_entries.push(SectionDirEntry {
                 kind,
                 flags: 0,
                 offset: cursor,
-                len: data.len() as u64,
-                uncompressed_len: data.len() as u64,
+                len: sec_len,
+                uncompressed_len: sec_len,
                 crc32c: crc,
             });
-            section_sizes.push((kind, data.len() as u64));
-            cursor += data.len() as u64;
+            section_sizes.push((kind, sec_len));
+            cursor += sec_len;
             Ok(())
         };
 
-        write_section(SECTION_DICT, &s1_bytes)?;
-        drop(s1_bytes);
-        write_section(SECTION_WORD_INDEX, &s2_bytes)?;
-        drop(s2_bytes);
-        if let Some(ref s3) = s3_bytes {
-            write_section(SECTION_TRIGRAM_INDEX, s3)?;
+        stream_section(SECTION_DICT, &s1_path)?;
+        stream_section(SECTION_WORD_INDEX, &s2_path)?;
+        if let Some(ref p) = s3_path {
+            stream_section(SECTION_TRIGRAM_INDEX, p)?;
         }
-        drop(s3_bytes);
-        write_section(SECTION_FACTS_CSR, &s4_bytes)?;
-        drop(s4_bytes);
-        write_section(SECTION_LEXICON_CSR, &s5_bytes)?;
-        drop(s5_bytes);
-        write_section(SECTION_RULES, &s6_bytes)?;
-        drop(s6_bytes);
-        write_section(SECTION_TAXONOMY, &s7_bytes)?;
-        drop(s7_bytes);
-        write_section(SECTION_SUMMARY, &s8_bytes)?;
-        drop(s8_bytes);
-        if let Some(ref s9) = s9_bytes {
-            write_section(SECTION_PROVENANCE, s9)?;
+        stream_section(SECTION_FACTS_CSR, &s4_path)?;
+        stream_section(SECTION_LEXICON_CSR, &s5_path)?;
+        stream_section(SECTION_RULES, &s6_path)?;
+        stream_section(SECTION_TAXONOMY, &s7_path)?;
+        stream_section(SECTION_SUMMARY, &s8_path)?;
+        if let Some(ref p) = s9_path {
+            stream_section(SECTION_PROVENANCE, p)?;
         }
-        drop(s9_bytes);
 
         let build_digest: [u8; 32] = digest_hasher.finalize().into();
 
@@ -785,7 +1020,6 @@ impl StreamingBuilder {
         };
         let hdr_bytes: [u8; FXKM_HEADER_SIZE] = header.encode();
         {
-            use std::io::{Seek, SeekFrom};
             let mut f = fs::OpenOptions::new()
                 .write(true)
                 .open(&tmp_out)
@@ -800,7 +1034,6 @@ impl StreamingBuilder {
         fs::rename(&tmp_out, out_path)
             .map_err(|e| format!("Failed to finalize .fxkm '{}': {e}", out_path.display()))?;
 
-        // Clean scratch directory.
         let _ = fs::remove_dir_all(&self.work_dir);
 
         Ok(BuildSummary {
@@ -844,34 +1077,79 @@ impl Ord for MergeItem {
     }
 }
 
-fn kway_merge_symbols(paths: &[PathBuf]) -> Result<Vec<String>, String> {
-    let mut readers: Vec<BufReader<File>> = Vec::with_capacity(paths.len());
-    let mut heap: BinaryHeap<Reverse<MergeItem>> = BinaryHeap::with_capacity(paths.len());
-
-    for (idx, p) in paths.iter().enumerate() {
-        let mut r = BufReader::with_capacity(256 * 1024, File::open(p).map_err(|e| e.to_string())?);
-        if let Some(s) = read_opt_str(&mut r)? {
-            heap.push(Reverse(MergeItem {
-                key: s,
-                run_idx: idx,
-            }));
+fn reduce_sym_runs(mut runs: Vec<PathBuf>, work_dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut pass = 0usize;
+    while runs.len() > MAX_MERGE_FANIN {
+        let mut next = Vec::new();
+        for (ci, chunk) in runs.chunks(MAX_MERGE_FANIN).enumerate() {
+            let out_p = work_dir.join(format!("sym_merge_{pass}_{ci}.bin"));
+            let mut merger = SymMerger::open(chunk)?;
+            let mut w = BufWriter::with_capacity(
+                512 * 1024,
+                File::create(&out_p).map_err(|e| e.to_string())?,
+            );
+            while let Some(s) = merger.next_unique()? {
+                let b = s.as_bytes();
+                w.write_all(&(b.len() as u32).to_le_bytes())
+                    .map_err(|e| e.to_string())?;
+                w.write_all(b).map_err(|e| e.to_string())?;
+            }
+            w.flush().map_err(|e| e.to_string())?;
+            drop(merger);
+            for p in chunk {
+                let _ = fs::remove_file(p);
+            }
+            next.push(out_p);
         }
-        readers.push(r);
+        runs = next;
+        pass += 1;
+    }
+    Ok(runs)
+}
+
+struct SymMerger {
+    readers: Vec<BufReader<File>>,
+    heap: BinaryHeap<Reverse<MergeItem>>,
+    last: Option<String>,
+}
+
+impl SymMerger {
+    fn open(paths: &[PathBuf]) -> Result<Self, String> {
+        let mut readers = Vec::with_capacity(paths.len());
+        let mut heap = BinaryHeap::with_capacity(paths.len());
+        for (idx, p) in paths.iter().enumerate() {
+            let mut r =
+                BufReader::with_capacity(256 * 1024, File::open(p).map_err(|e| e.to_string())?);
+            if let Some(s) = read_opt_str(&mut r)? {
+                heap.push(Reverse(MergeItem {
+                    key: s,
+                    run_idx: idx,
+                }));
+            }
+            readers.push(r);
+        }
+        Ok(Self {
+            readers,
+            heap,
+            last: None,
+        })
     }
 
-    let mut out: Vec<String> = Vec::new();
-    while let Some(Reverse(item)) = heap.pop() {
-        if out.last().map(|p| p.as_str()) != Some(item.key.as_str()) {
-            out.push(item.key);
+    fn next_unique(&mut self) -> Result<Option<String>, String> {
+        while let Some(Reverse(item)) = self.heap.pop() {
+            if let Some(next_s) = read_opt_str(&mut self.readers[item.run_idx])? {
+                self.heap.push(Reverse(MergeItem {
+                    key: next_s,
+                    run_idx: item.run_idx,
+                }));
+            }
+            if self.last.as_deref() != Some(item.key.as_str()) {
+                self.last = Some(item.key.clone());
+                return Ok(Some(item.key));
+            }
         }
-        if let Some(next_s) = read_opt_str(&mut readers[item.run_idx])? {
-            heap.push(Reverse(MergeItem {
-                key: next_s,
-                run_idx: item.run_idx,
-            }));
-        }
+        Ok(None)
     }
-    Ok(out)
 }
 
 fn read_opt_str(r: &mut BufReader<File>) -> Result<Option<String>, String> {

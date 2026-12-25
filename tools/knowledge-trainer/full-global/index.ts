@@ -11,3 +11,6 @@ export * from "./ui-workflow-lexicon.ts";
 export * from "./universal-l1-rules.ts";
 export * from "./ui-workflow-pack.ts";
 export * from "./is-a-cycle-filter.ts";
+export * from "./math-ontology.ts";
+export * from "./coding-ontology.ts";
+export * from "./science-ontology.ts";
