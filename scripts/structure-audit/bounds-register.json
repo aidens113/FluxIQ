@@ -3463,6 +3463,14 @@
       }
     },
     "packages/fluxiq/src/framework/automation-service/service/fluxnode/symbolic/default-host-fallback.ts": {
+      "MAX_FALLBACK_ACTION_POLICY_FACTS": {
+        "class": "safety",
+        "reason": "Explicit upper bound passed to FXKM lookupFacts for action_alias and action_risk per action concept so TS fallback policy lookups do not silently truncate at the native 64-fact default."
+      },
+      "MAX_FALLBACK_FIELD_ALIAS_FACTS": {
+        "class": "safety",
+        "reason": "Explicit upper bound passed to FXKM lookupFacts for field_alias so buildFieldAliasKb and buildTriggeredFallbackKb load all L1/L2/L2.5 field alias facts without silently truncating at the native 64-fact default."
+      },
       "MAX_ISA_EXPAND_HOPS": {
         "class": "safety",
         "reason": "Hop depth limit (3) when expanding L1 taxonomy supertypes/subtypes from rule-referenced concepts for the TS fallback slice so lexicon filtering stays bounded."

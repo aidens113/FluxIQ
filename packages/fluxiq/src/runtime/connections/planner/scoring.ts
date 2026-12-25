@@ -3,7 +3,9 @@ import type {
   ScoreBreakdown,
   ScoreContribution
 } from "@fluxiq/contracts/connections";
+import { analyzeText } from "../grounding/index.ts";
 import { getEvidenceGradeRank, getLayerRank } from "../knowledge-base/index.ts";
+import type { WorkingMemoryNodeSnapshot } from "../working-memory/index.ts";
 import type { ScoringContext } from "./types.ts";
 
 /** Named version identifier for the deterministic multi-dimensional rule scoring formula. */
@@ -11,6 +13,44 @@ export const SCORE_FORMULA_VERSION = "fluxiq.connections.score.v1" as const;
 
 const SCORE_PRECISION_FACTOR = 10_000;
 const FRESHNESS_DECAY_SCALE_MS = 86_400_000;
+
+const SOURCE_HINT_STOP_WORDS = new Set<string>([
+  "the",
+  "of",
+  "a",
+  "an",
+  "in",
+  "on",
+  "for",
+  "to",
+  "with",
+  "from",
+  "table",
+  "list",
+  "section",
+  "main",
+  "item",
+  "items",
+  "record",
+  "records",
+  "row",
+  "rows",
+  "card",
+  "cards",
+  "result",
+  "results"
+]);
+
+const SOURCE_HINT_NODE_ATTRS = [
+  "label",
+  "text",
+  "heading",
+  "title",
+  "name",
+  "description",
+  "caption",
+  "summary"
+] as const;
 
 /** Explicit, auditable weights for every scoring dimension emitted in `ScoreBreakdown`. */
 export const SCORE_DIMENSION_WEIGHTS = Object.freeze({
@@ -21,7 +61,8 @@ export const SCORE_DIMENSION_WEIGHTS = Object.freeze({
   specificity: 4,
   freshness: 5,
   linguisticMatch: 12,
-  logicalCounterexample: -30
+  logicalCounterexample: -30,
+  sourceHintMatch: 40
 });
 
 function roundScore(value: number): number {
@@ -136,5 +177,77 @@ export function scoreCandidateRule(
     tieBreakerId: context.tieBreakerId ?? rule.id,
     contributions,
     provenance
+  };
+}
+
+function extractSourceHintTerms(sourceHint: string): readonly (readonly [string, string])[] {
+  const analyzed = analyzeText(sourceHint);
+  const seen = new Set<string>();
+  const terms: (readonly [string, string])[] = [];
+  for (let idx = 0; idx < analyzed.tokens.length; idx += 1) {
+    const token = analyzed.tokens[idx];
+    if (token === undefined) continue;
+    const lemma = analyzed.lemmas[idx] ?? token;
+    if (SOURCE_HINT_STOP_WORDS.has(token) || SOURCE_HINT_STOP_WORDS.has(lemma)) continue;
+    if (seen.has(lemma)) continue;
+    seen.add(lemma);
+    terms.push([token, lemma]);
+  }
+  return terms;
+}
+
+function collectTargetNodeHintTokens(
+  targetNode: WorkingMemoryNodeSnapshot | undefined
+): ReadonlySet<string> {
+  const tokens = new Set<string>();
+  if (targetNode === undefined) return tokens;
+  for (const attr of SOURCE_HINT_NODE_ATTRS) {
+    const raw = targetNode.attributes[attr];
+    if (typeof raw !== "string" || raw.trim().length === 0) continue;
+    const analyzed = analyzeText(raw);
+    for (const token of analyzed.tokens) {
+      if (token.length > 0) tokens.add(token);
+    }
+    for (const lemma of analyzed.lemmas) {
+      if (lemma.length > 0) tokens.add(lemma);
+    }
+  }
+  return tokens;
+}
+
+/**
+ * Adds a deterministic, domain-neutral `sourceHintMatch` contribution to a candidate's
+ * `ScoreBreakdown` when a data-returning action targets a node under a non-empty `sourceHint`.
+ */
+export function applySourceHintScoreAdjustment(
+  scoreBreakdown: ScoreBreakdown,
+  sourceHint: string | undefined,
+  targetNode: WorkingMemoryNodeSnapshot | undefined
+): ScoreBreakdown {
+  if (sourceHint === undefined || sourceHint.trim().length === 0) return scoreBreakdown;
+  const hintTerms = extractSourceHintTerms(sourceHint);
+  if (hintTerms.length === 0) return scoreBreakdown;
+
+  const nodeTokens = collectTargetNodeHintTokens(targetNode);
+  let matched = 0;
+  for (const [token, lemma] of hintTerms) {
+    if (nodeTokens.has(token) || nodeTokens.has(lemma)) matched += 1;
+  }
+
+  const ratio = matched / hintTerms.length;
+  const contribution = buildContribution(
+    "sourceHintMatch",
+    ratio,
+    SCORE_DIMENSION_WEIGHTS.sourceHintMatch,
+    `matched=${String(matched)}/${String(hintTerms.length)}`
+  );
+  const contributions = [...scoreBreakdown.contributions, contribution];
+  const totalScore = roundScore(
+    contributions.reduce((accumulator, item) => accumulator + item.contribution, 0)
+  );
+  return {
+    ...scoreBreakdown,
+    totalScore,
+    contributions
   };
 }

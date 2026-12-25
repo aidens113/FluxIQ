@@ -498,7 +498,11 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
   const goalId = activeGoal.id ?? goal.id ?? activeGoal.kind;
   const forEachExtraInputs: Readonly<Record<string, JsonValue>> =
     forEachPlan?.phase === "open_next_item" && forEachPlan.targetItem !== undefined
-      ? { targetQuery: forEachPlan.targetItem.label ?? forEachPlan.targetItem.itemId }
+      ? {
+          targetQuery: forEachPlan.targetItem.label ?? forEachPlan.targetItem.itemId,
+          ...(forEachPlan.targetItem.ref !== undefined ? { targetRef: forEachPlan.targetItem.ref } : {}),
+          ...(forEachPlan.targetItem.address !== undefined ? { targetAddress: forEachPlan.targetItem.address } : {})
+        }
       : forEachPlan?.phase === "return_to_source"
         ? { returnToList: true }
         : {};
@@ -720,7 +724,8 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
           rightReads &&
           getLayerRank(left.layer) === getLayerRank(right.layer) &&
           (alignmentByCandidate.get(left)?.totalMatchCount ?? 0) ===
-            (alignmentByCandidate.get(right)?.totalMatchCount ?? 0)
+            (alignmentByCandidate.get(right)?.totalMatchCount ?? 0) &&
+          left.scoreBreakdown.totalScore === right.scoreBreakdown.totalScore
         ) {
           const lData = dataCollectionScores.get(left) ?? 0;
           const rData = dataCollectionScores.get(right) ?? 0;

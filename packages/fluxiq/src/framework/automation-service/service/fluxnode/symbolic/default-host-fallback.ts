@@ -27,6 +27,8 @@ import {
 const LAYER_ORDER: readonly KnowledgeLayer[] = ["l1_global", "l2_environment", "l2_5_workspace", "l3_task"];
 const CURRENCY_CODE_RE = /^[A-Z]{3}$/u;
 const MAX_ISA_EXPAND_HOPS = 3;
+const MAX_FALLBACK_FIELD_ALIAS_FACTS = 4096;
+const MAX_FALLBACK_ACTION_POLICY_FACTS = 1024;
 
 type IndexedLexiconEntry = {
   readonly entry: ConceptLexiconEntry;
@@ -263,7 +265,7 @@ function collectGoalSeeds(goal: GoalSpec, preds: Set<string>, concepts: Set<stri
 /** Materializes the lightweight L1/L2 `field_alias` slice for output shaping. */
 export function buildFieldAliasKb(store: NativeFxkmStore, environment: Environment): CompiledKnowledgeBase {
   const byLayer = new Map<KnowledgeLayer, KnowledgeFact[]>();
-  for (const raw of store.lookupFacts("field_alias")) {
+  for (const raw of store.lookupFacts("field_alias", undefined, MAX_FALLBACK_FIELD_ALIAS_FACTS)) {
     const fact = decodeFactFromFxkm(raw);
     const list = byLayer.get(fact.layer) ?? [];
     list.push(fact);
@@ -427,10 +429,12 @@ export function buildTriggeredFallbackKb(
     factMap.set(fact.id, fact);
     return fact;
   };
-  for (const raw of store.lookupFacts("field_alias")) addFact(raw);
+  for (const raw of store.lookupFacts("field_alias", undefined, MAX_FALLBACK_FIELD_ALIAS_FACTS)) {
+    addFact(raw);
+  }
   const safetyConcepts = new Set<string>(offeredActions);
   for (const actionName of offeredActions) {
-    for (const raw of store.lookupFacts("action_alias", actionName)) {
+    for (const raw of store.lookupFacts("action_alias", actionName, MAX_FALLBACK_ACTION_POLICY_FACTS)) {
       const fact = addFact(raw);
       const aliased =
         fact.args[1]?.kind === "literal" && typeof fact.args[1].value === "string"
@@ -440,7 +444,9 @@ export function buildTriggeredFallbackKb(
     }
   }
   for (const concept of safetyConcepts) {
-    for (const raw of store.lookupFacts("action_risk", concept)) addFact(raw);
+    for (const raw of store.lookupFacts("action_risk", concept, MAX_FALLBACK_ACTION_POLICY_FACTS)) {
+      addFact(raw);
+    }
   }
   for (const fact of storeIndex.nonL1EquivalentFacts) {
     factMap.set(fact.id, fact);

@@ -13,7 +13,6 @@ import type {
   TransitionRule
 } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
-import { analyzeText } from "../grounding/index.ts";
 import { sortBindings } from "../inference/index.ts";
 import type { Bindings, ClauseBindingMatch, InferenceState } from "../inference/index.ts";
 import { compareCodeUnits } from "../knowledge-base/index.ts";
@@ -28,13 +27,19 @@ import {
   evaluateGoalConstraintsForCandidate,
   resolveFieldValueForCandidate
 } from "./constraints.ts";
-import { scoreCandidateRule } from "./scoring.ts";
+import { applySourceHintScoreAdjustment, scoreCandidateRule } from "./scoring.ts";
 import type {
   ResolvedSymbolicAction,
   ResolveSymbolicStepInput,
   SymbolicDecision,
   SymbolicRunTrackingState
 } from "./types.ts";
+
+export {
+  extractForEachSourceItems,
+  scoreCandidateForForEachItem
+} from "./for-each-items.ts";
+export type { ForEachCandidateLike, ForEachSourceItem } from "./for-each-items.ts";
 
 /** Validated, scored candidate decision ready for deterministic ranking. */
 export type ScoredCandidate = {
@@ -197,11 +202,23 @@ export function evaluateCandidateMatchesForRule(params: {
     }
 
     const linguisticMatchStrength = averageStrength(match.matchStrengths);
-    const scoreBreakdown = scoreCandidateRule(rule, {
+    const baseScoreBreakdown = scoreCandidateRule(rule, {
       nowMs: decidedAtMs,
       ...(linguisticMatchStrength !== undefined ? { linguisticMatchStrength } : {}),
       tieBreakerId: rule.id
     });
+    const sourceHint =
+      activeGoal.kind === "extract_data" && actionReturnsData
+        ? activeGoal.extraction?.sourceHint
+        : undefined;
+    const targetNode =
+      resolved.resolved.targetNodeId !== undefined
+        ? input.workingMemory.nodes.get(resolved.resolved.targetNodeId)
+        : undefined;
+    const scoreBreakdown =
+      sourceHint !== undefined
+        ? applySourceHintScoreAdjustment(baseScoreBreakdown, sourceHint, targetNode)
+        : baseScoreBreakdown;
 
     if (blockLasting && effectiveSafety === "lasting") {
       runnerUps.push({
@@ -354,14 +371,6 @@ export function evaluateCandidateMatchesForRule(params: {
 
   return { sawCycle };
 }
-
-/** One flattened item record extracted by a `for_each` source goal. */
-export type ForEachSourceItem = {
-  readonly itemId: string;
-  readonly record: JsonObject;
-  readonly label?: string;
-  readonly tokens: ReadonlySet<string>;
-};
 
 const RETURN_ACTION_NAMES = new Set<string>([
   "back",
@@ -548,113 +557,6 @@ export function countExtractedRows(payloads: readonly JsonValue[] | undefined): 
     }
   }
   return count;
-}
-
-function deriveSourceItemId(record: JsonObject): string {
-  for (const key of ["id", "itemId", "identifier", "nodeId", "key", "code", "label", "title", "name"]) {
-    const val = record[key];
-    if (typeof val === "string" && val.trim().length > 0) return val.trim();
-    if (typeof val === "number" && Number.isFinite(val)) return String(val);
-  }
-  return JSON.stringify(record);
-}
-
-/** Extracts deduplicated source items from `for_each` source payloads preserving first-seen order. */
-export function extractForEachSourceItems(
-  payloads: readonly JsonValue[] | undefined
-): readonly ForEachSourceItem[] {
-  if (payloads === undefined || payloads.length === 0) return [];
-  const items: ForEachSourceItem[] = [];
-  const seenIds = new Set<string>();
-
-  const pushRecord = (record: JsonObject): void => {
-    const itemId = deriveSourceItemId(record);
-    if (seenIds.has(itemId)) return;
-    seenIds.add(itemId);
-    const label =
-      typeof record.label === "string"
-        ? record.label
-        : typeof record.title === "string"
-          ? record.title
-          : typeof record.name === "string"
-            ? record.name
-            : undefined;
-    const tokens = new Set<string>();
-    for (const raw of [itemId, label]) {
-      if (raw === undefined || raw.length === 0) continue;
-      const analyzed = analyzeText(raw);
-      for (const tok of [...analyzed.tokens, ...analyzed.lemmas]) {
-        if (tok.length > 0) tokens.add(tok);
-      }
-    }
-    items.push({
-      itemId,
-      record,
-      ...(label !== undefined ? { label } : {}),
-      tokens
-    });
-  };
-
-  for (const payload of payloads) {
-    if (Array.isArray(payload)) {
-      for (const entry of payload) {
-        if (isJsonRecord(entry)) pushRecord(entry);
-      }
-      continue;
-    }
-    if (!isJsonRecord(payload)) continue;
-    if (Array.isArray(payload.rows)) {
-      for (const row of payload.rows) {
-        if (isJsonRecord(row)) pushRecord(row);
-      }
-    } else {
-      pushRecord(payload);
-    }
-  }
-
-  return items;
-}
-
-/** Scores how strongly a candidate targets a specific `for_each` source item (0 = no match). */
-export function scoreCandidateForForEachItem(
-  candidate: ScoredCandidate,
-  item: ForEachSourceItem,
-  workingMemory: WorkingMemoryState
-): number {
-  const targetId = candidate.action.targetNodeId;
-  if (targetId === undefined) return 0;
-  if (targetId === item.itemId) return 100;
-
-  const node = workingMemory.nodes.get(targetId);
-  if (node === undefined) return 0;
-
-  const inspectIds = [node.nodeId];
-  if (node.parentId !== undefined) inspectIds.push(node.parentId);
-
-  let best = 0;
-  for (const currentId of inspectIds) {
-    const current = workingMemory.nodes.get(currentId);
-    if (current === undefined) continue;
-    for (const key of ["id", "itemId", "identifier", "key", "code"]) {
-      const value = current.attributes[key];
-      if (typeof value === "string" && value.trim() === item.itemId) return 90;
-    }
-    for (const key of ["label", "title", "name", "heading", "text"]) {
-      const value = current.attributes[key];
-      if (typeof value !== "string" || value.trim().length === 0) continue;
-      if (item.label !== undefined && value.trim().toLowerCase() === item.label.trim().toLowerCase()) {
-        best = Math.max(best, 80);
-        continue;
-      }
-      const analyzed = analyzeText(value);
-      let overlap = 0;
-      for (const tok of analyzed.tokens) {
-        if (item.tokens.has(tok)) overlap += 1;
-      }
-      if (overlap > 0) best = Math.max(best, overlap * 10);
-    }
-  }
-  return best;
 }
 
 /** Returns true when a candidate triggers a return/previous-batch transition. */

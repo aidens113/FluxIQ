@@ -26,6 +26,21 @@ const ORDER_BEFORE = -1;
 const ORDER_AFTER = 1;
 const ORDER_EQUAL = 0;
 const SNAPSHOT_SIG_PREFIX_CHARS = 8;
+const SCHEME_AUTHORITY_ADDRESS_RE = /^https?:\/\/[^\s]+$/i;
+const OPAQUE_SCHEME_ADDRESS_RE = /^(?:mailto:|javascript:)/i;
+const ROOT_RELATIVE_PATH_RE = /^\/[^\s]*$/;
+
+/**
+ * Returns true when a trimmed string is a pure locator address or root-relative
+ * path rather than natural-language prose suitable for lexicon grounding.
+ */
+export function isPureAddressString(raw: string): boolean {
+  return (
+    SCHEME_AUTHORITY_ADDRESS_RE.test(raw) ||
+    OPAQUE_SCHEME_ADDRESS_RE.test(raw) ||
+    ROOT_RELATIVE_PATH_RE.test(raw)
+  );
+}
 
 function compareCodeUnits(left: string, right: string): number {
   if (left < right) return ORDER_BEFORE;
@@ -215,6 +230,8 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
     contextPrefix: string
   ): void {
     if (groundText === undefined || groundTextCache === undefined) return;
+    const trimmed = text.trim();
+    if (isPureAddressString(trimmed)) return;
     const cacheKey = `${attribute}\u0000${contextPrefix}\u0000${text}`;
     const cached = groundTextCache.get(cacheKey);
     if (cached !== undefined) {
