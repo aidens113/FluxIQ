@@ -105,6 +105,7 @@ export type FluxNodeSymbolicRuntimeRequest = {
   readonly repeatPolicy: FluxNodeResolvedOverrides["repeatPolicy"];
   readonly permittedConsequences: readonly AutomationStudioActionConsequence[];
   readonly permittedActs: readonly FluxNodeActClass[];
+  readonly confirmActsAtStart?: boolean | undefined;
   readonly runtime?: AutomationStudioRuntimeView | undefined;
 };
 
@@ -127,6 +128,8 @@ export type FluxNodeSymbolicRuntimeBinding = {
   readonly repeatGuard?: SymbolicRepeatGuard | undefined;
   readonly actScope?: SymbolicActScope | undefined;
   readonly clock?: (() => number) | undefined;
+  /** Optional cleanup hook invoked when the symbolic run finishes (for example closing a native session). */
+  readonly close?: (() => Promise<void> | void) | undefined;
 };
 
 /** Host port supplying a symbolic runtime binding when a FluxNode resolves `reasoner: "symbolic"`. */
@@ -211,6 +214,7 @@ export async function runFluxNodeSymbolic(
   let outcome: SymbolicFluxNodeRunOutcome | undefined;
   let goalFailure: string | undefined;
   let stoppedDuringRun = false;
+  let activeBinding: FluxNodeSymbolicRuntimeBinding | undefined;
 
   try {
     outcome = await SettingsCallerFrame.within(input.callerLayers, async () =>
@@ -231,8 +235,10 @@ export async function runFluxNodeSymbolic(
               actScope: input.actScope, goalText: input.goalText, inputs: structuredClone(input.strippedInputs),
               options: input.options, repeatPolicy: structuredClone(input.resolvedOverrides.repeatPolicy),
               permittedConsequences, permittedActs: [...spec.scope.acts],
+              ...(confirmActsAtStart ? { confirmActsAtStart: true } : {}),
               ...(input.runtime !== undefined ? { runtime: input.runtime } : {})
             });
+            activeBinding = binding;
             if (run.stopRequested) {
               stoppedDuringRun = true;
               return undefined;
@@ -298,6 +304,9 @@ export async function runFluxNodeSymbolic(
     );
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+    if (activeBinding?.close !== undefined) {
+      await activeBinding.close();
+    }
   }
 
   if (goalFailure !== undefined) {
@@ -356,7 +365,8 @@ function createScopedLastingPermissionPort(given: {
   };
 }
 
-async function resolveSymbolicGoal(given: {
+/** Resolves and validates the run's structured `GoalSpec` with secret inputs removed. */
+export async function resolveSymbolicGoal(given: {
   readonly spec: FluxNodeSpec;
   readonly goalText: string;
   readonly strippedInputs: JsonObject;
@@ -367,8 +377,14 @@ async function resolveSymbolicGoal(given: {
   let candidate: GoalSpec;
   if (binding.goal !== undefined) candidate = binding.goal;
   else if (spec.goalSpec !== undefined) candidate = spec.goalSpec;
-  else if (binding.compileGoal !== undefined) candidate = await binding.compileGoal({ goalText, inputs: structuredClone(strippedInputs), spec });
-  else {
+  else if (binding.compileGoal !== undefined) {
+    try {
+      candidate = await binding.compileGoal({ goalText, inputs: structuredClone(strippedInputs), spec });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "Goal compilation failed.";
+      return { ok: false, cause: detail };
+    }
+  } else {
     try {
       const compiled = await createCachedGoalCompiler().compile({
         goal: goalText,

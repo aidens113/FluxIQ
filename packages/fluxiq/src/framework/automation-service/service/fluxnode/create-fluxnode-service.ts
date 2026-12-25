@@ -60,7 +60,7 @@ import { fluxNodeDeleteRecordings, fluxNodeDescribeRecording, fluxNodeListRecord
 import { fluxNodeResultOf } from "./result-of.ts";
 import { fluxNodeContextRefusal } from "./run-context/index.ts";
 import { fluxNodeRecordRunControl, fluxNodeRunControl } from "./run-control/index.ts";
-import { runFluxNode, type FluxNodeRunContext } from "./run-fluxnode.ts";
+import { runFluxNode, type FluxNodeRunContext, type FluxNodeSymbolicRuntimePort } from "./run-fluxnode.ts";
 import { FluxNodeRunRegistry } from "./run-registry.ts";
 import { createMemoryFluxNodeRunStore, createProjectFluxNodeRunStore, type FluxNodeRunStore } from "./run-store/index.ts";
 import { fluxNodeEnvironmentScopeProblem, fluxNodeRuntimeView, type FluxNodeEnvironmentScope, type FluxNodeRuntimes } from "./runtime-view/index.ts";
@@ -119,6 +119,8 @@ export type FluxNodeServiceSource = {
   clientGateway?: ClientGatewayService | undefined;
   /** The client-gateway recording bridge, used to start and stop recordings on connected clients. */
   clientGatewayBridge?: AutomationStudioClientGatewayBridge | undefined;
+  /** Optional symbolic Connections Engine host; used when a FluxNode resolves `reasoner: "symbolic"`. */
+  symbolic?: FluxNodeSymbolicRuntimePort | undefined;
 };
 
 /** Who a run is for, beside what it runs: whose it is, whose key pays, and its home project. */
@@ -159,7 +161,8 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
   const context: FluxNodeRunContext = {
     service: source.service, flows: homes, pins, hosts: source.hosts, modelCaller: source.modelCaller ?? OWNER, now, startLocationOf, closing: closing.signal,
     heldAllowanceMs: source.hosts?.heldAllowanceMs ?? source.heldRunAllowanceMs,
-    personWaitMs: source.personWaitMs ?? PERSON_WAIT_MS, judgedWith: (flowId) => runs.judgedWith(flowId), runtimeOf
+    personWaitMs: source.personWaitMs ?? PERSON_WAIT_MS, judgedWith: (flowId) => runs.judgedWith(flowId), runtimeOf,
+    ...(source.symbolic !== undefined ? { symbolic: source.symbolic } : {})
   };
   /** The stored runs read back before anything is asked of them; a store that cannot be read refuses the call. */
   const ready = async (): Promise<FluxNodeServiceRefusal | undefined> => {

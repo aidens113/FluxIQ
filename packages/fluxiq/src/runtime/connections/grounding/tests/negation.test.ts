@@ -42,6 +42,18 @@ describe("grounding/negation", () => {
 
     const contrastive = findNegatedTokenIndices("No items left but available later");
     expect([...contrastive]).toEqual([1, 2]);
+
+    const coordinated = findNegatedTokenIndices("not in stock and blue");
+    expect([...coordinated]).toEqual([1, 2]);
+
+    expect([...findNegatedTokenIndices("not expensive and in stock")]).toEqual([1]);
+    expect([...findNegatedTokenIndices("not available; in stock")]).toEqual([1]);
+    expect([...findNegatedTokenIndices("not available. in stock")]).toEqual([1]);
+    expect([...findNegatedTokenIndices("not available yet available")]).toEqual([1]);
+    expect([...findNegatedTokenIndices("not available however available")]).toEqual([1]);
+
+    expect([...findNegatedTokenIndices("neither red nor blue")]).toEqual([1, 3]);
+    expect([...findNegatedTokenIndices("neither available nor in stock")]).toEqual([1, 3, 4]);
   });
 
   it("flips polarity deterministically", () => {

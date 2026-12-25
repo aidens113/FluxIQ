@@ -44,6 +44,33 @@ describe("grounding/normalize", () => {
     }
   });
 
+  it("splits camelCase, PascalCase, snake_case, and kebab-case while preserving acronyms", () => {
+    expect(normalizeText("firstName")).toBe("first name");
+    expect(normalizeText("FirstName")).toBe("first name");
+    expect(normalizeText("addToCart")).toBe("add to cart");
+    expect(normalizeText("userID")).toBe("user id");
+    expect(normalizeText("HTTPServer")).toBe("http server");
+    expect(normalizeText("XMLHttpRequest")).toBe("xml http request");
+    expect(normalizeText("parseHTMLString")).toBe("parse html string");
+    expect(normalizeText("in_stock")).toBe("in stock");
+    expect(normalizeText("USD API URL")).toBe("usd api url");
+    expect(normalizeText("APIs URLs IDs")).toBe("apis urls ids");
+    expect(tokenizeText("firstName addToCart userID in_stock out-of-stock")).toEqual([
+      "first",
+      "name",
+      "add",
+      "to",
+      "cart",
+      "user",
+      "id",
+      "in",
+      "stock",
+      "out",
+      "of",
+      "stock"
+    ]);
+  });
+
   it("produces deterministic NormalizedText snapshots", () => {
     const first = analyzeText("Purchasing Ceramic Mugs (3 entries submitted)");
     const second = analyzeText("Purchasing Ceramic Mugs (3 entries submitted)");

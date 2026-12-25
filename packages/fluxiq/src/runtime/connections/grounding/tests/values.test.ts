@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   extractCounts,
   extractCurrencies,
+  extractDates,
   extractIsoDates,
   extractPercents,
   extractRatings,
+  extractTimes,
   extractTypedValues
 } from "../index.ts";
 
@@ -59,6 +61,71 @@ describe("grounding/values", () => {
       { isoDate: "2026-12-23", year: 2026, month: 12, day: 23, raw: "2026-12-23" },
       { isoDate: "2024-02-29", year: 2024, month: 2, day: 29, raw: "2024-02-29" }
     ]);
+  });
+
+  it("extracts natural English and slash dates with strict calendar bounds and deterministic year handling", () => {
+    expect(extractDates("Due March 15, 2026; alt 15 Mar 2026; US 03/15/2026; ISO 2026-03-16")).toEqual([
+      { isoDate: "2026-03-15", year: 2026, month: 3, day: 15, raw: "March 15, 2026" },
+      { isoDate: "2026-03-15", year: 2026, month: 3, day: 15, raw: "15 Mar 2026" },
+      { isoDate: "2026-03-15", year: 2026, month: 3, day: 15, raw: "03/15/2026" },
+      { isoDate: "2026-03-16", year: 2026, month: 3, day: 16, raw: "2026-03-16" }
+    ]);
+
+    expect(extractDates("Mar 15 and April 5th and 15th of March, 2026")).toEqual([
+      { isoDate: "--03-15", year: 0, month: 3, day: 15, raw: "Mar 15" },
+      { isoDate: "--04-05", year: 0, month: 4, day: 5, raw: "April 5th" },
+      { isoDate: "2026-03-15", year: 2026, month: 3, day: 15, raw: "15th of March, 2026" }
+    ]);
+
+    expect(extractDates("Mar 15", { referenceYear: 2026 })).toEqual([
+      { isoDate: "2026-03-15", year: 2026, month: 3, day: 15, raw: "Mar 15" }
+    ]);
+
+    // Strict bounds reject invalid calendar dates, out-of-range months, and non-dates.
+    expect(
+      extractDates("Feb 29, 2026 | Feb 30, 2026 | 13/45/2026 | 15/03/2026 | May 2026 | 4.5/5")
+    ).toEqual([]);
+    expect(extractDates("Feb 29, 2024")).toEqual([
+      { isoDate: "2024-02-29", year: 2024, month: 2, day: 29, raw: "Feb 29, 2024" }
+    ]);
+  });
+
+  it("extracts 12-hour and 24-hour times with strict bounds while ignoring ISO date-times", () => {
+    expect(extractTimes("Meet 10:30 AM, follow-up 2:45pm, cutoff 14:30, alarm 5pm")).toEqual([
+      { isoTime: "10:30", hour: 10, minute: 30, raw: "10:30 AM" },
+      { isoTime: "14:45", hour: 14, minute: 45, raw: "2:45pm" },
+      { isoTime: "14:30", hour: 14, minute: 30, raw: "14:30" },
+      { isoTime: "17:00", hour: 17, minute: 0, raw: "5pm" }
+    ]);
+    expect(extractTimes("Midnight 12:00 AM, noon 12:30 PM, exact 2:45:10 p.m.")).toEqual([
+      { isoTime: "00:00", hour: 0, minute: 0, raw: "12:00 AM" },
+      { isoTime: "12:30", hour: 12, minute: 30, raw: "12:30 PM" },
+      { isoTime: "14:45:10", hour: 14, minute: 45, second: 10, raw: "2:45:10 p.m." }
+    ]);
+    expect(extractTimes("25:00 | 14:60 | 0:30 AM | 13:30 PM | 2026-12-24T09:30:15-07:00")).toEqual([]);
+  });
+
+  it("caches date and time regexes with zero runtime RegExp compilation", () => {
+    const RealRegExp = globalThis.RegExp;
+    let compiledCount = 0;
+    globalThis.RegExp = new Proxy(RealRegExp, {
+      construct(target, args, newTarget) {
+        compiledCount += 1;
+        return Reflect.construct(target, args, newTarget);
+      },
+      apply(target, thisArg, args) {
+        compiledCount += 1;
+        return Reflect.apply(target, thisArg, args);
+      }
+    });
+    try {
+      expect(extractDates("March 15, 2026 and Mar 15 and 15 Mar 2026 and 03/15/2026")).toHaveLength(4);
+      expect(extractTimes("10:30 AM, 2:45pm, 14:30")).toHaveLength(3);
+      expect(extractTypedValues("March 15, 2026 at 2:45pm").times).toHaveLength(1);
+      expect(compiledCount).toBe(0);
+    } finally {
+      globalThis.RegExp = RealRegExp;
+    }
   });
 
   it("extracts date-times and file extensions and uses model currency codes", () => {

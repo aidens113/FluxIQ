@@ -12,6 +12,7 @@ const CLAUSE_SPLIT_PATTERN = /[,;.!?:]+/;
 
 const CLAUSE_BREAKER_TOKENS = new Set<string>([
   "although",
+  "and",
   "but",
   "except",
   "however",

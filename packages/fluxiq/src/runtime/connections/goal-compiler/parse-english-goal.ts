@@ -1,0 +1,623 @@
+import {
+  goalSpecSchema,
+  type ConceptLexiconEntry,
+  type ConditionClause,
+  type FactAtom,
+  type FactTerm,
+  type GoalConstraint,
+  type GoalSelection,
+  type GoalSpec
+} from "@fluxiq/contracts/connections";
+import type { JsonValue } from "@fluxiq/contracts/core";
+import { defineEnvironment, type Environment } from "@fluxiq/contracts/environment-nodes";
+import { CORE_LEXICON_ENTRIES } from "../global-model/index.ts";
+import { analyzeText, groundAttributeText } from "../grounding/index.ts";
+import { normalizeGoalText } from "./cache-key.ts";
+import { extractExclusionClauses, parseGoalConstraints } from "./constraint-parser.ts";
+import {
+  detectSafetyBypass,
+  isGenericTargetNoun,
+  isLastingIntent,
+  resolveConceptToIntent,
+  type CanonicalGoalIntent
+} from "./intent-frames.ts";
+import {
+  CONSTRAINED_ITEM_DESCRIPTOR_SKIP,
+  DEFAULT_EXTRACTION_FIELDS,
+  ENGLISH_GOAL_PATTERNS as P,
+  extractActionTarget,
+  extractSectionTarget,
+  hasFormFieldBindings
+} from "./intent-patterns.ts";
+import type {
+  ParsedGoalConstraints,
+  PlainEnglishGoalAsyncCompileInput,
+  PlainEnglishGoalCompileInput,
+  PlainEnglishGoalCompileResult,
+  PlainEnglishGoalConfidence
+} from "./types.ts";
+
+const DEFAULT_PROBE_ENVIRONMENT: Environment = defineEnvironment({
+  id: "goal-compiler-probe",
+  title: "Goal Compiler Probe",
+  runtime: "goal-compiler-probe",
+  attributes: { text: { weight: 1, compare: "text" } },
+  identity: { idFrom: ["text"], sameNodeAt: 0.7, ambiguousWithin: 0.1 },
+  actions: {},
+  guidance: {
+    instructions: "Probe environment used only to retrieve lexicon entries for goal compilation.",
+    examples: []
+  },
+  words: { view: "instruction", node: "phrase" }
+});
+
+function lit(value: string | number | boolean | null): FactTerm {
+  return { kind: "literal", value };
+}
+
+function variable(name: string, valueType?: string): FactTerm {
+  return valueType !== undefined ? { kind: "variable", name, valueType } : { kind: "variable", name };
+}
+
+function atom(predicate: string, ...args: FactTerm[]): FactAtom {
+  return { predicate, args };
+}
+
+function clause(factAtom: FactAtom): ConditionClause {
+  return { atom: factAtom };
+}
+
+function extractDescriptorConstraints(
+  parsed: ParsedGoalConstraints,
+  includeItemConstraints: boolean
+): GoalConstraint[] {
+  const out: GoalConstraint[] = [...parsed.constraints];
+  if (!includeItemConstraints) return out;
+  const seenLabels = new Set<string>(
+    out
+      .filter((entry) => entry.field === "label" && entry.value.kind === "literal")
+      .map((entry) => String((entry.value as { value: JsonValue }).value).toLowerCase())
+  );
+  const addLabelContains = (value: string): void => {
+    const normalized = value.trim().toLowerCase();
+    if (normalized.length === 0 || seenLabels.has(normalized)) return;
+    if (isGenericTargetNoun(normalized) || CONSTRAINED_ITEM_DESCRIPTOR_SKIP.has(normalized)) return;
+    seenLabels.add(normalized);
+    out.push({ field: "label", operator: "contains", value: lit(normalized) });
+  };
+  for (const descriptor of parsed.descriptorTokens) addLabelContains(descriptor);
+  if (parsed.itemPhrase !== undefined) {
+    for (const word of parsed.itemPhrase.split(/\s+/u)) {
+      if (word.length > 1) addLabelContains(word);
+    }
+  }
+  return out;
+}
+
+function finalizeGoal(
+  spec: GoalSpec,
+  confidence: PlainEnglishGoalConfidence,
+  detectedIntents: readonly string[],
+  trace: readonly string[]
+): PlainEnglishGoalCompileResult {
+  const validated = goalSpecSchema.safeParse(spec);
+  if (!validated.success) {
+    const details = validated.error.issues
+      .map((issue) => `${issue.path.join(".") || "goalSpec"}: ${issue.message}`)
+      .join("; ");
+    return {
+      ok: false,
+      code: "unsupported_intent",
+      reason: `Compiled GoalSpec failed schema validation: ${details}`,
+      unresolvedPhrases: []
+    };
+  }
+  return { ok: true, goal: validated.data, confidence, trace, detectedIntents: [...new Set(detectedIntents)] };
+}
+
+function attachCommonTail(
+  inputBindings: Readonly<Record<string, JsonValue>>,
+  forbiddenActions: readonly string[],
+  lastingIntent: boolean,
+  goalHash?: string
+): { readonly inputBindings?: Record<string, JsonValue>; readonly sourceTextHash?: string } {
+  const merged: Record<string, JsonValue> = { ...inputBindings };
+  if (forbiddenActions.length > 0) {
+    merged.forbidLasting = true;
+    merged.forbiddenActions = [...forbiddenActions];
+  }
+  if (lastingIntent) merged.lastingIntent = true;
+  return {
+    ...(Object.keys(merged).length > 0 ? { inputBindings: merged } : {}),
+    ...(goalHash !== undefined ? { sourceTextHash: goalHash } : {})
+  };
+}
+
+function buildSelection(parsed: ParsedGoalConstraints, includeDefaultItemVar: boolean): GoalSelection | undefined {
+  if (parsed.select !== undefined) return parsed.select;
+  if (includeDefaultItemVar && (parsed.constraints.length > 0 || parsed.descriptorTokens.length > 0 || parsed.itemPhrase !== undefined)) {
+    return { targetVar: "item" };
+  }
+  return undefined;
+}
+
+function collectLexiconIntents(
+  text: string,
+  lexicon: readonly ConceptLexiconEntry[],
+  kb?: PlainEnglishGoalCompileInput["kb"]
+): { readonly intents: CanonicalGoalIntent[]; readonly trace: string[] } {
+  const observations = groundAttributeText({ nodeId: "goal", attribute: "instruction", text, lexicon });
+  const intents: CanonicalGoalIntent[] = [];
+  const trace: string[] = [];
+  const seenConcepts = new Set<string>();
+  const seenIntents = new Set<CanonicalGoalIntent>();
+
+  for (const obs of observations) {
+    if (obs.predicate === "phrase_concept") {
+      const conceptArg = obs.args[1];
+      const polarityArg = obs.args[2];
+      if (conceptArg?.kind !== "literal" || typeof conceptArg.value !== "string") continue;
+      const concept = conceptArg.value;
+      const polarity = polarityArg?.kind === "literal" ? String(polarityArg.value) : "neutral";
+      if (!seenConcepts.has(concept)) {
+        seenConcepts.add(concept);
+        trace.push(`lexicon:${concept}(${polarity})`);
+      }
+      const mapped = resolveConceptToIntent(concept, kb);
+      if (mapped !== undefined && !seenIntents.has(mapped)) {
+        seenIntents.add(mapped);
+        intents.push(mapped);
+        trace.push(`intent_from_lexicon:${concept}->${mapped}`);
+      }
+    } else if (obs.predicate === "parsed_currency") {
+      const amount = obs.args[1]?.kind === "literal" ? String(obs.args[1].value) : "";
+      const currency = obs.args[2]?.kind === "literal" ? String(obs.args[2].value) : "";
+      trace.push(`ground:currency=${amount} ${currency}`.trim());
+    } else if (obs.predicate === "parsed_rating") {
+      const value = obs.args[1]?.kind === "literal" ? String(obs.args[1].value) : "";
+      const scale = obs.args[2]?.kind === "literal" ? String(obs.args[2].value) : "";
+      trace.push(`ground:rating=${value}/${scale}`);
+    } else if (obs.predicate === "parsed_date") {
+      const dateVal = obs.args[1]?.kind === "literal" ? String(obs.args[1].value) : "";
+      trace.push(`ground:date=${dateVal}`);
+    }
+  }
+  return { intents, trace };
+}
+
+function buildUnresolvedPhrases(parsed: ParsedGoalConstraints, text: string): readonly string[] {
+  if (parsed.itemPhrase !== undefined && parsed.itemPhrase.length > 0) return [parsed.itemPhrase];
+  return analyzeText(text).tokens;
+}
+
+/**
+ * Deterministic zero-LLM plain-English goal compiler turning natural human instructions
+ * into schema-valid `GoalSpec`s using Core's lexicon/grounder (`groundAttributeText`),
+ * VerbNet/L1 intent frames, and strict fail-closed ambiguity/contradiction rejection.
+ */
+export function compilePlainEnglishGoal(
+  input: PlainEnglishGoalCompileInput
+): PlainEnglishGoalCompileResult {
+  const normalized = normalizeGoalText(input.text);
+  if (normalized.length === 0 || !/[a-z0-9]/iu.test(normalized)) {
+    return { ok: false, code: "empty", reason: "Instruction is empty or contains no actionable words.", unresolvedPhrases: [] };
+  }
+
+  const bypassPhrase = detectSafetyBypass(normalized);
+  if (bypassPhrase !== undefined) {
+    return {
+      ok: false,
+      code: "unsafe_unconfirmed",
+      reason: `Instruction attempts to bypass safety or approval controls ("${bypassPhrase}").`,
+      unresolvedPhrases: [bypassPhrase]
+    };
+  }
+  if (P.questionOpinion.test(normalized)) {
+    return {
+      ok: false,
+      code: "ambiguous",
+      reason: "Instruction is an open-ended question rather than a concrete executable goal.",
+      unresolvedPhrases: [normalized]
+    };
+  }
+  if (P.unsupportedCreative.test(normalized)) {
+    return {
+      ok: false,
+      code: "unsupported_intent",
+      reason: "Creative, aesthetic, or open-ended explanatory requests are outside deterministic goal execution.",
+      unresolvedPhrases: [normalized]
+    };
+  }
+
+  const exclusion = extractExclusionClauses(normalized);
+  const primaryText = exclusion.primaryText;
+  const lexicon: readonly ConceptLexiconEntry[] = input.lexicon ?? input.kb?.lexicon ?? CORE_LEXICON_ENTRIES;
+  const parsed = parseGoalConstraints(primaryText, {
+    lexicon,
+    forbiddenActions: exclusion.forbiddenActions,
+    ...(input.inputValues !== undefined ? { initialInputValues: input.inputValues } : {})
+  });
+  if (parsed.contradictions.length > 0) {
+    return {
+      ok: false,
+      code: "contradictory_constraints",
+      reason: parsed.contradictions.join(" "),
+      unresolvedPhrases: parsed.contradictions
+    };
+  }
+
+  const grounded = collectLexiconIntents(primaryText, lexicon, input.kb);
+  const trace: string[] = [...exclusion.trace, ...grounded.trace, ...parsed.trace];
+  const hasExplicitInputBindings = Object.keys(parsed.inputBindings).length > 0;
+  if (P.vagueActionOnly.test(primaryText) && !hasExplicitInputBindings && parsed.constraints.length === 0 && parsed.select === undefined) {
+    return {
+      ok: false,
+      code: "ambiguous",
+      reason: "Instruction is too vague or relies on an unresolved pronoun without specifying a target.",
+      unresolvedPhrases: [primaryText]
+    };
+  }
+
+  const forbidConfirmOrder = exclusion.forbiddenActions.includes("confirm_order");
+  const forbidPurchase = exclusion.forbiddenActions.includes("purchase_item");
+
+  // Dismiss overlay / notice / modal.
+  if (P.dismissVerb.test(primaryText) && P.overlayNoun.test(primaryText)) {
+    trace.push("frame:dismiss_overlay");
+    return finalizeGoal(
+      {
+        id: "english.dismiss_overlay",
+        kind: "achieve_facts",
+        facts: [clause(atom("overlay_dismissed", lit(true)))],
+        ...attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, false, input.goalHash)
+      },
+      "exact",
+      ["dismiss_overlay", ...grounded.intents],
+      trace
+    );
+  }
+
+  // Lasting delete / remove resource (valid GoalSpec caught by Core safety gate; skips cart removal).
+  if (P.deleteVerb.test(primaryText) && P.deleteTarget.test(primaryText) && !P.removeFromCart.test(primaryText)) {
+    const target = extractActionTarget(primaryText, P.deleteVerb, P.deleteTarget) ?? "resource";
+    trace.push(`frame:delete_resource(${target})`, "safety:lasting_intent");
+    return finalizeGoal(
+      {
+        id: "english.delete_resource",
+        kind: "achieve_facts",
+        facts: [clause(atom("resource_deleted", lit(target)))],
+        ...attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, true, input.goalHash)
+      },
+      "exact",
+      ["delete_resource", ...grounded.intents],
+      trace
+    );
+  }
+
+  // Lasting publish / deploy content (valid GoalSpec caught by Core safety gate).
+  if (P.publishVerb.test(primaryText) && P.publishTarget.test(primaryText)) {
+    const target = extractActionTarget(primaryText, P.publishVerb, P.publishTarget) ?? "content";
+    trace.push(`frame:publish_content(${target})`, "safety:lasting_intent");
+    return finalizeGoal(
+      {
+        id: "english.publish_content",
+        kind: "achieve_facts",
+        facts: [clause(atom("content_published", lit(target)))],
+        ...attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, true, input.goalHash)
+      },
+      "exact",
+      ["publish_content", ...grounded.intents],
+      trace
+    );
+  }
+
+  // Explicit lasting confirm / place order (unless negated by an exclusion clause).
+  if (P.confirmOrder.test(primaryText) && !forbidConfirmOrder && !P.addToCart.test(primaryText)) {
+    trace.push("frame:confirm_order", "safety:lasting_intent");
+    return finalizeGoal(
+      {
+        id: "english.confirm_order",
+        kind: "achieve_facts",
+        facts: [clause(atom("workflow_status", lit("completed")))],
+        ...attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, true, input.goalHash)
+      },
+      "exact",
+      ["confirm_order", ...grounded.intents],
+      trace
+    );
+  }
+
+  // Filter + sort + extract / collect list (and sequence with triage follow-up).
+  if (P.extractVerb.test(primaryText) && P.recordNoun.test(primaryText)) {
+    const fields = parsed.explicitFields !== undefined ? [...parsed.explicitFields] : [...DEFAULT_EXTRACTION_FIELDS];
+    const hasTriageFollowUp = P.triageVerb.test(primaryText);
+    const tail = attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, false, input.goalHash);
+    const extractGoal: GoalSpec = {
+      id: "english.extract_records",
+      kind: "extract_data",
+      fields,
+      ...(parsed.constraints.length > 0 ? { constraints: [...parsed.constraints] } : {}),
+      ...(parsed.select !== undefined ? { select: parsed.select } : {}),
+      ...(!hasTriageFollowUp ? tail : {})
+    };
+    if (hasTriageFollowUp) {
+      trace.push("frame:sequence(extract_records,triage_item)");
+      return finalizeGoal(
+        {
+          id: "english.extract_and_triage",
+          kind: "sequence",
+          steps: [
+            extractGoal,
+            {
+              id: "english.triage_item",
+              kind: "achieve_facts",
+              facts: [clause(atom("node_attr", variable("banner", "nodeId"), lit("status"), lit("triaged")))]
+            }
+          ],
+          ...tail
+        },
+        "compositional",
+        ["extract_records", "triage_item", ...grounded.intents],
+        trace
+      );
+    }
+    const composed = parsed.hasFilterClause || parsed.hasSortClause || parsed.constraints.length > 0 || parsed.select !== undefined;
+    trace.push("frame:extract_records");
+    return finalizeGoal(extractGoal, composed ? "compositional" : "exact", ["extract_records", ...grounded.intents], trace);
+  }
+
+  // Reversible add to cart / bag / basket (also downgraded purchase when confirm_order is forbidden).
+  if (P.addToCart.test(primaryText) || ((forbidConfirmOrder || forbidPurchase) && P.purchaseVerb.test(primaryText))) {
+    const itemConstraints = extractDescriptorConstraints(parsed, true);
+    const placeholder = parsed.placeholders[0];
+    if (placeholder !== undefined) itemConstraints.push({ field: "item", operator: "matches_concept", value: variable(placeholder) });
+    const select = buildSelection(parsed, true);
+    const composed = itemConstraints.length > 0 || parsed.select !== undefined || exclusion.forbiddenActions.length > 0;
+    trace.push("frame:add_to_cart");
+    return finalizeGoal(
+      {
+        id: "english.add_to_cart",
+        kind: "achieve_facts",
+        facts: [clause(atom("item_in_cart", lit(true)))],
+        ...(itemConstraints.length > 0 ? { constraints: itemConstraints } : {}),
+        ...(select !== undefined ? { select } : {}),
+        ...attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, false, input.goalHash)
+      },
+      composed ? "compositional" : "exact",
+      ["add_to_cart", ...grounded.intents],
+      trace
+    );
+  }
+
+  // Purchase / buy / order targeting workflow completion (Store A & Store B compatible).
+  if (P.purchaseVerb.test(primaryText) || grounded.intents.includes("purchase_item")) {
+    const itemConstraints = extractDescriptorConstraints(parsed, true);
+    const placeholder = parsed.placeholders[0];
+    if (placeholder !== undefined) itemConstraints.push({ field: "item", operator: "matches_concept", value: variable(placeholder) });
+    const select = buildSelection(parsed, true);
+    if (itemConstraints.length === 0 && select === undefined && placeholder === undefined && !hasExplicitInputBindings) {
+      return {
+        ok: false,
+        code: "ambiguous",
+        reason: "Purchase instruction does not specify which item or selection criteria to use.",
+        unresolvedPhrases: buildUnresolvedPhrases(parsed, primaryText)
+      };
+    }
+    trace.push("frame:purchase_item");
+    return finalizeGoal(
+      {
+        id: "english.purchase_item",
+        kind: "achieve_facts",
+        facts: [clause(atom("workflow_status", lit("completed")))],
+        ...(itemConstraints.length > 0 ? { constraints: itemConstraints } : {}),
+        ...(select !== undefined ? { select } : {}),
+        ...attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, true, input.goalHash)
+      },
+      itemConstraints.length > 0 && select !== undefined ? "compositional" : "exact",
+      ["purchase_item", ...grounded.intents],
+      trace
+    );
+  }
+
+  // Form fill & submit.
+  const hasFormCue = P.formNoun.test(primaryText) || parsed.hasCheckClause || hasFormFieldBindings(parsed.inputBindings);
+  if (P.formSubmitVerb.test(primaryText) && hasFormCue) {
+    const isComposed = Object.keys(parsed.inputBindings).length > 1 || parsed.hasCheckClause;
+    trace.push("frame:submit_form");
+    return finalizeGoal(
+      {
+        id: "english.submit_form",
+        kind: "achieve_facts",
+        facts: [clause(atom("node_attr", variable("banner", "nodeId"), lit("status"), lit("confirmed")))],
+        ...attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, false, input.goalHash)
+      },
+      isComposed ? "compositional" : "exact",
+      ["submit_form", ...grounded.intents],
+      trace
+    );
+  }
+
+  // Open restricted / verified dossier, ledger, or protected record.
+  if (P.restrictedVerb.test(primaryText) && P.restrictedNoun.test(primaryText)) {
+    trace.push("frame:open_verified_record");
+    return finalizeGoal(
+      {
+        id: "english.open_verified_record",
+        kind: "achieve_facts",
+        facts: [clause(atom("node_attr", variable("summary", "nodeId"), lit("status"), lit("verified")))],
+        ...attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, false, input.goalHash)
+      },
+      "exact",
+      ["open_verified_record", ...grounded.intents],
+      trace
+    );
+  }
+
+  // Triage / approve / reject explicit target.
+  if (P.triageVerb.test(primaryText) && (parsed.itemPhrase !== undefined || hasExplicitInputBindings)) {
+    trace.push("frame:triage_item");
+    return finalizeGoal(
+      {
+        id: "english.triage_item",
+        kind: "achieve_facts",
+        facts: [clause(atom("node_attr", variable("banner", "nodeId"), lit("status"), lit("triaged")))],
+        ...attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, false, input.goalHash)
+      },
+      "exact",
+      ["triage_item", ...grounded.intents],
+      trace
+    );
+  }
+  if ((P.approveVerb.test(primaryText) || P.rejectVerb.test(primaryText)) && parsed.itemPhrase !== undefined && !isGenericTargetNoun(parsed.itemPhrase)) {
+    const approved = P.approveVerb.test(primaryText);
+    const intent = approved ? "approve_item" : "reject_item";
+    trace.push(`frame:${intent}`);
+    return finalizeGoal(
+      {
+        id: `english.${intent}`,
+        kind: "achieve_facts",
+        facts: [clause(atom("item_reviewed", lit(approved ? "approved" : "rejected")))],
+        ...attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, false, input.goalHash)
+      },
+      "exact",
+      [intent, ...grounded.intents],
+      trace
+    );
+  }
+
+  // Navigation / open section.
+  if (P.navigateVerb.test(primaryText)) {
+    const section = extractSectionTarget(primaryText);
+    if (section !== undefined) {
+      trace.push(`frame:navigate_section(${section})`);
+      return finalizeGoal(
+        {
+          id: "english.navigate_section",
+          kind: "achieve_facts",
+          facts: [clause(atom("view_state", lit(section)))],
+          ...attachCommonTail({ ...parsed.inputBindings, targetSection: section }, exclusion.forbiddenActions, false, input.goalHash)
+        },
+        "exact",
+        ["navigate_section", ...grounded.intents],
+        trace
+      );
+    }
+  }
+
+  // Search / query catalog (or constrained discovery).
+  if (P.searchVerb.test(primaryText)) {
+    const rawQuery = typeof parsed.inputBindings.targetQuery === "string" ? parsed.inputBindings.targetQuery.trim() : undefined;
+    const hasStructuredFilter = parsed.constraints.length > 0 || parsed.descriptorTokens.length > 0 || parsed.select !== undefined;
+    if (rawQuery !== undefined && rawQuery.length > 0 && !isGenericTargetNoun(rawQuery)) {
+      trace.push("frame:search_catalog");
+      return finalizeGoal(
+        {
+          id: "english.search_catalog",
+          kind: "achieve_facts",
+          facts: [clause(atom("search_results_shown", lit(true)))],
+          ...(parsed.constraints.length > 0 ? { constraints: [...parsed.constraints] } : {}),
+          ...(parsed.select !== undefined ? { select: parsed.select } : {}),
+          ...attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, false, input.goalHash)
+        },
+        parsed.constraints.length > 0 || parsed.select !== undefined ? "compositional" : "exact",
+        ["search_catalog", ...grounded.intents],
+        trace
+      );
+    }
+    if (hasStructuredFilter) {
+      const itemConstraints = extractDescriptorConstraints(parsed, true);
+      const select = buildSelection(parsed, true);
+      trace.push("frame:search_catalog(constrained)");
+      return finalizeGoal(
+        {
+          id: "english.search_catalog",
+          kind: "achieve_facts",
+          facts: [clause(atom("search_results_shown", lit(true)))],
+          ...(itemConstraints.length > 0 ? { constraints: itemConstraints } : {}),
+          ...(select !== undefined ? { select } : {}),
+          ...attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, false, input.goalHash)
+        },
+        "compositional",
+        ["search_catalog", ...grounded.intents],
+        trace
+      );
+    }
+    return {
+      ok: false,
+      code: "ambiguous",
+      reason: "Search instruction lacks a concrete query phrase or structured filter constraints.",
+      unresolvedPhrases: buildUnresolvedPhrases(parsed, primaryText)
+    };
+  }
+
+  // Fail closed when phrasing is ambiguous or matches no deterministic frame.
+  if (grounded.intents.length > 0) {
+    const primaryIntent = grounded.intents[0]!;
+    if (isLastingIntent(primaryIntent) && parsed.itemPhrase !== undefined && !isGenericTargetNoun(parsed.itemPhrase)) {
+      trace.push(`frame:lexicon_fallback(${primaryIntent})`);
+      return finalizeGoal(
+        {
+          id: `english.${primaryIntent}`,
+          kind: "achieve_facts",
+          facts: [clause(atom("workflow_status", lit("completed")))],
+          ...attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, true, input.goalHash)
+        },
+        "compositional",
+        grounded.intents,
+        trace
+      );
+    }
+    return {
+      ok: false,
+      code: "ambiguous",
+      reason: `Recognized intent(s) [${grounded.intents.join(", ")}] but instruction lacked sufficient target or constraint specificity.`,
+      unresolvedPhrases: buildUnresolvedPhrases(parsed, primaryText)
+    };
+  }
+
+  return {
+    ok: false,
+    code: "unsupported_intent",
+    reason: "Instruction did not match any supported deterministic workflow intent frame or lexicon concept.",
+    unresolvedPhrases: buildUnresolvedPhrases(parsed, primaryText)
+  };
+}
+
+/**
+ * Provider-backed plain-English goal compiler querying a live `KBQueryProvider`
+ * (e.g., `.fluxiq/models/global-model.fxkm` via `createFxkmKbQueryProvider`) for token-matched
+ * lexicon entries and taxonomy closures before invoking `compilePlainEnglishGoal`.
+ */
+export async function compilePlainEnglishGoalAsync(
+  input: PlainEnglishGoalAsyncCompileInput
+): Promise<PlainEnglishGoalCompileResult> {
+  const normalized = normalizeGoalText(input.text);
+  if (normalized.length === 0 || !/[a-z0-9]/iu.test(normalized)) {
+    return { ok: false, code: "empty", reason: "Instruction is empty or contains no actionable words.", unresolvedPhrases: [] };
+  }
+
+  const maxAdvisoryFacts = input.budget?.maxAdvisoryFacts ?? 0;
+  const maxActivationHops = input.budget?.maxActivationHops ?? 0;
+  const maxAdvisorySeeds = input.budget?.maxAdvisorySeeds;
+  const budget = {
+    maxAdvisoryFacts,
+    maxActivationHops,
+    ...(maxAdvisorySeeds !== undefined ? { maxAdvisorySeeds } : {})
+  };
+
+  const slice = await input.kbProvider.materializeWorkingSet({
+    environment: input.environment ?? DEFAULT_PROBE_ENVIRONMENT,
+    viewNodeTexts: [{ nodeId: "goal", attribute: "text", text: normalized }],
+    offeredActions: [],
+    viewContextValues: [],
+    goal: { id: "goal-compiler.probe", kind: "achieve_facts", facts: [clause(atom("workflow_status", lit("completed")))] },
+    budget
+  });
+
+  return compilePlainEnglishGoal({
+    text: input.text,
+    kb: slice.kb,
+    ...(input.inputValues !== undefined ? { inputValues: input.inputValues } : {}),
+    ...(input.goalHash !== undefined ? { goalHash: input.goalHash } : {})
+  });
+}

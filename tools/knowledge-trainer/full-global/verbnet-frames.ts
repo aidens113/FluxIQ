@@ -132,12 +132,153 @@ function stableId(prefix: string, identity: string): string {
   return `${prefix}.${createHash("sha256").update(identity).digest("hex").slice(0, 20)}`;
 }
 
-function eventPhase(args: readonly string[]): "start" | "during" | "end" | "unspecified" {
+type EventPhase = "start" | "during" | "end" | "unspecified";
+
+interface ParsedEventArg {
+  readonly normalized: string;
+  readonly index?: number;
+  readonly isExtended: boolean;
+}
+
+interface ParsedPredicate {
+  readonly predicateName: string;
+  readonly signedName: string;
+  readonly args: readonly string[];
+  readonly eventArgs: readonly ParsedEventArg[];
+}
+
+const META_EVENT_PREDICATES = new Set<string>(["cause", "co-temporal"]);
+const COMBINING_MARKS_PATTERN = /\p{M}/gu;
+const COMBINING_DIAERESIS_PATTERN = /\u0308/u;
+const INDEXED_EVENT_PATTERN = /^e(\d+)$/iu;
+const LEGACY_PHASE_PATTERN = /\b(start|during|end)\s*\(/iu;
+
+function normalizeEventValue(raw: string): ParsedEventArg {
+  const decomposed = raw.trim().normalize("NFD");
+  const isExtended = COMBINING_DIAERESIS_PATTERN.test(decomposed);
+  const normalized = decomposed.replace(COMBINING_MARKS_PATTERN, "");
+  const indexMatch = INDEXED_EVENT_PATTERN.exec(normalized);
+  if (indexMatch?.[1] !== undefined) {
+    return {
+      normalized,
+      index: Number.parseInt(indexMatch[1], 10),
+      isExtended
+    };
+  }
+  return { normalized, isExtended };
+}
+
+function legacyEventPhase(args: readonly string[]): EventPhase | undefined {
   for (const value of args) {
-    const phase = /\b(start|during|end)\s*\(/iu.exec(value)?.[1]?.toLowerCase();
+    const phase = LEGACY_PHASE_PATTERN.exec(value)?.[1]?.toLowerCase();
     if (phase === "start" || phase === "during" || phase === "end") return phase;
   }
-  return "unspecified";
+  return undefined;
+}
+
+interface FrameEventTimeline {
+  readonly hasIndexedTimeline: boolean;
+  readonly minIndex: number;
+  readonly maxIndex: number;
+  readonly processEvents: ReadonlySet<number>;
+  readonly causeTargets: ReadonlySet<number>;
+  readonly minProcessIndex?: number;
+  readonly maxProcessIndex?: number;
+}
+
+function buildFrameEventTimeline(predicates: readonly ParsedPredicate[]): FrameEventTimeline {
+  const eventIndices = new Set<number>();
+  const processEvents = new Set<number>();
+  const causeTargets = new Set<number>();
+
+  for (const predicate of predicates) {
+    if (predicate.predicateName === "cause") {
+      const source = predicate.eventArgs[0]?.index;
+      const target = predicate.eventArgs[1]?.index;
+      if (source !== undefined && target !== undefined && source < target) {
+        eventIndices.add(source);
+        eventIndices.add(target);
+        processEvents.add(source);
+        causeTargets.add(target);
+      }
+      continue;
+    }
+    if (META_EVENT_PREDICATES.has(predicate.predicateName)) {
+      continue;
+    }
+    for (const eventArg of predicate.eventArgs) {
+      if (eventArg.index === undefined) continue;
+      eventIndices.add(eventArg.index);
+      if (eventArg.isExtended) {
+        processEvents.add(eventArg.index);
+      }
+    }
+  }
+
+  if (eventIndices.size < 2) {
+    return {
+      hasIndexedTimeline: false,
+      minIndex: 0,
+      maxIndex: 0,
+      processEvents,
+      causeTargets
+    };
+  }
+
+  const sortedIndices = [...eventIndices].sort((left, right) => left - right);
+  const minIndex = sortedIndices[0] ?? 0;
+  const maxIndex = sortedIndices[sortedIndices.length - 1] ?? 0;
+
+  if (processEvents.size === 0) {
+    return {
+      hasIndexedTimeline: true,
+      minIndex,
+      maxIndex,
+      processEvents,
+      causeTargets
+    };
+  }
+
+  const sortedProcess = [...processEvents].sort((left, right) => left - right);
+  return {
+    hasIndexedTimeline: true,
+    minIndex,
+    maxIndex,
+    processEvents,
+    causeTargets,
+    minProcessIndex: sortedProcess[0]!,
+    maxProcessIndex: sortedProcess[sortedProcess.length - 1]!
+  };
+}
+
+function resolvePredicatePhase(predicate: ParsedPredicate, timeline: FrameEventTimeline): EventPhase {
+  const legacy = legacyEventPhase(predicate.args);
+  if (legacy !== undefined) return legacy;
+  if (META_EVENT_PREDICATES.has(predicate.predicateName) || !timeline.hasIndexedTimeline) {
+    return "unspecified";
+  }
+
+  const indexedArgs = predicate.eventArgs
+    .map((eventArg) => eventArg.index)
+    .filter((index): index is number => index !== undefined);
+  if (indexedArgs.length === 0) return "unspecified";
+
+  if (timeline.minProcessIndex !== undefined && timeline.maxProcessIndex !== undefined) {
+    if (indexedArgs.some((index) => timeline.processEvents.has(index))) {
+      return "during";
+    }
+    if (indexedArgs.every((index) => index < timeline.minProcessIndex! && !timeline.causeTargets.has(index))) {
+      return "start";
+    }
+    if (indexedArgs.every((index) => index > timeline.maxProcessIndex! || timeline.causeTargets.has(index))) {
+      return "end";
+    }
+    return "during";
+  }
+
+  if (indexedArgs.every((index) => index === timeline.minIndex)) return "start";
+  if (indexedArgs.every((index) => index === timeline.maxIndex)) return "end";
+  return "during";
 }
 
 /** Extracts VerbNet classes, role slots, syntactic frames, and state-transition predicates. */
@@ -224,22 +365,39 @@ export function parseVerbNetXmlDocuments(documents: readonly VerbNetXmlDocument[
       }
 
       const semantics = childNamed(frame, "SEMANTICS");
+      const parsedPredicates: ParsedPredicate[] = [];
       for (const predicateNode of childrenNamed(semantics ?? frame, "PRED")) {
-        const predicateName = predicateNode.attrs.value;
-        if (predicateName === undefined) continue;
+        const predicateName = predicateNode.attrs.value?.trim();
+        if (predicateName === undefined || predicateName.length === 0) continue;
+        const negated = predicateNode.attrs.bool?.trim() === "!";
+        const signedName = negated ? `!${predicateName}` : predicateName;
+        const eventArgs: ParsedEventArg[] = [];
         const args = descendantsNamed(predicateNode, "ARG")
-          .map((arg) => `${arg.attrs.type ?? ""}:${arg.attrs.value ?? ""}`)
+          .map((arg) => {
+            const argType = (arg.attrs.type ?? "").trim();
+            const rawArgValue = (arg.attrs.value ?? "").trim();
+            if (argType === "Event") {
+              const parsedEvent = normalizeEventValue(rawArgValue);
+              eventArgs.push(parsedEvent);
+              return `${argType}:${parsedEvent.normalized}`;
+            }
+            return `${argType}:${rawArgValue}`;
+          })
           .sort();
-        const phase = eventPhase(args);
-        const argsText = args.join(",");
+        parsedPredicates.push({ predicateName, signedName, args, eventArgs });
+      }
+      const timeline = buildFrameEventTimeline(parsedPredicates);
+      for (const predicate of parsedPredicates) {
+        const phase = resolvePredicatePhase(predicate, timeline);
+        const argsText = predicate.args.join(",");
         semanticPredicateCount += 1;
-        addFact("action_frame_semantics", [frameId, predicateName, argsText, phase], `semantics|${frameId}|${predicateName}|${argsText}|${phase}`);
-        if (phase === "start") addFact("action_frame_precondition", [frameId, predicateName, argsText], `precondition|${frameId}|${predicateName}|${argsText}`);
-        if (phase === "end") addFact("action_frame_effect", [frameId, predicateName, argsText], `effect|${frameId}|${predicateName}|${argsText}`);
+        addFact("action_frame_semantics", [frameId, predicate.signedName, argsText, phase], `semantics|${frameId}|${predicate.signedName}|${argsText}|${phase}`);
+        if (phase === "start") addFact("action_frame_precondition", [frameId, predicate.signedName, argsText], `precondition|${frameId}|${predicate.signedName}|${argsText}`);
+        if (phase === "end") addFact("action_frame_effect", [frameId, predicate.signedName, argsText], `effect|${frameId}|${predicate.signedName}|${argsText}`);
       }
     }
 
-    for (const subclass of childrenNamed(node, "VNSUBCLASS")) visitClass(subclass, classId);
+    for (const subclass of childrenNamed(childNamed(node, "SUBCLASSES") ?? node, "VNSUBCLASS")) visitClass(subclass, classId);
   };
 
   for (const document of documents) {
@@ -294,6 +452,19 @@ export function buildCuratedPurchaseFrame(layer: KnowledgeLayer = "l1_global"): 
     source,
     license: "Apache-2.0"
   }));
+}
+
+/** Reads the cached VerbNet 3.4 archive if present without creating directories or hitting the network. */
+export async function readCachedVerbNetArchive(cacheDir?: string): Promise<Buffer | undefined> {
+  const resolvedDir = cacheDir ?? path.resolve(process.cwd(), ".tmp", "knowledge-trainer-cache");
+  const cachePath = path.join(resolvedDir, "verbnet-3.4.zip");
+  try {
+    if ((await stat(cachePath)).size > 0) return await readFile(cachePath);
+    return undefined;
+  } catch (error) {
+    if (isMissingFileError(error)) return undefined;
+    throw error;
+  }
 }
 
 /** Downloads and caches CU's publicly available VerbNet 3.4 repository snapshot. */

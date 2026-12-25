@@ -282,6 +282,10 @@ const KEEP_DOUBLE_CONSONANT_STEMS = new Set<string>([
   "tell"
 ]);
 
+const CAMEL_BOUNDARY_PATTERN = /([a-z0-9])([A-Z])/g;
+const ACRONYM_BOUNDARY_PATTERN = /([A-Z]+)([A-Z](?:[a-z]{2,}|[a-rt-z](?![a-z])|s[a-z]))/g;
+const SNAKE_SEPARATOR_PATTERN = /_+/g;
+
 const IES_PLURAL_PATTERN = /^([a-z]{2,})ies$/;
 const IED_PAST_PATTERN = /^([a-z]{2,})ied$/;
 const SIBILANT_ES_PATTERN = /^([a-z]{2,}(?:ss|sh|ch|x|z))es$/;
@@ -291,11 +295,14 @@ const PLURAL_S_PATTERN = /^([a-z]{3,})s$/;
 const DOUBLE_CONSONANT_END_PATTERN = /^([a-z]+)([bdfgmnprt])\2$/;
 const NON_PLURAL_S_ENDINGS = /(?:ss|us|is|as|os)$/;
 
-/** Normalizes casing, punctuation variants, contractions, and whitespace deterministically. */
+/** Normalizes casing, identifier boundaries, punctuation variants, contractions, and whitespace deterministically. */
 export function normalizeText(text: string): string {
   let normalized = text
     .normalize("NFKC")
+    .replace(CAMEL_BOUNDARY_PATTERN, "$1 $2")
+    .replace(ACRONYM_BOUNDARY_PATTERN, "$1 $2")
     .toLowerCase()
+    .replace(SNAKE_SEPARATOR_PATTERN, " ")
     .replace(/[\u2018\u2019\u2032]/g, "'")
     .replace(/[\u2013\u2014]/g, "-");
 
