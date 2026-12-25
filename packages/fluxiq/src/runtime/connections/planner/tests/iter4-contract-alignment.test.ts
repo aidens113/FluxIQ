@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExtractDataGoalSpec, FactRule, TransitionRule } from "@fluxiq/contracts/connections";
+import { z } from "@fluxiq/contracts/environment-nodes";
 import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { FLUXIQ_GLOBAL_MODEL_V0, FLUXIQ_GLOBAL_MODEL_V1 } from "../../global-model/index.ts";
 import { compilePlainEnglishGoal } from "../../goal-compiler/index.ts";
@@ -171,6 +172,43 @@ function makeCanonicalL2Rules(): readonly (FactRule | TransitionRule)[] {
       { params: { key: lit("Escape") }, supportCount: 5 }
     )
   ];
+}
+
+function makeMethodsGridNode(firstTitle = "Array.at", secondTitle = "Array.map") {
+  return {
+    ref: "tbl-methods",
+    attributes: { role: "grid", label: "Methods" },
+    actions: [],
+    children: [
+      {
+        ref: "hdr",
+        attributes: { role: "row" },
+        actions: [],
+        children: [
+          { ref: "h1", attributes: { role: "columnheader", label: "id" }, actions: [] },
+          { ref: "h2", attributes: { role: "columnheader", label: "title" }, actions: [] }
+        ]
+      },
+      {
+        ref: "r1",
+        attributes: { role: "row" },
+        actions: [],
+        children: [
+          { ref: "r1-c1", attributes: { role: "cell", label: "m-at" }, actions: [] },
+          { ref: "r1-c2", attributes: { role: "cell", label: firstTitle }, actions: ["activate"] }
+        ]
+      },
+      {
+        ref: "r2",
+        attributes: { role: "row" },
+        actions: [],
+        children: [
+          { ref: "r2-c1", attributes: { role: "cell", label: "m-map" }, actions: [] },
+          { ref: "r2-c2", attributes: { role: "cell", label: secondTitle }, actions: ["activate"] }
+        ]
+      }
+    ]
+  };
 }
 
 describe("Iteration 4 canonical contract alignment between Goal Compiler and Planner", () => {
@@ -386,42 +424,7 @@ describe("Iteration 4 canonical contract alignment between Goal Compiler and Pla
     const indexView: EnvironmentView = {
       settled: true,
       context: { screen: "index" },
-      nodes: [
-        {
-          ref: "tbl-methods",
-          attributes: { role: "grid", label: "Methods" },
-          actions: [],
-          children: [
-            {
-              ref: "hdr",
-              attributes: { role: "row" },
-              actions: [],
-              children: [
-                { ref: "h1", attributes: { role: "columnheader", label: "id" }, actions: [] },
-                { ref: "h2", attributes: { role: "columnheader", label: "title" }, actions: [] }
-              ]
-            },
-            {
-              ref: "r1",
-              attributes: { role: "row" },
-              actions: [],
-              children: [
-                { ref: "r1-c1", attributes: { role: "cell", label: "m-at" }, actions: [] },
-                { ref: "r1-c2", attributes: { role: "cell", label: "Array.at" }, actions: ["activate"] }
-              ]
-            },
-            {
-              ref: "r2",
-              attributes: { role: "row" },
-              actions: [],
-              children: [
-                { ref: "r2-c1", attributes: { role: "cell", label: "m-map" }, actions: [] },
-                { ref: "r2-c2", attributes: { role: "cell", label: "Array.map" }, actions: ["activate"] }
-              ]
-            }
-          ]
-        }
-      ]
+      nodes: [makeMethodsGridNode()]
     };
     const makeDetail = (id: string, summary: string): EnvironmentView => ({
       settled: true,
@@ -595,40 +598,7 @@ describe("Iteration 4 canonical contract alignment between Goal Compiler and Pla
       context: { route, title: "Array Reference" },
       nodes: [
         { ref: "dynamic-badge", attributes: { kind: "text", label: dynamicCounter }, actions: [] },
-        {
-          ref: "tbl-methods",
-          attributes: { role: "grid", label: "Methods" },
-          actions: [],
-          children: [
-            {
-              ref: "hdr",
-              attributes: { role: "row" },
-              actions: [],
-              children: [
-                { ref: "h1", attributes: { role: "columnheader", label: "id" }, actions: [] },
-                { ref: "h2", attributes: { role: "columnheader", label: "title" }, actions: [] }
-              ]
-            },
-            {
-              ref: "r1",
-              attributes: { role: "row" },
-              actions: [],
-              children: [
-                { ref: "r1-c1", attributes: { role: "cell", label: "m-at" }, actions: [] },
-                { ref: "r1-c2", attributes: { role: "cell", label: "Array.at" }, actions: ["activate"] }
-              ]
-            },
-            {
-              ref: "r2",
-              attributes: { role: "row" },
-              actions: [],
-              children: [
-                { ref: "r2-c1", attributes: { role: "cell", label: "m-map" }, actions: [] },
-                { ref: "r2-c2", attributes: { role: "cell", label: "Array.map" }, actions: ["activate"] }
-              ]
-            }
-          ]
-        }
+        makeMethodsGridNode()
       ]
     });
 
@@ -747,6 +717,79 @@ describe("Iteration 4 canonical contract alignment between Goal Compiler and Pla
       "activate:r2-c2",
       "read_list:detail-m-map",
       "press_key:Escape"
+    ]);
+  });
+
+  it("extracts for_each detail view summary without calling read_list on unrelated tables and returns via back()", () => {
+    const baseEnv = createRichEnv();
+    const env = { ...baseEnv, actions: { ...baseEnv.actions, back: { description: "Go back.", params: z.object({}), returns: "view" as const } } };
+    const rules = [
+      ...makeCanonicalL2Rules().filter((r) => r.id !== "l2.trans.navigate-back-after-read"),
+      makeTrans("l2.trans.back-to-source", [clause(atom("input_binding", lit("returnToList"), lit(true))), clause(atom("node_present", v("n", "nodeId")))], "back", undefined, "read_only", { supportCount: 25 })
+    ];
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0, makePack(rules)], env);
+    const indexView: EnvironmentView = {
+      settled: true,
+      context: { url: "https://docs.example/Array", title: "Array" },
+      nodes: [makeMethodsGridNode("Array.prototype.at()", "Array.prototype.map()")]
+    };
+    const makeDetail = (heading: string, prose: string, url: string): EnvironmentView => ({
+      settled: true,
+      context: { url, title: `${heading} - Docs` },
+      nodes: [
+        { ref: "skip", attributes: { kind: "text", text: "Skip to main content of this documentation view" }, actions: [] },
+        { ref: "page-h1", attributes: { kind: "h1", text: heading }, actions: [] },
+        { ref: "intro-p", attributes: { kind: "paragraph", text: prose }, actions: [] },
+        { ref: "specs-tbl", attributes: { role: "grid", label: "Specifications", rowCount: 2 }, actions: ["read_list"] }
+      ]
+    });
+    let activeView = indexView;
+    const actions: string[] = [];
+    const run = runSymbolicBenchmarkLoop({
+      environment: env,
+      kb,
+      maxCycleSafeSteps: 10,
+      goal: {
+        id: "drill-view-summary",
+        kind: "for_each",
+        limit: 2,
+        returnToSource: true,
+        source: { id: "src", kind: "extract_data", fields: ["id", "title"], extraction: { rowLimit: 2 } },
+        itemGoal: { id: "item", kind: "extract_data", fields: ["method", "summary", "url"] }
+      },
+      world: {
+        currentView: () => activeView,
+        perform: (action, params) => {
+          actions.push(`${action}:${String(params.target ?? "")}`);
+          if (action === "activate" && params.target === "r1-c2") {
+            activeView = makeDetail(
+              "Array.prototype.at()",
+              "The at() method returns the item at that index.",
+              "https://docs.example/Array/at"
+            );
+            return { ok: true };
+          }
+          if (action === "activate" && params.target === "r2-c2") {
+            activeView = makeDetail(
+              "Array.prototype.map()",
+              "The map() method creates a new array with callback results.",
+              "https://docs.example/Array/map"
+            );
+            return { ok: true };
+          }
+          if (action === "back") {
+            activeView = indexView;
+            return { ok: true };
+          }
+          return { ok: false, error: `Unexpected ${action}:${String(params.target ?? "")}` };
+        }
+      }
+    });
+    expect(run.status).toBe("achieved");
+    expect(actions).toEqual(["activate:r1-c2", "back:", "activate:r2-c2", "back:"]);
+    expect(run.trackingState?.forEachResults).toEqual([
+      { itemId: "m-at", data: [{ method: "Array.prototype.at()", summary: "The at() method returns the item at that index.", url: "https://docs.example/Array/at" }] },
+      { itemId: "m-map", data: [{ method: "Array.prototype.map()", summary: "The map() method creates a new array with callback results.", url: "https://docs.example/Array/map" }] }
     ]);
   });
 });

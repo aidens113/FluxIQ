@@ -20,8 +20,13 @@ import {
   resolveRecordFieldValue
 } from "./extraction-field-match.ts";
 import { collectExtractGoals, findForEachGoal, tryShapeForEachOutputs } from "./for-each-shaping.ts";
+import {
+  collectSubtreeNodeIds,
+  extractViewSummaryRecord,
+  selectWorkingMemoryWithViewSummary
+} from "./view-summary-record.ts";
 
-export { resolveRecordFieldValue };
+export { extractViewSummaryRecord, resolveRecordFieldValue };
 export type { ResolvedRecordField } from "./extraction-field-match.ts";
 
 /** Per-column presence coverage measured over extracted records. */
@@ -57,6 +62,7 @@ export type ExtractAndShapeInput = {
   readonly workingMemory?: WorkingMemoryState | undefined;
   readonly kb?: CompiledKnowledgeBase | undefined;
   readonly inputBindings?: Readonly<Record<string, JsonValue>> | undefined;
+  readonly allowViewSummaryFallback?: boolean | undefined;
 };
 
 /** Options for synthesizing structured records directly from working memory. */
@@ -64,6 +70,7 @@ export type ExtractFromWorkingMemoryOptions = {
   readonly sourceHint?: string | undefined;
   readonly aliasIndex?: FieldAliasIndex | undefined;
   readonly requestedFields?: readonly string[] | undefined;
+  readonly allowViewSummaryFallback?: boolean | undefined;
 };
 
 const STRUCTURAL_ATTRIBUTES = new Set<string>([
@@ -232,25 +239,6 @@ export function evaluateGoalFilterExpr(
     return evaluateConceptMatchAcrossTexts(stringValues, expected, options.isSubtypeOf);
   }
   return false;
-}
-
-function collectSubtreeNodeIds(workingMemory: WorkingMemoryState, rootNodeId: string): readonly string[] {
-  const ordered: string[] = [];
-  const stack: string[] = [rootNodeId];
-  const seen = new Set<string>();
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (current === undefined || seen.has(current)) continue;
-    seen.add(current);
-    ordered.push(current);
-    const node = workingMemory.nodes.get(current);
-    if (node === undefined) continue;
-    for (let index = node.childIds.length - 1; index >= 0; index -= 1) {
-      const childId = node.childIds[index];
-      if (childId !== undefined) stack.push(childId);
-    }
-  }
-  return ordered;
 }
 
 function extractNodeSubtreeText(workingMemory: WorkingMemoryState, rootNodeId: string): JsonValue | undefined {
@@ -559,10 +547,14 @@ export function extractRecordsFromWorkingMemory(
   options: ExtractFromWorkingMemoryOptions = {}
 ): readonly JsonObject[] {
   const gridResult = extractGridRecords(workingMemory, inferenceState, options);
-  return [
+  const records = [
     ...gridResult.records,
     ...extractRepeatingGroupRecords(workingMemory, inferenceState, gridResult.rowIds, gridResult.gridIds, options)
   ];
+  if (options.allowViewSummaryFallback === true) {
+    return selectWorkingMemoryWithViewSummary(records, workingMemory, options.requestedFields, options.aliasIndex);
+  }
+  return records;
 }
 
 function enrichPartialRecords(
@@ -722,7 +714,9 @@ export function extractAndShapeRecords(input: ExtractAndShapeInput): ShapedExtra
   if (workingMemory !== undefined) {
     const wmOptions: ExtractFromWorkingMemoryOptions = { sourceHint: goal.extraction?.sourceHint, aliasIndex, requestedFields: goal.fields };
     if (workingRecords.length === 0) {
-      const synthesized = extractRecordsFromWorkingMemory(workingMemory, inferenceState, wmOptions);
+      const synthOptions: ExtractFromWorkingMemoryOptions =
+        input.allowViewSummaryFallback === true ? { ...wmOptions, allowViewSummaryFallback: true } : wmOptions;
+      const synthesized = extractRecordsFromWorkingMemory(workingMemory, inferenceState, synthOptions);
       if (synthesized.length > 0) {
         workingRecords = synthesized;
         usedWorkingMemoryFallback = true;

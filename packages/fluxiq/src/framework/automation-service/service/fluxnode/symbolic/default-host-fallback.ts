@@ -26,6 +26,12 @@ import {
 
 const LAYER_ORDER: readonly KnowledgeLayer[] = ["l1_global", "l2_environment", "l2_5_workspace", "l3_task"];
 const CURRENCY_CODE_RE = /^[A-Z]{3}$/u;
+const CURRENCY_TRIGGER_NAMES: ReadonlySet<string> = new Set([
+  "parsed_currency",
+  "container_price",
+  "price",
+  "currency"
+]);
 const MAX_ISA_EXPAND_HOPS = 3;
 const MAX_FALLBACK_FIELD_ALIAS_FACTS = 4096;
 const MAX_FALLBACK_ACTION_POLICY_FACTS = 1024;
@@ -42,6 +48,7 @@ type StoreFallbackIndex = {
   readonly ruleConcepts: ReadonlySet<string>;
   readonly baseLexicon: readonly IndexedLexiconEntry[];
   readonly currencyLexicon: readonly ConceptLexiconEntry[];
+  readonly currencyLexiconIds: ReadonlySet<string>;
   readonly nonL1EquivalentFacts: readonly KnowledgeFact[];
 };
 
@@ -205,6 +212,7 @@ function getOrBuildStoreIndex(store: NativeFxkmStore, cache: FallbackKbCache): S
     ruleConcepts,
     baseLexicon: [...baseLexById.values()],
     currencyLexicon: [...currencyById.values()],
+    currencyLexiconIds: new Set(currencyById.keys()),
     nonL1EquivalentFacts
   };
   cache.storeIndex = built;
@@ -260,6 +268,188 @@ function collectGoalSeeds(goal: GoalSpec, preds: Set<string>, concepts: Set<stri
     collectGoalSeeds(goal.itemGoal, preds, concepts);
   }
   for (const clause of goal.verify ?? []) visitAtom(clause.atom);
+}
+
+function factArgLiteralString(
+  arg: { readonly kind: string; readonly value?: unknown } | undefined
+): string | undefined {
+  return arg?.kind === "literal" && typeof arg.value === "string" && arg.value.length > 0 ? arg.value : undefined;
+}
+
+function collectFieldAliasSets(factMap: ReadonlyMap<string, KnowledgeFact>): {
+  readonly priceFields: ReadonlySet<string>;
+  readonly truthOrPhraseFields: ReadonlyMap<string, string>;
+} {
+  const priceFields = new Set<string>(CURRENCY_TRIGGER_NAMES);
+  const canonicalPhrase = new Set<string>(["available"]);
+  for (const fact of factMap.values()) {
+    if (fact.predicate !== "field_projection") continue;
+    const fieldName = factArgLiteralString(fact.args[0]);
+    if (factArgLiteralString(fact.args[3]) === "truth_or_phrase" && fieldName !== undefined) {
+      canonicalPhrase.add(fieldName);
+    }
+  }
+  const truthOrPhraseFields = new Map<string, string>();
+  for (const concept of canonicalPhrase) truthOrPhraseFields.set(concept, concept);
+  for (const fact of factMap.values()) {
+    if (fact.predicate !== "field_alias") continue;
+    const left = factArgLiteralString(fact.args[0]);
+    const right = factArgLiteralString(fact.args[1]);
+    if (left === undefined || right === undefined) continue;
+    if (left === "price" || left === "currency") priceFields.add(right);
+    if (right === "price" || right === "currency") priceFields.add(left);
+    if (canonicalPhrase.has(left) && !truthOrPhraseFields.has(right)) truthOrPhraseFields.set(right, left);
+    if (canonicalPhrase.has(right) && !truthOrPhraseFields.has(left)) truthOrPhraseFields.set(left, right);
+  }
+  return { priceFields, truthOrPhraseFields };
+}
+
+function pruneUnreferencedLexicon(
+  lexiconMap: Map<string, ConceptLexiconEntry>,
+  ruleMap: ReadonlyMap<string, ConnectionRule>,
+  goal: GoalSpec,
+  activeBindings: Readonly<Record<string, JsonValue>> | undefined,
+  factMap: ReadonlyMap<string, KnowledgeFact>,
+  currencyLexiconIds: ReadonlySet<string>
+): void {
+  const referencedPhraseConcepts = new Set<string>();
+  const referencedRuleOrGoalConcepts = new Set<string>();
+  const { priceFields, truthOrPhraseFields } = collectFieldAliasSets(factMap);
+  let hasUnconstrainedPhraseConcept = false;
+  let needsCurrency = false;
+  let needsCountry = false;
+  let needsRegion = false;
+
+  const inspectAtom = (
+    atom: { readonly predicate: string; readonly args: readonly { readonly kind: string; readonly value?: unknown }[] },
+    checkCurrency: boolean
+  ): void => {
+    if (atom.predicate === "phrase_concept") {
+      const conceptLit = factArgLiteralString(atom.args[1]);
+      if (conceptLit !== undefined) referencedPhraseConcepts.add(conceptLit);
+      else hasUnconstrainedPhraseConcept = true;
+    } else if (atom.predicate === "parsed_country") {
+      needsCountry = true;
+    } else if (atom.predicate === "parsed_region") {
+      needsRegion = true;
+    }
+    if (checkCurrency && CURRENCY_TRIGGER_NAMES.has(atom.predicate)) needsCurrency = true;
+    for (const arg of atom.args) {
+      const lit = factArgLiteralString(arg);
+      if (lit === undefined) continue;
+      referencedRuleOrGoalConcepts.add(lit);
+      if (checkCurrency && CURRENCY_TRIGGER_NAMES.has(lit)) needsCurrency = true;
+    }
+  };
+
+  for (const rule of ruleMap.values()) {
+    const isL1CurrencyProp =
+      rule.layer === "l1_global" && rule.kind === "fact" && rule.assert.predicate === "container_price";
+    for (const clause of rule.when) {
+      inspectAtom(clause.atom, !isL1CurrencyProp || clause.atom.predicate !== "parsed_currency");
+    }
+    if (rule.kind === "fact") {
+      inspectAtom(rule.assert, !isL1CurrencyProp);
+    } else if (rule.kind === "transition") {
+      for (const exp of rule.expect ?? []) {
+        if (exp.kind === "fact") inspectAtom(exp.atom, true);
+        else if (exp.kind === "node_added" && exp.nodePattern !== undefined) inspectAtom(exp.nodePattern, true);
+      }
+    } else {
+      inspectAtom(rule.goal, true);
+      for (const clause of rule.verify) inspectAtom(clause.atom, true);
+      for (const step of rule.steps) {
+        if (step.kind === "subgoal") inspectAtom(step.goal, true);
+      }
+    }
+  }
+
+  const inspectField = (field: string): void => {
+    referencedRuleOrGoalConcepts.add(field);
+    if (priceFields.has(field)) needsCurrency = true;
+    const phraseConcept = truthOrPhraseFields.get(field);
+    if (phraseConcept !== undefined) referencedPhraseConcepts.add(phraseConcept);
+    if (field === "country") needsCountry = true;
+    if (field === "region") needsRegion = true;
+  };
+
+  const inspectPredicateValue = (
+    operator: string,
+    value: { readonly kind: string; readonly value?: unknown; readonly name?: string }
+  ): void => {
+    const lit = factArgLiteralString(value);
+    if (lit !== undefined) {
+      referencedRuleOrGoalConcepts.add(lit);
+      if (priceFields.has(lit)) needsCurrency = true;
+      if (operator === "matches_concept") referencedPhraseConcepts.add(lit);
+      return;
+    }
+    if (
+      operator === "matches_concept" &&
+      value.kind === "variable" &&
+      typeof value.name === "string" &&
+      activeBindings !== undefined &&
+      Object.hasOwn(activeBindings, value.name)
+    ) {
+      const bound = activeBindings[value.name];
+      if (typeof bound === "string" && bound.length > 0) referencedPhraseConcepts.add(bound);
+    }
+  };
+
+  const inspectFilter = (expr: GoalFilterExpr): void => {
+    if (expr.kind === "predicate") {
+      inspectField(expr.field);
+      for (const target of expr.targetFields ?? []) inspectField(target);
+      inspectPredicateValue(expr.operator, expr.value);
+    } else if (expr.kind === "not") {
+      inspectFilter(expr.expr);
+    } else {
+      for (const child of expr.exprs) inspectFilter(child);
+    }
+  };
+
+  const inspectGoal = (current: GoalSpec): void => {
+    for (const constraint of current.constraints ?? []) {
+      inspectField(constraint.field);
+      for (const target of constraint.targetFields ?? []) inspectField(target);
+      inspectPredicateValue(constraint.operator, constraint.value);
+    }
+    if (current.kind === "achieve_facts") {
+      for (const clause of current.facts) inspectAtom(clause.atom, true);
+    } else if (current.kind === "extract_data") {
+      referencedPhraseConcepts.add("next_batch");
+      if (current.fromPattern !== undefined) inspectAtom(current.fromPattern, true);
+      if (current.filter !== undefined) inspectFilter(current.filter);
+      for (const field of current.fields) inspectField(field);
+      if (current.extraction?.sourceHint !== undefined) referencedRuleOrGoalConcepts.add(current.extraction.sourceHint);
+      if (current.extraction?.sort?.field !== undefined) inspectField(current.extraction.sort.field);
+    } else if (current.kind === "sequence") {
+      for (const step of current.steps) inspectGoal(step);
+    } else if (current.kind === "any_of") {
+      for (const alt of current.alternatives) inspectGoal(alt);
+    } else {
+      if (current.returnToSource !== false) referencedPhraseConcepts.add("previous_batch");
+      inspectGoal(current.source);
+      inspectGoal(current.itemGoal);
+    }
+    for (const clause of current.verify ?? []) inspectAtom(clause.atom, true);
+  };
+
+  inspectGoal(goal);
+  if (hasUnconstrainedPhraseConcept) return;
+
+  for (const [id, entry] of lexiconMap) {
+    const keep =
+      referencedPhraseConcepts.has(entry.concept) ||
+      (entry.negatesConcepts?.some((neg) => referencedPhraseConcepts.has(neg)) ?? false) ||
+      (entry.layer !== "l1_global" &&
+        (referencedRuleOrGoalConcepts.has(entry.concept) ||
+          (entry.negatesConcepts?.some((neg) => referencedRuleOrGoalConcepts.has(neg)) ?? false))) ||
+      (needsCurrency && currencyLexiconIds.has(id)) ||
+      (needsCountry && entry.concept.startsWith("country_")) ||
+      (needsRegion && entry.concept.startsWith("region_"));
+    if (!keep) lexiconMap.delete(id);
+  }
 }
 
 /** Materializes the lightweight L1/L2 `field_alias` slice for output shaping. */
@@ -417,7 +607,7 @@ export function buildTriggeredFallbackKb(
   for (const val of Object.values(stepInput.workingMemory.context)) addText(val);
 
   const joinSorted = (set: ReadonlySet<string>): string => [...set].sort().join("\u0001");
-  const triggerKey = `${storeIndex.epochKey}\0${joinSorted(goalPreds)}\0${factPredsKey}\0${joinSorted(offeredActions)}\0${joinSorted(tokens)}\0${joinSorted(concepts)}`;
+  const triggerKey = `${storeIndex.epochKey}\0${goal.kind}\0${joinSorted(goalPreds)}\0${factPredsKey}\0${joinSorted(offeredActions)}\0${joinSorted(tokens)}\0${joinSorted(concepts)}`;
   if (cache.triggerKey === triggerKey && cache.kb !== undefined) {
     cache.fastKey = fastKey;
     return cache.kb;
@@ -508,6 +698,15 @@ export function buildTriggeredFallbackKb(
       addMatchingIndexed(indexLexiconEntry(decodeLexiconFromFxkm(raw)));
     }
   }
+
+  pruneUnreferencedLexicon(
+    lexiconMap,
+    ruleMap,
+    goal,
+    activeBindings,
+    factMap,
+    storeIndex.currencyLexiconIds
+  );
 
   const byLayer = new Map<
     KnowledgeLayer,

@@ -1,6 +1,6 @@
 import { k3And, serializeCanonicalJson } from "@fluxiq/contracts/connections";
 import type {
-  ActionSafetyLevel, ConditionClause, ContrastiveRunnerUp, FactAtom, FactTerm,
+  ActionSafetyLevel, ConditionClause, ContrastiveRunnerUp, ExtractDataGoalSpec, FactAtom, FactTerm,
   ForEachGoalSpec, GoalSpec, KnowledgeFact, TransitionRule, TruthValue
 } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
@@ -19,10 +19,7 @@ import {
   isCandidateReturnControl, isNodeGroundedWithConcept, scoreCandidateForForEachItem
 } from "./candidate-eval.ts";
 import type { ForEachSourceItem, ScoredCandidate } from "./candidate-eval.ts";
-import {
-  scoreCandidateDataCollection,
-  scoreCandidateTargetMatch
-} from "./candidate-ranking.ts";
+import { scoreCandidateDataCollection, scoreCandidateTargetMatch } from "./candidate-ranking.ts";
 import { extractAndShapeRecords } from "./extraction-engine.ts";
 import { buildKnowledgeGap } from "./gap-builder.ts";
 import { evaluateGoalSatisfaction } from "./goal-check.ts";
@@ -32,6 +29,7 @@ import type {
   GoalEvaluationResult, ResolveSymbolicStepInput, SymbolicDecision,
   SymbolicForEachPhase, SymbolicForEachUpdate, SymbolicSubgoalFrame
 } from "./types.ts";
+import { buildForEachDetailResultEntry } from "./view-summary-record.ts";
 
 /** Causal goal-alignment metadata computed for one candidate `TransitionRule` without mutating `ScoreBreakdown`. */
 export type GoalAlignmentResult = {
@@ -185,18 +183,12 @@ export function evaluateRuleGoalAlignment(
     } else if (expectation.kind === "attr_changed") {
       candidateAtom = {
         predicate: "node_attr",
-        args: [
-          expectation.target, { kind: "literal", value: expectation.attribute },
-          expectation.expectedValue ?? { kind: "variable", name: "__expected_attr_value" }
-        ]
+        args: [expectation.target, { kind: "literal", value: expectation.attribute }, expectation.expectedValue ?? { kind: "variable", name: "__expected_attr_value" }]
       };
     } else if (expectation.kind === "context_changed") {
       candidateAtom = {
         predicate: "view_context",
-        args: [
-          { kind: "literal", value: expectation.field },
-          expectation.expectedValue ?? { kind: "variable", name: "__expected_context_value" }
-        ]
+        args: [{ kind: "literal", value: expectation.field }, expectation.expectedValue ?? { kind: "variable", name: "__expected_context_value" }]
       };
     }
     if (candidateAtom === undefined) continue;
@@ -351,27 +343,43 @@ function resolveForEachStepPlan(
   }
   const limit = goal.limit ?? goal.source.extraction?.rowLimit;
   const targetItems = limit !== undefined ? sourceItems.slice(0, limit) : sourceItems;
-  const verifyTruth =
-    goal.verify === undefined || goal.verify.length === 0
+  const evalVerify = (verify: readonly ConditionClause[] | undefined, bindings: Readonly<Record<string, JsonValue>> | undefined): TruthValue =>
+    verify === undefined || verify.length === 0
       ? "true"
-      : evaluateConditionClauses(
-          goal.verify,
-          buildUnificationContext(input.inferenceState, input.workingMemory, goal.inputBindings, isAtomComplete)
-        ).truth;
+      : evaluateConditionClauses(verify, buildUnificationContext(input.inferenceState, input.workingMemory, bindings, isAtomComplete)).truth;
+  const verifyTruth = evalVerify(goal.verify, goal.inputBindings);
 
   if (activeItemId !== undefined) {
     const itemPayloads = payloads.slice(tracking?.activeItemDataStartIndex ?? payloads.length);
     const itemGoal = mergeActiveGoal(goal, goal.itemGoal);
-    // Reset batchesRead for the active detail item so the outer source batch count
-    // never prematurely triggers itemGoal.extraction.batchLimit before item extraction runs.
     const itemRunState: GoalEvaluationRunState = { ...childRunState, batchesRead: undefined };
-    const itemEval = evaluateGoalSatisfaction(itemGoal, input.inferenceState, input.workingMemory, itemPayloads, itemRunState);
+    const isAtDetailView =
+      hasOrigin && !isAtOrigin && (originSig === undefined || input.workingMemory.stateSignature !== originSig);
+    const shapeItem = (extractGoal: ExtractDataGoalSpec, allowViewSummaryFallback: boolean) =>
+      extractAndShapeRecords({
+        goal: extractGoal, payloads: itemPayloads, inferenceState: input.inferenceState, workingMemory: input.workingMemory,
+        inputBindings: { ...input.inferenceState.inputBindings, ...(extractGoal.inputBindings ?? {}) },
+        ...(allowViewSummaryFallback ? { allowViewSummaryFallback: true } : {})
+      });
+    let itemEval: GoalEvaluationResult | undefined;
+    let extractedRows: readonly JsonObject[] = [];
+    if (isAtDetailView && itemPayloads.length === 0 && itemGoal.kind === "extract_data") {
+      const detailShaped = shapeItem(itemGoal, true);
+      if (detailShaped.rows.length > 0 && detailShaped.missingRequiredFields.length === 0 && evalVerify(itemGoal.verify, itemGoal.inputBindings) === "true") {
+        itemEval = { truth: "true", details: `Extracted ${String(detailShaped.rows.length)} row(s) from detail view.` };
+        extractedRows = detailShaped.rows;
+      }
+    }
+    itemEval ??= evaluateGoalSatisfaction(itemGoal, input.inferenceState, input.workingMemory, itemPayloads, itemRunState);
     if (itemEval.truth !== "true") {
       return { phase: "run_item_goal", activeGoal: mergeActiveGoal(itemGoal, itemEval.activeSubgoal) };
     }
+    if (itemPayloads.length === 0 && extractedRows.length === 0 && itemGoal.kind === "extract_data") {
+      extractedRows = shapeItem(itemGoal, isAtDetailView).rows;
+    }
     const nextVisited = new Set<string>(visited);
     nextVisited.add(activeItemId);
-    const resultEntry: JsonObject = { itemId: activeItemId, ...(itemPayloads.length > 0 ? { data: [...itemPayloads] } : {}) };
+    const resultEntry = buildForEachDetailResultEntry(activeItemId, itemPayloads, extractedRows);
     const update: SymbolicForEachUpdate = { markVisitedItemId: activeItemId, appendResult: resultEntry, clearActiveItem: true };
     const allVisited = targetItems.length > 0 && targetItems.every((item) => nextVisited.has(item.itemId));
     const needsReturn =
@@ -439,15 +447,12 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
   const readCollectionKeys = collectBatchReadFactKeys(inferenceState, workingMemory, input.trackingState);
   const batchReadStateKeys = input.trackingState?.batchReadStateKeys;
   const hasNextBatchControl = input.runState?.hasNextBatchControl ?? hasNextBatchControlInView(workingMemory, inferenceState);
-  const hasDataExtractionAction =
-    input.runState?.hasDataExtractionAction ?? hasDataExtractionActionInView(workingMemory, inferenceState, input.environment);
+  const hasDataExtractionAction = input.runState?.hasDataExtractionAction ?? hasDataExtractionActionInView(workingMemory, inferenceState, input.environment);
   const batchesRead = input.runState?.batchesRead ?? input.trackingState?.batchesRead ?? 0;
   const visitedItemIds = input.runState?.visitedItemIds ?? input.trackingState?.visitedItemIds;
   const forEachResults = input.runState?.forEachResults ?? input.trackingState?.forEachResults;
   const latchedStepIndices = new Set<number>(
-    goal.kind === "sequence" && goal.latchCompleted === false
-      ? []
-      : (input.runState?.latchedStepIndices ?? input.trackingState?.latchedStepIndices ?? [])
+    goal.kind === "sequence" && goal.latchCompleted === false ? [] : (input.runState?.latchedStepIndices ?? input.trackingState?.latchedStepIndices ?? [])
   );
   const baseRunState: GoalEvaluationRunState = {
     batchesRead, hasNextBatchControl, hasDataExtractionAction,
@@ -522,12 +527,7 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
   const evalContext: UnificationContext = {
     ...baseContext,
     extraFacts: evalExtraFacts,
-    factIndex: createFactIndex(
-      baseContext.kb,
-      baseContext.workingMemory,
-      evalExtraFacts,
-      baseContext.derivedFactsByPredicate
-    )
+    factIndex: createFactIndex(baseContext.kb, baseContext.workingMemory, evalExtraFacts, baseContext.derivedFactsByPredicate)
   };
 
   const runnerUps: ContrastiveRunnerUp[] = [];
@@ -724,11 +724,8 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
           if (rightNext && leftReads) return 1;
         }
         if (
-          leftReads &&
-          rightReads &&
-          getLayerRank(left.layer) === getLayerRank(right.layer) &&
-          (alignmentByCandidate.get(left)?.totalMatchCount ?? 0) ===
-            (alignmentByCandidate.get(right)?.totalMatchCount ?? 0) &&
+          leftReads && rightReads && getLayerRank(left.layer) === getLayerRank(right.layer) &&
+          (alignmentByCandidate.get(left)?.totalMatchCount ?? 0) === (alignmentByCandidate.get(right)?.totalMatchCount ?? 0) &&
           left.scoreBreakdown.totalScore === right.scoreBreakdown.totalScore
         ) {
           const lData = dataCollectionScores.get(left) ?? 0;
@@ -737,11 +734,9 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
         }
       }
       if (
-        activeGoal.kind === "achieve_facts" &&
-        activeGoal.select === undefined &&
+        activeGoal.kind === "achieve_facts" && activeGoal.select === undefined &&
         getLayerRank(left.layer) === getLayerRank(right.layer) &&
-        (alignmentByCandidate.get(left)?.totalMatchCount ?? 0) ===
-          (alignmentByCandidate.get(right)?.totalMatchCount ?? 0) &&
+        (alignmentByCandidate.get(left)?.totalMatchCount ?? 0) === (alignmentByCandidate.get(right)?.totalMatchCount ?? 0) &&
         (left.ruleId === right.ruleId || left.scoreBreakdown.totalScore === right.scoreBreakdown.totalScore)
       ) {
         const lTarget = targetMatchScores.get(left) ?? 0;

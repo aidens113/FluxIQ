@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { GoalSpec } from "@fluxiq/contracts/connections";
+import type { ConnectionRule, GoalSpec, RuleProvenance } from "@fluxiq/contracts/connections";
 import {
   defineEnvironment,
   environmentNodeId,
@@ -10,6 +10,7 @@ import {
   type EnvironmentView
 } from "@fluxiq/contracts/environment-nodes";
 import { createFxkmBuilder, openFxkmLayeredStore } from "@fluxiq/fxkm";
+import { encodeRuleForFxkm } from "../../../../../persistence/automation/connections/model-db/index.ts";
 import {
   compileKnowledgeBase,
   ingestEnvironmentView,
@@ -189,5 +190,323 @@ describe("default-host-fallback FXKM lookup limits", () => {
     expect(fieldAliasKeys.has("launch_date")).toBe(true);
     expect(fieldAliasKeys.has("voters")).toBe(true);
     expect(fieldAliasKeys.has("alias_field_089")).toBe(true);
+  });
+});
+
+const TEST_PROVENANCE: RuleProvenance = {
+  supportCount: 1,
+  distinctContextCount: 1,
+  logicalCounterexampleCount: 0,
+  environmentFaultCount: 0,
+  specificity: 1,
+  recencyMs: 0,
+  linguisticMatchStrength: 1,
+  supportIds: ["test"],
+  logicalCounterexampleIds: []
+};
+
+async function openLexiconPruningFxkmStore(extraRules: readonly ConnectionRule[] = []) {
+  const dir = await mkdtemp(path.join(tmpdir(), "fxkm-fallback-lex-prune-"));
+  const l1Path = path.join(dir, "l1.fxkm");
+  const builder = createFxkmBuilder({ layer: "l1_global" });
+
+  builder.pushFact({
+    predicate: "negates",
+    arg0: "unavailable",
+    arg1: "available",
+    layer: "l1_global",
+    evidenceGrade: "validated"
+  });
+  builder.pushFact({
+    predicate: "currency_kind",
+    arg0: "PLN",
+    layer: "l1_global",
+    evidenceGrade: "validated"
+  });
+  builder.pushFact({
+    predicate: "field_alias",
+    arg0: "price",
+    arg1: "cost",
+    layer: "l1_global",
+    evidenceGrade: "validated"
+  });
+
+  builder.pushLexicon({
+    concept: "available",
+    surfaceForms: ["in stock", "available"],
+    polarity: "positive",
+    partOfSpeech: "adjective",
+    layer: "l1_global",
+    evidenceGrade: "linguistic_hypothesis"
+  });
+  builder.pushLexicon({
+    concept: "unavailable",
+    surfaceForms: ["out of stock", "sold out"],
+    polarity: "negative",
+    partOfSpeech: "adjective",
+    negatesConcepts: ["available"],
+    layer: "l1_global",
+    evidenceGrade: "linguistic_hypothesis"
+  });
+  builder.pushLexicon({
+    concept: "title",
+    surfaceForms: ["paper", "article", "title"],
+    polarity: "neutral",
+    partOfSpeech: "noun",
+    layer: "l1_global",
+    evidenceGrade: "linguistic_hypothesis"
+  });
+  builder.pushLexicon({
+    concept: "quantum",
+    surfaceForms: ["quantum"],
+    polarity: "neutral",
+    partOfSpeech: "noun",
+    layer: "l1_global",
+    evidenceGrade: "linguistic_hypothesis"
+  });
+  builder.pushLexicon({
+    concept: "special_filter_topic",
+    surfaceForms: ["astrophysics"],
+    polarity: "neutral",
+    partOfSpeech: "noun",
+    layer: "l1_global",
+    evidenceGrade: "linguistic_hypothesis"
+  });
+  builder.pushLexicon({
+    concept: "PLN",
+    surfaceForms: ["PLN", "zl"],
+    polarity: "neutral",
+    partOfSpeech: "symbol",
+    layer: "l1_global",
+    evidenceGrade: "linguistic_hypothesis"
+  });
+
+  const baseRules: readonly ConnectionRule[] = [
+    {
+      kind: "fact",
+      id: "l1.rule.item-available-positive",
+      name: "Propagate availability",
+      stratum: 0,
+      layer: "l1_global",
+      evidenceGrade: "validated",
+      provenance: TEST_PROVENANCE,
+      when: [
+        {
+          atom: {
+            predicate: "phrase_concept",
+            args: [
+              { kind: "variable", name: "node", valueType: "nodeId" },
+              { kind: "literal", value: "available" },
+              { kind: "literal", value: "positive" }
+            ]
+          },
+          expectedTruth: "true"
+        },
+        {
+          atom: {
+            predicate: "child_of",
+            args: [
+              { kind: "variable", name: "node", valueType: "nodeId" },
+              { kind: "variable", name: "parent", valueType: "nodeId" }
+            ]
+          },
+          expectedTruth: "true"
+        }
+      ],
+      assert: {
+        predicate: "item_available",
+        args: [{ kind: "variable", name: "parent", valueType: "nodeId" }]
+      },
+      assertTruth: "true"
+    },
+    {
+      kind: "fact",
+      id: "l1.rule.container-price",
+      name: "Propagate currency",
+      stratum: 0,
+      layer: "l1_global",
+      evidenceGrade: "validated",
+      provenance: TEST_PROVENANCE,
+      when: [
+        {
+          atom: {
+            predicate: "parsed_currency",
+            args: [
+              { kind: "variable", name: "node", valueType: "nodeId" },
+              { kind: "variable", name: "amount", valueType: "number" },
+              { kind: "variable", name: "currency", valueType: "string" }
+            ]
+          },
+          expectedTruth: "true"
+        },
+        {
+          atom: {
+            predicate: "child_of",
+            args: [
+              { kind: "variable", name: "node", valueType: "nodeId" },
+              { kind: "variable", name: "parent", valueType: "nodeId" }
+            ]
+          },
+          expectedTruth: "true"
+        }
+      ],
+      assert: {
+        predicate: "container_price",
+        args: [
+          { kind: "variable", name: "parent", valueType: "nodeId" },
+          { kind: "variable", name: "amount", valueType: "number" },
+          { kind: "variable", name: "currency", valueType: "string" }
+        ]
+      }
+    },
+    ...extraRules
+  ];
+
+  for (const rule of baseRules) {
+    builder.pushRule(encodeRuleForFxkm(rule));
+  }
+
+  builder.finish(l1Path);
+  const store = openFxkmLayeredStore({ l1Path });
+  cleanups.push(async () => {
+    store.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  return store;
+}
+
+function buildFallbackKbForTest(
+  store: Awaited<ReturnType<typeof openLexiconPruningFxkmStore>>,
+  view: EnvironmentView,
+  goal: GoalSpec,
+  activeBindings?: Readonly<Record<string, string>>
+) {
+  const workingMemory = ingestEnvironmentView({ environment: TEST_ENV, view });
+  const emptyKb = compileKnowledgeBase([], TEST_ENV);
+  const emptyInference = runStratifiedInference({ kb: emptyKb, workingMemory });
+  const cache: FallbackKbCache = {};
+  return buildTriggeredFallbackKb(
+    store,
+    TEST_ENV,
+    goal,
+    {
+      kb: emptyKb,
+      inferenceState: emptyInference,
+      environment: TEST_ENV,
+      workingMemory,
+      goal
+    },
+    activeBindings,
+    cache
+  );
+}
+
+describe("default-host-fallback lexicon pruning", () => {
+  const sampleView: EnvironmentView = {
+    settled: true,
+    nodes: [
+      {
+        ref: "parent",
+        attributes: { label: "Quantum astrophysics paper" },
+        children: [
+          {
+            ref: "child_avail",
+            attributes: { label: "Available now or out of stock" },
+            actions: ["activate"]
+          }
+        ]
+      }
+    ]
+  };
+
+  it("prunes unreferenced L1 dictionary and currency lexicon entries while keeping referenced phrase_concept, negatesConcepts, and matches_concept entries", async () => {
+    const store = await openLexiconPruningFxkmStore();
+    const goal: GoalSpec = {
+      kind: "extract_data",
+      fields: ["title"],
+      filter: {
+        kind: "predicate",
+        field: "title",
+        operator: "matches_concept",
+        value: { kind: "literal", value: "special_filter_topic" }
+      }
+    };
+
+    const kb = buildFallbackKbForTest(store, sampleView, goal, { topic: "quantum" });
+    const concepts = new Set(kb.lexicon.map((entry) => entry.concept));
+
+    expect(concepts.has("available")).toBe(true);
+    expect(concepts.has("unavailable")).toBe(true);
+    expect(concepts.has("special_filter_topic")).toBe(true);
+    expect(concepts.has("title")).toBe(false);
+    expect(concepts.has("quantum")).toBe(false);
+    expect(concepts.has("PLN")).toBe(false);
+  });
+
+  it("preserves currency lexicon entries when goal requests price or a field_alias of price", async () => {
+    const store = await openLexiconPruningFxkmStore();
+    const goal: GoalSpec = {
+      kind: "extract_data",
+      fields: ["cost"]
+    };
+
+    const kb = buildFallbackKbForTest(store, sampleView, goal);
+    const concepts = new Set(kb.lexicon.map((entry) => entry.concept));
+
+    expect(concepts.has("PLN")).toBe(true);
+    expect(concepts.has("title")).toBe(false);
+  });
+
+  it("skips lexicon pruning when a triggered rule uses an unconstrained variable in phrase_concept", async () => {
+    const dynamicRule: ConnectionRule = {
+      kind: "fact",
+      id: "l1.rule.dynamic-phrase-var",
+      name: "Observe any phrase concept",
+      stratum: 0,
+      layer: "l1_global",
+      evidenceGrade: "validated",
+      provenance: TEST_PROVENANCE,
+      when: [
+        {
+          atom: {
+            predicate: "phrase_concept",
+            args: [
+              { kind: "variable", name: "node", valueType: "nodeId" },
+              { kind: "variable", name: "concept", valueType: "string" },
+              { kind: "literal", value: "neutral" }
+            ]
+          },
+          expectedTruth: "true"
+        },
+        {
+          atom: {
+            predicate: "child_of",
+            args: [
+              { kind: "variable", name: "node", valueType: "nodeId" },
+              { kind: "variable", name: "parent", valueType: "nodeId" }
+            ]
+          },
+          expectedTruth: "true"
+        }
+      ],
+      assert: {
+        predicate: "any_phrase_seen",
+        args: [{ kind: "variable", name: "parent", valueType: "nodeId" }]
+      }
+    };
+    const store = await openLexiconPruningFxkmStore([dynamicRule]);
+    const goal: GoalSpec = {
+      kind: "extract_data",
+      fields: ["title"]
+    };
+
+    const kb = buildFallbackKbForTest(store, sampleView, goal, { topic: "quantum" });
+    const concepts = new Set(kb.lexicon.map((entry) => entry.concept));
+
+    expect(concepts.has("available")).toBe(true);
+    expect(concepts.has("unavailable")).toBe(true);
+    expect(concepts.has("title")).toBe(true);
+    expect(concepts.has("quantum")).toBe(true);
+    expect(concepts.has("PLN")).toBe(true);
   });
 });
