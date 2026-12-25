@@ -1,4 +1,5 @@
 export * from "./types.ts";
+export * from "./actor-context.ts";
 export * from "./errors.ts";
 export * from "./breaker.ts";
 export * from "./endpoint-health.ts";

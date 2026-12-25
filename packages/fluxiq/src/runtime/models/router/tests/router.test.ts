@@ -335,7 +335,7 @@ describe("discovery, key-probe, and endpoint-probe", () => {
   it("parses all supported model list shapes", () => {
     expect(parseModelListPage("openai", { data: [{ id: "m1" }, { id: "text-embedding-3-small" }] }).models.map((m) => m.id)).toEqual(["m1"]);
     expect(parseModelListPage("openrouter", { data: [{ id: "x/y:free", supported_parameters: ["tools"] }] }).models[0]).toMatchObject({ id: "x/y:free", freeTier: true, supportsTools: true });
-    expect(parseModelListPage("google_native", { models: [{ name: "models/gemini-2.5-flash", supportedGenerationMethods: ["generateContent"] }] }).models[0]?.id).toBe("gemini-2.5-flash");
+    expect(parseModelListPage("google_native", { models: [{ name: "models/gemini-2.5-flash", supportedGenerationMethods: ["generateContent"] }, { name: "models/imagen-3.0-generate-002", supportedGenerationMethods: ["generateContent"] }, { name: "models/gemini-2.5-flash-preview-tts", supportedGenerationMethods: ["generateContent"] }] }).models.map((m) => m.id)).toEqual(["gemini-2.5-flash"]);
     expect(parseModelListPage("cohere", { models: [{ name: "command-a", features: ["tools"] }] }).models[0]).toMatchObject({ id: "command-a", supportsTools: true });
     expect(parseModelListPage("cloudflare_search", { result: [{ name: "@cf/meta/llama-3" }] }).models[0]?.id).toBe("@cf/meta/llama-3");
     expect(parseModelListPage("anthropic", { data: [{ id: "claude-haiku-5-5", lifecycle: "active" }, { id: "old", lifecycle: "retired" }] }).models.map((m) => m.id)).toEqual(["claude-haiku-5-5"]);

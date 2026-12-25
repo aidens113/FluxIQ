@@ -12,6 +12,7 @@ import {
   assistantModelPayload,
   removeKey,
   replaceKey,
+  resolveProviderCatalogId,
   type RemoveOutcome,
   type RouterKeyMeta,
   type SettingsKey,
@@ -83,6 +84,7 @@ export function useSettingsData(port: SettingsPort, options: SettingsDataOptions
   const choices = useMemo<SettingsModelChoices>(() => ({ ...answer, mayChoose }), [answer, mayChoose]);
   const [allowance, setAllowance] = useState<SettingsAllowance | null>(null);
   const mounted = useRef(true);
+  const autoDiscovered = useRef(new Set<string>());
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -103,13 +105,45 @@ export function useSettingsData(port: SettingsPort, options: SettingsDataOptions
       setLoadError("Your keys could not be read. Try again in a moment.");
       return;
     }
+    const nextKeys = snapshot.payload.keys;
     setLoadError("");
-    setKeys(snapshot.payload.keys);
+    setKeys(nextKeys);
     if (model.ok && model.payload) setAnswer(model.payload);
     if (spend.ok && spend.payload) setAllowance(spend.payload);
     if (router.ok && router.payload) {
-      setRouterStatus(router.payload);
+      const nextStatus = router.payload;
+      setRouterStatus(nextStatus);
       setRouterError("");
+      // Auto-discover live provider models once per enabled key when none are cached yet.
+      const toDiscover: Array<{ providerId: string; keyId: string; token: string }> = [];
+      for (const key of nextKeys) {
+        if (key.kind !== "llm" || !key.enabled) continue;
+        const providerId = resolveProviderCatalogId(key.provider);
+        if (!providerId) continue;
+        if ((nextStatus.discoveredModels[providerId]?.length ?? 0) > 0) continue;
+        const token = `${providerId}:${key.id}`;
+        if (autoDiscovered.current.has(token)) continue;
+        autoDiscovered.current.add(token);
+        toDiscover.push({ providerId, keyId: key.id, token });
+      }
+      if (toDiscover.length > 0) {
+        void Promise.all(
+          toDiscover.map((item) =>
+            port.call<DiscoverModelsResponse>("secret-keys", "discover-models", {
+              provider: item.providerId,
+              keyId: item.keyId
+            })
+          )
+        ).then(async (results) => {
+          if (!mounted.current) return;
+          if (results.some((res) => res.ok && res.payload?.ok && res.payload.models.length > 0)) {
+            const updated = await port.call<RouterStatusResponse>("secret-keys", "router-status");
+            if (mounted.current && updated.ok && updated.payload) {
+              setRouterStatus(updated.payload);
+            }
+          }
+        });
+      }
     } else {
       setRouterError(router.error || "Routing status could not be loaded.");
     }

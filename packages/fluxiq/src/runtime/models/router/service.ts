@@ -324,6 +324,18 @@ export function createModelRouterService(options: CreateModelRouterServiceOption
     );
   };
 
+  const recordDiscoveredModels = async (
+    provider: ModelProviderId,
+    models: readonly string[],
+    fetchedAtMs?: number
+  ): Promise<void> => {
+    await ensureLoaded();
+    const cleaned = [...new Set(models.map((m) => m.trim()).filter(Boolean))];
+    if (cleaned.length === 0) return;
+    discoveredModels.set(provider, cleaned);
+    await options.persistence?.saveDiscoveredModels(provider, cleaned, fetchedAtMs ?? now());
+  };
+
   const resetKeyHealth = async (keyId: string): Promise<void> => {
     await ensureLoaded();
     const stored = await findKey(keyId);
@@ -357,6 +369,7 @@ export function createModelRouterService(options: CreateModelRouterServiceOption
     probeKey,
     probeEndpoints,
     discoverModels,
+    recordDiscoveredModels,
     resetKeyHealth,
     collectSecretsForRedaction
   };

@@ -6,7 +6,10 @@ import {
   type ModelApiKind,
   type ModelRouterSettingsPatch
 } from "@fluxiq/contracts/platform";
-import type { ModelRouterService } from "../../../runtime/models/router/index.ts";
+import {
+  runWithModelRouterActor,
+  type ModelRouterService
+} from "../../../runtime/models/router/index.ts";
 import type { GlobalProgramApiRegistry } from "../../_shared/api.ts";
 import { endpointResource } from "../../_shared/iam/index.ts";
 import {
@@ -79,17 +82,19 @@ export function registerSecretKeysRouterEndpoints(
         return { ok: false, error: "Either keyId or provider is required." };
       }
       const apiKind: ModelApiKind | null | undefined = raw.apiKind;
-      return runSafe(async () => ({
-        ok: true,
-        payload: await modelRouter.probeKey({
-          ...(typeof raw.keyId === "string" && raw.keyId ? { keyId: raw.keyId } : {}),
-          ...(provider ? { provider } : {}),
-          ...(typeof raw.value === "string" ? { apiKey: raw.value } : {}),
-          ...(raw.accountId !== undefined ? { accountId: raw.accountId } : {}),
-          ...(raw.baseUrl !== undefined ? { baseUrl: raw.baseUrl } : {}),
-          ...(apiKind !== undefined ? { apiKind } : {})
-        })
-      }));
+      return runWithModelRouterActor(request.actor, () =>
+        runSafe(async () => ({
+          ok: true,
+          payload: await modelRouter.probeKey({
+            ...(typeof raw.keyId === "string" && raw.keyId ? { keyId: raw.keyId } : {}),
+            ...(provider ? { provider } : {}),
+            ...(typeof raw.value === "string" ? { apiKey: raw.value } : {}),
+            ...(raw.accountId !== undefined ? { accountId: raw.accountId } : {}),
+            ...(raw.baseUrl !== undefined ? { baseUrl: raw.baseUrl } : {}),
+            ...(apiKind !== undefined ? { apiKind } : {})
+          })
+        }))
+      );
     }
   });
 
@@ -103,14 +108,16 @@ export function registerSecretKeysRouterEndpoints(
     assistant: { hidden: "Runs active latency probes against configured router endpoints." },
     handler: async (request) => {
       const raw = recordOf(request.payload) as ProbeEndpointsRequest;
-      return runSafe(async () => ({
-        ok: true,
-        payload: await modelRouter.probeEndpoints({
-          ...(typeof raw.force === "boolean" ? { force: raw.force } : {}),
-          ...(typeof raw.timeoutMs === "number" && Number.isFinite(raw.timeoutMs) ? { timeoutMs: raw.timeoutMs } : {}),
-          ...(typeof raw.concurrency === "number" && Number.isFinite(raw.concurrency) ? { concurrency: raw.concurrency } : {})
-        })
-      }));
+      return runWithModelRouterActor(request.actor, () =>
+        runSafe(async () => ({
+          ok: true,
+          payload: await modelRouter.probeEndpoints({
+            ...(typeof raw.force === "boolean" ? { force: raw.force } : {}),
+            ...(typeof raw.timeoutMs === "number" && Number.isFinite(raw.timeoutMs) ? { timeoutMs: raw.timeoutMs } : {}),
+            ...(typeof raw.concurrency === "number" && Number.isFinite(raw.concurrency) ? { concurrency: raw.concurrency } : {})
+          })
+        }))
+      );
     }
   });
 
@@ -128,16 +135,18 @@ export function registerSecretKeysRouterEndpoints(
       if (!provider) {
         return { ok: false, error: `Unsupported provider ${JSON.stringify(raw.provider)}.` };
       }
-      return runSafe(async () => ({
-        ok: true,
-        payload: await modelRouter.discoverModels({
-          provider,
-          ...(typeof raw.keyId === "string" && raw.keyId ? { keyId: raw.keyId } : {}),
-          ...(typeof raw.value === "string" ? { apiKey: raw.value } : {}),
-          ...(raw.accountId !== undefined ? { accountId: raw.accountId } : {}),
-          ...(raw.baseUrl !== undefined ? { baseUrl: raw.baseUrl } : {})
-        })
-      }));
+      return runWithModelRouterActor(request.actor, () =>
+        runSafe(async () => ({
+          ok: true,
+          payload: await modelRouter.discoverModels({
+            provider,
+            ...(typeof raw.keyId === "string" && raw.keyId ? { keyId: raw.keyId } : {}),
+            ...(typeof raw.value === "string" ? { apiKey: raw.value } : {}),
+            ...(raw.accountId !== undefined ? { accountId: raw.accountId } : {}),
+            ...(raw.baseUrl !== undefined ? { baseUrl: raw.baseUrl } : {})
+          })
+        }))
+      );
     }
   });
 }

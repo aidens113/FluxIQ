@@ -6860,10 +6860,6 @@
       "probeModelKey:slice:400": {
         "class": "ui",
         "reason": "Truncates provider probe diagnostic message returned to the Settings UI."
-      },
-      "probeModelKey:slice:50": {
-        "class": "ui",
-        "reason": "Caps the preview list of discovered models returned inside a single key-probe status badge."
       }
     },
     "packages/fluxiq/src/runtime/models/secrets/model-access/check-key.ts": {

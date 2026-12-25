@@ -34,6 +34,7 @@ describe("AssistantModelSection", () => {
     const html = renderToStaticMarkup(createElement(AssistantModelSection, { data: data([own], TEAM) }));
     expect(html.match(/<select/g)).toHaveLength(2);
     expect(html).not.toContain("this workspace’s");
+    expect(html).toContain("Use a custom model ID");
   });
 
   it("tells a member in plain words that no key pays for their messages until an owner or administrator chooses one", () => {

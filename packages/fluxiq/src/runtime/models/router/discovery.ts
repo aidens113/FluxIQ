@@ -15,7 +15,7 @@ import { classifyProviderError, maskSecrets, ModelRouterProviderError } from "./
 export const DISCOVERY_TIMEOUT_MS = 30_000;
 const DISCOVERY_MAX_PAGES = 50;
 const NON_CHAT_TYPES = new Set(["embedding", "embeddings", "image", "audio", "moderation", "rerank", "transcribe", "tts"]);
-const NON_CHAT_ID_RE = /(?:^|[-_/.])(?:embed|embedding|whisper|tts|dall-e|moderation|rerank|transcribe)(?:[-_/.]|$)|text-embedding/iu;
+const NON_CHAT_ID_RE = /(?:^|[-_/.])(?:embed|embedding|whisper|tts|dall-e|moderation|rerank|transcribe|imagen|veo|lyria|aqa|bison|gecko|robotics|native-audio)(?:[-_/.]|$)|text-embedding|image-generation|preview-tts/iu;
 const NON_CHAT_TEXT_RE = /embed|image|audio|speech|tts|asr|rerank|classif|moderation|transcri|text-to-|-to-image|fill-mask/iu;
 
 export type ParsedDiscoveryPage = {
@@ -324,7 +324,34 @@ async function fetchModelList(
     query = parsed.nextQuery;
   }
 
-  return { models, excludedCount };
+  return { models: sortDiscoveredModels(entry.id, models), excludedCount };
+}
+
+function googleModelRank(id: string): [number, number, number, number, string] {
+  const lower = id.toLowerCase();
+  const isGemini = lower.startsWith("gemini-");
+  const isGemma = lower.startsWith("gemma-");
+  const familyTier = isGemini ? 0 : isGemma ? 1 : 2;
+  const verMatch = /^(?:gemini|gemma)-(\d+)(?:\.(\d+))?/u.exec(lower);
+  const major = verMatch ? Number(verMatch[1]) : 0;
+  const minor = verMatch && verMatch[2] !== undefined ? Number(verMatch[2]) : 0;
+  const versionScore = isGemini && lower.includes("-latest") ? 9999 : major * 100 + minor;
+  const isDatedOrExp = /-\d{3,}$|-\d{2}-\d{2}|-exp\b|experimental/u.test(lower) ? 1 : 0;
+  const tierWeight = lower.includes("pro") ? 0 : lower.includes("flash-lite") ? 2 : lower.includes("flash") ? 1 : 3;
+  return [familyTier, -versionScore, isDatedOrExp, tierWeight, lower];
+}
+
+/** Orders discovered models so the newest relevant chat models appear first for providers that list oldest-first. */
+export function sortDiscoveredModels(providerId: string, models: DiscoveredModelEntry[]): DiscoveredModelEntry[] {
+  if (providerId !== "google" || models.length <= 1) return models;
+  return [...models].sort((a, b) => {
+    const ka = googleModelRank(a.id);
+    const kb = googleModelRank(b.id);
+    for (let i = 0; i < 4; i += 1) {
+      if (ka[i] !== kb[i]) return (ka[i] as number) - (kb[i] as number);
+    }
+    return ka[4].localeCompare(kb[4]);
+  });
 }
 
 export async function discoverProviderModels(input: {

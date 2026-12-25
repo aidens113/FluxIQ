@@ -25,6 +25,7 @@ import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
 import type { AutomationStudioActionConsequence } from "../../../../../runtime/action-permission-requests/index.ts";
 import type { AutomationStudioRuntimeView } from "../../../../../runtime/automation-runtimes/index.ts";
 import type { AutomationStudioLlmModelCaller } from "../../../../../runtime/llm/index.ts";
+import { runWithModelRouterActor } from "../../../../../runtime/models/router/index.ts";
 import {
   createCachedGoalCompiler,
   createSymbolicActScope,
@@ -243,10 +244,14 @@ export async function runFluxNodeSymbolic(
   let activeBinding: FluxNodeSymbolicRuntimeBinding | undefined;
 
   try {
-    outcome = await SettingsCallerFrame.within(input.callerLayers, async () =>
-      await runWithAutomationStudioRunSettings(input.resolvedSettings, async () =>
-        await runWithAutomationStudioRunSecrets(input.secretValues, async () =>
-          await runWithAutomationStudioRunOverrides(input.frame, async () => {
+    const routerActor = input.modelCaller?.actorSessionId
+      ? { userId: input.modelCaller.actorUserId, sessionId: input.modelCaller.actorSessionId }
+      : undefined;
+    outcome = await runWithModelRouterActor(routerActor, async () =>
+      await SettingsCallerFrame.within(input.callerLayers, async () =>
+        await runWithAutomationStudioRunSettings(input.resolvedSettings, async () =>
+          await runWithAutomationStudioRunSecrets(input.secretValues, async () =>
+            await runWithAutomationStudioRunOverrides(input.frame, async () => {
             await context.flows.instruct(on, input.goalText, run.carried.context?.evidence?.recordingIds);
             if (run.stopRequested) {
               stoppedDuringRun = true;
@@ -378,6 +383,7 @@ export async function runFluxNodeSymbolic(
           })
         )
       )
+    )
     );
   } finally {
     if (timer !== undefined) clearTimeout(timer);

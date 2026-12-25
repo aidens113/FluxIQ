@@ -212,7 +212,7 @@ export async function probeModelKey(input: {
       signal: input.signal
     });
     const latencyMs = Math.max(0, now() - startedAt);
-    const modelIds = listing.models.map((m) => m.id).slice(0, 50);
+    const modelIds = listing.models.map((m) => m.id);
 
     if (!balance.ok) {
       return {

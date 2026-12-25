@@ -167,6 +167,7 @@ export type ModelRouterService = {
   probeKey(input: ProbeKeyInput): Promise<ModelKeyProbeResult>;
   probeEndpoints(input?: ProbeEndpointsInput): Promise<ModelEndpointProbeResponse>;
   discoverModels(input: DiscoverModelsInput): Promise<ModelDiscoveryResult>;
+  recordDiscoveredModels(provider: ModelProviderId, models: readonly string[], fetchedAtMs?: number): Promise<void>;
   resetKeyHealth(keyId: string): Promise<void>;
   collectSecretsForRedaction(): Promise<string[]>;
 };

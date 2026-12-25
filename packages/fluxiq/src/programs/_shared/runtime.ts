@@ -553,7 +553,15 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     // The free check of a model key's value (t928), asked BEFORE the value is stored (t950): the provider says whether
     // it takes the key, with no model call. A refused key is never stored; any other verdict is the stored key's last
     // outcome, under the value version the state reads, until a call says otherwise.
-    probe: async ({ provider, value }) => await checkAutomationStudioModelKey({ provider, value }),
+    probe: async ({ provider, value, baseUrl, accountId, apiKind }) => {
+      const verdict = await checkAutomationStudioModelKey({ provider, value, baseUrl, accountId, apiKind });
+      if (verdict.outcome === "answered" && verdict.discoveredModels && verdict.discoveredModels.length > 0) {
+        await modelRouter.service.recordDiscoveredModels(provider, verdict.discoveredModels).catch(
+          /* best-effort: key check still succeeds if router discovery cache write fails */ () => undefined
+        );
+      }
+      return verdict;
+    },
     record: ({ id, lastRotatedAtMs }, verdict) => { modelAccessLedger.noteCheck({ id, updatedAtMs: lastRotatedAtMs, lastRotatedAtMs }, verdict); }
   } : undefined, modelRouter.service);
   // A person's model access reaches their paired clients (`server.model_access_changed`) and the panel's change

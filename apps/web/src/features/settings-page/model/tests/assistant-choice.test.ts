@@ -31,6 +31,15 @@ describe("the assistant's key and model", () => {
     expect(assistantChoice(keys, choices({ assistantKeyId: "b", assistantModel: "claude-sonnet-5-5" })).model).toBe("");
   });
 
+  it("keeps a custom or newly-discovered model ID for the active provider", () => {
+    const googleKeys: SettingsKey[] = [
+      { id: "g1", name: "Google key", kind: "llm", provider: "google", enabled: true }
+    ];
+    const choice = assistantChoice(googleKeys, choices({ defaultKeyId: "g1", assistantKeyId: "g1", assistantModel: "gemini-3.1-pro-preview" }));
+    expect(choice.model).toBe("gemini-3.1-pro-preview");
+    expect(choice.models[0]).toBe("gemini-3.1-pro-preview");
+  });
+
   it("falls back to the default when the picked key is off or gone", () => {
     expect(assistantChoice(keys, choices({ assistantKeyId: "c" })).keyId).toBe("");
   });

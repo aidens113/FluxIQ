@@ -1,4 +1,5 @@
-import { modelsOfProvider } from "./provider-models";
+import { automationStudioLlmModelProvider } from "fluxiq/automation/llm-models";
+import { modelsOfProvider, resolveProviderCatalogId } from "./provider-models";
 import type { SettingsKey, SettingsModelChoices } from "./types";
 
 export type AssistantChoice = {
@@ -32,8 +33,14 @@ export function assistantChoice(
   const picked = usable.find((key) => key.id === choices.assistantKeyId);
   const standing = usable.find((key) => key.id === choices.defaultKeyId) ?? usable[0];
   const effectiveKey = picked ?? standing;
-  const models = modelsOfProvider(effectiveKey?.provider, discoveredModels);
-  const model = choices.assistantModel && models.includes(choices.assistantModel) ? choices.assistantModel : "";
+  const providerId = resolveProviderCatalogId(effectiveKey?.provider);
+  const listed = modelsOfProvider(effectiveKey?.provider, discoveredModels);
+  const chosenModel = choices.assistantModel?.trim() || "";
+  const chosenOwner = chosenModel ? automationStudioLlmModelProvider(chosenModel) : undefined;
+  const incompatibleProvider = chosenOwner !== undefined && providerId !== undefined && chosenOwner !== providerId;
+  const customAllowed = Boolean(chosenModel && !incompatibleProvider && providerId && !listed.includes(chosenModel));
+  const models = customAllowed ? [chosenModel, ...listed] : listed;
+  const model = chosenModel && !incompatibleProvider && models.includes(chosenModel) ? chosenModel : "";
   return { keys: usable, keyId: picked?.id ?? "", effectiveKey, models, model, workspace: workspaceKey(keys, choices) };
 }
 

@@ -13,11 +13,14 @@ import type { SymbolicLlmCompleter } from "../../framework/automation-service/se
 import { createModelRouterSqliteStore } from "../../framework/persistence/automation/model-router/index.ts";
 import { getProviderCatalogEntry } from "../../runtime/models/catalog/index.ts";
 import {
+  currentModelRouterActor,
   createModelRouterService,
   type ModelRouterKeyRecord,
   type ModelRouterPersistencePort,
   type ModelRouterService
 } from "../../runtime/models/router/index.ts";
+import { AUTOMATION_STUDIO_PAIRED_CLIENT_SESSION_PREFIX } from "../../runtime/conversations/commands/index.ts";
+import { ClientGatewayRuntimeTransport } from "../../runtime/index.ts";
 import type { AutomationStudioSessionKeyPorts } from "../../runtime/models/secrets/index.ts";
 import type { SecretKeysService } from "../secret-keys/index.ts";
 
@@ -125,15 +128,27 @@ export function createProgramModelRouterBridge(
         if (!ownerUserId) {
           throw new Error(`Model key "${key.name}" has no owner identity and cannot be released.`);
         }
-        const principal = options.resolvePrincipal?.(ownerUserId) ?? {
-          userId: ownerUserId,
-          sessionId: options.secretKeys.unlockedSessionFor(ownerUserId) ?? `router:${ownerUserId}`
-        };
+        const activeActor = currentModelRouterActor();
+        const actingGateway = ClientGatewayRuntimeTransport.acting();
+        const unlockedSessionId = options.secretKeys.unlockedSessionFor(ownerUserId);
+        const principal = activeActor
+          ?? (actingGateway?.sessionId && actingGateway.operatorUserId
+            ? {
+                userId: actingGateway.operatorUserId,
+                sessionId: `${AUTOMATION_STUDIO_PAIRED_CLIENT_SESSION_PREFIX}${actingGateway.sessionId}`
+              }
+            : null)
+          ?? options.resolvePrincipal?.(ownerUserId)
+          ?? (unlockedSessionId ? { userId: ownerUserId, sessionId: unlockedSessionId } : null);
+        if (!principal) {
+          throw new Error("No authenticated session is available to authorize this model key.");
+        }
         const auth = await options.sessionKeyPorts.createUseAuthorization({
           id: key.keyId,
           userId: principal.userId,
           sessionId: principal.sessionId,
-          ttlMs: DEFAULT_REVEAL_TTL_MS
+          ttlMs: DEFAULT_REVEAL_TTL_MS,
+          ...(principal.userId !== ownerUserId ? { workspaceAssistant: true as const } : {})
         });
         try {
           const revealed = await options.sessionKeyPorts.revealKeyWithAuthorization({
