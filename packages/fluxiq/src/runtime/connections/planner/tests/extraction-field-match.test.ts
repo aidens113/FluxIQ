@@ -377,4 +377,73 @@ describe("planner/extraction-field-match", () => {
       value: "19 comments"
     });
   });
+
+  it("matches duration/runtime/elapsed/length via Tier-4 duration-value fallback", () => {
+    const aliasIndex = buildGlobalAliasIndex();
+
+    const missionRow = {
+      Mission: "Apollo 11",
+      Date: "July 16-24, 1969",
+      Crew: "Neil Armstrong, Buzz Aldrin, Michael Collins",
+      Summary: "First landing, in Tranquility Base, Sea of Tranquility. Surface EVA: 2h 31m."
+    };
+    expect(resolveRecordFieldValue(missionRow, "duration", aliasIndex)).toEqual({
+      found: true,
+      key: "Summary",
+      value: "2h 31m"
+    });
+    expect(resolveRecordFieldValue(missionRow, "mission_duration", aliasIndex).value).toBe("2h 31m");
+
+    expect(
+      resolveRecordFieldValue({ title: "Flight Alpha", notes: "Total stay: 8 days" }, "elapsed", aliasIndex)
+    ).toEqual({
+      found: true,
+      key: "notes",
+      value: "8 days"
+    });
+    expect(
+      resolveRecordFieldValue({ title: "Session 1", details: "Recorded talk (45 min)" }, "runtime", aliasIndex)
+    ).toEqual({
+      found: true,
+      key: "details",
+      value: "45 min"
+    });
+    expect(
+      resolveRecordFieldValue({ title: "Mission Log", info: "Total flight time 195 hours" }, "length", aliasIndex)
+    ).toEqual({
+      found: true,
+      key: "info",
+      value: "195 hours"
+    });
+
+    // Prefers non-title, non-_all_lines cells when multiple cells contain durations.
+    expect(
+      resolveRecordFieldValue(
+        {
+          title: "12 hours in orbit",
+          card_all_lines: "12 hours in orbit\nFlight lasted 3d 4h 22m",
+          notes: "Flight lasted 3d 4h 22m"
+        },
+        "duration",
+        aliasIndex
+      )
+    ).toEqual({
+      found: true,
+      key: "notes",
+      value: "3d 4h 22m"
+    });
+
+    // Ignores relative ages and address values containing duration-like tokens.
+    expect(
+      resolveRecordFieldValue(
+        {
+          title: "Recent update",
+          age: "3 hours ago",
+          url: "https://example.org/runs/2h"
+        },
+        "duration",
+        aliasIndex
+      ).found
+    ).toBe(false);
+  });
 });

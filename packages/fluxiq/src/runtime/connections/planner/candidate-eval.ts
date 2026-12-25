@@ -186,19 +186,23 @@ export function evaluateCandidateMatchesForRule(params: {
       continue;
     }
 
-    const constraintCheck = evaluateGoalConstraintsForCandidate(
-      activeGoal.constraints,
-      activeGoal.select,
-      match.bindings,
-      resolved.resolved.targetNodeId,
-      input.inferenceState,
-      input.workingMemory,
-      inputBindings
-    );
-    if (!constraintCheck.passed) {
-      lastRejectReason = "precondition_false";
-      lastRejectDetail = constraintCheck.detail;
-      continue;
+    // Row-level extraction constraints filter records returned by data-returning actions
+    // inside the extraction engine, never the collection container node itself.
+    if (!(actionReturnsData && activeGoal.kind === "extract_data")) {
+      const constraintCheck = evaluateGoalConstraintsForCandidate(
+        activeGoal.constraints,
+        activeGoal.select,
+        match.bindings,
+        resolved.resolved.targetNodeId,
+        input.inferenceState,
+        input.workingMemory,
+        inputBindings
+      );
+      if (!constraintCheck.passed) {
+        lastRejectReason = "precondition_false";
+        lastRejectDetail = constraintCheck.detail;
+        continue;
+      }
     }
 
     const linguisticMatchStrength = averageStrength(match.matchStrengths);

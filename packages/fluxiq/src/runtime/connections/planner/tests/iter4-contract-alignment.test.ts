@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { FactRule, TransitionRule } from "@fluxiq/contracts/connections";
+import type { ExtractDataGoalSpec, FactRule, TransitionRule } from "@fluxiq/contracts/connections";
 import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { FLUXIQ_GLOBAL_MODEL_V0, FLUXIQ_GLOBAL_MODEL_V1 } from "../../global-model/index.ts";
 import { compilePlainEnglishGoal } from "../../goal-compiler/index.ts";
+import { groundAttributeText } from "../../grounding/index.ts";
+import { runStratifiedInference } from "../../inference/index.ts";
 import { compileKnowledgeBase } from "../../knowledge-base/index.ts";
-import { runSymbolicBenchmarkLoop } from "../index.ts";
+import { ingestEnvironmentView } from "../../working-memory/index.ts";
+import {
+  decideNextSymbolicStep,
+  extractAndShapeRecords,
+  runSymbolicBenchmarkLoop
+} from "../index.ts";
 import { atom, clause, createRichEnv, lit, makePack, makeTrans, v } from "./end-to-end-fixture.ts";
 
 function makeFactRule(
@@ -474,5 +481,108 @@ describe("Iteration 4 canonical contract alignment between Goal Compiler and Pla
       "read_list:detail-m-map",
       "press_key:Escape"
     ]);
+  });
+
+  it("does not reject read_list container candidates on extract_data goals with row-level matches_concept constraints", () => {
+    const env = createRichEnv();
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0, makePack(makeCanonicalL2Rules())], env);
+
+    const view: EnvironmentView = {
+      settled: true,
+      context: { screen: "article" },
+      nodes: [
+        {
+          ref: "mission-summary",
+          attributes: { role: "grid", label: "Mission summary", rowCount: 11 },
+          actions: ["read_list"]
+        }
+      ]
+    };
+
+    const goal: ExtractDataGoalSpec = {
+      id: "extract-moon-landings",
+      kind: "extract_data",
+      fields: ["mission", "label", "outcome"],
+      constraints: [
+        {
+          field: "label",
+          operator: "matches_concept",
+          value: lit("landed on the Moon")
+        }
+      ]
+    };
+
+    const workingMemory = ingestEnvironmentView({
+      environment: env,
+      view,
+      lexicon: kb.lexicon,
+      groundText: (input) =>
+        groundAttributeText({
+          nodeId: input.nodeId,
+          attribute: input.attribute,
+          text: input.text,
+          lexicon: input.lexicon ?? kb.lexicon,
+          stepIndex: input.stepIndex,
+          observedAtMs: input.observedAtMs
+        }),
+      viewSequence: 0,
+      observedAtMs: 1_000
+    });
+    const inferenceState = runStratifiedInference({ kb, workingMemory });
+
+    const decision = decideNextSymbolicStep({
+      kb,
+      environment: env,
+      workingMemory,
+      inferenceState,
+      goal,
+      nowMs: 1_000
+    });
+
+    expect(decision.status).toBe("act");
+    expect(decision.action?.action).toBe("read_list");
+    expect(workingMemory.resolveRef(decision.action!.targetNodeId!)).toBe("mission-summary");
+    expect(
+      decision.proofTree.runnerUps.some(
+        (runnerUp) =>
+          runnerUp.ruleId === "l2.trans.read-list-extract" &&
+          runnerUp.reason === "precondition_false"
+      )
+    ).toBe(false);
+
+    const payload = {
+      rows: [
+        { mission: "Apollo 8", label: "Crewed lunar orbital flight", outcome: "Success" },
+        { mission: "Apollo 11", label: "First crewed mission that landed on the Moon", outcome: "Success" },
+        { mission: "Apollo 12", label: "Second mission that landed on the Moon", outcome: "Success" }
+      ],
+      coverage: { more: false }
+    };
+
+    const run = runSymbolicBenchmarkLoop({
+      environment: env,
+      kb,
+      goal,
+      maxCycleSafeSteps: 4,
+      world: {
+        currentView: () => view,
+        perform: (action, params) => {
+          if (action === "read_list" && params.target === "mission-summary") {
+            return { ok: true, data: payload };
+          }
+          return { ok: false, error: `Unexpected ${action}:${String(params.target ?? "")}` };
+        }
+      }
+    });
+
+    expect(run.status).toBe("achieved");
+    const shaped = extractAndShapeRecords({
+      goal,
+      payloads: [payload],
+      inferenceState,
+      workingMemory
+    });
+    expect(shaped.filteredRows).toHaveLength(2);
+    expect(shaped.filteredRows.map((row) => row.mission)).toEqual(["Apollo 11", "Apollo 12"]);
   });
 });

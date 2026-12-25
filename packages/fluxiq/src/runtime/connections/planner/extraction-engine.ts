@@ -14,6 +14,8 @@ import {
   type FieldAliasIndex
 } from "./constraints.ts";
 import {
+  collectRecordTextValues,
+  evaluateConceptMatchAcrossTexts,
   normalizeNumericValueForPredicate,
   resolveRecordFieldValue
 } from "./extraction-field-match.ts";
@@ -197,7 +199,11 @@ export function evaluateGoalFilterExpr(
         ? expr.value.nodeId
         : Object.hasOwn(bindings, expr.value.name) ? bindings[expr.value.name] : undefined;
   if (expected === undefined) return false;
-  const fields = expr.targetFields !== undefined && expr.targetFields.length > 0 ? expr.targetFields : [expr.field];
+  const hasExplicitTargets = expr.targetFields !== undefined && expr.targetFields.length > 0;
+  const fields: readonly string[] =
+    expr.targetFields !== undefined && expr.targetFields.length > 0
+      ? expr.targetFields
+      : [expr.field];
   const presentValues: JsonValue[] = [];
   for (const field of fields) {
     const resolved = resolveRecordFieldValue(record, field, options.aliasIndex);
@@ -205,10 +211,27 @@ export function evaluateGoalFilterExpr(
       presentValues.push(normalizeNumericValueForPredicate(resolved.value, expr, expected));
     }
   }
+  if (
+    expr.field === "label" &&
+    !hasExplicitTargets &&
+    (expr.operator === "contains" || expr.operator === "matches_concept")
+  ) {
+    for (const text of collectRecordTextValues(record)) {
+      if (!presentValues.includes(text)) presentValues.push(text);
+    }
+  }
   if (presentValues.length === 0) return false;
-  return expr.operator === "neq"
-    ? presentValues.every((value) => evaluateGoalPredicateValue(expr, value, expected, options.isSubtypeOf))
-    : presentValues.some((value) => evaluateGoalPredicateValue(expr, value, expected, options.isSubtypeOf));
+  if (expr.operator === "neq") {
+    return presentValues.every((value) => evaluateGoalPredicateValue(expr, value, expected, options.isSubtypeOf));
+  }
+  if (presentValues.some((value) => evaluateGoalPredicateValue(expr, value, expected, options.isSubtypeOf))) {
+    return true;
+  }
+  if (expr.operator === "matches_concept" && typeof expected === "string") {
+    const stringValues = presentValues.filter((value): value is string => typeof value === "string");
+    return evaluateConceptMatchAcrossTexts(stringValues, expected, options.isSubtypeOf);
+  }
+  return false;
 }
 
 function collectSubtreeNodeIds(workingMemory: WorkingMemoryState, rootNodeId: string): readonly string[] {

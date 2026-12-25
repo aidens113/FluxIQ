@@ -650,4 +650,142 @@ describe("planner/extraction-engine", () => {
       }
     ]);
   });
+
+  it("evaluates whole-record label matches_concept and not contains filters over messy mission tables", () => {
+    const { kb, inferenceState } = buildState({ settled: true, nodes: [] });
+    const shaped = extractAndShapeRecords({
+      goal: {
+        kind: "extract_data",
+        fields: ["mission", "date", "crew", "duration"],
+        filter: {
+          kind: "and",
+          exprs: [
+            {
+              kind: "predicate",
+              field: "label",
+              operator: "matches_concept",
+              value: { kind: "literal", value: "landed on the Moon" },
+              valueKind: "text"
+            },
+            {
+              kind: "not",
+              expr: {
+                kind: "or",
+                exprs: [
+                  {
+                    kind: "predicate",
+                    field: "label",
+                    operator: "contains",
+                    value: { kind: "literal", value: "Earth-orbit" },
+                    valueKind: "text"
+                  },
+                  {
+                    kind: "predicate",
+                    field: "label",
+                    operator: "contains",
+                    value: { kind: "literal", value: "lunar-orbit-only" },
+                    valueKind: "text"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      payloads: [
+        [
+          {
+            Mission: "Apollo 7",
+            Date: "Oct 11-22, 1968",
+            Crew: "Schirra, Eisele, Cunningham",
+            Summary: "First crewed Apollo flight; Earth-orbit test of CSM. Flight time 10 days."
+          },
+          {
+            Mission: "Apollo 8",
+            Date: "Dec 21-27, 1968",
+            Crew: "Borman, Lovell, Anders",
+            Summary: "First crewed flight to the Moon; ten lunar orbits."
+          },
+          {
+            Mission: "Apollo 10",
+            Date: "May 18-26, 1969",
+            Crew: "Stafford, Young, Cernan",
+            Summary: "Dress rehearsal for lunar landing; lunar-orbit-only mission. Duration 8 days."
+          },
+          {
+            Mission: "Apollo 11",
+            Date: "July 16-24, 1969",
+            Crew: "Armstrong, Aldrin, Collins",
+            Summary: "First landing, in Tranquility Base, Sea of Tranquility. Surface EVA: 2h 31m.",
+            reference_url: "https://example.org/compare/earth-orbit"
+          },
+          {
+            Mission: "Apollo 12",
+            Date: "Nov 14-24, 1969",
+            Crew: "Conrad, Gordon, Bean",
+            Summary: "First crewed pinpoint lunar landing, in Ocean of Storms. Surface EVA: 7h 45m."
+          },
+          {
+            Mission: "Apollo 13",
+            Date: "Apr 11-17, 1970",
+            Crew: "Lovell, Swigert, Haise",
+            Summary: "Landing aborted after oxygen tank explosion; looped around the Moon. Flight 5 days."
+          },
+          {
+            Mission: "Apollo 15",
+            Date: "Jul 26-Aug 7, 1971",
+            Crew: "Scott, Worden, Irwin",
+            Summary: "First J-mission with Lunar Roving Vehicle; landed at Hadley-Apennine. Surface EVA: 18h 35m."
+          }
+        ]
+      ],
+      inferenceState,
+      kb
+    });
+
+    expect(shaped.missingRequiredFields).toEqual([]);
+    expect(shaped.rows).toEqual([
+      {
+        mission: "Apollo 11",
+        date: "July 16-24, 1969",
+        crew: "Armstrong, Aldrin, Collins",
+        duration: "2h 31m"
+      },
+      {
+        mission: "Apollo 12",
+        date: "Nov 14-24, 1969",
+        crew: "Conrad, Gordon, Bean",
+        duration: "7h 45m"
+      },
+      {
+        mission: "Apollo 15",
+        date: "Jul 26-Aug 7, 1971",
+        crew: "Scott, Worden, Irwin",
+        duration: "18h 35m"
+      }
+    ]);
+
+    // Single-word matches_concept stays strict and uses isSubtypeOf; non-prepositional phrases require all lemmas.
+    const filterOpts = {
+      aliasIndex: buildFieldAliasIndex(inferenceState),
+      isSubtypeOf: (child: string, ancestor: string) => child === "cup" && ancestor === "vessel"
+    };
+    const singleWordExpr = {
+      kind: "predicate" as const,
+      field: "label",
+      operator: "matches_concept" as const,
+      value: { kind: "literal" as const, value: "vessel" }
+    };
+    expect(evaluateGoalFilterExpr(singleWordExpr, { title: "Ceramic cup" }, filterOpts)).toBe(true);
+    expect(evaluateGoalFilterExpr(singleWordExpr, { title: "Wooden chair" }, filterOpts)).toBe(false);
+
+    const nounPhraseExpr = {
+      kind: "predicate" as const,
+      field: "label",
+      operator: "matches_concept" as const,
+      value: { kind: "literal" as const, value: "lunar landing" }
+    };
+    expect(evaluateGoalFilterExpr(nounPhraseExpr, { category: "Lunar", outcome: "First landing" }, filterOpts)).toBe(true);
+    expect(evaluateGoalFilterExpr(nounPhraseExpr, { category: "Lunar", outcome: "Ten orbits" }, filterOpts)).toBe(false);
+  });
 });

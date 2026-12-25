@@ -54,6 +54,25 @@ function evaluateExtractDataGoal(
   verifyTruth: TruthValue,
   runState: GoalEvaluationRunState | undefined
 ): GoalEvaluationResult {
+  if (verifyTruth === "false") {
+    return {
+      truth: "false",
+      details: "Data extraction verification condition was explicitly refuted."
+    };
+  }
+
+  if (
+    payloads.length === 0 &&
+    (runState?.batchesRead ?? 0) === 0 &&
+    runState?.hasDataExtractionAction === true &&
+    goal.fromPattern === undefined
+  ) {
+    return {
+      truth: "unknown",
+      details: "Working-memory fallback deferred while a data-returning extraction action is available and unread."
+    };
+  }
+
   const shaped = extractAndShapeRecords({
     goal,
     payloads,
@@ -61,13 +80,6 @@ function evaluateExtractDataGoal(
     workingMemory,
     inputBindings: goalInputs
   });
-
-  if (verifyTruth === "false") {
-    return {
-      truth: "false",
-      details: "Data extraction verification condition was explicitly refuted."
-    };
-  }
 
   const effectiveBatchesRead = Math.max(runState?.batchesRead ?? 0, shaped.batchesObserved);
   if (
@@ -269,14 +281,6 @@ export function evaluateGoalSatisfaction(
       };
     }
 
-    const sourceShaped = extractAndShapeRecords({
-      goal: sourceGoal,
-      payloads,
-      inferenceState,
-      workingMemory,
-      inputBindings: { ...goalInputs, ...(sourceGoal.inputBindings ?? {}) }
-    });
-    const sourceCount = sourceShaped.rows.length;
     const visitedCount = runState?.visitedItemIds?.size ?? 0;
     const resultsCount = runState?.forEachResults?.length ?? 0;
     const completedCount = Math.max(visitedCount, resultsCount);
@@ -291,6 +295,29 @@ export function evaluateGoalSatisfaction(
             : "for_each verification condition was explicitly refuted."
       };
     }
+
+    if (
+      sourceEval.truth === "unknown" &&
+      payloads.length === 0 &&
+      (childRunState?.batchesRead ?? 0) === 0 &&
+      childRunState?.hasDataExtractionAction === true &&
+      sourceGoal.fromPattern === undefined
+    ) {
+      return {
+        truth: "unknown",
+        details: "for_each waiting for source extraction.",
+        activeSubgoal: sourceGoal
+      };
+    }
+
+    const sourceShaped = extractAndShapeRecords({
+      goal: sourceGoal,
+      payloads,
+      inferenceState,
+      workingMemory,
+      inputBindings: { ...goalInputs, ...(sourceGoal.inputBindings ?? {}) }
+    });
+    const sourceCount = sourceShaped.rows.length;
 
     if (sourceCount === 0) {
       if (sourceEval.truth === "true") {
