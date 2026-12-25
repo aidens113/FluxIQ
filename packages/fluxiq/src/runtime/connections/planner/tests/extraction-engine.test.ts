@@ -499,4 +499,155 @@ describe("planner/extraction-engine", () => {
       batchesRead: 1
     });
   });
+
+  it("matches camelCase/snake_case/compact keys, noisy structured raw keys, and guards address suffixes", () => {
+    const { inferenceState } = buildState({ settled: true, nodes: [] });
+    const aliasIndex = buildFieldAliasIndex(inferenceState);
+
+    // Tier 2: camelCase <-> snake_case and compact identifier matching
+    expect(resolveRecordFieldValue({ quest_points: 200 }, "questPoints", aliasIndex).value).toBe(200);
+    expect(resolveRecordFieldValue({ questpoints: 175 }, "questPoints", aliasIndex).value).toBe(175);
+    expect(resolveRecordFieldValue({ questPoints: 150 }, "quest_points", aliasIndex).value).toBe(150);
+
+    // Tier 3: noisy structured keys + address-suffix guard
+    const feedRow = {
+      td_3_titleline_a_url: "https://example.org/deterministic-planner",
+      td_3_span_titleline_a: "Deterministic Symbolic Planner",
+      td_subtext_subline_score: "142 points",
+      td_subtext_subline_a_2: "47 comments"
+    };
+    // Even though `td_3_titleline_a_url` appears first, the `_url` suffix guard prevents matching `title`.
+    expect(resolveRecordFieldValue(feedRow, "title", aliasIndex)).toEqual({
+      found: true,
+      key: "td_3_span_titleline_a",
+      value: "Deterministic Symbolic Planner"
+    });
+    expect(resolveRecordFieldValue(feedRow, "url", aliasIndex)).toEqual({
+      found: true,
+      key: "td_3_titleline_a_url",
+      value: "https://example.org/deterministic-planner"
+    });
+    expect(resolveRecordFieldValue(feedRow, "link", aliasIndex).value).toBe(
+      "https://example.org/deterministic-planner"
+    );
+    expect(resolveRecordFieldValue(feedRow, "points", aliasIndex)).toEqual({
+      found: true,
+      key: "td_subtext_subline_score",
+      value: "142 points"
+    });
+    // Tier 4: value-label fallback finds `"47 comments"` on an unlabeled key
+    expect(resolveRecordFieldValue(feedRow, "comments", aliasIndex)).toEqual({
+      found: true,
+      key: "td_subtext_subline_a_2",
+      value: "47 comments"
+    });
+
+    // Tier 3: package/catalog noisy structured keys (`name`, `version`, `description`, `downloads`)
+    const packageRow = {
+      "crate-row_header_a_name_svelte": "serde",
+      "crate-row_header_span_version": "1.0.210",
+      "crate-row_body_description_text": "Generic serialization framework",
+      "crate-row_stats_downloads_count": "12.4k downloads",
+      row_col_titleline: "Serde Crate",
+      row_col_score: "98 points"
+    };
+    expect(resolveRecordFieldValue(packageRow, "name", aliasIndex).value).toBe("serde");
+    expect(resolveRecordFieldValue(packageRow, "version", aliasIndex).value).toBe("1.0.210");
+    expect(resolveRecordFieldValue(packageRow, "description", aliasIndex).value).toBe(
+      "Generic serialization framework"
+    );
+    expect(resolveRecordFieldValue(packageRow, "downloads", aliasIndex).value).toBe("12.4k downloads");
+    expect(resolveRecordFieldValue(packageRow, "title", aliasIndex).value).toBe("Serde Crate");
+    expect(resolveRecordFieldValue(packageRow, "score", aliasIndex).value).toBe("98 points");
+
+    // Address-suffix guard must not match `_href`/`_link`/`_src` when requesting a non-address field
+    expect(
+      resolveRecordFieldValue(
+        { author_href: "https://example.org/users/ada", author_src: "https://example.org/avatar.png" },
+        "author",
+        aliasIndex
+      ).found
+    ).toBe(false);
+
+    // Tier 4 address fallback skips action links and picks the non-action https:// address
+    const fallbackAddressRow = {
+      col_0: "https://example.org/vote?id=99&how=up",
+      col_1: "https://example.org/articles/42",
+      col_2: "Article Title"
+    };
+    expect(resolveRecordFieldValue(fallbackAddressRow, "url", aliasIndex)).toEqual({
+      found: true,
+      key: "col_1",
+      value: "https://example.org/articles/42"
+    });
+  });
+
+  it("extracts and filters numerically over value-label fallback and abbreviated numbers", () => {
+    const { kb, inferenceState } = buildState({ settled: true, nodes: [] });
+    const shaped = extractAndShapeRecords({
+      goal: {
+        kind: "extract_data",
+        fields: ["title", "version", "downloads", "comments", "editions"],
+        filter: {
+          kind: "and",
+          exprs: [
+            { kind: "predicate", field: "downloads", operator: "gte", value: { kind: "literal", value: 10_000 } },
+            { kind: "predicate", field: "comments", operator: "gt", value: { kind: "literal", value: 20 } }
+          ]
+        },
+        extraction: {
+          optionalFields: ["editions"],
+          sort: { field: "downloads", direction: "desc" }
+        }
+      },
+      payloads: [
+        [
+          {
+            row_col_titleline: "Alpha Package",
+            row_col_version: "2.1.0",
+            row_col_downloads: "12.4k downloads",
+            col_meta_a: "47 comments",
+            col_meta_b: "18 editions"
+          },
+          {
+            row_col_titleline: "Beta Package",
+            row_col_version: "1.4.0",
+            row_col_downloads: "500 downloads",
+            col_meta_a: "95 comments"
+          },
+          {
+            row_col_titleline: "Gamma Package",
+            row_col_version: "3.0.0",
+            col_meta_stats: "1.5M downloads, 32 comments"
+          },
+          {
+            row_col_titleline: "Delta Package",
+            row_col_version: "0.9.0",
+            row_col_downloads: "12,400+",
+            col_meta_a: "5 comments"
+          }
+        ]
+      ],
+      inferenceState,
+      kb
+    });
+
+    expect(shaped.missingRequiredFields).toEqual([]);
+    expect(shaped.rows).toEqual([
+      {
+        title: "Gamma Package",
+        version: "3.0.0",
+        downloads: "1.5M downloads",
+        comments: "32 comments",
+        editions: null
+      },
+      {
+        title: "Alpha Package",
+        version: "2.1.0",
+        downloads: "12.4k downloads",
+        comments: "47 comments",
+        editions: "18 editions"
+      }
+    ]);
+  });
 });

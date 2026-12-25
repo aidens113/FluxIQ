@@ -57,6 +57,7 @@ describe("Iteration 3 real-human goal compiler coverage & miscompilation guards"
       if (goal.kind !== "extract_data") return;
       expect(goal.fields).toEqual(["title", "points", "author", "comments", "url"]);
       expect(goal.extraction?.sourceHint).toBe("main story list");
+      expect(goal.extraction?.batchLimit).toBe(1);
       expect(res.trace.some((t) => t.startsWith("extract:pairing_hint="))).toBe(true);
     });
 
@@ -199,6 +200,7 @@ describe("Iteration 3 real-human goal compiler coverage & miscompilation guards"
       expect(goal.kind).toBe("extract_data");
       if (goal.kind !== "extract_data") return;
       expect(goal.fields).toEqual(["repo", "description", "language", "stars"]);
+      expect(goal.extraction?.batchLimit).toBe(1);
     });
 
     it("7. pypi-search-2pages -> sequence (NEVER publish_content!), batchLimit=2, possessive columns + optionalFields=['release_date']", () => {
@@ -255,6 +257,7 @@ describe("Iteration 3 real-human goal compiler coverage & miscompilation guards"
       expect(ext.kind).toBe("extract_data");
       if (ext.kind !== "extract_data") return;
       expect(ext.fields).toEqual(["name", "version", "downloads", "description"]);
+      expect(ext.extraction?.batchLimit).toBe(1);
       expect(ext.extraction?.sort).toEqual({
         field: "downloads",
         direction: "asc",
@@ -290,6 +293,7 @@ describe("Iteration 3 real-human goal compiler coverage & miscompilation guards"
       expect(goal.kind).toBe("extract_data");
       if (goal.kind !== "extract_data") return;
       expect(goal.fields).toEqual(["title", "votes", "answers", "views", "tags", "url"]);
+      expect(goal.extraction?.batchLimit).toBe(1);
       expect(goal.extraction?.sort).toEqual({
         field: "votes",
         direction: "asc",
@@ -474,6 +478,44 @@ describe("Iteration 3 real-human goal compiler coverage & miscompilation guards"
         expect(goal.steps[1].inputBindings?.sortOption).toBe("Downloads");
       }
       expect(goal.steps[2]?.kind).toBe("extract_data");
+      if (goal.steps[2]?.kind === "extract_data") {
+        expect(goal.steps[2].extraction?.batchLimit).toBe(1);
+      }
+    });
+
+    it("defaults single-batch extract_data to batchLimit=1 while keeping explicit multi-page and unbounded pagination intact", () => {
+      const single = compilePlainEnglishGoal({
+        text: "Extract the repository cards as a table with columns name, stars, and language.",
+        kb: v1Kb
+      });
+      expect(single.ok, single.ok ? "ok" : `${single.code}: ${single.reason}`).toBe(true);
+      if (single.ok && single.goal.kind === "extract_data") {
+        expect(single.goal.extraction?.batchLimit).toBe(1);
+      }
+
+      const explicitN = compilePlainEnglishGoal({
+        text: "Extract posts across the first 3 pages with columns title, points.",
+        kb: v1Kb
+      });
+      expect(explicitN.ok, explicitN.ok ? "ok" : `${explicitN.code}: ${explicitN.reason}`).toBe(true);
+      if (explicitN.ok && explicitN.goal.kind === "extract_data") {
+        expect(explicitN.goal.extraction?.batchLimit).toBe(3);
+      }
+
+      for (const unboundedPrompt of [
+        "Extract stories across all pages with columns title, points.",
+        "Return every post from every page with columns title, points.",
+        "Extract stories across pages with columns title, points.",
+        "Extract stories from multiple pages with columns title, points.",
+        "Extract stories, paginate through results, with columns title, points.",
+        "Extract stories and scroll for more with columns title, points."
+      ]) {
+        const res = compilePlainEnglishGoal({ text: unboundedPrompt, kb: v1Kb });
+        expect(res.ok, `${unboundedPrompt}: ${res.ok ? "ok" : `${res.code}: ${res.reason}`}`).toBe(true);
+        if (res.ok && res.goal.kind === "extract_data") {
+          expect(res.goal.extraction?.batchLimit, unboundedPrompt).toBeUndefined();
+        }
+      }
     });
   });
 });

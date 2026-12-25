@@ -97,12 +97,110 @@ function extractDescriptorConstraints(
   return out;
 }
 
+function isValidJsonValueFast(value: unknown): boolean {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      if (!isValidJsonValueFast(value[i])) return false;
+    }
+    return true;
+  }
+  if (typeof value === "object") {
+    for (const v of Object.values(value as Record<string, unknown>)) {
+      if (!isValidJsonValueFast(v)) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+function isValidFactTermFast(term: FactTerm): boolean {
+  if (term.kind === "literal") return isValidJsonValueFast(term.value);
+  if (term.kind === "variable") return term.name.length > 0;
+  return term.nodeId.length > 0;
+}
+
+function isValidConditionClauseFast(entry: ConditionClause): boolean {
+  if (entry.atom.predicate.length === 0) return false;
+  for (let i = 0; i < entry.atom.args.length; i += 1) {
+    if (!isValidFactTermFast(entry.atom.args[i]!)) return false;
+  }
+  return true;
+}
+
+function isPositiveInt(value: number | undefined): boolean {
+  return value === undefined || (Number.isInteger(value) && value > 0);
+}
+
+function isValidGoalSpecFast(spec: GoalSpec): boolean {
+  if (spec.id !== undefined && spec.id.length === 0) return false;
+  if (spec.sourceTextHash !== undefined && spec.sourceTextHash.length === 0) return false;
+  if (spec.inputBindings !== undefined) {
+    for (const [key, val] of Object.entries(spec.inputBindings)) {
+      if (key.length === 0 || !isValidJsonValueFast(val)) return false;
+    }
+  }
+  if (spec.constraints !== undefined) {
+    for (const c of spec.constraints) {
+      if (c.field.length === 0 || !isValidFactTermFast(c.value)) return false;
+    }
+  }
+  if (spec.select !== undefined) {
+    if (spec.select.targetVar.length === 0 || !isPositiveInt(spec.select.limit)) return false;
+    if (spec.select.orderBy !== undefined && spec.select.orderBy.length === 0) return false;
+  }
+  if (spec.verify !== undefined) {
+    for (const v of spec.verify) {
+      if (!isValidConditionClauseFast(v)) return false;
+    }
+  }
+  if (spec.kind === "achieve_facts") {
+    return spec.facts.length > 0 && spec.facts.every(isValidConditionClauseFast);
+  }
+  if (spec.kind === "extract_data") {
+    if (spec.fields.length === 0 || spec.fields.some((f) => f.length === 0)) return false;
+    if (spec.fromPattern !== undefined) return false;
+    const ext = spec.extraction;
+    if (ext !== undefined) {
+      if (!isPositiveInt(ext.batchLimit) || !isPositiveInt(ext.rowLimit)) return false;
+      if (ext.sourceHint !== undefined && ext.sourceHint.length === 0) return false;
+      if (ext.sort !== undefined && ext.sort.field.length === 0) return false;
+      if (ext.optionalFields !== undefined && ext.optionalFields.some((f) => f.length === 0)) return false;
+      if (Array.isArray(ext.dedupeBy) && (ext.dedupeBy.length === 0 || ext.dedupeBy.some((f) => f.length === 0))) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (spec.kind === "sequence") {
+    return spec.steps.length > 0 && spec.steps.every(isValidGoalSpecFast);
+  }
+  if (spec.kind === "any_of") {
+    return spec.alternatives.length > 0 && spec.alternatives.every(isValidGoalSpecFast);
+  }
+  return (
+    isPositiveInt(spec.limit) &&
+    isValidGoalSpecFast(spec.source) &&
+    isValidGoalSpecFast(spec.itemGoal)
+  );
+}
+
 function finalizeGoal(
   spec: GoalSpec,
   confidence: PlainEnglishGoalConfidence,
   detectedIntents: readonly string[],
   trace: readonly string[]
 ): PlainEnglishGoalCompileResult {
+  if (isValidGoalSpecFast(spec)) {
+    return {
+      ok: true,
+      goal: spec,
+      confidence,
+      trace,
+      detectedIntents: [...new Set(detectedIntents)]
+    };
+  }
   const validated = goalSpecSchema.safeParse(spec);
   if (!validated.success) {
     const details = validated.error.issues

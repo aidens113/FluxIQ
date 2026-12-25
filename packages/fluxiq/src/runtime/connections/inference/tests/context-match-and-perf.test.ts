@@ -6,6 +6,7 @@ import type {
   ConnectionRule,
   FactAtom,
   FactTerm,
+  KnowledgeFact,
   KnowledgePack
 } from "@fluxiq/contracts/connections";
 import type { EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
@@ -40,7 +41,11 @@ function clause(factAtom: FactAtom, expectedTruth?: "true" | "false" | "unknown"
   return expectedTruth !== undefined ? { atom: factAtom, expectedTruth } : { atom: factAtom };
 }
 
-function makePack(id: string, rules: readonly ConnectionRule[]): KnowledgePack {
+function makePack(
+  id: string,
+  rules: readonly ConnectionRule[],
+  facts: readonly KnowledgeFact[] = []
+): KnowledgePack {
   const base = {
     schemaVersion: "1.0.0" as const,
     id,
@@ -48,17 +53,21 @@ function makePack(id: string, rules: readonly ConnectionRule[]): KnowledgePack {
     version: "1.0.0",
     layer: "l2_environment" as const,
     environmentId: SHARED_BENCHMARK_ENVIRONMENT.id,
-    facts: [],
+    facts: [...facts],
     lexicon: [],
     rules: [...rules]
   };
   return { ...base, digest: computeKnowledgePackDigest(base) };
 }
 
-function ingestView(view: EnvironmentView, extraRules: readonly ConnectionRule[] = []) {
+function ingestView(
+  view: EnvironmentView,
+  extraRules: readonly ConnectionRule[] = [],
+  extraFacts: readonly KnowledgeFact[] = []
+) {
   const packs =
-    extraRules.length > 0
-      ? [FLUXIQ_GLOBAL_MODEL_V0, makePack("test.context_perf", extraRules)]
+    extraRules.length > 0 || extraFacts.length > 0
+      ? [FLUXIQ_GLOBAL_MODEL_V0, makePack("test.context_perf", extraRules, extraFacts)]
       : [FLUXIQ_GLOBAL_MODEL_V0];
   const kb = compileKnowledgeBase(packs, SHARED_BENCHMARK_ENVIRONMENT);
   const workingMemory = ingestEnvironmentView({
@@ -201,5 +210,96 @@ describe("context_matches builtin, separator normalization, and hash-join perf",
     );
     expect(derived).toHaveLength(150);
     expect(elapsedMs).toBeLessThan(2_500);
+  });
+
+  it("matches nodes via symmetric KB equivalent_to synonym facts in matches_query", () => {
+    const equivFacts: KnowledgeFact[] = [
+      {
+        id: "test.equiv.newest_recent",
+        predicate: "equivalent_to",
+        args: [lit("newest"), lit("recent")],
+        layer: "l2_environment",
+        evidenceGrade: "validated"
+      },
+      {
+        id: "test.equiv.downloads_installs",
+        predicate: "equivalent_to",
+        args: [lit("downloads"), lit("installs")],
+        layer: "l2_environment",
+        evidenceGrade: "validated"
+      },
+      {
+        id: "test.equiv.false_pair",
+        predicate: "equivalent_to",
+        args: [lit("alpha"), lit("omega")],
+        truth: "false",
+        layer: "l2_environment",
+        evidenceGrade: "validated"
+      }
+    ];
+
+    const view: EnvironmentView = {
+      settled: true,
+      context: { location: "app://catalog" },
+      nodes: [
+        {
+          ref: "nav-recent",
+          attributes: { role: "control", label: "Recent Stories" }
+        },
+        {
+          ref: "nav-newest",
+          attributes: { role: "control", label: "Newest Entries" }
+        },
+        {
+          ref: "sort-install",
+          attributes: { role: "option", label: "Total Install Count" }
+        },
+        {
+          ref: "node-omega",
+          attributes: { role: "control", label: "Omega" }
+        }
+      ]
+    };
+
+    const { kb, workingMemory } = ingestView(view, [], equivFacts);
+    const state = runStratifiedInference({ kb, workingMemory });
+    const ctx = buildUnificationContext(state, workingMemory);
+
+    const matchedRefs = (matches: readonly { readonly bindings: Readonly<Record<string, FactTerm>> }[]): string[] =>
+      matches
+        .map((m) => {
+          const id = m.bindings.n?.kind === "nodeId" ? m.bindings.n.nodeId : undefined;
+          return id !== undefined ? workingMemory.resolveRef(id) : undefined;
+        })
+        .filter((ref): ref is string => ref !== undefined)
+        .sort();
+
+    // Forward synonym: query "newest" matches node with "Recent" AND node with "Newest".
+    const newestMatches = unifyAtom(
+      atom("matches_query", v("n", "nodeId"), lit("label"), lit("newest")),
+      ctx
+    );
+    expect(matchedRefs(newestMatches)).toEqual(["nav-newest", "nav-recent"]);
+
+    // Reverse synonym: query "recent" matches node with "Newest" AND node with "Recent".
+    const recentMatches = unifyAtom(
+      atom("matches_query", v("n", "nodeId"), lit("label"), lit("recent")),
+      ctx
+    );
+    expect(matchedRefs(recentMatches)).toEqual(["nav-newest", "nav-recent"]);
+
+    // Lemmatized synonym: query "downloads" matches node with singular "Install".
+    const downloadMatches = unifyAtom(
+      atom("matches_query", v("n", "nodeId"), lit("label"), lit("downloads")),
+      ctx
+    );
+    expect(matchedRefs(downloadMatches)).toEqual(["sort-install"]);
+
+    // Refuted (truth: "false") equivalent_to fact must not match.
+    const refutedMatches = unifyAtom(
+      atom("matches_query", v("n", "nodeId"), lit("label"), lit("alpha")),
+      ctx
+    );
+    expect(refutedMatches).toHaveLength(0);
   });
 });

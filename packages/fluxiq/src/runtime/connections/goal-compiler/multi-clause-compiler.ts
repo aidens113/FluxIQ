@@ -14,6 +14,7 @@ import {
   splitGoalClauses,
   type ClauseSegment
 } from "./clause-splitter.ts";
+import { requestsUnboundedBatches } from "./extraction-parser.ts";
 import { tryCompileForEachGoal, type MultiClauseCompilationOutcome } from "./for-each-compiler.ts";
 import {
   DEFAULT_EXTRACTION_FIELDS,
@@ -618,10 +619,17 @@ export function tryCompileMultiClauseGoal(
 
   const fields =
     parsed.explicitFields !== undefined ? [...parsed.explicitFields] : [...DEFAULT_EXTRACTION_FIELDS];
+  const defaultSingleBatch =
+    parsed.batchLimit === undefined &&
+    parsed.rowLimit === undefined &&
+    !requestsUnboundedBatches(primaryText);
   const mergedPolicy = {
     ...(parsed.extractionPolicy ?? {}),
+    ...(defaultSingleBatch ? { batchLimit: 1 } : {}),
     ...(sourceHint !== undefined ? { sourceHint } : {})
   };
+  const hasExplicitPolicy =
+    parsed.extractionPolicy !== undefined || sourceHint !== undefined;
   const hasPolicy = Object.keys(mergedPolicy).length > 0;
 
   // Preserve `select` with `orderBy`/`direction`/`limit` — never putting `batchLimit` in `select.limit`.
@@ -655,7 +663,7 @@ export function tryCompileMultiClauseGoal(
     parsed.hasSortClause ||
     parsed.constraints.length > 0 ||
     parsed.filterExpr !== undefined ||
-    hasPolicy ||
+    hasExplicitPolicy ||
     parsed.select !== undefined;
 
   const sequenceTailBindings: Record<string, JsonValue> = {};

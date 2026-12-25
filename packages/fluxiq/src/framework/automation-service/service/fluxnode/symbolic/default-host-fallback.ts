@@ -2,6 +2,7 @@ import {
   computeKnowledgePackDigest,
   type ConceptLexiconEntry,
   type ConnectionRule,
+  type GoalFilterExpr,
   type GoalSpec,
   type KnowledgeFact,
   type KnowledgeLayer,
@@ -24,12 +25,30 @@ import {
 } from "../../../../persistence/automation/connections/model-db/index.ts";
 
 const LAYER_ORDER: readonly KnowledgeLayer[] = ["l1_global", "l2_environment", "l2_5_workspace", "l3_task"];
+const CURRENCY_CODE_RE = /^[A-Z]{3}$/u;
+const MAX_ISA_EXPAND_HOPS = 3;
+
+type IndexedLexiconEntry = {
+  readonly entry: ConceptLexiconEntry;
+  readonly matchTokens: readonly string[];
+  readonly alwaysInclude: boolean;
+};
+
+type StoreFallbackIndex = {
+  readonly store: NativeFxkmStore;
+  readonly epochKey: string;
+  readonly ruleConcepts: ReadonlySet<string>;
+  readonly baseLexicon: readonly IndexedLexiconEntry[];
+  readonly currencyLexicon: readonly ConceptLexiconEntry[];
+  readonly nonL1EquivalentFacts: readonly KnowledgeFact[];
+};
 
 /** Per-session memoization cache for triggered TS-reference fallback knowledge bases. */
 export type FallbackKbCache = {
   fastKey?: string | undefined;
   triggerKey?: string | undefined;
   kb?: CompiledKnowledgeBase | undefined;
+  storeIndex?: StoreFallbackIndex | undefined;
 };
 
 /** Clears memoized fallback knowledge-base keys after learning or gap updates. */
@@ -37,6 +56,171 @@ export function clearFallbackKbCache(cache: FallbackKbCache): void {
   cache.fastKey = undefined;
   cache.triggerKey = undefined;
   cache.kb = undefined;
+  cache.storeIndex = undefined;
+}
+
+function collectAtomLiteralConcepts(
+  atom: {
+    readonly predicate: string;
+    readonly args: readonly { readonly kind: string; readonly value?: unknown }[];
+  },
+  concepts: Set<string>,
+  preds?: Set<string>
+): void {
+  preds?.add(atom.predicate);
+  for (const arg of atom.args) {
+    if (arg.kind === "literal" && typeof arg.value === "string" && arg.value.length > 0) {
+      concepts.add(arg.value);
+    }
+  }
+}
+
+function collectRuleLiteralConcepts(rule: ConnectionRule, concepts: Set<string>): void {
+  for (const clause of rule.when) collectAtomLiteralConcepts(clause.atom, concepts);
+  if (rule.kind === "fact") {
+    collectAtomLiteralConcepts(rule.assert, concepts);
+  } else if (rule.kind === "transition") {
+    for (const clause of rule.expect ?? []) {
+      if (clause.kind === "fact") collectAtomLiteralConcepts(clause.atom, concepts);
+    }
+  } else {
+    collectAtomLiteralConcepts(rule.goal, concepts);
+    for (const clause of rule.verify) collectAtomLiteralConcepts(clause.atom, concepts);
+    for (const step of rule.steps) {
+      if (step.kind === "subgoal") collectAtomLiteralConcepts(step.goal, concepts);
+    }
+  }
+}
+
+function indexLexiconEntry(entry: ConceptLexiconEntry): IndexedLexiconEntry {
+  const tokenSet = new Set<string>();
+  let hasSymbolOnlySurface = false;
+  const scanPhrase = (raw: string): void => {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) return;
+    const analyzed = analyzeText(trimmed);
+    if (analyzed.tokens.length === 0) {
+      hasSymbolOnlySurface = true;
+      return;
+    }
+    for (const tok of analyzed.tokens) tokenSet.add(tok);
+    for (const lem of analyzed.lemmas) tokenSet.add(lem);
+  };
+  for (const sf of entry.surfaceForms) scanPhrase(sf);
+  for (const syn of entry.synonyms ?? []) scanPhrase(syn);
+  return {
+    entry,
+    matchTokens: [...tokenSet],
+    alwaysInclude: entry.layer !== "l1_global" || hasSymbolOnlySurface
+  };
+}
+
+function computeStoreEpochKey(store: NativeFxkmStore): string {
+  if (typeof store.getStats !== "function") return "";
+  const stats = store.getStats();
+  return `${stats.l1DigestHex}|${stats.l2DigestHexes.join(",")}|${stats.l25BaseDigestHex ?? ""}|${String(stats.workspaceEpoch)}`;
+}
+
+function getOrBuildStoreIndex(store: NativeFxkmStore, cache: FallbackKbCache): StoreFallbackIndex {
+  const epochKey = computeStoreEpochKey(store);
+  if (
+    cache.storeIndex !== undefined &&
+    cache.storeIndex.store === store &&
+    cache.storeIndex.epochKey === epochKey
+  ) {
+    return cache.storeIndex;
+  }
+
+  const seedConcepts = new Set<string>();
+  for (const rawRule of store.getAllRules(false)) {
+    collectRuleLiteralConcepts(decodeRuleFromFxkm(rawRule), seedConcepts);
+  }
+
+  const ruleConcepts = new Set<string>(seedConcepts);
+  let frontier = [...seedConcepts];
+  for (let hop = 0; hop < MAX_ISA_EXPAND_HOPS && frontier.length > 0; hop += 1) {
+    const next: string[] = [];
+    for (const concept of frontier) {
+      for (const fact of store.lookupFactsForConcept(concept, "in", "is_a", 64)) {
+        if (fact.arg0.length > 0 && !ruleConcepts.has(fact.arg0)) {
+          ruleConcepts.add(fact.arg0);
+          next.push(fact.arg0);
+        }
+      }
+      if (hop === 0) {
+        for (const fact of store.lookupFactsForConcept(concept, "both", "negates", 32)) {
+          const other = fact.arg0 === concept ? fact.arg1 : fact.arg0;
+          if (other !== undefined && other.length > 0 && !ruleConcepts.has(other)) {
+            ruleConcepts.add(other);
+            next.push(other);
+          }
+        }
+        for (const fact of store.lookupFactsForConcept(concept, "in", "indicates", 32)) {
+          if (fact.arg0.length > 0 && !ruleConcepts.has(fact.arg0)) {
+            ruleConcepts.add(fact.arg0);
+            next.push(fact.arg0);
+          }
+        }
+        for (const fact of store.lookupFactsForConcept(concept, "both", "equivalent_to", 32)) {
+          const other = fact.arg0 === concept ? fact.arg1 : fact.arg0;
+          if (other !== undefined && other.length > 0 && !ruleConcepts.has(other)) {
+            ruleConcepts.add(other);
+            next.push(other);
+          }
+        }
+      }
+    }
+    frontier = next;
+  }
+
+  const baseLexById = new Map<string, IndexedLexiconEntry>();
+  for (const concept of ruleConcepts) {
+    for (const raw of store.lookupLexiconByConcept(concept, 32)) {
+      if (baseLexById.has(raw.id)) continue;
+      baseLexById.set(raw.id, indexLexiconEntry(decodeLexiconFromFxkm(raw)));
+    }
+  }
+
+  const currencyById = new Map<string, ConceptLexiconEntry>();
+  for (const rawFact of store.lookupFacts("currency_kind", undefined, 512)) {
+    if (!CURRENCY_CODE_RE.test(rawFact.arg0)) continue;
+    for (const rawLex of store.lookupLexiconByConcept(rawFact.arg0, 8)) {
+      if (rawLex.partOfSpeech !== "symbol" || currencyById.has(rawLex.id)) continue;
+      currencyById.set(rawLex.id, decodeLexiconFromFxkm(rawLex));
+    }
+  }
+
+  const nonL1EquivalentFacts: KnowledgeFact[] = [];
+  for (const rawFact of store.lookupFacts("equivalent_to", undefined, 8192)) {
+    if (rawFact.layer !== "l1_global") {
+      nonL1EquivalentFacts.push(decodeFactFromFxkm(rawFact));
+    }
+  }
+
+  const built: StoreFallbackIndex = {
+    store,
+    epochKey,
+    ruleConcepts,
+    baseLexicon: [...baseLexById.values()],
+    currencyLexicon: [...currencyById.values()],
+    nonL1EquivalentFacts
+  };
+  cache.storeIndex = built;
+  return built;
+}
+
+function collectFilterSeeds(expr: GoalFilterExpr, concepts: Set<string>): void {
+  if (expr.kind === "predicate") {
+    concepts.add(expr.field);
+    for (const field of expr.targetFields ?? []) concepts.add(field);
+    if (expr.value.kind === "literal" && typeof expr.value.value === "string" && expr.value.value.length > 0) {
+      concepts.add(expr.value.value);
+    }
+  } else if (expr.kind === "not") {
+    collectFilterSeeds(expr.expr, concepts);
+  } else {
+    for (const child of expr.exprs) collectFilterSeeds(child, concepts);
+  }
 }
 
 function collectGoalSeeds(goal: GoalSpec, preds: Set<string>, concepts: Set<string>): void {
@@ -44,17 +228,24 @@ function collectGoalSeeds(goal: GoalSpec, preds: Set<string>, concepts: Set<stri
     readonly predicate: string;
     readonly args: readonly { readonly kind: string; readonly value?: unknown }[];
   }): void => {
-    preds.add(atom.predicate);
-    for (const arg of atom.args) {
-      if (arg.kind === "literal" && typeof arg.value === "string" && arg.value.length > 0) {
-        concepts.add(arg.value);
-      }
-    }
+    collectAtomLiteralConcepts(atom, concepts, preds);
   };
+  for (const constraint of goal.constraints ?? []) {
+    concepts.add(constraint.field);
+    for (const field of constraint.targetFields ?? []) concepts.add(field);
+    if (
+      constraint.value.kind === "literal" &&
+      typeof constraint.value.value === "string" &&
+      constraint.value.value.length > 0
+    ) {
+      concepts.add(constraint.value.value);
+    }
+  }
   if (goal.kind === "achieve_facts") {
     for (const clause of goal.facts) visitAtom(clause.atom);
   } else if (goal.kind === "extract_data") {
     if (goal.fromPattern !== undefined) visitAtom(goal.fromPattern);
+    if (goal.filter !== undefined) collectFilterSeeds(goal.filter, concepts);
     for (const field of goal.fields) concepts.add(field);
     if (goal.extraction?.sourceHint !== undefined) concepts.add(goal.extraction.sourceHint);
     if (goal.extraction?.sort?.field !== undefined) concepts.add(goal.extraction.sort.field);
@@ -142,6 +333,7 @@ export function buildTriggeredFallbackKb(
   activeBindings: Readonly<Record<string, JsonValue>> | undefined,
   cache: FallbackKbCache
 ): CompiledKnowledgeBase {
+  const storeIndex = getOrBuildStoreIndex(store, cache);
   const latchedKey =
     stepInput.trackingState?.latchedStepIndices !== undefined
       ? [...stepInput.trackingState.latchedStepIndices].sort((a, b) => a - b).join(",")
@@ -149,34 +341,45 @@ export function buildTriggeredFallbackKb(
   const factPreds = new Set<string>(stepInput.workingMemory.observationsByPredicate.keys());
   const factPredsKey = [...factPreds].sort().join(",");
   const activeGoalKey = `${goal.id ?? goal.kind}:${latchedKey}:${stepInput.trackingState?.activeItemId ?? ""}`;
-  const fastKey = `${stepInput.workingMemory.stateSignature}\0${activeGoalKey}\0${activeBindings !== undefined ? JSON.stringify(activeBindings) : ""}\0${factPredsKey}`;
+  const fastKey = `${storeIndex.epochKey}\0${stepInput.workingMemory.stateSignature}\0${activeGoalKey}\0${activeBindings !== undefined ? JSON.stringify(activeBindings) : ""}\0${factPredsKey}`;
   if (cache.fastKey === fastKey && cache.kb !== undefined) return cache.kb;
 
   const goalPreds = new Set<string>();
-  const concepts = new Set<string>();
-  collectGoalSeeds(goal, goalPreds, concepts);
+  const goalConcepts = new Set<string>();
+  collectGoalSeeds(goal, goalPreds, goalConcepts);
+  const concepts = new Set<string>(goalConcepts);
   const tokens = new Set<string>();
+  const querySeedTokens = new Set<string>();
   const offeredActions = new Set<string>();
   for (const [name, decl] of Object.entries(environment.actions)) {
     if (decl.offeredOn === "shown") offeredActions.add(name);
   }
-  const addText = (raw: string): void => {
+  const addText = (raw: string, targetSeeds?: Set<string>): void => {
     const trimmed = raw.trim();
     if (trimmed.length === 0) return;
-    if (!/\s/u.test(trimmed)) concepts.add(trimmed);
+    if (!/\s/u.test(trimmed)) {
+      concepts.add(trimmed);
+      targetSeeds?.add(trimmed);
+    }
     const analyzed = analyzeText(trimmed);
     for (const tok of analyzed.tokens) {
       tokens.add(tok);
       concepts.add(tok);
+      targetSeeds?.add(tok);
     }
     for (const lemma of analyzed.lemmas) {
       tokens.add(lemma);
       concepts.add(lemma);
+      targetSeeds?.add(lemma);
     }
   };
+  for (const concept of goalConcepts) {
+    querySeedTokens.add(concept);
+    addText(concept, querySeedTokens);
+  }
   if (activeBindings !== undefined) {
     for (const val of Object.values(activeBindings)) {
-      if (typeof val === "string") addText(val);
+      if (typeof val === "string") addText(val, querySeedTokens);
     }
   }
   for (const node of stepInput.workingMemory.nodes.values()) {
@@ -193,28 +396,12 @@ export function buildTriggeredFallbackKb(
   for (const val of Object.values(stepInput.workingMemory.context)) addText(val);
 
   const joinSorted = (set: ReadonlySet<string>): string => [...set].sort().join("\u0001");
-  const triggerKey = `${joinSorted(goalPreds)}\0${factPredsKey}\0${joinSorted(offeredActions)}\0${joinSorted(tokens)}\0${joinSorted(concepts)}`;
+  const triggerKey = `${storeIndex.epochKey}\0${joinSorted(goalPreds)}\0${factPredsKey}\0${joinSorted(offeredActions)}\0${joinSorted(tokens)}\0${joinSorted(concepts)}`;
   if (cache.triggerKey === triggerKey && cache.kb !== undefined) {
     cache.fastKey = fastKey;
     return cache.kb;
   }
 
-  const lexiconMap = new Map<string, ConceptLexiconEntry>();
-  if (tokens.size > 0) {
-    for (const bucket of Object.values(store.lookupLexiconByTokens([...tokens]))) {
-      for (const raw of bucket) {
-        const entry = decodeLexiconFromFxkm(raw);
-        lexiconMap.set(entry.id, entry);
-        concepts.add(entry.concept);
-        for (const neg of entry.negatesConcepts ?? []) concepts.add(neg);
-      }
-    }
-  }
-  const ruleMap = new Map<string, ConnectionRule>();
-  for (const raw of store.lookupRulesByTriggers([...goalPreds], [...factPreds], [...offeredActions], [...concepts])) {
-    const rule = decodeRuleFromFxkm(raw);
-    ruleMap.set(rule.id, rule);
-  }
   const factMap = new Map<string, KnowledgeFact>();
   const addFact = (raw: Parameters<typeof decodeFactFromFxkm>[0]): KnowledgeFact => {
     const fact = decodeFactFromFxkm(raw);
@@ -235,6 +422,66 @@ export function buildTriggeredFallbackKb(
   }
   for (const concept of safetyConcepts) {
     for (const raw of store.lookupFacts("action_risk", concept)) addFact(raw);
+  }
+  for (const fact of storeIndex.nonL1EquivalentFacts) {
+    factMap.set(fact.id, fact);
+  }
+  for (const tok of querySeedTokens) {
+    for (const raw of store.lookupFactsForConcept(tok, "both", "equivalent_to", 32)) {
+      addFact(raw);
+    }
+  }
+
+  const lexiconMap = new Map<string, ConceptLexiconEntry>();
+  for (const entry of storeIndex.currencyLexicon) {
+    lexiconMap.set(entry.id, entry);
+  }
+  const addMatchingIndexed = (indexed: IndexedLexiconEntry): void => {
+    if (lexiconMap.has(indexed.entry.id)) return;
+    if (!indexed.alwaysInclude && !indexed.matchTokens.some((tok) => tokens.has(tok))) return;
+    lexiconMap.set(indexed.entry.id, indexed.entry);
+    concepts.add(indexed.entry.concept);
+    for (const neg of indexed.entry.negatesConcepts ?? []) concepts.add(neg);
+  };
+  for (const indexed of storeIndex.baseLexicon) {
+    addMatchingIndexed(indexed);
+  }
+
+  const dynamicConcepts = new Set<string>();
+  for (const concept of querySeedTokens) {
+    if (!storeIndex.ruleConcepts.has(concept)) dynamicConcepts.add(concept);
+  }
+  for (const concept of safetyConcepts) {
+    if (!storeIndex.ruleConcepts.has(concept)) dynamicConcepts.add(concept);
+  }
+  const expandedDynamic = new Set<string>(dynamicConcepts);
+  for (const concept of dynamicConcepts) {
+    for (const fact of store.lookupFactsForConcept(concept, "in", "is_a", 32)) {
+      if (fact.arg0.length > 0 && !storeIndex.ruleConcepts.has(fact.arg0)) {
+        expandedDynamic.add(fact.arg0);
+      }
+    }
+  }
+  for (const concept of expandedDynamic) {
+    for (const raw of store.lookupLexiconByConcept(concept, 16)) {
+      if (lexiconMap.has(raw.id)) continue;
+      addMatchingIndexed(indexLexiconEntry(decodeLexiconFromFxkm(raw)));
+    }
+  }
+
+  const ruleMap = new Map<string, ConnectionRule>();
+  for (const raw of store.lookupRulesByTriggers([...goalPreds], [...factPreds], [...offeredActions], [...concepts])) {
+    const rule = decodeRuleFromFxkm(raw);
+    ruleMap.set(rule.id, rule);
+  }
+  const extraRuleConcepts = new Set<string>();
+  for (const rule of ruleMap.values()) collectRuleLiteralConcepts(rule, extraRuleConcepts);
+  for (const concept of extraRuleConcepts) {
+    if (storeIndex.ruleConcepts.has(concept) || expandedDynamic.has(concept)) continue;
+    for (const raw of store.lookupLexiconByConcept(concept, 16)) {
+      if (lexiconMap.has(raw.id)) continue;
+      addMatchingIndexed(indexLexiconEntry(decodeLexiconFromFxkm(raw)));
+    }
   }
 
   const byLayer = new Map<

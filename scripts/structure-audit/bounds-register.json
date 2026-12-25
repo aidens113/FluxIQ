@@ -3462,6 +3462,12 @@
         "reason": "the contract's personText length (4000) for a wait's words; the secret-needed sentence is kept whole"
       }
     },
+    "packages/fluxiq/src/framework/automation-service/service/fluxnode/symbolic/default-host-fallback.ts": {
+      "MAX_ISA_EXPAND_HOPS": {
+        "class": "safety",
+        "reason": "Hop depth limit (3) when expanding L1 taxonomy supertypes/subtypes from rule-referenced concepts for the TS fallback slice so lexicon filtering stays bounded."
+      }
+    },
     "packages/fluxiq/src/framework/automation-service/service/fluxnode/symbolic/goal-translator-adapter.ts": {
       "DEFAULT_GOAL_COMPILER_MAX_TOKENS": {
         "class": "wire",
@@ -5274,6 +5280,12 @@
         "reason": "Default minimum evaluation count before a zero-utility chunk is eligible for dominance pruning."
       }
     },
+    "packages/fluxiq/src/runtime/connections/goal-compiler/multi-clause-compiler.ts": {
+      "batchLimit": {
+        "class": "rule",
+        "reason": "Default single-batch extraction scope (1) when a natural-language instruction asks to extract from the current view without requesting pagination."
+      }
+    },
     "packages/fluxiq/src/runtime/connections/inference/fact-index.ts": {
       "MAX_INDEX_KEY_LEN": {
         "class": "safety",
@@ -5350,6 +5362,16 @@
       "DEFAULT_MAX_VARIABLES": {
         "class": "rule",
         "reason": "Default variable count ceiling for Popper-style relational ILP hypothesis search."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/planner/extraction-field-match.ts": {
+      "scoreTokenizedEntry:min:20": {
+        "class": "threshold",
+        "reason": "Caps alias rank tie-breaker penalty (20) in field-name token scoring so later aliases remain lower-priority without overpowering base match tier."
+      },
+      "scoreTokenizedEntry:length:4": {
+        "class": "threshold",
+        "reason": "Minimum token length (4 chars) required before allowing prefix-of-token compound key matching (e.g. title -> titleline) to avoid false matches on 2-3 char tokens."
       }
     },
     "packages/fluxiq/src/runtime/connections/working-memory/trends.ts": {

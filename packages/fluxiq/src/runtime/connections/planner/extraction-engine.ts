@@ -13,7 +13,14 @@ import {
   normalizeFieldKey,
   type FieldAliasIndex
 } from "./constraints.ts";
+import {
+  normalizeNumericValueForPredicate,
+  resolveRecordFieldValue
+} from "./extraction-field-match.ts";
 import { collectExtractGoals, findForEachGoal, tryShapeForEachOutputs } from "./for-each-shaping.ts";
+
+export { resolveRecordFieldValue };
+export type { ResolvedRecordField } from "./extraction-field-match.ts";
 
 /** Per-column presence coverage measured over extracted records. */
 export type FieldCoverageReport = {
@@ -169,35 +176,6 @@ export function collectPayloadRecords(payloads: readonly JsonValue[]): {
   };
 }
 
-/** Resolves a field value on a record using exact, normalized, parenthetical-stripped, and alias keys. */
-export function resolveRecordFieldValue(
-  record: JsonObject,
-  field: string,
-  aliasIndex?: FieldAliasIndex
-): { readonly found: boolean; readonly key?: string; readonly value?: JsonValue } {
-  if (Object.hasOwn(record, field)) {
-    const direct = record[field];
-    if (direct !== undefined && isPresentValue(direct)) {
-      return { found: true, key: field, value: direct };
-    }
-  }
-  const normalizedEntries = new Map<string, { readonly key: string; readonly value: JsonValue }>();
-  for (const [key, value] of Object.entries(record)) {
-    if (!isPresentValue(value)) continue;
-    const norm = normalizeFieldKey(key);
-    if (norm.length > 0 && !normalizedEntries.has(norm)) normalizedEntries.set(norm, { key, value });
-    const stripped = normalizeFieldKey(key.replace(/\s*\([^)]*\)\s*$/, ""));
-    if (stripped.length > 0 && stripped !== norm && !normalizedEntries.has(stripped)) {
-      normalizedEntries.set(stripped, { key, value });
-    }
-  }
-  for (const equiv of getEquivalentFieldKeys(field, aliasIndex)) {
-    const match = normalizedEntries.get(equiv);
-    if (match !== undefined) return { found: true, key: match.key, value: match.value };
-  }
-  return { found: false };
-}
-
 /** Evaluates a recursive `GoalFilterExpr` (`and`, `or`, `not`, `predicate`) over one record. */
 export function evaluateGoalFilterExpr(
   expr: GoalFilterExpr,
@@ -223,7 +201,9 @@ export function evaluateGoalFilterExpr(
   const presentValues: JsonValue[] = [];
   for (const field of fields) {
     const resolved = resolveRecordFieldValue(record, field, options.aliasIndex);
-    if (resolved.found && resolved.value !== undefined) presentValues.push(resolved.value);
+    if (resolved.found && resolved.value !== undefined) {
+      presentValues.push(normalizeNumericValueForPredicate(resolved.value, expr, expected));
+    }
   }
   if (presentValues.length === 0) return false;
   return expr.operator === "neq"

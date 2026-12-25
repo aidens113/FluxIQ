@@ -70,6 +70,34 @@ const BATCH_QUALIFIER_FORBIDDEN_WORDS = new Set([
 const SINGLE_CURRENT_BATCH_RE =
   /\b(?:from|on|in)\s+(?:the\s+)?(?:current|first|only\s+the\s+first)\s+(?:batch|slice|page)\b|\bonly\s+(?:the\s+)?first\s+(?:batch|slice|page)\b/giu;
 
+const UNBOUNDED_BATCH_RE =
+  /\b(?:(?:(?:go|step|walk|browse|traverse|read|scan|paginate|iterate|loop|look|check|cycle|page)\s+through|across|from|over|for|through|on|in)\s+)?(?:all|every|each|multiple|several|remaining|subsequent)\s+(?:the\s+)?(?:batches?|slices?|pages?)(?:\s+of\s+(?:search\s+)?(?:results?|entries|records?|items?|rows?|listings?|cards?|posts?|stories|papers?|repos?|repositories|packages?|crates?|questions?|books?|quests?|missions?))?\b|\b(?:across|through|over)\s+(?:batches?|slices?|pages?)\b|\b(?:paginate|paginating|pagination)(?:\s+through(?:\s+(?:all|every|the))?(?:\s+(?:batches?|slices?|pages?|results?))?)?\b|\b(?:(?:follow|click(?:ing)?|press(?:ing)?|activate|activating|use|using|go\s+to)\s+)?(?:the\s+)?next\s+(?:batch|slice|page)\b|\b(?:scroll(?:ing)?\s+(?:for\s+more|to\s+load\s+more|through(?:\s+all)?)|load\s+more|show\s+more)\b/giu;
+
+const UNBOUNDED_BATCH_TEST_RE = new RegExp(UNBOUNDED_BATCH_RE.source, "iu");
+
+const ALL_ITEMS_PAGINATION_RE =
+  /\ball\s+(?:the\s+)?(?:(?:available|matching|listed|directory|catalog|table)\s+)?(?:rows?|records?|items?|products?|entries|results?|listings?)\b/iu;
+
+/** Returns true when instruction explicitly requests multi-batch or all-item traversal across batches. */
+export function requestsUnboundedBatches(text: string): boolean {
+  const lower = text.toLowerCase();
+  if (
+    lower.includes("page") ||
+    lower.includes("batch") ||
+    lower.includes("slice") ||
+    lower.includes("paginat") ||
+    lower.includes("scroll") ||
+    lower.includes("load more") ||
+    lower.includes("show more")
+  ) {
+    if (UNBOUNDED_BATCH_TEST_RE.test(text)) return true;
+  }
+  if (lower.includes("all ")) {
+    return ALL_ITEMS_PAGINATION_RE.test(text);
+  }
+  return false;
+}
+
 const RECORD_LIMIT_NOUNS_SRC =
   "(?:results?|items?|rows?|records?|listings?|cards?|tiles?|entries|entry|accounts?|posts?|stories|story|articles?|papers?|missions?|repos?|repositories|repository|packages?|crates?|questions?|books?|methods?|quests?|threads?|topics?|submissions?|links?|projects?|releases?|issues?|offers?|deals?|guides?|products?)";
 
@@ -295,6 +323,12 @@ export function parseExtractionDirectives(text: string): ParsedExtractionDirecti
     lowerText.includes("batch") ||
     lowerText.includes("slice") ||
     lowerText.includes("stopping");
+  const hasUnboundedBatchWord =
+    hasBatchWord ||
+    lowerText.includes("paginat") ||
+    lowerText.includes("scroll") ||
+    lowerText.includes("load more") ||
+    lowerText.includes("show more");
   const hasDedupeWord =
     lowerText.includes("dedup") ||
     lowerText.includes("unique") ||
@@ -346,31 +380,54 @@ export function parseExtractionDirectives(text: string): ParsedExtractionDirecti
     }
   }
 
+  const hasDigit = /\d/.test(text);
+  const hasFieldCue =
+    lowerText.includes("column") ||
+    lowerText.includes("field") ||
+    lowerText.includes("includ") ||
+    lowerText.includes("contain") ||
+    lowerText.includes("captur") ||
+    lowerText.includes("extract") ||
+    lowerText.includes("each ") ||
+    lowerText.includes("every ");
+  const hasSuperlativeCue =
+    lowerText.includes("cheap") ||
+    lowerText.includes("low") ||
+    lowerText.includes("afford") ||
+    lowerText.includes("expens") ||
+    lowerText.includes("high") ||
+    lowerText.includes("pric") ||
+    lowerText.includes("best") ||
+    lowerText.includes("top") ||
+    lowerText.includes("worst");
+
   // 2. Explicit column / field lists BEFORE sort/limit so column names like `rating` or `price` stay intact.
   let fields: string[] | undefined;
   const optionalFields: string[] = [];
-  for (const match of text.matchAll(EXPLICIT_FIELDS_PREFIX_RE)) {
-    const start = match.index;
-    if (start === undefined) continue;
-    const listStart = start + match[0].length;
-    if (isClaimed([start, listStart])) continue;
-    const parsedList = parseFieldListAt(text, listStart);
-    if (parsedList === undefined) continue;
-    fields = [...parsedList.fields];
-    for (const opt of parsedList.optionalFields) {
-      if (!optionalFields.includes(opt)) optionalFields.push(opt);
+  if (hasFieldCue) {
+    for (const match of text.matchAll(EXPLICIT_FIELDS_PREFIX_RE)) {
+      const start = match.index;
+      if (start === undefined) continue;
+      const listStart = start + match[0].length;
+      if (isClaimed([start, listStart])) continue;
+      const parsedList = parseFieldListAt(text, listStart);
+      if (parsedList === undefined) continue;
+      fields = [...parsedList.fields];
+      for (const opt of parsedList.optionalFields) {
+        if (!optionalFields.includes(opt)) optionalFields.push(opt);
+      }
+      trace.push(`extract:fields=${fields.join(",")}`);
+      if (parsedList.optionalFields.length > 0) {
+        trace.push(`extract:optionalFields=${parsedList.optionalFields.join(",")}`);
+      }
+      claim(start, parsedList.endOffset);
+      break;
     }
-    trace.push(`extract:fields=${fields.join(",")}`);
-    if (parsedList.optionalFields.length > 0) {
-      trace.push(`extract:optionalFields=${parsedList.optionalFields.join(",")}`);
-    }
-    claim(start, parsedList.endOffset);
-    break;
   }
 
   // Flag unenumerated "provide columns of data on every account owner" phrases so compiler fails closed.
   let hasVagueColumnsPhrase = false;
-  if (fields === undefined) {
+  if (fields === undefined && lowerText.includes("column")) {
     for (const match of text.matchAll(VAGUE_COLUMNS_ON_RE)) {
       const start = match.index;
       if (start === undefined) continue;
@@ -482,6 +539,18 @@ export function parseExtractionDirectives(text: string): ParsedExtractionDirecti
   }
   }
 
+  if (hasUnboundedBatchWord && explicitBatchLimit === undefined && advanceBatchLimit === undefined) {
+    UNBOUNDED_BATCH_RE.lastIndex = 0;
+    for (const match of text.matchAll(UNBOUNDED_BATCH_RE)) {
+      const start = match.index;
+      if (start === undefined) continue;
+      const end = start + match[0].length;
+      if (isClaimed([start, end])) continue;
+      trace.push("extract:unboundedBatches=true");
+      claim(start, end);
+    }
+  }
+
   if (
     explicitBatchLimit !== undefined &&
     advanceBatchLimit !== undefined &&
@@ -558,18 +627,20 @@ export function parseExtractionDirectives(text: string): ParsedExtractionDirecti
     claim(start, end);
   };
 
-  for (const [pattern, field, direction] of [
-    [CHEAPEST_RE, "price", "asc"],
-    [MOST_EXPENSIVE_RE, "price", "desc"],
-    [HIGHEST_RATED_RE, "rating", "desc"],
-    [LOWEST_RATED_RE, "rating", "asc"]
-  ] as const) {
-    for (const match of text.matchAll(pattern)) {
-      const start = match.index;
-      if (start === undefined) continue;
-      const end = start + match[0].length;
-      if (isClaimed([start, end])) continue;
-      pushSort({ field, direction }, start, end);
+  if (hasSuperlativeCue) {
+    for (const [pattern, field, direction] of [
+      [CHEAPEST_RE, "price", "asc"],
+      [MOST_EXPENSIVE_RE, "price", "desc"],
+      [HIGHEST_RATED_RE, "rating", "desc"],
+      [LOWEST_RATED_RE, "rating", "asc"]
+    ] as const) {
+      for (const match of text.matchAll(pattern)) {
+        const start = match.index;
+        if (start === undefined) continue;
+        const end = start + match[0].length;
+        if (isClaimed([start, end])) continue;
+        pushSort({ field, direction }, start, end);
+      }
     }
   }
 
@@ -629,19 +700,21 @@ export function parseExtractionDirectives(text: string): ParsedExtractionDirecti
 
   // 6. Row limit (`top 200 results`, `first 10 questions`, etc.), never matching batch/metric counts.
   let rowLimit: number | undefined;
-  for (const match of text.matchAll(ROW_LIMIT_RE)) {
-    const start = match.index;
-    if (start === undefined) continue;
-    const end = start + match[0].length;
-    if (isClaimed([start, end])) continue;
-    const parsed = parsePositiveCount(match[1] ?? match[2]);
-    if (parsed === undefined) continue;
-    // Claim only the numeric limit prefix if followed by a noun that another rule needs (e.g. "top 5 cheapest").
-    if (rowLimit === undefined) {
-      rowLimit = parsed;
-      trace.push(`select:limit=${String(parsed)}`);
+  if (hasDigit) {
+    for (const match of text.matchAll(ROW_LIMIT_RE)) {
+      const start = match.index;
+      if (start === undefined) continue;
+      const end = start + match[0].length;
+      if (isClaimed([start, end])) continue;
+      const parsed = parsePositiveCount(match[1] ?? match[2]);
+      if (parsed === undefined) continue;
+      // Claim only the numeric limit prefix if followed by a noun that another rule needs (e.g. "top 5 cheapest").
+      if (rowLimit === undefined) {
+        rowLimit = parsed;
+        trace.push(`select:limit=${String(parsed)}`);
+      }
+      claim(start, end);
     }
-    claim(start, end);
   }
 
   const primarySort = sortOrders[0];

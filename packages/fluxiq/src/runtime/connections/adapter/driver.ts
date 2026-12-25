@@ -587,7 +587,7 @@ export async function runSymbolicFluxNode(
       previous: currentMemory,
       viewSequence: stepIndex + 1,
       observedAtMs: recordedAtMs,
-      ...(dispatchResult.data !== undefined ? { dataReturned: dispatchResult.data } : {})
+      ...(!isSafeProbe && dispatchResult.data !== undefined ? { dataReturned: dispatchResult.data } : {})
     });
 
     const diff = computeViewStateDiff(currentMemory, nextMemory, dispatchResult.data, {
@@ -647,7 +647,7 @@ export async function runSymbolicFluxNode(
       previous: trackingState,
       decision: trackingDecision,
       executedOk: dispatchResult.ok,
-      actionReturnsData: actionDef?.returns === "data",
+      actionReturnsData: isSafeProbe ? false : actionDef?.returns === "data",
       beforeStateSignature: currentMemory.stateSignature,
       ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
       ...(dispatchResult.data !== undefined ? { dataReturned: dispatchResult.data } : {})
@@ -685,7 +685,7 @@ export async function runSymbolicFluxNode(
       });
     }
 
-    if (dispatchResult.data !== undefined && (dispatchResult.ok || !isSafeProbe)) {
+    if (!isSafeProbe && dispatchResult.data !== undefined) {
       dataReturned.push(dispatchResult.data);
     }
 

@@ -6,7 +6,7 @@ import type {
   TruthValue
 } from "@fluxiq/contracts/connections";
 import { analyzeText } from "../grounding/index.ts";
-import { compareCodeUnits } from "../knowledge-base/index.ts";
+import { compareCodeUnits, type CompiledKnowledgeBase } from "../knowledge-base/index.ts";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
 import type { UnificationContext } from "./types.ts";
 
@@ -48,6 +48,65 @@ type NodeTextIndex = {
 };
 
 const nodeTextIndexCache = new WeakMap<WorkingMemoryState, NodeTextIndex>();
+const equivalentAdjacencyCache = new WeakMap<
+  CompiledKnowledgeBase,
+  ReadonlyMap<string, ReadonlySet<string>>
+>();
+
+function getEquivalentAdjacency(
+  kb: CompiledKnowledgeBase
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const cached = equivalentAdjacencyCache.get(kb);
+  if (cached !== undefined) return cached;
+
+  const mutable = new Map<string, Set<string>>();
+  const addSymmetricEdge = (left: string, right: string): void => {
+    if (left.length === 0 || right.length === 0 || left === right) return;
+    let leftNeighbors = mutable.get(left);
+    if (leftNeighbors === undefined) {
+      leftNeighbors = new Set<string>();
+      mutable.set(left, leftNeighbors);
+    }
+    leftNeighbors.add(right);
+    let rightNeighbors = mutable.get(right);
+    if (rightNeighbors === undefined) {
+      rightNeighbors = new Set<string>();
+      mutable.set(right, rightNeighbors);
+    }
+    rightNeighbors.add(left);
+  };
+
+  const facts = kb.factsByPredicate.get("equivalent_to");
+  if (facts !== undefined) {
+    for (const fact of facts) {
+      if ((fact.truth ?? "true") !== "true") continue;
+      const arg0 = fact.args[0];
+      const arg1 = fact.args[1];
+      if (
+        arg0?.kind !== "literal" ||
+        typeof arg0.value !== "string" ||
+        arg1?.kind !== "literal" ||
+        typeof arg1.value !== "string"
+      ) {
+        continue;
+      }
+      const left = arg0.value.trim().toLowerCase();
+      const right = arg1.value.trim().toLowerCase();
+      if (left.length === 0 || right.length === 0 || left === right) continue;
+      addSymmetricEdge(left, right);
+      const leftAnalyzed = analyzeText(left);
+      const rightAnalyzed = analyzeText(right);
+      const leftLemma = leftAnalyzed.lemmas.length === 1 ? leftAnalyzed.lemmas[0] : undefined;
+      const rightLemma = rightAnalyzed.lemmas.length === 1 ? rightAnalyzed.lemmas[0] : undefined;
+      if (leftLemma !== undefined) addSymmetricEdge(leftLemma, right);
+      if (rightLemma !== undefined) addSymmetricEdge(left, rightLemma);
+      if (leftLemma !== undefined && rightLemma !== undefined) addSymmetricEdge(leftLemma, rightLemma);
+    }
+  }
+
+  equivalentAdjacencyCache.set(kb, mutable);
+  return mutable;
+}
 
 function literalTerm(value: string | number | boolean | null): FactTerm {
   return { kind: "literal", value };
@@ -420,12 +479,27 @@ export function resolveMatchesQuery(
     subtypeMemo.set(memoKey, matched);
     return matched;
   };
+  const equivMap = getEquivalentAdjacency(context.kb);
+  const hasEquivalentTerm = (terms: ReadonlySet<string>, queryToken: string): boolean => {
+    const neighbors = equivMap.get(queryToken);
+    if (neighbors === undefined) return false;
+    for (const candidate of neighbors) {
+      if (terms.has(candidate)) return true;
+    }
+    return false;
+  };
 
   const results: BuiltinAssertion[] = [];
   for (const bucket of grouped) {
     const allMatched = analyzedQuery.lemmas.every((queryLemma, idx) => {
       const rawToken = analyzedQuery.tokens[idx] ?? queryLemma;
       if (bucket.terms.has(queryLemma) || bucket.terms.has(rawToken)) {
+        return true;
+      }
+      if (
+        equivMap.size > 0 &&
+        (hasEquivalentTerm(bucket.terms, queryLemma) || hasEquivalentTerm(bucket.terms, rawToken))
+      ) {
         return true;
       }
       return bucket.candidateTerms.some(

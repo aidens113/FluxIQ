@@ -301,6 +301,84 @@ describe("planner/goal-check", () => {
     expect(nestedResult.activeSubgoal?.id).toBe("inner-0");
   });
 
+  it("never refutes a sequence from a future extract_data step while an earlier achieve_facts step is unknown", () => {
+    const { workingMemory, inferenceState } = buildContext({
+      settled: true,
+      nodes: [{ ref: "v", attributes: { role: "container", view_state: "landing" } }]
+    });
+    const seqGoal: GoalSpec = {
+      id: "g-seq-no-premature-refute",
+      kind: "sequence",
+      steps: [
+        {
+          id: "step-1-nav",
+          kind: "achieve_facts",
+          facts: [{ atom: { predicate: "view_state", args: [{ kind: "literal", value: "target_section" }] } }]
+        },
+        {
+          id: "step-2-extract",
+          kind: "extract_data",
+          fields: ["title", "points"],
+          extraction: { batchLimit: 2 }
+        }
+      ]
+    };
+
+    // Even when batchesRead already equals step 2's batchLimit (which would refute step 2 on its own),
+    // step 1 is still unknown so evaluation must stop at step 1 without refuting the sequence.
+    const whileStep1Pending = evaluateGoalSatisfaction(
+      seqGoal,
+      inferenceState,
+      workingMemory,
+      [],
+      { batchesRead: 2 }
+    );
+    expect(whileStep1Pending.truth).toBe("unknown");
+    expect(whileStep1Pending.activeSubgoal?.id).toBe("step-1-nav");
+    expect(whileStep1Pending.details).toContain("step 1 of 2");
+
+    // Once step 1 is latched as satisfied, step 2 is evaluated and properly refutes on exhausted batchLimit.
+    const afterStep1Latched = evaluateGoalSatisfaction(
+      seqGoal,
+      inferenceState,
+      workingMemory,
+      [],
+      { latchedStepIndices: new Set([0]), batchesRead: 2 }
+    );
+    expect(afterStep1Latched.truth).toBe("false");
+
+    // An explicitly refuted earlier step still refutes the sequence immediately.
+    const refutedStep1Goal: GoalSpec = {
+      id: "g-seq-step1-refuted",
+      kind: "sequence",
+      steps: [
+        {
+          id: "step-1-refuted",
+          kind: "achieve_facts",
+          facts: [
+            {
+              atom: {
+                predicate: "node_attr",
+                args: [
+                  { kind: "variable", name: "n" },
+                  { kind: "literal", value: "view_state" },
+                  { kind: "literal", value: "landing" }
+                ]
+              },
+              expectedTruth: "false"
+            }
+          ]
+        },
+        {
+          id: "step-2-extract",
+          kind: "extract_data",
+          fields: ["title"]
+        }
+      ]
+    };
+    expect(evaluateGoalSatisfaction(refutedStep1Goal, inferenceState, workingMemory, []).truth).toBe("false");
+  });
+
   it("evaluates for_each source extraction, item progress, limit stopping, and zero-item completion", () => {
     const { workingMemory, inferenceState } = buildContext();
     const forEachGoal: GoalSpec = {

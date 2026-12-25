@@ -1,4 +1,4 @@
-import { k3And, k3AndAll, k3OrAll } from "@fluxiq/contracts/connections";
+import { k3And, k3OrAll } from "@fluxiq/contracts/connections";
 import type { ConditionClause, ExtractDataGoalSpec, GoalSpec, TruthValue } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import { buildUnificationContext, evaluateConditionClauses } from "../inference/index.ts";
@@ -149,7 +149,7 @@ export function evaluateGoalSatisfaction(
 ): GoalEvaluationResult {
   const goalInputs = goal.inputBindings ?? {};
   const payloads: JsonValue[] = [...(dataReturned ?? [])];
-  if (workingMemory.diffFromPrevious?.dataReturned !== undefined && payloads.length === 0) {
+  if (dataReturned === undefined && workingMemory.diffFromPrevious?.dataReturned !== undefined) {
     payloads.push(workingMemory.diffFromPrevious.dataReturned);
   }
 
@@ -191,49 +191,57 @@ export function evaluateGoalSatisfaction(
   }
 
   if (goal.kind === "sequence") {
-    const shouldLatch = goal.latchCompleted !== false;
-    const latched = shouldLatch ? runState?.latchedStepIndices : undefined;
-    const childRunState = stripSequenceLatches(runState);
-
-    const stepResults = goal.steps.map((step, index) => {
-      if (latched !== undefined && latched.has(index)) {
-        return {
-          truth: "true" as const,
-          details: `Sequential step ${String(index + 1)} previously latched as satisfied.`
-        };
-      }
-      return evaluateGoalSatisfaction(
-        withInheritedInputs(step, goal.inputBindings),
-        inferenceState,
-        workingMemory,
-        payloads,
-        childRunState
-      );
-    });
-
-    const sequenceTruth = k3And(k3AndAll(stepResults.map((result) => result.truth)), verifyTruth);
-    if (sequenceTruth === "true") {
-      return {
-        truth: "true",
-        details: `All ${String(goal.steps.length)} sequential goal steps satisfied.`
-      };
-    }
-    if (sequenceTruth === "false") {
+    if (verifyTruth === "false") {
       return {
         truth: "false",
         details: "A sequential goal step or verification condition was explicitly refuted."
       };
     }
 
-    const firstPendingIndex = stepResults.findIndex((result) => result.truth !== "true");
-    const pendingStep = firstPendingIndex >= 0 ? goal.steps[firstPendingIndex] : undefined;
-    const pendingResult = firstPendingIndex >= 0 ? stepResults[firstPendingIndex] : undefined;
-    const activeSubgoal = pendingResult?.activeSubgoal ?? pendingStep;
+    const shouldLatch = goal.latchCompleted !== false;
+    const latched = shouldLatch ? runState?.latchedStepIndices : undefined;
+    const childRunState = stripSequenceLatches(runState);
+
+    for (let index = 0; index < goal.steps.length; index += 1) {
+      if (latched !== undefined && latched.has(index)) {
+        continue;
+      }
+      const step = goal.steps[index];
+      if (step === undefined) continue;
+      const result = evaluateGoalSatisfaction(
+        withInheritedInputs(step, goal.inputBindings),
+        inferenceState,
+        workingMemory,
+        payloads,
+        childRunState
+      );
+      if (result.truth === "false") {
+        return {
+          truth: "false",
+          details: "A sequential goal step or verification condition was explicitly refuted."
+        };
+      }
+      if (result.truth === "unknown") {
+        const activeSubgoal = result.activeSubgoal ?? step;
+        return {
+          truth: "unknown",
+          details: `Sequential goal pending at step ${String(index + 1)} of ${String(goal.steps.length)}.`,
+          activeSubgoal
+        };
+      }
+    }
+
+    const sequenceTruth = k3And("true", verifyTruth);
+    if (sequenceTruth === "true") {
+      return {
+        truth: "true",
+        details: `All ${String(goal.steps.length)} sequential goal steps satisfied.`
+      };
+    }
 
     return {
       truth: "unknown",
-      details: `Sequential goal pending at step ${String(firstPendingIndex + 1)} of ${String(goal.steps.length)}.`,
-      ...(activeSubgoal !== undefined ? { activeSubgoal } : {})
+      details: "Sequential goal steps satisfied, awaiting verification conditions."
     };
   }
 
