@@ -5232,6 +5232,12 @@
         "reason": "byte or character size of a stored or compared route signature or stop list; a storage format size"
       }
     },
+    "packages/fluxiq/src/runtime/connections/adapter/dispatch-recovery.ts": {
+      "MAX_RECOVERABLE_DISPATCH_FAILURES": {
+        "class": "rule",
+        "reason": "Maximum recoverable read-only dispatch fallback attempts per run before surfacing action_dispatch_failed; allows trying next-best symbolic candidates without retrying broken controls indefinitely."
+      }
+    },
     "packages/fluxiq/src/runtime/connections/benchmarks/extended/closed-loop-dynamic.ts": {
       "maxDurationMs": {
         "class": "timing",

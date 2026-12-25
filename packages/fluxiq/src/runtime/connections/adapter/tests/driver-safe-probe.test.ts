@@ -163,4 +163,184 @@ describe("Symbolic FluxNode driver safe-probe isolation", () => {
     expect(outcome.recordings[0]?.dispatchResult.data).toEqual({ value: "probed-status" });
     expect(outcome.recordings[0]?.diff.dataReturned).toEqual({ value: "probed-status" });
   });
+
+  it("recovers from a read_only dispatch failure by selecting the second-best candidate while preserving single-candidate failure semantics", async () => {
+    const recoveryEnv = defineEnvironment({
+      id: "read-only-recovery-env",
+      title: "Read-Only Recovery Env",
+      runtime: "neutral",
+      attributes: {
+        role: { weight: 3, compare: "exact" },
+        label: { weight: 3, compare: "text" },
+        view_state: { weight: 3, compare: "exact" }
+      },
+      identity: { idFrom: ["role", "label", "view_state"], sameNodeAt: 0.7, ambiguousWithin: 0.1 },
+      actions: {
+        activate: {
+          description: "Activate a control.",
+          params: z.object({ target: environmentNodeId() }),
+          returns: "view"
+        }
+      },
+      guidance: { instructions: "Activate controls." },
+      words: { view: "screen", node: "item" }
+    });
+
+    const primaryActivateRule: TransitionRule = {
+      kind: "transition",
+      id: "l2.trans.activate-primary",
+      name: "Activate primary trigger control",
+      layer: "l2_environment",
+      evidenceGrade: "validated",
+      provenance: {
+        supportCount: 20,
+        distinctContextCount: 5,
+        logicalCounterexampleCount: 0,
+        environmentFaultCount: 0,
+        specificity: 4,
+        recencyMs: 2_000,
+        linguisticMatchStrength: 1,
+        supportIds: ["recovery-test-primary"],
+        logicalCounterexampleIds: [],
+        source: "recovery-test"
+      },
+      when: [
+        whenClause(atom("active_goal_kind", lit("achieve_facts"))),
+        whenClause(atom("node_attr", v("ctrl", "nodeId"), lit("role"), lit("primary_trigger"))),
+        whenClause(atom("offers_action", v("ctrl", "nodeId"), lit("activate")))
+      ],
+      do: { action: "activate", target: v("ctrl", "nodeId") },
+      expect: [],
+      safety: "read_only",
+      enabled: true
+    };
+    const fallbackActivateRule: TransitionRule = {
+      kind: "transition",
+      id: "l2.trans.activate-fallback",
+      name: "Activate fallback trigger control",
+      layer: "l2_environment",
+      evidenceGrade: "validated",
+      provenance: {
+        supportCount: 5,
+        distinctContextCount: 2,
+        logicalCounterexampleCount: 0,
+        environmentFaultCount: 0,
+        specificity: 3,
+        recencyMs: 1_000,
+        linguisticMatchStrength: 1,
+        supportIds: ["recovery-test-fallback"],
+        logicalCounterexampleIds: [],
+        source: "recovery-test"
+      },
+      when: [
+        whenClause(atom("active_goal_kind", lit("achieve_facts"))),
+        whenClause(atom("node_attr", v("ctrl", "nodeId"), lit("role"), lit("fallback_trigger"))),
+        whenClause(atom("offers_action", v("ctrl", "nodeId"), lit("activate")))
+      ],
+      do: { action: "activate", target: v("ctrl", "nodeId") },
+      expect: [],
+      safety: "read_only",
+      enabled: true
+    };
+
+    const packPayload: KnowledgePackDigestInput = {
+      schemaVersion: "1.0.0",
+      id: "test.read-only-recovery.l2",
+      version: "0.1.0",
+      name: "Read-Only Recovery Pack",
+      layer: "l2_environment",
+      dependsOn: [FLUXIQ_GLOBAL_MODEL_V0.id],
+      facts: [],
+      lexicon: [],
+      rules: [primaryActivateRule, fallbackActivateRule]
+    };
+    const kb = compileKnowledgeBase(
+      [FLUXIQ_GLOBAL_MODEL_V0, { ...packPayload, digest: computeKnowledgePackDigest(packPayload) }],
+      recoveryEnv
+    );
+    const goal = {
+      id: "reach-opened-state",
+      kind: "achieve_facts" as const,
+      facts: [whenClause(atom("node_attr", v("n", "nodeId"), lit("view_state"), lit("opened")))]
+    };
+
+    // Case 1: Two candidates — primary fails recoverably, fallback succeeds and achieves goal.
+    let opened = false;
+    const multiView = () => ({
+      settled: true,
+      nodes: opened
+        ? [{ ref: "result", attributes: { role: "status", label: "Done", view_state: "opened" } }]
+        : [
+            { ref: "trigger-a", attributes: { role: "primary_trigger", label: "Alpha", view_state: "closed" }, actions: ["activate"] },
+            { ref: "trigger-b", attributes: { role: "fallback_trigger", label: "Beta", view_state: "closed" }, actions: ["activate"] }
+          ]
+    });
+    const attemptedMulti: string[] = [];
+    const recoveredOutcome = await runSymbolicFluxNode({
+      environment: recoveryEnv,
+      kb,
+      goal,
+      getView: multiView,
+      verifyOffline: () => ({ ok: true }),
+      dispatch: (req) => {
+        const ref = req.targetRef ?? "";
+        attemptedMulti.push(ref);
+        if (ref === "trigger-a") {
+          return { ok: false, error: "Control did not respond.", view: multiView() };
+        }
+        opened = true;
+        return { ok: true, view: multiView() };
+      }
+    });
+
+    expect(recoveredOutcome.status).toBe("achieved");
+    expect(attemptedMulti).toEqual(["trigger-a", "trigger-b"]);
+    expect(recoveredOutcome.recordings).toHaveLength(1);
+    expect(recoveredOutcome.recordings[0]?.dispatchResult.ok).toBe(true);
+
+    // Case 2: Single candidate — recoverable failure leaves no alternative -> action_dispatch_failed.
+    const singleView = () => ({
+      settled: true,
+      nodes: [
+        { ref: "only-trigger", attributes: { role: "primary_trigger", label: "Only", view_state: "closed" }, actions: ["activate"] }
+      ]
+    });
+    const attemptedSingle: string[] = [];
+    const singleFailureOutcome = await runSymbolicFluxNode({
+      environment: recoveryEnv,
+      kb,
+      goal,
+      getView: singleView,
+      verifyOffline: () => ({ ok: true }),
+      dispatch: (req) => {
+        attemptedSingle.push(req.targetRef ?? "");
+        return { ok: false, error: "Control did not respond.", view: singleView() };
+      }
+    });
+
+    expect(singleFailureOutcome.status).toBe("failed");
+    expect(singleFailureOutcome.endingCode).toBe("action_dispatch_failed");
+    expect(singleFailureOutcome.reason).toBe("Control did not respond.");
+    expect(attemptedSingle).toEqual(["only-trigger"]);
+
+    // Case 3: Hard-block error aborts immediately even when a second candidate exists.
+    opened = false;
+    const attemptedHardBlock: string[] = [];
+    const hardBlockOutcome = await runSymbolicFluxNode({
+      environment: recoveryEnv,
+      kb,
+      goal,
+      getView: multiView,
+      verifyOffline: () => ({ ok: true }),
+      dispatch: (req) => {
+        attemptedHardBlock.push(req.targetRef ?? "");
+        return { ok: false, error: "captcha_blocked: verification required", view: multiView() };
+      }
+    });
+
+    expect(hardBlockOutcome.status).toBe("failed");
+    expect(hardBlockOutcome.endingCode).toBe("action_dispatch_failed");
+    expect(hardBlockOutcome.reason).toContain("captcha_blocked");
+    expect(attemptedHardBlock).toEqual(["trigger-a"]);
+  });
 });

@@ -247,12 +247,12 @@ describe("global-model", () => {
 
   it("declares complete domain-neutral field_alias and field_projection facts with zero web vocabulary", () => {
     const expectedAliases: Readonly<Record<string, readonly string[]>> = {
-      score: ["points", "votes", "upvotes", "karma"],
+      score: ["points", "votes", "upvotes", "karma", "upvoter", "voter", "voters"],
       author: ["owner", "creator", "by", "maintainer"],
       comments: ["replies", "responses", "discussions"],
-      title: ["name", "label", "heading", "subject"],
+      title: ["name", "label", "heading", "subject", "repo", "repository", "package", "project", "crate", "mission", "method"],
       identifier: ["id", "code", "key"],
-      published_at: ["submitted_date", "release_date", "created_at", "date", "updated_at"],
+      published_at: ["submitted_date", "release_date", "launch_date", "first_published", "created_at", "date", "updated_at"],
       stars: ["stargazers", "favorites"],
       downloads: ["installs"],
       duration: ["length", "runtime", "elapsed"],

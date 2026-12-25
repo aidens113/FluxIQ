@@ -14,10 +14,12 @@ import { SHARED_BENCHMARK_ENVIRONMENT } from "../../benchmarks/index.ts";
 import { FLUXIQ_GLOBAL_MODEL_V0 } from "../../global-model/index.ts";
 import { groundAttributeText } from "../../grounding/index.ts";
 import { compileKnowledgeBase } from "../../knowledge-base/index.ts";
+import { decideNextSymbolicStep } from "../../planner/index.ts";
 import { ingestEnvironmentView } from "../../working-memory/index.ts";
 import {
   buildUnificationContext,
   evaluateConditionClauses,
+  getOrCreateFactIndex,
   normalizeContextText,
   runStratifiedInference,
   unifyAtom
@@ -301,5 +303,155 @@ describe("context_matches builtin, separator normalization, and hash-join perf",
       ctx
     );
     expect(refutedMatches).toHaveLength(0);
+  });
+
+  it("completes 2,000-node ingest + infer + decide in under 500ms while reusing per-context FactIndex", () => {
+    const rows: EnvironmentNode[] = [];
+    for (let i = 0; i < 500; i += 1) {
+      rows.push({
+        ref: `row-${i}`,
+        attributes: { role: "container", label: "Topic block" },
+        children: [
+          {
+            ref: `row-${i}-tag`,
+            attributes: { role: "text", label: "Reference note" }
+          },
+          {
+            ref: `row-${i}-summary`,
+            attributes: { role: "text", label: "Documentation paragraph" }
+          },
+          {
+            ref: `row-${i}-action`,
+            attributes: {
+              role: "control",
+              label: i === 499 ? "Open Special Target" : "Related topic"
+            },
+            actions: ["activate"]
+          }
+        ]
+      });
+    }
+
+    const extraRules: ConnectionRule[] = [];
+    for (let r = 0; r < 60; r += 1) {
+      extraRules.push({
+        kind: "transition",
+        id: `test.perf.rule-${r}`,
+        name: `Perf rule ${r}`,
+        layer: "l2_environment",
+        evidenceGrade: "validated",
+        provenance: {
+          supportCount: 5,
+          distinctContextCount: 2,
+          logicalCounterexampleCount: 0,
+          environmentFaultCount: 0,
+          specificity: 3,
+          recencyMs: 1_000,
+          linguisticMatchStrength: 1,
+          supportIds: ["perf-2k"],
+          logicalCounterexampleIds: [],
+          source: "perf-2k"
+        },
+        when: [
+          clause(atom("active_goal_kind", lit("achieve_facts"))),
+          clause(atom("node_attr", v("ctrl", "nodeId"), lit("role"), lit(`unused_role_${r}`))),
+          clause(atom("offers_action", v("ctrl", "nodeId"), lit("activate")))
+        ],
+        do: { action: "activate", target: v("ctrl", "nodeId") },
+        expect: [],
+        safety: "read_only",
+        enabled: true
+      });
+    }
+    extraRules.push({
+      kind: "transition",
+      id: "test.perf.open-target",
+      name: "Open target matching query",
+      layer: "l2_environment",
+      evidenceGrade: "validated",
+      provenance: {
+        supportCount: 5,
+        distinctContextCount: 2,
+        logicalCounterexampleCount: 0,
+        environmentFaultCount: 0,
+        specificity: 4,
+        recencyMs: 1_000,
+        linguisticMatchStrength: 1,
+        supportIds: ["perf-2k"],
+        logicalCounterexampleIds: [],
+        source: "perf-2k"
+      },
+      when: [
+        clause(atom("active_goal_kind", lit("achieve_facts"))),
+        clause(atom("input_binding", lit("targetQuery"), v("query", "string"))),
+        clause(atom("matches_query", v("ctrl", "nodeId"), lit("label"), v("query", "string"))),
+        clause(atom("offers_action", v("ctrl", "nodeId"), lit("activate")))
+      ],
+      do: { action: "activate", target: v("ctrl", "nodeId") },
+      expect: [],
+      safety: "read_only",
+      enabled: true
+    });
+
+    const kb = compileKnowledgeBase(
+      [FLUXIQ_GLOBAL_MODEL_V0, makePack("test.perf_2k", extraRules)],
+      SHARED_BENCHMARK_ENVIRONMENT
+    );
+    const view: EnvironmentView = {
+      settled: true,
+      context: { location: "app://catalog/dense" },
+      nodes: rows
+    };
+
+    const started = performance.now();
+    const workingMemory = ingestEnvironmentView({
+      environment: SHARED_BENCHMARK_ENVIRONMENT,
+      view,
+      lexicon: kb.lexicon,
+      groundText: (input) =>
+        groundAttributeText({
+          nodeId: input.nodeId,
+          attribute: input.attribute,
+          text: input.text,
+          lexicon: input.lexicon ?? kb.lexicon,
+          stepIndex: input.stepIndex,
+          observedAtMs: input.observedAtMs
+        }),
+      viewSequence: 0,
+      observedAtMs: 1_000
+    });
+    const inferenceState = runStratifiedInference({
+      kb,
+      workingMemory,
+      inputBindings: { targetQuery: "open special target" }
+    });
+    const decision = decideNextSymbolicStep({
+      kb,
+      workingMemory,
+      inferenceState,
+      goal: {
+        id: "open-target-2k",
+        kind: "achieve_facts",
+        facts: [clause(atom("view_state", lit("target_opened")))],
+        inputBindings: { targetQuery: "open special target" }
+      },
+      environment: SHARED_BENCHMARK_ENVIRONMENT,
+      nowMs: 1_000
+    });
+    const elapsedMs = performance.now() - started;
+
+    expect(workingMemory.nodes.size).toBe(2_000);
+    expect(decision.status).toBe("act");
+    expect(workingMemory.resolveRef(decision.action!.targetNodeId!)).toBe("row-499-action");
+    expect(elapsedMs).toBeLessThan(500);
+
+    // Verify WeakMap caching in getOrCreateFactIndex when context.factIndex is omitted.
+    const { factIndex: _omitted, ...unindexedCtx } = buildUnificationContext(
+      inferenceState,
+      workingMemory
+    );
+    const firstIndex = getOrCreateFactIndex(unindexedCtx);
+    const secondIndex = getOrCreateFactIndex(unindexedCtx);
+    expect(secondIndex).toBe(firstIndex);
   });
 });

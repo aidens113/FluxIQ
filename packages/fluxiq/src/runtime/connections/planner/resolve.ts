@@ -5,7 +5,7 @@ import type {
 } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import {
-  attachInferenceCompleteness, buildUnificationContext, evaluateConditionClauses,
+  attachInferenceCompleteness, buildUnificationContext, createFactIndex, evaluateConditionClauses,
   factTermsEqual, runStratifiedInference, substituteAtom, termMatchesValueType, unifyAtomArgs
 } from "../inference/index.ts";
 import type { Bindings, InferenceState, UnificationContext } from "../inference/index.ts";
@@ -510,7 +510,17 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
     activeInferenceState === inferenceState ? hydratedInput : { ...hydratedInput, inferenceState: activeInferenceState };
   const baseContext = buildUnificationContext(activeInferenceState, workingMemory, mergedInputs, isAtomComplete);
   const batchFacts = buildBatchReadContextFacts(workingMemory.stateSignature, readCollectionKeys, batchReadStateKeys);
-  const evalContext: UnificationContext = { ...baseContext, extraFacts: [...baseContext.extraFacts, buildGoalContextFact(activeGoal), ...batchFacts] };
+  const evalExtraFacts = [...baseContext.extraFacts, buildGoalContextFact(activeGoal), ...batchFacts];
+  const evalContext: UnificationContext = {
+    ...baseContext,
+    extraFacts: evalExtraFacts,
+    factIndex: createFactIndex(
+      baseContext.kb,
+      baseContext.workingMemory,
+      evalExtraFacts,
+      baseContext.derivedFactsByPredicate
+    )
+  };
 
   const runnerUps: ContrastiveRunnerUp[] = [];
   const validCandidates: ScoredCandidate[] = [];

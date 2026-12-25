@@ -28,6 +28,7 @@ const NON_LABELED_METRIC_FIELDS: ReadonlySet<string> = new Set([
 
 const TRAILING_PAREN_RE = /\s*\([^)]*\)\s*$/;
 const HTTP_ADDRESS_RE = /^https?:\/\/[^\s]+$/i;
+const RELATIVE_ADDRESS_RE = /^\/[^\s]*$/;
 const ACTION_ADDRESS_RE =
   /^(?:javascript:|mailto:|#)|^https?:\/\/[^/?#]+(?:\/(?:vote|upvote|downvote|hide|flag|report|login|logout|signin|signout|signup|register|reply|share|subscribe|unsubscribe|follow|unfollow|like|dislike|delete|remove|edit)(?:[/?#]|$)|[^#]*[?&](?:action|do|vote|hide|flag)=)/i;
 const SHORT_NOISE_TOKEN_RE = /^(?:[a-z]|\d+)$/;
@@ -53,6 +54,10 @@ const GENERIC_DATE_TOKENS: ReadonlySet<string> = new Set([
   "date", "at", "on", "time", "timestamp", "year"
 ]);
 const IDENTIFIER_FIELD_TOKENS: ReadonlySet<string> = new Set(["id", "identifier", "code"]);
+const TITLE_FIELD_TOKENS: ReadonlySet<string> = new Set([
+  "title", "name", "heading", "label", "subject"
+]);
+const HEADING_LEVEL_TOKEN_RE = /^h([1-6])$/;
 
 const CREATOR_LABEL_MAX_CHARS = 60;
 const PROSE_MIN_WORDS = 4;
@@ -117,12 +122,20 @@ function isActionAddress(value: JsonValue): boolean {
   return ACTION_ADDRESS_RE.test(value.trim());
 }
 
-function isNonAddressString(key: string, value: JsonValue): value is string {
+function isAddressLikeValue(value: JsonValue): boolean {
   if (typeof value !== "string") return false;
-  if (hasAddressSuffix(tokenizeFieldKey(key))) return false;
   const trimmed = value.trim();
   if (trimmed.length === 0) return false;
-  return !HTTP_ADDRESS_RE.test(trimmed) && !isActionAddress(trimmed);
+  return (
+    HTTP_ADDRESS_RE.test(trimmed) ||
+    ACTION_ADDRESS_RE.test(trimmed) ||
+    RELATIVE_ADDRESS_RE.test(trimmed)
+  );
+}
+
+function isNonAddressString(value: JsonValue): value is string {
+  if (typeof value !== "string") return false;
+  return value.trim().length > 0 && !isAddressLikeValue(value);
 }
 
 function isNumericLikeString(trimmed: string): boolean {
@@ -168,7 +181,8 @@ function scoreTokenizedEntry(
   requestedIsAddress: boolean
 ): number {
   const keyEndsWithAddress = hasAddressSuffix(keyTokens);
-  if (keyEndsWithAddress && !requestedIsAddress) return -1;
+  const valueIsAddress = isAddressLikeValue(value);
+  if (keyEndsWithAddress && !requestedIsAddress && valueIsAddress) return -1;
 
   let bestScore = -1;
   for (let equivIndex = 0; equivIndex < equivKeys.length; equivIndex += 1) {
@@ -225,12 +239,33 @@ function scoreTokenizedEntry(
     bestScore = 150;
   }
 
+  // Heading-level token fallback (e.g. `h1`..`h6`) when a title/heading field is requested.
+  if (
+    bestScore < 0 &&
+    !requestedIsAddress &&
+    typeof value === "string" &&
+    !valueIsAddress &&
+    matchesFieldTokenSet(equivKeys, TITLE_FIELD_TOKENS, TITLE_FIELD_TOKENS)
+  ) {
+    const allLinesPenalty = isAllLinesKey(keyTokens.join("_")) ? 40 : 0;
+    for (let idx = 0; idx < keyTokens.length; idx += 1) {
+      const keyToken = keyTokens[idx];
+      if (keyToken === undefined) continue;
+      const headingMatch = HEADING_LEVEL_TOKEN_RE.exec(keyToken);
+      if (headingMatch === null) continue;
+      const level = Number(headingMatch[1]);
+      const candidateScore = 150 - level * 5 + positionScore(idx + 1, keyTokens) - allLinesPenalty;
+      if (candidateScore > bestScore) bestScore = candidateScore;
+    }
+  }
+
   if (bestScore < 0) return -1;
 
   if (requestedIsAddress) {
     if (isNonActionAddress(value)) bestScore += 60;
     else if (isActionAddress(value)) bestScore -= 100;
-  } else if (typeof value === "string" && HTTP_ADDRESS_RE.test(value.trim())) {
+    else if (!valueIsAddress) bestScore -= 120;
+  } else if (valueIsAddress) {
     bestScore -= 100;
   }
 
@@ -247,7 +282,7 @@ function matchValueLabelInText(
   multiTokenTargets: readonly (readonly string[])[]
 ): string | undefined {
   const trimmed = text.trim();
-  if (trimmed.length === 0 || HTTP_ADDRESS_RE.test(trimmed)) return undefined;
+  if (trimmed.length === 0 || isAddressLikeValue(trimmed)) return undefined;
 
   // Check multi-token labels first (e.g. "3 quest points").
   for (const tokens of multiTokenTargets) {
@@ -302,7 +337,7 @@ function resolveByValueLabelFallback(
 
   for (const [key, value] of presentEntries) {
     if (typeof value !== "string") continue;
-    if (hasAddressSuffix(tokenizeFieldKey(key))) continue;
+    if (isAddressLikeValue(value)) continue;
     const matched = matchValueLabelInText(value, targetSingleLemmas, multiTokenTargets);
     if (matched !== undefined) {
       return { found: true, key, value: matched };
@@ -450,7 +485,7 @@ function resolveByCreatorProfileFallback(
     return { found: false };
   }
   for (const [key, value] of indexed.presentEntries) {
-    if (!isNonAddressString(key, value)) continue;
+    if (!isNonAddressString(value)) continue;
     const trimmed = value.trim();
     if (trimmed.length < 1 || trimmed.length > CREATOR_LABEL_MAX_CHARS) continue;
     if (isNumericLikeString(trimmed)) continue;
@@ -482,7 +517,7 @@ function resolveByProseColumnFallback(
   }> = [];
 
   for (const [key, value] of indexed.presentEntries) {
-    if (!isNonAddressString(key, value)) continue;
+    if (!isNonAddressString(value)) continue;
     const trimmed = value.trim();
     if (trimmed.length < PROSE_MIN_CHARS || isNumericLikeString(trimmed)) continue;
     const wordCount = trimmed.split(WORD_SPLIT_RE).filter((word) => HAS_ALNUM_RE.test(word)).length;
@@ -580,7 +615,7 @@ function resolveByDateValueFallback(
     | undefined;
 
   for (const [key, value] of indexed.presentEntries) {
-    if (!isNonAddressString(key, value)) continue;
+    if (!isNonAddressString(value)) continue;
     const trimmed = value.trim();
     const extracted = extractTypedValues(trimmed);
     let baseScore = 0;
@@ -629,7 +664,7 @@ function resolveByStructuredIdentifierFallback(
 
   let fallbackAllLines: { readonly key: string; readonly value: string } | undefined;
   for (const [key, value] of indexed.presentEntries) {
-    if (!isNonAddressString(key, value)) continue;
+    if (!isNonAddressString(value)) continue;
     const trimmed = value.trim();
     if (!STRUCTURED_ID_RE.test(trimmed)) continue;
     if (!isAllLinesKey(normalizeFieldKey(key))) {

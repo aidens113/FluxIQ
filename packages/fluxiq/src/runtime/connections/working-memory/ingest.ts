@@ -75,13 +75,56 @@ function collectNodeActions(
   node: EnvironmentNode,
   shownActions: readonly string[]
 ): readonly string[] {
+  if (node.actions === undefined || node.actions.length === 0) {
+    return shownActions;
+  }
   const unique = new Set<string>(shownActions);
-  for (const actionName of node.actions ?? []) {
+  for (const actionName of node.actions) {
     if (Object.hasOwn(environment.actions, actionName)) {
       unique.add(actionName);
     }
   }
   return [...unique].sort(compareCodeUnits);
+}
+
+type GroundedCacheEntry = {
+  readonly sourceNodeId: string;
+  readonly sourceIdPrefix: string;
+  readonly observations: readonly SymbolicObservation[];
+};
+
+function appendClonedGroundedObservations(
+  cached: GroundedCacheEntry,
+  targetNodeId: string,
+  stepIndex: number,
+  out: SymbolicObservation[]
+): void {
+  const { sourceNodeId, sourceIdPrefix, observations } = cached;
+  if (observations.length === 0) return;
+  const targetTerm: FactTerm = { kind: "nodeId", nodeId: targetNodeId };
+  const targetIdPrefix = `obs:${String(stepIndex)}:${targetNodeId}:`;
+  for (let idx = 0; idx < observations.length; idx += 1) {
+    const obs = observations[idx]!;
+    let nextId: string;
+    if (obs.id.startsWith(sourceIdPrefix)) {
+      nextId = `${targetIdPrefix}${obs.id.slice(sourceIdPrefix.length)}`;
+    } else if (obs.id.includes(sourceNodeId)) {
+      nextId = obs.id.replace(sourceNodeId, targetNodeId);
+    } else {
+      nextId = `${obs.id}:${targetNodeId}`;
+    }
+    const nextArgs: FactTerm[] = new Array(obs.args.length);
+    for (let argIdx = 0; argIdx < obs.args.length; argIdx += 1) {
+      const arg = obs.args[argIdx]!;
+      nextArgs[argIdx] = arg.kind === "nodeId" && arg.nodeId === sourceNodeId ? targetTerm : arg;
+    }
+    out.push({
+      ...obs,
+      id: nextId,
+      args: nextArgs,
+      ...(obs.nodeId === sourceNodeId ? { nodeId: targetNodeId } : {})
+    });
+  }
 }
 
 /**
@@ -162,6 +205,39 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
   const nodeSnapshots = new Map<string, WorkingMemoryNodeSnapshot>();
   const structuralRecords: StructuralNodeRecord[] = [];
   const structuralRecordsById = new Map<string, StructuralNodeRecord>();
+  const groundTextCache =
+    groundText !== undefined ? new Map<string, GroundedCacheEntry>() : undefined;
+
+  function appendGroundedText(
+    nodeId: string,
+    attribute: string,
+    text: string,
+    contextPrefix: string
+  ): void {
+    if (groundText === undefined || groundTextCache === undefined) return;
+    const cacheKey = `${attribute}\u0000${contextPrefix}\u0000${text}`;
+    const cached = groundTextCache.get(cacheKey);
+    if (cached !== undefined) {
+      appendClonedGroundedObservations(cached, nodeId, stepIndex, observations);
+      return;
+    }
+    const grounded = groundText({
+      nodeId,
+      attribute,
+      text,
+      stepIndex,
+      observedAtMs,
+      ...(lexicon !== undefined ? { lexicon } : {})
+    });
+    groundTextCache.set(cacheKey, {
+      sourceNodeId: nodeId,
+      sourceIdPrefix: `obs:${String(stepIndex)}:${nodeId}:`,
+      observations: grounded
+    });
+    for (const obs of grounded) {
+      observations.push(obs);
+    }
+  }
 
   for (const record of visibleRecords) {
     const { nodeId, parentId, node, childIds } = record;
@@ -169,6 +245,12 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
     const secretAttributeNames = Array.isArray(node.secret)
       ? [...node.secret].filter((name): name is string => typeof name === "string").sort(compareCodeUnits)
       : [];
+    const actions = collectNodeActions(environment, node, shownActions);
+    const nodeRole =
+      typeof node.attributes.role === "string" && !isSecret?.("role")
+        ? node.attributes.role
+        : "";
+    const groundContextPrefix = `${nodeRole}\u0000${actions.join(",")}`;
 
     emitObservation("node_present", [{ kind: "nodeId", nodeId }], nodeId);
 
@@ -253,17 +335,7 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
         );
 
         if (typeof rawValue === "string" && rawValue.length > 0 && groundText !== undefined) {
-          const grounded = groundText({
-            nodeId,
-            attribute: attrName,
-            text: rawValue,
-            stepIndex,
-            observedAtMs,
-            ...(lexicon !== undefined ? { lexicon } : {})
-          });
-          for (const groundedObs of grounded) {
-            observations.push(groundedObs);
-          }
+          appendGroundedText(nodeId, attrName, rawValue, groundContextPrefix);
         }
       } else if (Array.isArray(rawValue)) {
         for (const item of rawValue) {
@@ -278,17 +350,7 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
             nodeId
           );
           if (item.length > 0 && groundText !== undefined) {
-            const grounded = groundText({
-              nodeId,
-              attribute: attrName,
-              text: item,
-              stepIndex,
-              observedAtMs,
-              ...(lexicon !== undefined ? { lexicon } : {})
-            });
-            for (const groundedObs of grounded) {
-              observations.push(groundedObs);
-            }
+            appendGroundedText(nodeId, attrName, item, groundContextPrefix);
           }
         }
       } else {
@@ -304,7 +366,6 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
       }
     }
 
-    const actions = collectNodeActions(environment, node, shownActions);
     for (const actionName of actions) {
       emitObservation(
         "offers_action",

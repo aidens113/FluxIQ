@@ -644,11 +644,60 @@ function extractFileExtensions(text: string): readonly { readonly extension: str
   return results;
 }
 
+const HAS_DIGIT_PATTERN = /\d/;
+const EMPTY_LIST: readonly never[] = Object.freeze([]);
+const EMPTY_EXTRACTED_VALUES: ExtractedValues = Object.freeze({
+  currencies: EMPTY_LIST,
+  ratings: EMPTY_LIST,
+  percents: EMPTY_LIST,
+  counts: EMPTY_LIST,
+  metrics: EMPTY_LIST,
+  abbreviatedNumbers: EMPTY_LIST,
+  durations: EMPTY_LIST,
+  relativeTimes: EMPTY_LIST,
+  dates: EMPTY_LIST,
+  times: EMPTY_LIST,
+  dateTimes: EMPTY_LIST,
+  fileExtensions: EMPTY_LIST,
+  typedValues: EMPTY_LIST
+});
+
 /** Runs all deterministic typed value and unit extractors over input text. */
 export function extractTypedValues(
   text: string,
   options: { readonly currencyCodes?: readonly string[]; readonly referenceYear?: number } = {}
 ): ExtractedValues {
+  if (!HAS_DIGIT_PATTERN.test(text)) {
+    const fileExtensions = text.includes(".") ? extractFileExtensions(text) : EMPTY_LIST;
+    const relativeTimeSpans = extractRelativeTimeSpans(text, EMPTY_LIST);
+    if (fileExtensions.length === 0 && relativeTimeSpans.length === 0) {
+      return EMPTY_EXTRACTED_VALUES;
+    }
+    const relativeTimes: ParsedRelativeTimeValue[] = relativeTimeSpans.map(({ deltaSeconds, raw }) => ({
+      deltaSeconds,
+      raw
+    }));
+    const typedValues: TypedValue[] = [
+      ...relativeTimes.map((entry) => ({ kind: "relative_time" as const, ...entry })),
+      ...fileExtensions.map((entry) => ({ kind: "file_extension" as const, ...entry }))
+    ];
+    return {
+      currencies: EMPTY_LIST,
+      ratings: EMPTY_LIST,
+      percents: EMPTY_LIST,
+      counts: EMPTY_LIST,
+      metrics: EMPTY_LIST,
+      abbreviatedNumbers: EMPTY_LIST,
+      durations: EMPTY_LIST,
+      relativeTimes,
+      dates: EMPTY_LIST,
+      times: EMPTY_LIST,
+      dateTimes: EMPTY_LIST,
+      fileExtensions,
+      typedValues
+    };
+  }
+
   const currencyCodes = options.currencyCodes ?? DEFAULT_CURRENCY_CODES;
   const currencies = extractCurrencies(text, currencyCodes);
   const ratings = extractRatings(text);

@@ -305,4 +305,76 @@ describe("planner/extraction-field-match", () => {
       normalizeNumericValueForPredicate("47 comments", { operator: "gt" }, 10)
     ).toBe("47 comments");
   });
+
+  it("applies value-aware address-suffix guarding and expanded score/vote aliases", () => {
+    const aliasIndex = buildGlobalAliasIndex();
+
+    const repoRecord = {
+      "div_search-title_title_a_link": "owner/repo-name",
+      "search-title_title_a_link_url": "https://example.org/owner/repo-name"
+    };
+    expect(resolveRecordFieldValue(repoRecord, "repo", aliasIndex)).toEqual({
+      found: true,
+      key: "div_search-title_title_a_link",
+      value: "owner/repo-name"
+    });
+    expect(resolveRecordFieldValue(repoRecord, "link", aliasIndex)).toEqual({
+      found: true,
+      key: "search-title_title_a_link_url",
+      value: "https://example.org/owner/repo-name"
+    });
+
+    const microformatRecord = {
+      "item_h2_link_a_u-url": "Systems Engineering Notes",
+      "item_h2_link_a_u-url_url": "https://example.org/notes",
+      item_voters_a_upvoter_number: "14",
+      item_ul_tags_li_1_a_tag_rust: "rust"
+    };
+    expect(resolveRecordFieldValue(microformatRecord, "title", aliasIndex)).toEqual({
+      found: true,
+      key: "item_h2_link_a_u-url",
+      value: "Systems Engineering Notes"
+    });
+    expect(resolveRecordFieldValue(microformatRecord, "url", aliasIndex)).toEqual({
+      found: true,
+      key: "item_h2_link_a_u-url_url",
+      value: "https://example.org/notes"
+    });
+    expect(resolveRecordFieldValue(microformatRecord, "score", aliasIndex)).toEqual({
+      found: true,
+      key: "item_voters_a_upvoter_number",
+      value: "14"
+    });
+    expect(resolveRecordFieldValue(microformatRecord, "tags", aliasIndex)).toEqual({
+      found: true,
+      key: "item_ul_tags_li_1_a_tag_rust",
+      value: "rust"
+    });
+
+    // Rejects relative-path address values while allowing plain human text in address-suffixed Tier-4 columns.
+    expect(
+      resolveRecordFieldValue(
+        { title_link: "/owner/repo-name", title_url: "https://example.org/owner/repo-name" },
+        "title",
+        aliasIndex
+      ).found
+    ).toBe(false);
+
+    const tier4AddressSuffixedRecord = {
+      byline_a_link: "alice",
+      byline_a_link_url: "https://example.org/users/alice",
+      subline_a_link: "19 comments",
+      subline_a_link_url: "https://example.org/item/1#comments"
+    };
+    expect(resolveRecordFieldValue(tier4AddressSuffixedRecord, "author", aliasIndex)).toEqual({
+      found: true,
+      key: "byline_a_link",
+      value: "alice"
+    });
+    expect(resolveRecordFieldValue(tier4AddressSuffixedRecord, "comments", aliasIndex)).toEqual({
+      found: true,
+      key: "subline_a_link",
+      value: "19 comments"
+    });
+  });
 });
