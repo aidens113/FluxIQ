@@ -5274,6 +5274,12 @@
         "reason": "Default minimum evaluation count before a zero-utility chunk is eligible for dominance pruning."
       }
     },
+    "packages/fluxiq/src/runtime/connections/inference/fact-index.ts": {
+      "MAX_INDEX_KEY_LEN": {
+        "class": "safety",
+        "reason": "Caps per-argument index key length for hash-join buckets; oversized literal strings fall back to predicate scan without dropping facts."
+      }
+    },
     "packages/fluxiq/src/runtime/connections/inference/format-valid.ts": {
       "MAX_FORMAT_LEN": {
         "class": "safety",

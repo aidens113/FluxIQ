@@ -41,7 +41,7 @@ type GroupedNodeText = {
 type NodeTextIndex = {
   readonly workingMemory: WorkingMemoryState;
   textTokensByNode: Map<string, SymbolicObservation[]> | undefined;
-  readonly entriesByNode = new Map<string, readonly NodeTextEntry[]>();
+  readonly entriesByNode: Map<string, readonly NodeTextEntry[]>;
   allEntries: readonly NodeTextEntry[] | undefined;
   groupedByNode: Map<string, GroupedNodeText> | undefined;
   groupedByNodeAttr: Map<string, GroupedNodeText> | undefined;
