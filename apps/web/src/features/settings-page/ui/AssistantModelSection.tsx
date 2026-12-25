@@ -20,7 +20,7 @@ export function AssistantModelSection(props: { data: SettingsData }) {
     setBusy(true);
     const failure = await data.saveAssistant(pick);
     setBusy(false);
-    setStatus(failure || "Saved.");
+    setStatus(failure || (pick.model ? `Saved (${pick.model}).` : "Saved."));
   }
   async function refreshModels() {
     if (!data.discoverModels || !effectiveProviderId || !choice.effectiveKey) return;

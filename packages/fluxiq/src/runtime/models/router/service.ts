@@ -42,6 +42,8 @@ const DAY_MS = 24 * 60 * 60_000;
 export type CreateModelRouterServiceOptions = {
   keySource: ModelRouterKeySourcePort;
   persistence?: ModelRouterPersistencePort | undefined;
+  /** Optional workspace/user default model choice (e.g. from Settings `#assistant-model`) used when no explicit model or role override is set. */
+  resolveDefaultChoice?: (() => Promise<{ provider: ModelProviderId; model: string } | null>) | undefined;
   fetchImpl?: typeof fetch | undefined;
   now?: (() => number) | undefined;
   sleep?: ((ms: number) => Promise<void>) | undefined;
@@ -271,6 +273,7 @@ export function createModelRouterService(options: CreateModelRouterServiceOption
         usage: getUsageMap(now()),
         breakers,
         endpointHealth,
+        discoveredModels,
         resolveSecret: options.keySource.resolveSecret,
         onKeyFailure: async (key, err, model, secret, atMs) => {
           await saveKeyState(applyKeyFailureToState(getKeyState(key.keyId), err, model, secret, atMs));
@@ -294,12 +297,22 @@ export function createModelRouterService(options: CreateModelRouterServiceOption
 
   const complete = async (request: ModelRouterCompleteRequest): Promise<ModelRouterCompleteResponse> => {
     await ensureLoaded();
-    const resolved = resolveRoleRouting(request.role, settings, {
+    let resolved = resolveRoleRouting(request.role, settings, {
       model: request.model,
       providerHint: request.providerHint,
       paidPolicyOverride: request.paidPolicyOverride,
       stickyKey: request.stickyKey
     });
+    if (!resolved.requestedModel && options.resolveDefaultChoice) {
+      const choice = await options.resolveDefaultChoice();
+      if (choice && choice.model.trim()) {
+        resolved = {
+          ...resolved,
+          requestedModel: `${choice.provider}/${choice.model.trim()}`,
+          providerHint: resolved.providerHint ?? choice.provider
+        };
+      }
+    }
     return executeRoutedCompletion(
       {
         settings,
@@ -314,6 +327,7 @@ export function createModelRouterService(options: CreateModelRouterServiceOption
         endpointHealth,
         onHealthUpdate: options.persistence ? (health) => options.persistence!.saveEndpointHealth(health) : undefined,
         stickyByKey,
+        discoveredModels,
         resolveSecret: options.keySource.resolveSecret,
         fetchImpl,
         now,

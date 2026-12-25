@@ -85,6 +85,13 @@ export function createProgramModelRouterBridge(
 
   const service = createModelRouterService({
     persistence,
+    resolveDefaultChoice: async () => {
+      const choice = await options.secretKeys.modelKeys.resolveAssistant();
+      if (!choice.ok || !choice.model) return null;
+      const provider = normalizeModelProviderId(choice.provider);
+      if (!provider) return null;
+      return { provider, model: choice.model };
+    },
     fetchImpl: options.fetchImpl,
     now: options.now,
     keySource: {

@@ -188,11 +188,11 @@ export const PROVIDER_CATALOG: Readonly<Record<ModelProviderId, ProviderCatalogE
     quotaScope: "project",
     supportsReasoningTokens: true,
     suggestedModels: [
+      model("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", true, { freeOnlyByKey: true, inputUsdPerMillion: 0.1, outputUsdPerMillion: 0.4, contextWindow: 1_000_000 }),
+      model("gemini-3.5-flash", "Gemini 3.5 Flash", true, { freeOnlyByKey: true, inputUsdPerMillion: 0.3, outputUsdPerMillion: 2.5, contextWindow: 1_000_000 }),
+      model("gemini-3.6-flash", "Gemini 3.6 Flash", true, { freeOnlyByKey: true, contextWindow: 1_000_000 }),
       model("gemini-flash-latest", "Gemini Flash (Latest)", true, { freeOnlyByKey: true, contextWindow: 1_000_000 }),
-      model("gemini-pro-latest", "Gemini Pro (Latest)", false, { contextWindow: 1_000_000 }),
-      model("gemini-2.5-flash", "Gemini 2.5 Flash", true, { freeOnlyByKey: true, inputUsdPerMillion: 0.3, outputUsdPerMillion: 2.5, contextWindow: 1_000_000 }),
-      model("gemini-2.5-pro", "Gemini 2.5 Pro", false, { inputUsdPerMillion: 1.25, outputUsdPerMillion: 10, contextWindow: 1_000_000 }),
-      model("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite", true, { freeOnlyByKey: true, inputUsdPerMillion: 0.1, outputUsdPerMillion: 0.4, contextWindow: 1_000_000 })
+      model("gemini-pro-latest", "Gemini Pro (Latest)", false, { contextWindow: 1_000_000 })
     ]
   }),
   deepseek: provider({

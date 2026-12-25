@@ -78,10 +78,17 @@ export function chooseAutomationStudioCallerModelKey(input: {
   return refusal ? { ok: false, status: "not_permitted", message: refusal } : { ok: false, status: "no_key", message: AUTOMATION_STUDIO_NO_MODEL_KEY_MESSAGE };
 }
 
-/** The key with its provider and model: the chosen model when it is that provider's, else the key's own, else the provider's default. */
+/** The key with its provider and model: the chosen model when compatible with that provider, else the key's own, else the provider's default. */
 function chosen(key: AutomationStudioSessionKeySummary, preferredModel: string | undefined): Extract<AutomationStudioCallerModelKeyChoice, { ok: true }> {
   const provider = automationStudioSessionKeyProvider(key)!;
   const own = typeof key.metadata?.model === "string" ? key.metadata.model : undefined;
-  const model = [preferredModel, own].find((candidate) => candidate && automationStudioLlmModelProvider(candidate) === provider) ?? automationStudioLlmProviderDefaultModel(provider);
+  const compatible = (candidate: string | undefined): boolean => {
+    const trimmed = candidate?.trim();
+    if (!trimmed) return false;
+    const owner = automationStudioLlmModelProvider(trimmed);
+    // Reject only when the model explicitly belongs to a different known provider; live-discovered and custom model IDs pass through.
+    return owner === undefined || owner === provider;
+  };
+  const model = [preferredModel, own].find(compatible)?.trim() ?? automationStudioLlmProviderDefaultModel(provider);
   return { ok: true, key, provider, model };
 }

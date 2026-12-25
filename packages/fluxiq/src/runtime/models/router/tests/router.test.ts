@@ -526,4 +526,34 @@ describe("two-tier failover executor and ModelRouterService", () => {
     const status = await router.getStatus();
     expect(status.keys.find((k) => k.keyId === "k-empty")?.health.status).toBe("out_of_credits");
   });
+
+  it("routes symbolic goal_compiler calls to the user's saved default choice (e.g. google/gemini-3.5-flash-lite) before suggested fallbacks", async () => {
+    const requestedModels: string[] = [];
+    const fetchMock = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as { model?: string };
+      if (parsed.model) requestedModels.push(parsed.model);
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '{"goal":"ok"}' }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 10, completion_tokens: 4 }
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    });
+    const router = createModelRouterService({
+      fetchImpl: fetchMock,
+      resolveDefaultChoice: async () => ({ provider: "google", model: "gemini-3.8-flash" }),
+      keySource: {
+        listKeys: async () => [makeKey({ keyId: "g1", provider: "google", billingClass: "free", freeOnly: true })],
+        resolveSecret: async () => "AIzaSyTestGoogleKey1234567890"
+      }
+    });
+    const reply = await router.complete({
+      role: "goal_compiler",
+      messages: [{ role: "user", content: "translate goal" }]
+    });
+    expect(requestedModels).toEqual(["gemini-3.8-flash"]);
+    expect(reply.provider).toBe("google");
+    expect(reply.model).toBe("gemini-3.8-flash");
+  });
 });

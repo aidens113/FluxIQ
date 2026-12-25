@@ -15,7 +15,7 @@ import { classifyProviderError, maskSecrets, ModelRouterProviderError } from "./
 export const DISCOVERY_TIMEOUT_MS = 30_000;
 const DISCOVERY_MAX_PAGES = 50;
 const NON_CHAT_TYPES = new Set(["embedding", "embeddings", "image", "audio", "moderation", "rerank", "transcribe", "tts"]);
-const NON_CHAT_ID_RE = /(?:^|[-_/.])(?:embed|embedding|whisper|tts|dall-e|moderation|rerank|transcribe|imagen|veo|lyria|aqa|bison|gecko|robotics|native-audio)(?:[-_/.]|$)|text-embedding|image-generation|preview-tts/iu;
+const NON_CHAT_ID_RE = /(?:^|[-_/.])(?:embed|embedding|whisper|tts|dall-e|moderation|rerank|transcribe|imagen|veo|lyria|aqa|bison|gecko|robotics|native-audio|image|live|genie)(?:[-_/.]|$)|text-embedding|image-generation|preview-tts|nano-banana|computer-use|deep-research/iu;
 const NON_CHAT_TEXT_RE = /embed|image|audio|speech|tts|asr|rerank|classif|moderation|transcri|text-to-|-to-image|fill-mask/iu;
 
 export type ParsedDiscoveryPage = {

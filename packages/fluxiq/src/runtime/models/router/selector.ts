@@ -12,7 +12,7 @@ import {
   type ModelRouterKeySummary,
   type ModelRouterSettings
 } from "@fluxiq/contracts/platform";
-import { buildSuggestedRouterEndpoints } from "../catalog/index.ts";
+import { buildSuggestedRouterEndpoints, getProviderCatalogEntry } from "../catalog/index.ts";
 import type { ProviderCircuitBreakers } from "./breaker.ts";
 import type { ModelRouterKeyRecord, ModelRouterKeyState, ModelRouterUsageSnapshot } from "./types.ts";
 
@@ -174,20 +174,51 @@ export function collectCandidateEndpoints(
   settings: ModelRouterSettings,
   keys: readonly ModelRouterKeyRecord[],
   requestedModel?: string,
-  providerHint?: ModelProviderId
+  providerHint?: ModelProviderId,
+  discoveredModels?: ReadonlyMap<string, readonly string[]>
 ): ModelRouterEndpoint[] {
   const activeProviders = new Set<ModelProviderId>();
   for (const key of keys) {
     if (key.enabled) activeProviders.add(key.provider);
   }
+  const buildFallbackFor = (providers: Iterable<ModelProviderId>): ModelRouterEndpoint[] => {
+    const out: ModelRouterEndpoint[] = [];
+    const seen = new Set<string>();
+    const suggested = buildSuggestedRouterEndpoints(providers);
+    const suggestedById = new Map(suggested.map((ep) => [ep.id, ep]));
+    for (const providerId of providers) {
+      const entry = getProviderCatalogEntry(providerId);
+      const liveIds = discoveredModels?.get(providerId) ?? [];
+      for (const modelId of liveIds) {
+        const id = `${providerId}/${modelId}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        out.push(
+          suggestedById.get(id) ?? {
+            id,
+            provider: providerId,
+            model: modelId,
+            freeTier: entry.supportsFreeTier,
+            enabled: true
+          }
+        );
+      }
+      for (const ep of suggested) {
+        if (ep.provider !== providerId || seen.has(ep.id)) continue;
+        seen.add(ep.id);
+        out.push(ep);
+      }
+    }
+    return out;
+  };
   let base: ModelRouterEndpoint[];
   if (settings.endpoints.length > 0) {
     const configured = new Set<ModelProviderId>(settings.endpoints.map((ep) => ep.provider));
     const missing = [...activeProviders].filter((p) => !configured.has(p));
     base = settings.endpoints.filter((ep) => ep.enabled !== false);
-    if (missing.length > 0) base = [...base, ...buildSuggestedRouterEndpoints(missing)];
+    if (missing.length > 0) base = [...base, ...buildFallbackFor(missing)];
   } else {
-    base = buildSuggestedRouterEndpoints(activeProviders);
+    base = buildFallbackFor(activeProviders);
   }
   if (!requestedModel) return base;
   const parsed = parseProviderPrefix(requestedModel);
@@ -202,11 +233,12 @@ export function collectCandidateEndpoints(
   }
   const inferred = parsed.provider ?? providerHint ?? (activeProviders.size === 1 ? [...activeProviders][0] : undefined);
   if (inferred && activeProviders.has(inferred)) {
+    const entry = getProviderCatalogEntry(inferred);
     const adHoc: ModelRouterEndpoint = {
       id: `${inferred}/${parsed.bareModel}`,
       provider: inferred,
       model: parsed.bareModel,
-      freeTier: inferred === "ollama" || inferred === "lmstudio" || inferred === "llamacpp",
+      freeTier: entry.supportsFreeTier,
       enabled: true
     };
     return [adHoc, ...base];
@@ -246,12 +278,13 @@ export function planRoute(input: {
   providerHint?: ModelProviderId | undefined;
   paidPolicyOverride?: ModelPaidPolicy | undefined;
   stickyEndpointId?: string | undefined;
+  discoveredModels?: ReadonlyMap<string, readonly string[]> | undefined;
   nowMs: number;
 }): PlannedRouteCandidate[] {
-  const { settings, keys, keyStates, usage, breakers, endpointHealth, estimatedInputTokens, requestedModel, providerHint, stickyEndpointId, nowMs } = input;
+  const { settings, keys, keyStates, usage, breakers, endpointHealth, estimatedInputTokens, requestedModel, providerHint, stickyEndpointId, discoveredModels, nowMs } = input;
   if (!settings.enabled) return [];
   const effectivePaidPolicy = input.paidPolicyOverride ?? settings.paidPolicy;
-  const endpoints = collectCandidateEndpoints(settings, keys, requestedModel, providerHint);
+  const endpoints = collectCandidateEndpoints(settings, keys, requestedModel, providerHint, discoveredModels);
   const parsedRequested = requestedModel ? parseProviderPrefix(requestedModel) : null;
   const keysByProvider = new Map<ModelProviderId, ModelRouterKeyRecord[]>();
   for (const key of keys) {

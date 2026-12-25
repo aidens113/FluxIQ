@@ -319,11 +319,12 @@ function findEarliestCooling(input: {
   requestedModel?: string | undefined;
   providerHint?: ModelProviderId | undefined;
   paidPolicyOverride?: ModelRouterSettings["paidPolicy"] | undefined;
+  discoveredModels?: ReadonlyMap<string, readonly string[]> | undefined;
   nowMs: number;
 }): { endpointId: string; waitMs: number } | null {
   if (!input.settings.enabled) return null;
   const effectivePaidPolicy = input.paidPolicyOverride ?? input.settings.paidPolicy;
-  const endpoints = collectCandidateEndpoints(input.settings, input.keys, input.requestedModel, input.providerHint);
+  const endpoints = collectCandidateEndpoints(input.settings, input.keys, input.requestedModel, input.providerHint, input.discoveredModels);
   const hasForced = endpoints.some((ep) => resolveEndpointOverride(input.settings.overrides, ep) === "force");
   const byProvider = new Map<ModelProviderId, ModelRouterKeyRecord[]>();
   for (const key of input.keys) {
@@ -380,6 +381,7 @@ export type ExecuteRoutedCompletionContext = {
   endpointHealth: EndpointHealthTracker;
   onHealthUpdate?: ((health: ModelRouterEndpointHealth) => Promise<void>) | undefined;
   stickyByKey: Map<string, string>;
+  discoveredModels?: ReadonlyMap<string, readonly string[]> | undefined;
   resolveSecret: (key: ModelRouterKeyRecord) => Promise<string>;
   fetchImpl: typeof fetch;
   now: () => number;
@@ -423,6 +425,7 @@ export async function executeRoutedCompletion(
       providerHint: resolved.providerHint,
       paidPolicyOverride: resolved.paidPolicy,
       stickyEndpointId: ctx.settings.stickyEndpoints ? ctx.stickyByKey.get(resolved.stickyKey) : undefined,
+      discoveredModels: ctx.discoveredModels,
       nowMs: passTs
     });
 
@@ -603,6 +606,7 @@ export async function executeRoutedCompletion(
           requestedModel: resolved.requestedModel,
           providerHint: resolved.providerHint,
           paidPolicyOverride: resolved.paidPolicy,
+          discoveredModels: ctx.discoveredModels,
           nowMs: waitCheckTs
         });
         if (nextCool && nextCool.waitMs > 0 && nextCool.waitMs <= budgetMs) {

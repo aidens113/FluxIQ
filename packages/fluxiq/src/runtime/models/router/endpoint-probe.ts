@@ -29,6 +29,7 @@ export type ProbeEndpointsContext = {
   usage: ReadonlyMap<string, ModelRouterUsageSnapshot>;
   breakers: ProviderCircuitBreakers;
   endpointHealth: EndpointHealthTracker;
+  discoveredModels?: ReadonlyMap<string, readonly string[]> | undefined;
   resolveSecret: (key: ModelRouterKeyRecord) => Promise<string>;
   onKeyFailure: (key: ModelRouterKeyRecord, err: ModelRouterProviderError, model: string, secret: string, atMs: number) => Promise<void>;
   onHealthUpdate?: ((health: ReturnType<EndpointHealthTracker["getAll"]>[number]) => Promise<void>) | undefined;
@@ -43,7 +44,7 @@ type ProbeTarget = {
 
 function collectTargets(ctx: ProbeEndpointsContext, force: boolean, nowMs: number): ProbeTarget[] {
   if (!ctx.settings.enabled) return [];
-  const endpoints = collectCandidateEndpoints(ctx.settings, ctx.keys);
+  const endpoints = collectCandidateEndpoints(ctx.settings, ctx.keys, undefined, undefined, ctx.discoveredModels);
   const byProvider = new Map<ModelProviderId, ModelRouterKeyRecord[]>();
   for (const key of ctx.keys) {
     const list = byProvider.get(key.provider) ?? [];

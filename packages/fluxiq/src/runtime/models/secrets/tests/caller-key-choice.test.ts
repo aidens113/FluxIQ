@@ -54,9 +54,28 @@ describe("which saved key a person's call uses", () => {
     expect(elsewhere.ok && elsewhere.model).not.toBe("claude-opus-5-5");
   });
 
+  it("keeps live-discovered or custom model IDs chosen in Settings for OpenAI-compatible providers like Google AI Studio", () => {
+    const keys = [key("goog", { provider: "google", createdBy: "u1" })];
+    expect(
+      chooseAutomationStudioCallerModelKey({
+        keys,
+        userId: "u1",
+        preferred: { keyId: "goog", model: "gemini-3.8-flash" }
+      })
+    ).toMatchObject({ ok: true, key: { id: "goog" }, provider: "google", model: "gemini-3.8-flash" });
+    // Cross-provider models are still rejected in favor of the key's provider default.
+    const mismatch = chooseAutomationStudioCallerModelKey({
+      keys,
+      userId: "u1",
+      preferred: { keyId: "goog", model: "deepseek-flash" }
+    });
+    expect(mismatch).toMatchObject({ ok: true, key: { id: "goog" }, provider: "google" });
+    expect(mismatch.ok && mismatch.model).not.toBe("deepseek-flash");
+  });
+
   it("says no key only when no enabled model key Core can call exists", () => {
     const none = { ok: false, status: "no_key", message: AUTOMATION_STUDIO_NO_MODEL_KEY_MESSAGE };
     expect(chooseAutomationStudioCallerModelKey({ keys: [], userId: "u1" })).toEqual(none);
-    expect(chooseAutomationStudioCallerModelKey({ keys: [key("off", { provider: "Anthropic", createdBy: "u1", enabled: false }), key("gpt", { provider: "OpenAI", createdBy: "u1" }), key("custom", { kind: "custom", createdBy: "u1" })], userId: "u1" })).toEqual(none);
+    expect(chooseAutomationStudioCallerModelKey({ keys: [key("off", { provider: "Anthropic", createdBy: "u1", enabled: false }), key("unknown", { provider: "unsupported-vendor", createdBy: "u1" }), key("custom", { kind: "custom", createdBy: "u1" })], userId: "u1" })).toEqual(none);
   });
 });
