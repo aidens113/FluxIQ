@@ -1,16 +1,29 @@
 import type { ContrastiveProofTree } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
-import { environmentViewWithoutSecrets } from "@fluxiq/contracts/environment-nodes";
+import {
+  environmentActionNodeParams,
+  environmentViewWithoutSecrets
+} from "@fluxiq/contracts/environment-nodes";
 import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { groundAttributeText } from "../grounding/index.ts";
+import type { LexiconMatchContext } from "../grounding/index.ts";
 import { runStratifiedInference } from "../inference/index.ts";
-import { resolveKnowledgeGap } from "../knowledge-gap/index.ts";
-import { decideNextSymbolicStep } from "../planner/index.ts";
-import type { ActionHistoryEntry } from "../planner/index.ts";
+import {
+  buildSafeProbeKey,
+  resolveKnowledgeGap,
+  selectSafeProbeCandidate
+} from "../knowledge-gap/index.ts";
+import {
+  advanceSymbolicTrackingState,
+  buildNodeWsdContextMap,
+  decideNextSymbolicStep
+} from "../planner/index.ts";
+import type { ActionHistoryEntry, SymbolicRunTrackingState } from "../planner/index.ts";
 import { computeViewStateDiff, ingestEnvironmentView } from "../working-memory/index.ts";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
 import { authorizeSymbolicAction, createSymbolicActScope } from "./permission-gate.ts";
 import { createSymbolicRepeatGuard } from "./repeat-guard.ts";
+import type { ProgressAwareSymbolicRepeatGuard } from "./repeat-guard.ts";
 import type {
   SymbolicFluxNodeDriver,
   SymbolicFluxNodeDriverDefaults,
@@ -39,20 +52,34 @@ function ingestSanitizedView(params: {
   readonly dataReturned?: JsonValue;
 }): WorkingMemoryState {
   const { input, view, previous, viewSequence, observedAtMs, dataReturned } = params;
+  const nodeWsdContexts = buildNodeWsdContextMap(input.environment, view, input.kb.lexicon);
   return ingestEnvironmentView({
     environment: input.environment,
     view,
     ...(previous !== undefined ? { previous } : {}),
     lexicon: input.kb.lexicon,
-    groundText: (groundInput) =>
-      groundAttributeText({
+    groundText: (groundInput) => {
+      const baseContext = nodeWsdContexts.get(groundInput.nodeId);
+      const wsdContext: LexiconMatchContext = {
+        ...(baseContext?.role !== undefined ? { role: baseContext.role } : {}),
+        ...(baseContext !== undefined && baseContext.offeredActions.length > 0
+          ? { offeredActions: baseContext.offeredActions }
+          : {}),
+        coOccurringConcepts: [
+          groundInput.attribute,
+          ...(baseContext?.coOccurringConcepts ?? [])
+        ]
+      };
+      return groundAttributeText({
         nodeId: groundInput.nodeId,
         attribute: groundInput.attribute,
         text: groundInput.text,
         lexicon: groundInput.lexicon ?? input.kb.lexicon,
         stepIndex: groundInput.stepIndex,
-        observedAtMs: groundInput.observedAtMs
-      }),
+        observedAtMs: groundInput.observedAtMs,
+        wsdContext
+      });
+    },
     viewSequence,
     observedAtMs,
     ...(dataReturned !== undefined ? { dataReturned } : {})
@@ -147,7 +174,8 @@ export async function runSymbolicFluxNode(
 
   const recordingsEnabled = input.options?.recordings !== false;
   const offlineEngineEnabled = input.options?.offlineEngine !== false;
-  const repeatGuard = input.repeatGuard ?? createSymbolicRepeatGuard(input.repeatGuardConfig);
+  const repeatGuard = (input.repeatGuard ??
+    createSymbolicRepeatGuard(input.repeatGuardConfig)) as ProgressAwareSymbolicRepeatGuard;
   const actScope = input.actScope ?? createSymbolicActScope();
   const decideStep = input.decideStep ?? decideNextSymbolicStep;
 
@@ -156,6 +184,7 @@ export async function runSymbolicFluxNode(
   const plannerHistory: ActionHistoryEntry[] = [];
   const dataReturned: JsonValue[] = [];
   const triedProbeKeys = new Set<string>();
+  let trackingState: SymbolicRunTrackingState = {};
   let reasoningDecisions = 0;
   let llmCalls = 0;
   let teacherCalls = 0;
@@ -186,6 +215,21 @@ export async function runSymbolicFluxNode(
       goal: input.goal,
       history: plannerHistory,
       dataReturned,
+      trackingState,
+      runState: {
+        ...(trackingState.latchedStepIndices !== undefined
+          ? { latchedStepIndices: trackingState.latchedStepIndices }
+          : {}),
+        ...(trackingState.batchesRead !== undefined
+          ? { batchesRead: trackingState.batchesRead }
+          : {}),
+        ...(trackingState.visitedItemIds !== undefined
+          ? { visitedItemIds: trackingState.visitedItemIds }
+          : {}),
+        ...(trackingState.forEachResults !== undefined
+          ? { forEachResults: trackingState.forEachResults }
+          : {})
+      },
       nowMs: currentMemory.observedAtMs,
       environment: input.environment
     });
@@ -328,31 +372,65 @@ export async function runSymbolicFluxNode(
       }
 
       if (gapResolution.source === "safe_probe") {
-        triedProbeKeys.add(gapResolution.probeKey);
-      } else if (gapResolution.source === "teacher") {
-        llmCalls += 1;
-        teacherCalls += 1;
-        teacherResolutions += 1;
+        // Re-rank safe probe candidates with active goal and inference context
+        // (resolveKnowledgeGap receives SelectSafeProbeInput without goal).
+        const guided = selectSafeProbeCandidate({
+          environment: input.environment,
+          workingMemory: currentMemory,
+          triedProbeKeys,
+          knowledgeBase: input.kb,
+          goal: input.goal,
+          inferenceState
+        });
+        const selectedProbe = guided ?? gapResolution;
+        const probeKey =
+          guided !== undefined ? guided.probeKey : gapResolution.probeKey;
+        triedProbeKeys.add(probeKey);
+        chosen = {
+          action: selectedProbe.action,
+          ...(selectedProbe.targetNodeId !== undefined
+            ? { targetNodeId: selectedProbe.targetNodeId }
+            : {}),
+          params: selectedProbe.params,
+          safety: selectedProbe.safety,
+          requiresPermission: selectedProbe.safety === "lasting",
+          actionKey: selectedProbe.actionKey
+        };
+      } else {
+        if (gapResolution.source === "teacher") {
+          llmCalls += 1;
+          teacherCalls += 1;
+          teacherResolutions += 1;
+        }
+        chosen = {
+          action: gapResolution.action,
+          ...(gapResolution.targetNodeId !== undefined
+            ? { targetNodeId: gapResolution.targetNodeId }
+            : {}),
+          params: gapResolution.params,
+          safety: gapResolution.safety,
+          requiresPermission: gapResolution.safety === "lasting",
+          actionKey: gapResolution.actionKey
+        };
       }
-
-      chosen = {
-        action: gapResolution.action,
-        ...(gapResolution.targetNodeId !== undefined
-          ? { targetNodeId: gapResolution.targetNodeId }
-          : {}),
-        params: gapResolution.params,
-        safety: gapResolution.safety,
-        requiresPermission: gapResolution.safety === "lasting",
-        actionKey: gapResolution.actionKey
-      };
     }
+
+    const effectiveVisitedIds =
+      decision.forEachUpdate?.markVisitedItemId !== undefined
+        ? new Set<string>([
+            ...(trackingState.visitedItemIds ?? []),
+            decision.forEachUpdate.markVisitedItemId
+          ])
+        : trackingState.visitedItemIds;
 
     const repeatVerdict = repeatGuard.check({
       environment: input.environment,
       action: chosen.action,
       ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
       params: chosen.params,
-      stateSignature: currentMemory.stateSignature
+      stateSignature: currentMemory.stateSignature,
+      ...(effectiveVisitedIds !== undefined ? { visitedItemIds: effectiveVisitedIds } : {}),
+      ...(decision.forEachAction === "return_to_source" ? { isDrillDownReturn: true } : {})
     });
     if (!repeatVerdict.allowed) {
       return {
@@ -414,6 +492,9 @@ export async function runSymbolicFluxNode(
     }
 
     const dispatchParams: JsonObject = { ...chosen.params };
+    const preDispatchActionDef = Object.hasOwn(input.environment.actions, chosen.action)
+      ? input.environment.actions[chosen.action]
+      : undefined;
     let targetRef: string | undefined;
     if (chosen.targetNodeId !== undefined) {
       targetRef = currentMemory.resolveRef(chosen.targetNodeId);
@@ -438,6 +519,30 @@ export async function runSymbolicFluxNode(
         };
       }
       dispatchParams.target = targetRef;
+    } else if (
+      preDispatchActionDef !== undefined &&
+      Object.keys(dispatchParams).length === 0 &&
+      (preDispatchActionDef.offeredOn === "shown" ||
+        environmentActionNodeParams(preDispatchActionDef).length > 0)
+    ) {
+      return {
+        status: "failed",
+        endingCode: "target_ref_unresolved",
+        path,
+        reasoningDecisions,
+        llmCalls,
+        teacherCalls,
+        teacherResolutions,
+        recordings,
+        proofTrees,
+        dataReturned,
+        offline: {
+          status: "skipped_run_incomplete",
+          reason: "Refused dispatching a node-targeted action without targetNodeId or params."
+        },
+        reason: `Refused to dispatch node-targeted action "${chosen.action}" with empty params and no targetNodeId.`,
+        finalView: currentView
+      };
     }
 
     if (permission.isLasting) {
@@ -505,16 +610,39 @@ export async function runSymbolicFluxNode(
       params: chosen.params,
       beforeStateSignature: currentMemory.stateSignature,
       afterStateSignature: nextMemory.stateSignature,
+      ...(dispatchResult.data !== undefined ? { dataReturned: dispatchResult.data } : {}),
+      ...(effectiveVisitedIds !== undefined ? { visitedItemIds: effectiveVisitedIds } : {})
+    });
+
+    const actionDef = preDispatchActionDef;
+    trackingState = advanceSymbolicTrackingState({
+      previous: trackingState,
+      decision,
+      executedOk: dispatchResult.ok,
+      actionReturnsData: actionDef?.returns === "data",
+      beforeStateSignature: currentMemory.stateSignature,
+      ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
       ...(dispatchResult.data !== undefined ? { dataReturned: dispatchResult.data } : {})
     });
 
-    const actionDef = Object.hasOwn(input.environment.actions, chosen.action)
-      ? input.environment.actions[chosen.action]
-      : undefined;
+    if (actionDef?.returns === "data") {
+      triedProbeKeys.add(
+        buildSafeProbeKey(
+          currentMemory.stateSignature,
+          chosen.action,
+          chosen.targetNodeId,
+          chosen.params
+        )
+      );
+    }
+
+    // Data-returning actions (e.g. read_list) are tracked per (stateSignature, collection)
+    // so they advance to next_batch instead of looping even when marked repeatable.
     const isRepeatableUnchanged =
       actionDef?.repeatable === true &&
+      actionDef?.returns !== "data" &&
       nextMemory.stateSignature === currentMemory.stateSignature;
-    if (!isRepeatableUnchanged) {
+    if (!isRepeatableUnchanged && decision.forEachAction !== "return_to_source") {
       const activeGoalId = decision.proofTree.goalId ?? input.goal.id ?? input.goal.kind;
       plannerHistory.push({
         stepIndex,

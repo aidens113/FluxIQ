@@ -5,12 +5,14 @@ export const DEFAULT_EXTRACTION_FIELDS: readonly string[] = ["id", "label", "sta
 const DISMISS_VERB_RE = /\b(?:dismiss|close|hide|skip|decline|shut|clear|acknowledge|accept)\b/iu;
 const OVERLAY_NOUN_RE = /\b(?:banner|modal|popup|pop-up|overlay|dialog|notice|prompt|alert|toast|cookie|consent|interstitial|notification)\b/iu;
 
-const EXTRACT_VERB_RE = /\b(?:extract|list|collect|read|fetch|export|gather|scrape|dump|pull|grab|show|retrieve|display|get)\b/iu;
-const RECORD_NOUN_RE = /\b(?:records?|items?|products?|entries|entry|rows?|listings?|results?|table|directory|catalog|incidents?|orders?|users?|members?|accounts?|articles?|posts?|files?|data)\b/iu;
+const EXTRACT_VERB_RE = /\b(?:extract|list|collect|read|fetch|export|gather|scrape|dump|pull|grab|show|retrieve|display|get|return|give|provide|output|report|capture|compile)\b/iu;
+const RECORD_NOUN_RE = /\b(?:records?|items?|products?|entries|entry|rows?|listings?|results?|table|directory|catalog|incidents?|orders?|users?|members?|accounts?|articles?|posts?|stories|story|papers?|missions?|repos?|repositories|repository|packages?|crates?|questions?|books?|methods?|quests?|threads?|topics?|submissions?|links?|projects?|releases?|issues?|comments?|reviews?|offers?|deals?|guides?|libraries|library|files?|data)\b/iu;
 
 const ADD_TO_CART_RE =
   /\b(?:add|put|drop|place)\b.{0,48}\b(?:to|in|into)\s+(?:my\s+|the\s+|a\s+)?(?:cart|bag|basket|tote|order)\b/iu;
 const PURCHASE_VERB_RE = /\b(?:buy|order|purchase|acquire)\b/iu;
+const NON_PURCHASE_ORDER_RE =
+  /\b(?:in\s+(?:(?:page|batch|slice|source|original|list|ranked|display|reverse|alphabetical|chronological|same|ascending|descending|sort)\s+)?order|order(?:ed|ing)?\s+(?:by|from|asc|ascending|desc|descending|newest|oldest|highest|lowest|a\s+to\s+z|z\s+to\s+a)|(?:sort|display|list|return|keep|preserv(?:e|ing)|page|batch|slice|rank|source|original|alphabetical|chronological|reverse|ascending|descending)\s+order|order\s+(?:of|to|id|number|history|status)|in\s+order\s+to|(?:put|place)\s+(?:them|it|these|results?|items?)?\s*in\s+order|my\s+orders?)\b/giu;
 const CONFIRM_ORDER_RE =
   /\b(?:place|complete|confirm|finalize|commit|submit)\s+(?:the\s+|my\s+|this\s+|an?\s+)?(?:order|purchase|transaction|payment)\b|\b(?:pay\s+now|checkout|check\s+out|complete\s+checkout)\b/iu;
 
@@ -32,7 +34,7 @@ const RESTRICTED_NOUN_RE = /\b(?:restricted|protected|verified|dossier|ledger|co
 const NAVIGATE_VERB_RE =
   /\b(?:open|go\s+to|navigate\s+to|visit|head\s+to|switch\s+to|jump\s+to|take\s+me\s+to|bring\s+me\s+to|view|show\s+me)\b/iu;
 const SECTION_TARGET_RE =
-  /\b(?:open|go\s+to|navigate\s+to|visit|head\s+to|switch\s+to|jump\s+to|take\s+me\s+to|bring\s+me\s+to|view|show\s+me)\s+(?:the\s+|my\s+)?([a-z][a-z0-9\s-]{1,40}?)(?=\s*(?:,|;|\.|!|\?|\band\b|\bthen\b|$))/iu;
+  /\b(?:open|go\s+to|navigate\s+to|visit|head\s+to|switch\s+to|jump\s+to|take\s+me\s+to|bring\s+me\s+to|view|show\s+me)\s+(?:the\s+|my\s+)?(?:([a-z0-9-]+(?:\.[a-z0-9-]+)+)\s+)?(?:'([^']+)'|"([^"]+)"|([a-z][a-z0-9\s-]{1,48}?))(?:\s*\(\s*([^)]{1,32})\s*\))?(?:\s+(?:section|page|screen|view|panel|tab))?(?=\s*(?:,|;|\.|!|\?|\band\b|\bthen\b|\bwith\b|\bwhere\b|\bwhose\b|\bfrom\b|\breturn|\bgive|\bprovide|\bextract|\blist|\bcollect|\bscrape|\bsort|\border|\bfilter|$))/iu;
 
 const KNOWN_SECTION_WORDS = new Set([
   "settings", "account", "profile", "signup", "sign-up", "login", "sign-in",
@@ -40,7 +42,8 @@ const KNOWN_SECTION_WORDS = new Set([
   "inbox", "messages", "notifications", "reports", "analytics", "help", "support",
   "pricing", "catalog", "store", "orders", "history", "preferences", "security",
   "team", "workspace", "panel", "screen", "section", "page", "overview", "docs",
-  "documentation", "admin", "console", "directory", "menu", "plans",
+  "documentation", "admin", "console", "directory", "menu", "plans", "article",
+  "quests", "active", "show", "ask", "new", "newest", "top", "best",
   "account settings", "signup page", "login page", "settings page", "home page",
   "billing page", "profile page", "dashboard page", "help center", "support page",
   "cart page", "checkout page", "order history", "orders page", "team settings"
@@ -118,19 +121,54 @@ export function extractActionTarget(
   return targetMatch?.[0]?.toLowerCase().trim();
 }
 
+/** Returns true only when text contains a genuine purchase verb (never `"in page order"` or `"order by"`). */
+export function hasPurchaseVerb(text: string): boolean {
+  const scrubbed = text.replace(NON_PURCHASE_ORDER_RE, " ");
+  return PURCHASE_VERB_RE.test(scrubbed);
+}
+
+/** Structured details extracted from a navigation clause. */
+export type ParsedSectionTarget = {
+  readonly section: string;
+  readonly siteHint?: string;
+  readonly sectionLabel?: string;
+  readonly matchStart: number;
+  readonly matchEnd: number;
+};
+
+/** Extracts normalized section identifier, optional site host, and optional alias label. */
+export function extractSectionTargetDetails(text: string): ParsedSectionTarget | undefined {
+  const match = SECTION_TARGET_RE.exec(text);
+  if (match === null || match.index === undefined) return undefined;
+  const fullMatch = match[0];
+  const siteHint = match[1]?.trim();
+  const quoted = (match[2] ?? match[3])?.trim();
+  const unquoted = match[4]?.trim();
+  const aliasLabel = match[5]?.trim();
+  const raw = (quoted ?? unquoted ?? "").trim().toLowerCase();
+  if (raw.length === 0) return undefined;
+  const cleaned = raw.replace(/\s+(?:page|screen|view|panel|section|tab)$/iu, "").trim();
+  if (cleaned.length === 0) return undefined;
+  const explicitlyMarkedSection =
+    quoted !== undefined ||
+    /\b(?:section|page|screen|view|panel|tab|dashboard|settings|account|profile|billing|signup|login|portal|console|overview|directory|article)\b/iu.test(
+      fullMatch
+    );
+  if (!KNOWN_SECTION_WORDS.has(raw) && !KNOWN_SECTION_WORDS.has(cleaned) && !explicitlyMarkedSection) {
+    return undefined;
+  }
+  return {
+    section: cleaned.replace(/[^a-z0-9]+/gu, "_").replace(/^_+|_+$/gu, ""),
+    ...(siteHint !== undefined && siteHint.length > 0 ? { siteHint } : {}),
+    ...(aliasLabel !== undefined && aliasLabel.length > 0 ? { sectionLabel: aliasLabel } : {}),
+    matchStart: match.index,
+    matchEnd: match.index + fullMatch.length
+  };
+}
+
 /** Extracts a normalized destination section identifier from navigation phrasing. */
 export function extractSectionTarget(text: string): string | undefined {
-  const match = SECTION_TARGET_RE.exec(text);
-  const raw = match?.[1]?.trim().toLowerCase();
-  if (raw === undefined || raw.length === 0) return undefined;
-  const cleaned = raw.replace(/\s+(?:page|screen|view|panel|section|tab)$/iu, "").trim();
-  if (KNOWN_SECTION_WORDS.has(raw) || KNOWN_SECTION_WORDS.has(cleaned)) {
-    return cleaned.replace(/\s+/gu, "_");
-  }
-  if (/\b(?:page|screen|view|panel|section|dashboard|settings|account|profile|billing|signup|login|portal|console|overview|directory)\b/iu.test(raw)) {
-    return cleaned.replace(/\s+/gu, "_");
-  }
-  return undefined;
+  return extractSectionTargetDetails(text)?.section;
 }
 
 /** Returns whether extracted input bindings include at least one structured form field. */

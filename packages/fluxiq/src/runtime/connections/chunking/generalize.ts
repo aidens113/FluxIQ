@@ -65,6 +65,9 @@ function collectGoalInputBindings(goal: GoalSpec, out: Record<string, JsonValue>
     for (const step of goal.steps) {
       collectGoalInputBindings(step, out);
     }
+  } else if (goal.kind === "for_each") {
+    collectGoalInputBindings(goal.source, out);
+    collectGoalInputBindings(goal.itemGoal, out);
   } else if (goal.kind === "any_of") {
     for (const alt of goal.alternatives) {
       collectGoalInputBindings(alt, out);
@@ -473,6 +476,21 @@ export function extractGoalAtomAndVerify(
 
   if (goal.kind === "any_of") {
     return extractGoalAtomAndVerify(goal.alternatives[0]!, inputEntries, recordedParams);
+  }
+
+  if (goal.kind === "for_each") {
+    extractGoalAtomAndVerify(goal.source, inputEntries, recordedParams);
+    const inner = extractGoalAtomAndVerify(goal.itemGoal, inputEntries, recordedParams);
+    const verify =
+      goal.verify !== undefined && goal.verify.length > 0
+        ? goal.verify.map((clause) =>
+            makeConditionClause(
+              generalizeAtom(clause.atom, inputEntries, recordedParams, emptyBindings),
+              clause.expectedTruth
+            )
+          )
+        : inner.verify;
+    return { goalAtom: inner.goalAtom, verify };
   }
 
   const goalAtom: FactAtom =

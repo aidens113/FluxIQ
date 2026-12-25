@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  extractAbbreviatedNumbers,
   extractCounts,
   extractCurrencies,
   extractDates,
+  extractDurations,
   extractIsoDates,
+  extractMetrics,
   extractPercents,
   extractRatings,
+  extractRelativeTimes,
   extractTimes,
-  extractTypedValues
+  extractTypedValues,
+  parseFormattedNumber
 } from "../index.ts";
 
 describe("grounding/values", () => {
@@ -205,5 +210,162 @@ describe("grounding/values", () => {
     } finally {
       globalThis.RegExp = RealRegExp;
     }
+  });
+
+  it("extracts abbreviated magnitude numbers and comma-separated integers without floating-point drift", () => {
+    expect(parseFormattedNumber("1,234")).toBe(1234);
+    expect(parseFormattedNumber("12.4", "k")).toBe(12400);
+    expect(parseFormattedNumber("1.15", "k")).toBe(1150);
+    expect(parseFormattedNumber("1.2", "M")).toBe(1200000);
+    expect(parseFormattedNumber("3.5", "B")).toBe(3500000000);
+    expect(extractAbbreviatedNumbers("12.4k | 1.2M | 3.5B | 2.1T")).toEqual([
+      { value: 12400, suffix: "k", raw: "12.4k" },
+      { value: 1200000, suffix: "m", raw: "1.2M" },
+      { value: 3500000000, suffix: "b", raw: "3.5B" },
+      { value: 2100000000000, suffix: "t", raw: "2.1T" }
+    ]);
+    expect(extractAbbreviatedNumbers("3d 4h 22m | 15m ago | 1.2kg | 5km | 250ms")).toEqual([]);
+    expect(extractCurrencies("$1.2k and EUR 2.5M")).toEqual([
+      { amount: 1200, currency: "USD", raw: "$1.2k" },
+      { amount: 2500000, currency: "EUR", raw: "EUR 2.5M" }
+    ]);
+  });
+
+  it("extracts general suffix and prefix labeled metrics while excluding stop words", () => {
+    expect(extractMetrics("234 comments | 56 points | 245 views | 18 answers | 42 upvotes")).toEqual([
+      { value: 234, unit: "comment", form: "suffix", raw: "234 comments" },
+      { value: 56, unit: "point", form: "suffix", raw: "56 points" },
+      { value: 245, unit: "view", form: "suffix", raw: "245 views" },
+      { value: 18, unit: "answer", form: "suffix", raw: "18 answers" },
+      { value: 42, unit: "upvote", form: "suffix", raw: "42 upvotes" }
+    ]);
+    expect(extractMetrics("lvl 75, level 99, rank 4 score: 88")).toEqual([
+      { value: 75, unit: "lvl", form: "prefix", raw: "lvl 75" },
+      { value: 99, unit: "level", form: "prefix", raw: "level 99" },
+      { value: 4, unit: "rank", form: "prefix", raw: "rank 4" },
+      { value: 88, unit: "score", form: "prefix", raw: "score: 88" }
+    ]);
+    expect(extractMetrics("12.4k downloads and 1,234 stars")).toEqual([
+      { value: 12400, unit: "download", form: "suffix", raw: "12.4k downloads" },
+      { value: 1234, unit: "star", form: "suffix", raw: "1,234 stars" }
+    ]);
+    expect(extractMetrics("in 2026 at 5 for 10 the 3 and 4")).toEqual([]);
+  });
+
+  it("treats star counts above 5 as counts/metrics instead of dropping them in the 0..5 rating check", () => {
+    expect(extractRatings("1,234 stars")).toEqual([]);
+    expect(extractCounts("1,234 stars")).toEqual([
+      { value: 1234, unit: "star", raw: "1,234 stars" }
+    ]);
+    expect(extractCounts("12.4k stars")).toEqual([
+      { value: 12400, unit: "star", raw: "12.4k stars" }
+    ]);
+    expect(extractCounts("1,234 \u2605")).toEqual([
+      { value: 1234, unit: "star", raw: "1,234 \u2605" }
+    ]);
+    expect(extractCounts("4.5 stars")).toEqual([]);
+    expect(extractRatings("4.5 stars")).toEqual([
+      { value: 4.5, scale: 5, raw: "4.5 stars" }
+    ]);
+    const highStars = extractTypedValues("1,234 stars");
+    expect(highStars.ratings).toEqual([]);
+    expect(highStars.metrics).toEqual([
+      { value: 1234, unit: "star", form: "suffix", raw: "1,234 stars" }
+    ]);
+    expect(highStars.typedValues).toContainEqual({
+      kind: "metric",
+      value: 1234,
+      unit: "star",
+      form: "suffix",
+      raw: "1,234 stars"
+    });
+    const lowStars = extractTypedValues("4.5 stars");
+    expect(lowStars.ratings).toEqual([{ value: 4.5, scale: 5, raw: "4.5 stars" }]);
+    expect(lowStars.metrics).toEqual([]);
+  });
+
+  it("extracts durations as canonical seconds without colliding with relative times or ISO timestamps", () => {
+    expect(extractDurations("127 hours 18 minutes")).toEqual([
+      { seconds: 458280, raw: "127 hours 18 minutes" }
+    ]);
+    expect(extractDurations("3d 4h 22m")).toEqual([
+      { seconds: 274920, raw: "3d 4h 22m" }
+    ]);
+    expect(extractDurations("04:22")).toEqual([
+      { seconds: 262, raw: "04:22" }
+    ]);
+    expect(extractDurations("1:04:22")).toEqual([
+      { seconds: 3862, raw: "1:04:22" }
+    ]);
+    expect(extractDurations("2h30m and 1 hour, 2 minutes and 3 seconds")).toEqual([
+      { seconds: 9000, raw: "2h30m" },
+      { seconds: 3723, raw: "1 hour, 2 minutes and 3 seconds" }
+    ]);
+    expect(extractDurations("3 hours ago | 2d ago | 10:30 AM | 2024-03-15T14:30:00Z | 1.2M | 5m views")).toEqual([]);
+  });
+
+  it("extracts relative times as canonical delta seconds", () => {
+    expect(extractRelativeTimes("3 hours ago | 2d ago | 15 minutes ago | just now")).toEqual([
+      { deltaSeconds: -10800, raw: "3 hours ago" },
+      { deltaSeconds: -172800, raw: "2d ago" },
+      { deltaSeconds: -900, raw: "15 minutes ago" },
+      { deltaSeconds: 0, raw: "just now" }
+    ]);
+    expect(extractRelativeTimes("an hour ago | yesterday | tomorrow | in 5 minutes")).toEqual([
+      { deltaSeconds: -3600, raw: "an hour ago" },
+      { deltaSeconds: -86400, raw: "yesterday" },
+      { deltaSeconds: 86400, raw: "tomorrow" },
+      { deltaSeconds: 300, raw: "in 5 minutes" }
+    ]);
+  });
+
+  it("handles all 20+ audited real-world value samples deterministically via extractTypedValues", () => {
+    const samples: readonly {
+      readonly input: string;
+      readonly expected: Record<string, unknown>;
+    }[] = [
+      { input: "$18.50", expected: { kind: "currency", amount: 18.5, currency: "USD" } },
+      { input: "$1.2k", expected: { kind: "currency", amount: 1200, currency: "USD" } },
+      { input: "4.5/5", expected: { kind: "rating", value: 4.5, scale: 5 } },
+      { input: "4.5 stars", expected: { kind: "rating", value: 4.5, scale: 5 } },
+      { input: "98.2%", expected: { kind: "percent", value: 98.2 } },
+      { input: "2024-03-15", expected: { kind: "date", isoDate: "2024-03-15" } },
+      { input: "March 15, 2026", expected: { kind: "date", isoDate: "2026-03-15" } },
+      { input: "15 Mar 2026", expected: { kind: "date", isoDate: "2026-03-15" } },
+      { input: "July 16, 1969", expected: { kind: "date", isoDate: "1969-07-16" } },
+      { input: "2024-03-15T14:30:00Z", expected: { kind: "datetime", isoDateTime: "2024-03-15T14:30:00Z" } },
+      { input: "12.4k", expected: { kind: "abbreviated_number", value: 12400, suffix: "k" } },
+      { input: "1.2M", expected: { kind: "abbreviated_number", value: 1200000, suffix: "m" } },
+      { input: "3.5B", expected: { kind: "abbreviated_number", value: 3500000000, suffix: "b" } },
+      { input: "234 comments", expected: { kind: "metric", value: 234, unit: "comment" } },
+      { input: "56 points", expected: { kind: "metric", value: 56, unit: "point" } },
+      { input: "1,234 stars", expected: { kind: "metric", value: 1234, unit: "star" } },
+      { input: "245 views", expected: { kind: "metric", value: 245, unit: "view" } },
+      { input: "18 answers", expected: { kind: "metric", value: 18, unit: "answer" } },
+      { input: "42 upvotes", expected: { kind: "metric", value: 42, unit: "upvote" } },
+      { input: "lvl 75", expected: { kind: "metric", value: 75, unit: "lvl" } },
+      { input: "level 99", expected: { kind: "metric", value: 99, unit: "level" } },
+      { input: "rank 4", expected: { kind: "metric", value: 4, unit: "rank" } },
+      { input: "score: 88", expected: { kind: "metric", value: 88, unit: "score" } },
+      { input: "127 hours 18 minutes", expected: { kind: "duration", seconds: 458280 } },
+      { input: "3d 4h 22m", expected: { kind: "duration", seconds: 274920 } },
+      { input: "04:22", expected: { kind: "duration", seconds: 262 } },
+      { input: "3 hours ago", expected: { kind: "relative_time", deltaSeconds: -10800 } },
+      { input: "2d ago", expected: { kind: "relative_time", deltaSeconds: -172800 } },
+      { input: "15 minutes ago", expected: { kind: "relative_time", deltaSeconds: -900 } },
+      { input: "just now", expected: { kind: "relative_time", deltaSeconds: 0 } }
+    ];
+
+    for (const sample of samples) {
+      const result = extractTypedValues(sample.input);
+      expect(result.typedValues).toContainEqual(expect.objectContaining(sample.expected));
+    }
+
+    // Ensure durations and relative times never leak into metrics or abbreviated numbers.
+    const mission = extractTypedValues("127 hours 18 minutes | 3d 4h 22m | 3 hours ago | 2d ago");
+    expect(mission.metrics).toEqual([]);
+    expect(mission.abbreviatedNumbers).toEqual([]);
+    expect(mission.durations.map((d) => d.seconds)).toEqual([458280, 274920]);
+    expect(mission.relativeTimes.map((r) => r.deltaSeconds)).toEqual([-10800, -172800]);
   });
 });

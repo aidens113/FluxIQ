@@ -1754,6 +1754,1300 @@
       "license": "Apache-2.0"
     },
     {
+      "id": "l1.fact.is_a.sort_control.control",
+      "predicate": "is_a",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "sort_control"
+        },
+        {
+          "kind": "literal",
+          "value": "control"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.is_a.search_input.input_control",
+      "predicate": "is_a",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "search_input"
+        },
+        {
+          "kind": "literal",
+          "value": "input_control"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.is_a.nav_section.control",
+      "predicate": "is_a",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "nav_section"
+        },
+        {
+          "kind": "literal",
+          "value": "control"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.is_a.detail_target.navigation_target",
+      "predicate": "is_a",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "detail_target"
+        },
+        {
+          "kind": "literal",
+          "value": "navigation_target"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.is_a.grid_container.container",
+      "predicate": "is_a",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "grid_container"
+        },
+        {
+          "kind": "literal",
+          "value": "container"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.is_a.record_row.row",
+      "predicate": "is_a",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "record_row"
+        },
+        {
+          "kind": "literal",
+          "value": "row"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.is_a.record_row.container",
+      "predicate": "is_a",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "record_row"
+        },
+        {
+          "kind": "literal",
+          "value": "container"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.has_property.sort_control.read_only",
+      "predicate": "has_property",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "sort_control"
+        },
+        {
+          "kind": "literal",
+          "value": "read_only"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.has_property.nav_section.read_only",
+      "predicate": "has_property",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "nav_section"
+        },
+        {
+          "kind": "literal",
+          "value": "read_only"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.has_property.detail_target.read_only",
+      "predicate": "has_property",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "detail_target"
+        },
+        {
+          "kind": "literal",
+          "value": "read_only"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.indicates.parsed_metric.metric",
+      "predicate": "indicates",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "parsed_metric"
+        },
+        {
+          "kind": "literal",
+          "value": "metric"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.indicates.parsed_date.published_at",
+      "predicate": "indicates",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "parsed_date"
+        },
+        {
+          "kind": "literal",
+          "value": "published_at"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.indicates.parsed_duration.duration",
+      "predicate": "indicates",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "parsed_duration"
+        },
+        {
+          "kind": "literal",
+          "value": "duration"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.indicates.parsed_relative_time.relative_age",
+      "predicate": "indicates",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "parsed_relative_time"
+        },
+        {
+          "kind": "literal",
+          "value": "relative_age"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.score.points",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "score"
+        },
+        {
+          "kind": "literal",
+          "value": "points"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.score.votes",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "score"
+        },
+        {
+          "kind": "literal",
+          "value": "votes"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.score.upvotes",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "score"
+        },
+        {
+          "kind": "literal",
+          "value": "upvotes"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.score.karma",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "score"
+        },
+        {
+          "kind": "literal",
+          "value": "karma"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.author.owner",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "author"
+        },
+        {
+          "kind": "literal",
+          "value": "owner"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.author.creator",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "author"
+        },
+        {
+          "kind": "literal",
+          "value": "creator"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.author.by",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "author"
+        },
+        {
+          "kind": "literal",
+          "value": "by"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.author.maintainer",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "author"
+        },
+        {
+          "kind": "literal",
+          "value": "maintainer"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.comments.replies",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "comments"
+        },
+        {
+          "kind": "literal",
+          "value": "replies"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.comments.responses",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "comments"
+        },
+        {
+          "kind": "literal",
+          "value": "responses"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.comments.discussions",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "comments"
+        },
+        {
+          "kind": "literal",
+          "value": "discussions"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.title.name",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "title"
+        },
+        {
+          "kind": "literal",
+          "value": "name"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.title.label",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "title"
+        },
+        {
+          "kind": "literal",
+          "value": "label"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.title.heading",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "title"
+        },
+        {
+          "kind": "literal",
+          "value": "heading"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.title.subject",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "title"
+        },
+        {
+          "kind": "literal",
+          "value": "subject"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.identifier.id",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "identifier"
+        },
+        {
+          "kind": "literal",
+          "value": "id"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.identifier.code",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "identifier"
+        },
+        {
+          "kind": "literal",
+          "value": "code"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.identifier.key",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "identifier"
+        },
+        {
+          "kind": "literal",
+          "value": "key"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.published_at.submitted_date",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "published_at"
+        },
+        {
+          "kind": "literal",
+          "value": "submitted_date"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.published_at.release_date",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "published_at"
+        },
+        {
+          "kind": "literal",
+          "value": "release_date"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.published_at.created_at",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "published_at"
+        },
+        {
+          "kind": "literal",
+          "value": "created_at"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.published_at.date",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "published_at"
+        },
+        {
+          "kind": "literal",
+          "value": "date"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.published_at.updated_at",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "published_at"
+        },
+        {
+          "kind": "literal",
+          "value": "updated_at"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.stars.stargazers",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "stars"
+        },
+        {
+          "kind": "literal",
+          "value": "stargazers"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.stars.favorites",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "stars"
+        },
+        {
+          "kind": "literal",
+          "value": "favorites"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.downloads.installs",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "downloads"
+        },
+        {
+          "kind": "literal",
+          "value": "installs"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.duration.length",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "duration"
+        },
+        {
+          "kind": "literal",
+          "value": "length"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.duration.runtime",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "duration"
+        },
+        {
+          "kind": "literal",
+          "value": "runtime"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.duration.elapsed",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "duration"
+        },
+        {
+          "kind": "literal",
+          "value": "elapsed"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.summary.description",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "summary"
+        },
+        {
+          "kind": "literal",
+          "value": "description"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.summary.abstract",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "summary"
+        },
+        {
+          "kind": "literal",
+          "value": "abstract"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.summary.excerpt",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "summary"
+        },
+        {
+          "kind": "literal",
+          "value": "excerpt"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.summary.overview",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "summary"
+        },
+        {
+          "kind": "literal",
+          "value": "overview"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.tags.labels",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "tags"
+        },
+        {
+          "kind": "literal",
+          "value": "labels"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.tags.topics",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "tags"
+        },
+        {
+          "kind": "literal",
+          "value": "topics"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.tags.categories",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "tags"
+        },
+        {
+          "kind": "literal",
+          "value": "categories"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.tags.keywords",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "tags"
+        },
+        {
+          "kind": "literal",
+          "value": "keywords"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.level.lvl",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "level"
+        },
+        {
+          "kind": "literal",
+          "value": "lvl"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.level.tier",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "level"
+        },
+        {
+          "kind": "literal",
+          "value": "tier"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.level.rank",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "level"
+        },
+        {
+          "kind": "literal",
+          "value": "rank"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.resource_ref.reference",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "resource_ref"
+        },
+        {
+          "kind": "literal",
+          "value": "reference"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_alias.resource_ref.target_ref",
+      "predicate": "field_alias",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "resource_ref"
+        },
+        {
+          "kind": "literal",
+          "value": "target_ref"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_projection.available.item_available",
+      "predicate": "field_projection",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "available"
+        },
+        {
+          "kind": "literal",
+          "value": "item_available"
+        },
+        {
+          "kind": "literal",
+          "value": 0
+        },
+        {
+          "kind": "literal",
+          "value": "truth_or_phrase"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_projection.price.container_price",
+      "predicate": "field_projection",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "price"
+        },
+        {
+          "kind": "literal",
+          "value": "container_price"
+        },
+        {
+          "kind": "literal",
+          "value": 1
+        },
+        {
+          "kind": "literal",
+          "value": "number"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_projection.rating.container_rating",
+      "predicate": "field_projection",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "rating"
+        },
+        {
+          "kind": "literal",
+          "value": "container_rating"
+        },
+        {
+          "kind": "literal",
+          "value": 1
+        },
+        {
+          "kind": "literal",
+          "value": "number"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_projection.item.item_label",
+      "predicate": "field_projection",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "item"
+        },
+        {
+          "kind": "literal",
+          "value": "item_label"
+        },
+        {
+          "kind": "literal",
+          "value": 1
+        },
+        {
+          "kind": "literal",
+          "value": "string"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_projection.title.record_title",
+      "predicate": "field_projection",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "title"
+        },
+        {
+          "kind": "literal",
+          "value": "record_title"
+        },
+        {
+          "kind": "literal",
+          "value": 1
+        },
+        {
+          "kind": "literal",
+          "value": "string"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_projection.title.item_label",
+      "predicate": "field_projection",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "title"
+        },
+        {
+          "kind": "literal",
+          "value": "item_label"
+        },
+        {
+          "kind": "literal",
+          "value": 1
+        },
+        {
+          "kind": "literal",
+          "value": "string"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_projection.metric.record_metric",
+      "predicate": "field_projection",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "metric"
+        },
+        {
+          "kind": "literal",
+          "value": "record_metric"
+        },
+        {
+          "kind": "literal",
+          "value": 1
+        },
+        {
+          "kind": "literal",
+          "value": "number"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_projection.date.record_date",
+      "predicate": "field_projection",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "date"
+        },
+        {
+          "kind": "literal",
+          "value": "record_date"
+        },
+        {
+          "kind": "literal",
+          "value": 1
+        },
+        {
+          "kind": "literal",
+          "value": "string"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_projection.published_at.record_date",
+      "predicate": "field_projection",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "published_at"
+        },
+        {
+          "kind": "literal",
+          "value": "record_date"
+        },
+        {
+          "kind": "literal",
+          "value": 1
+        },
+        {
+          "kind": "literal",
+          "value": "string"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_projection.duration.record_duration",
+      "predicate": "field_projection",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "duration"
+        },
+        {
+          "kind": "literal",
+          "value": "record_duration"
+        },
+        {
+          "kind": "literal",
+          "value": 1
+        },
+        {
+          "kind": "literal",
+          "value": "number"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "l1.fact.field_projection.relative_time.record_relative_time",
+      "predicate": "field_projection",
+      "args": [
+        {
+          "kind": "literal",
+          "value": "relative_time"
+        },
+        {
+          "kind": "literal",
+          "value": "record_relative_time"
+        },
+        {
+          "kind": "literal",
+          "value": 1
+        },
+        {
+          "kind": "literal",
+          "value": "number"
+        }
+      ],
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "source": "schema.org-curated",
+      "license": "Apache-2.0"
+    },
+    {
       "id": "l1.schema.is_a.accept_action.allocate_action",
       "predicate": "is_a",
       "args": [
@@ -10362,9 +11656,7 @@
       "matchWeight": 1,
       "synonyms": [
         "finish",
-        "create",
-        "register",
-        "update"
+        "register"
       ],
       "source": "oewn-curated",
       "license": "CC-BY-4.0"
@@ -10415,7 +11707,6 @@
       "evidenceGrade": "linguistic_hypothesis",
       "matchWeight": 1,
       "synonyms": [
-        "open",
         "obtainable"
       ],
       "source": "oewn-curated",
@@ -10489,6 +11780,8 @@
         "next",
         "next batch",
         "next group",
+        "more",
+        "older",
         "load more",
         "show more",
         "more items",
@@ -10527,8 +11820,7 @@
       "evidenceGrade": "linguistic_hypothesis",
       "matchWeight": 1,
       "synonyms": [
-        "earlier",
-        "return"
+        "earlier"
       ],
       "source": "oewn-curated",
       "license": "CC-BY-4.0"
@@ -10731,6 +12023,162 @@
         "cart",
         "bag",
         "basket"
+      ],
+      "source": "oewn-curated",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "id": "l1.lex.sort_control",
+      "concept": "sort_control",
+      "surfaceForms": [
+        "sort",
+        "sort by",
+        "sort order",
+        "order by",
+        "arrange by",
+        "newest first",
+        "oldest first",
+        "highest first",
+        "lowest first"
+      ],
+      "polarity": "neutral",
+      "partOfSpeech": "phrase",
+      "layer": "l1_global",
+      "evidenceGrade": "linguistic_hypothesis",
+      "matchWeight": 1,
+      "synonyms": [
+        "sort control",
+        "ordering",
+        "rank by"
+      ],
+      "source": "oewn-curated",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "id": "l1.lex.search_input",
+      "concept": "search_input",
+      "surfaceForms": [
+        "search box",
+        "search field",
+        "search input",
+        "query field",
+        "query input",
+        "filter input",
+        "lookup field"
+      ],
+      "polarity": "neutral",
+      "partOfSpeech": "phrase",
+      "layer": "l1_global",
+      "evidenceGrade": "linguistic_hypothesis",
+      "matchWeight": 1,
+      "synonyms": [
+        "find box",
+        "search bar",
+        "filter field"
+      ],
+      "source": "oewn-curated",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "id": "l1.lex.nav_section",
+      "concept": "nav_section",
+      "surfaceForms": [
+        "section",
+        "category",
+        "menu item",
+        "navigation section",
+        "view switch",
+        "directory section",
+        "topic"
+      ],
+      "polarity": "neutral",
+      "partOfSpeech": "phrase",
+      "layer": "l1_global",
+      "evidenceGrade": "linguistic_hypothesis",
+      "matchWeight": 1,
+      "synonyms": [
+        "nav section",
+        "channel",
+        "feed",
+        "index section"
+      ],
+      "source": "oewn-curated",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "id": "l1.lex.detail_target",
+      "concept": "detail_target",
+      "surfaceForms": [
+        "detail",
+        "details",
+        "full record",
+        "record details",
+        "item details",
+        "summary view",
+        "entry details",
+        "full entry"
+      ],
+      "polarity": "neutral",
+      "partOfSpeech": "phrase",
+      "layer": "l1_global",
+      "evidenceGrade": "linguistic_hypothesis",
+      "matchWeight": 1,
+      "synonyms": [
+        "detail target",
+        "detail view",
+        "inspect item"
+      ],
+      "source": "oewn-curated",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "id": "l1.lex.grid_container",
+      "concept": "grid_container",
+      "surfaceForms": [
+        "grid",
+        "data grid",
+        "datagrid",
+        "matrix",
+        "sheet",
+        "spreadsheet",
+        "result grid",
+        "record grid"
+      ],
+      "polarity": "neutral",
+      "partOfSpeech": "noun",
+      "layer": "l1_global",
+      "evidenceGrade": "linguistic_hypothesis",
+      "matchWeight": 1,
+      "synonyms": [
+        "grid container",
+        "tabular view",
+        "columnar list"
+      ],
+      "source": "oewn-curated",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "id": "l1.lex.record_row",
+      "concept": "record_row",
+      "surfaceForms": [
+        "record row",
+        "data row",
+        "grid row",
+        "row entry",
+        "list record",
+        "repeating row",
+        "record card",
+        "result entry"
+      ],
+      "polarity": "neutral",
+      "partOfSpeech": "noun",
+      "layer": "l1_global",
+      "evidenceGrade": "linguistic_hypothesis",
+      "matchWeight": 1,
+      "synonyms": [
+        "row item",
+        "entry row",
+        "data entry"
       ],
       "source": "oewn-curated",
       "license": "CC-BY-4.0"
@@ -12339,7 +13787,7 @@
       "kind": "fact",
       "id": "l1.rule.container-price",
       "name": "Propagate currency to parent container",
-      "description": "Propagates a grounded currency observation on a child node to its parent container.",
+      "description": "Propagates a grounded parsed_currency observation on a child node to its parent container.",
       "stratum": 0,
       "layer": "l1_global",
       "evidenceGrade": "promoted",
@@ -12425,9 +13873,207 @@
     },
     {
       "kind": "fact",
+      "id": "l1.rule.group-price",
+      "name": "Propagate currency to owning repeating group",
+      "description": "Propagates a grounded parsed_currency observation from any descendant node up to its record_owner group.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 2,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "parsed_currency",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "amount",
+                "valueType": "number"
+              },
+              {
+                "kind": "variable",
+                "name": "currency",
+                "valueType": "string"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_owner",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "container_price",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "group",
+            "valueType": "nodeId"
+          },
+          {
+            "kind": "variable",
+            "name": "amount",
+            "valueType": "number"
+          },
+          {
+            "kind": "variable",
+            "name": "currency",
+            "valueType": "string"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.group-anchor-price",
+      "name": "Propagate currency to repeating group anchor row",
+      "description": "Propagates a grounded parsed_currency observation through record_owner to the offset-0 record_member node.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 3,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "parsed_currency",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "amount",
+                "valueType": "number"
+              },
+              {
+                "kind": "variable",
+                "name": "currency",
+                "valueType": "string"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_owner",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_member",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "row",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "literal",
+                "value": "0"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "container_price",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "row",
+            "valueType": "nodeId"
+          },
+          {
+            "kind": "variable",
+            "name": "amount",
+            "valueType": "number"
+          },
+          {
+            "kind": "variable",
+            "name": "currency",
+            "valueType": "string"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
       "id": "l1.rule.container-rating",
       "name": "Propagate rating to parent container",
-      "description": "Propagates a grounded rating observation on a child node to its parent container.",
+      "description": "Propagates a grounded parsed_rating observation on a child node to its parent container.",
       "stratum": 0,
       "layer": "l1_global",
       "evidenceGrade": "promoted",
@@ -12504,6 +14150,1258 @@
           {
             "kind": "variable",
             "name": "scale",
+            "valueType": "number"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.group-rating",
+      "name": "Propagate rating to owning repeating group",
+      "description": "Propagates a grounded parsed_rating observation from any descendant node up to its record_owner group.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 2,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "parsed_rating",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "value",
+                "valueType": "number"
+              },
+              {
+                "kind": "variable",
+                "name": "scale",
+                "valueType": "number"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_owner",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "container_rating",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "group",
+            "valueType": "nodeId"
+          },
+          {
+            "kind": "variable",
+            "name": "value",
+            "valueType": "number"
+          },
+          {
+            "kind": "variable",
+            "name": "scale",
+            "valueType": "number"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.group-anchor-rating",
+      "name": "Propagate rating to repeating group anchor row",
+      "description": "Propagates a grounded parsed_rating observation through record_owner to the offset-0 record_member node.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 3,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "parsed_rating",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "value",
+                "valueType": "number"
+              },
+              {
+                "kind": "variable",
+                "name": "scale",
+                "valueType": "number"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_owner",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_member",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "row",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "literal",
+                "value": "0"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "container_rating",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "row",
+            "valueType": "nodeId"
+          },
+          {
+            "kind": "variable",
+            "name": "value",
+            "valueType": "number"
+          },
+          {
+            "kind": "variable",
+            "name": "scale",
+            "valueType": "number"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.container-metric",
+      "name": "Propagate metric to parent container",
+      "description": "Propagates a grounded parsed_metric observation on a child node to its parent container.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 2,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "parsed_metric",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "value",
+                "valueType": "number"
+              },
+              {
+                "kind": "variable",
+                "name": "unit",
+                "valueType": "string"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "child_of",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "parent",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "record_metric",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "parent",
+            "valueType": "nodeId"
+          },
+          {
+            "kind": "variable",
+            "name": "value",
+            "valueType": "number"
+          },
+          {
+            "kind": "variable",
+            "name": "unit",
+            "valueType": "string"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.group-metric",
+      "name": "Propagate metric to owning repeating group",
+      "description": "Propagates a grounded parsed_metric observation from any descendant node up to its record_owner group.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 2,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "parsed_metric",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "value",
+                "valueType": "number"
+              },
+              {
+                "kind": "variable",
+                "name": "unit",
+                "valueType": "string"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_owner",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "record_metric",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "group",
+            "valueType": "nodeId"
+          },
+          {
+            "kind": "variable",
+            "name": "value",
+            "valueType": "number"
+          },
+          {
+            "kind": "variable",
+            "name": "unit",
+            "valueType": "string"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.group-anchor-metric",
+      "name": "Propagate metric to repeating group anchor row",
+      "description": "Propagates a grounded parsed_metric observation through record_owner to the offset-0 record_member node.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 3,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "parsed_metric",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "value",
+                "valueType": "number"
+              },
+              {
+                "kind": "variable",
+                "name": "unit",
+                "valueType": "string"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_owner",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_member",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "row",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "literal",
+                "value": "0"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "record_metric",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "row",
+            "valueType": "nodeId"
+          },
+          {
+            "kind": "variable",
+            "name": "value",
+            "valueType": "number"
+          },
+          {
+            "kind": "variable",
+            "name": "unit",
+            "valueType": "string"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.container-date",
+      "name": "Propagate date to parent container",
+      "description": "Propagates a grounded parsed_date observation on a child node to its parent container.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 2,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "parsed_date",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "isoDate",
+                "valueType": "string"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "child_of",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "parent",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "record_date",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "parent",
+            "valueType": "nodeId"
+          },
+          {
+            "kind": "variable",
+            "name": "isoDate",
+            "valueType": "string"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.group-date",
+      "name": "Propagate date to owning repeating group",
+      "description": "Propagates a grounded parsed_date observation from any descendant node up to its record_owner group.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 2,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "parsed_date",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "isoDate",
+                "valueType": "string"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_owner",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "record_date",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "group",
+            "valueType": "nodeId"
+          },
+          {
+            "kind": "variable",
+            "name": "isoDate",
+            "valueType": "string"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.group-anchor-date",
+      "name": "Propagate date to repeating group anchor row",
+      "description": "Propagates a grounded parsed_date observation through record_owner to the offset-0 record_member node.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 3,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "parsed_date",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "isoDate",
+                "valueType": "string"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_owner",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_member",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "row",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "literal",
+                "value": "0"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "record_date",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "row",
+            "valueType": "nodeId"
+          },
+          {
+            "kind": "variable",
+            "name": "isoDate",
+            "valueType": "string"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.container-duration",
+      "name": "Propagate duration to parent container",
+      "description": "Propagates a grounded parsed_duration observation on a child node to its parent container.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 2,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "parsed_duration",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "seconds",
+                "valueType": "number"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "child_of",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "parent",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "record_duration",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "parent",
+            "valueType": "nodeId"
+          },
+          {
+            "kind": "variable",
+            "name": "seconds",
+            "valueType": "number"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.group-duration",
+      "name": "Propagate duration to owning repeating group",
+      "description": "Propagates a grounded parsed_duration observation from any descendant node up to its record_owner group.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 2,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "parsed_duration",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "seconds",
+                "valueType": "number"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_owner",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "record_duration",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "group",
+            "valueType": "nodeId"
+          },
+          {
+            "kind": "variable",
+            "name": "seconds",
+            "valueType": "number"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.group-anchor-duration",
+      "name": "Propagate duration to repeating group anchor row",
+      "description": "Propagates a grounded parsed_duration observation through record_owner to the offset-0 record_member node.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 3,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "parsed_duration",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "seconds",
+                "valueType": "number"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_owner",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_member",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "row",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "literal",
+                "value": "0"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "record_duration",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "row",
+            "valueType": "nodeId"
+          },
+          {
+            "kind": "variable",
+            "name": "seconds",
+            "valueType": "number"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.container-relative-time",
+      "name": "Propagate relative time to parent container",
+      "description": "Propagates a grounded parsed_relative_time observation on a child node to its parent container.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 2,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "parsed_relative_time",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "deltaSeconds",
+                "valueType": "number"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "child_of",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "parent",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "record_relative_time",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "parent",
+            "valueType": "nodeId"
+          },
+          {
+            "kind": "variable",
+            "name": "deltaSeconds",
+            "valueType": "number"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.group-relative-time",
+      "name": "Propagate relative time to owning repeating group",
+      "description": "Propagates a grounded parsed_relative_time observation from any descendant node up to its record_owner group.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 2,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "parsed_relative_time",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "deltaSeconds",
+                "valueType": "number"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_owner",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "record_relative_time",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "group",
+            "valueType": "nodeId"
+          },
+          {
+            "kind": "variable",
+            "name": "deltaSeconds",
+            "valueType": "number"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.group-anchor-relative-time",
+      "name": "Propagate relative time to repeating group anchor row",
+      "description": "Propagates a grounded parsed_relative_time observation through record_owner to the offset-0 record_member node.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 3,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "parsed_relative_time",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "deltaSeconds",
+                "valueType": "number"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_owner",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_member",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "row",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "literal",
+                "value": "0"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "record_relative_time",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "row",
+            "valueType": "nodeId"
+          },
+          {
+            "kind": "variable",
+            "name": "deltaSeconds",
             "valueType": "number"
           }
         ]
@@ -12656,6 +15554,354 @@
           {
             "kind": "variable",
             "name": "parent",
+            "valueType": "nodeId"
+          }
+        ]
+      },
+      "assertTruth": "false",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.group-available-positive",
+      "name": "Propagate positive availability to owning repeating group",
+      "description": "Marks a record_owner group as available when any descendant node grounds positive availability.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 2,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "phrase_concept",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "literal",
+                "value": "available"
+              },
+              {
+                "kind": "literal",
+                "value": "positive"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_owner",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "item_available",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "group",
+            "valueType": "nodeId"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.group-available-negative",
+      "name": "Propagate negative availability to owning repeating group",
+      "description": "Marks a record_owner group as unavailable when any descendant node grounds negative availability.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 2,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "phrase_concept",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "literal",
+                "value": "available"
+              },
+              {
+                "kind": "literal",
+                "value": "negative"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_owner",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "item_available",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "group",
+            "valueType": "nodeId"
+          }
+        ]
+      },
+      "assertTruth": "false",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.group-anchor-available-positive",
+      "name": "Propagate positive availability to repeating group anchor row",
+      "description": "Marks the offset-0 record_member node available when any group descendant grounds positive availability.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 3,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "phrase_concept",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "literal",
+                "value": "available"
+              },
+              {
+                "kind": "literal",
+                "value": "positive"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_owner",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_member",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "row",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "literal",
+                "value": "0"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "item_available",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "row",
+            "valueType": "nodeId"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.group-anchor-available-negative",
+      "name": "Propagate negative availability to repeating group anchor row",
+      "description": "Marks the offset-0 record_member node unavailable when any group descendant grounds negative availability.",
+      "stratum": 0,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 3,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "phrase_concept",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "literal",
+                "value": "available"
+              },
+              {
+                "kind": "literal",
+                "value": "negative"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_owner",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "record_member",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "group",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "row",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "literal",
+                "value": "0"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        }
+      ],
+      "assert": {
+        "predicate": "item_available",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "row",
             "valueType": "nodeId"
           }
         ]
@@ -13291,6 +16537,95 @@
           {
             "kind": "literal",
             "value": "blocked"
+          }
+        ]
+      },
+      "assertTruth": "true",
+      "enabled": true
+    },
+    {
+      "kind": "fact",
+      "id": "l1.rule.actionable-submit-control",
+      "name": "Gate submit_form to actionable available controls",
+      "description": "Marks a node actionable_submit_control only when submit_form is grounded on an available node offering an action.",
+      "stratum": 2,
+      "layer": "l1_global",
+      "evidenceGrade": "promoted",
+      "provenance": {
+        "supportCount": 1,
+        "distinctContextCount": 1,
+        "logicalCounterexampleCount": 0,
+        "environmentFaultCount": 0,
+        "specificity": 3,
+        "recencyMs": 0,
+        "linguisticMatchStrength": 1,
+        "supportIds": [
+          "fluxiq-global-v0"
+        ],
+        "logicalCounterexampleIds": [],
+        "source": "fluxiq-global-v0"
+      },
+      "when": [
+        {
+          "atom": {
+            "predicate": "phrase_concept",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "literal",
+                "value": "submit_form"
+              },
+              {
+                "kind": "literal",
+                "value": "positive"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "offers_action",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              },
+              {
+                "kind": "variable",
+                "name": "action",
+                "valueType": "string"
+              }
+            ]
+          },
+          "expectedTruth": "true"
+        },
+        {
+          "atom": {
+            "predicate": "control_unavailable",
+            "args": [
+              {
+                "kind": "variable",
+                "name": "node",
+                "valueType": "nodeId"
+              }
+            ]
+          },
+          "expectedTruth": "unknown"
+        }
+      ],
+      "assert": {
+        "predicate": "actionable_submit_control",
+        "args": [
+          {
+            "kind": "variable",
+            "name": "node",
+            "valueType": "nodeId"
           }
         ]
       },
@@ -14002,9 +17337,9 @@
       "schema.org-jsonld",
       "oewn-yaml"
     ],
-    "factCount": 571,
-    "lexiconCount": 123,
-    "ruleCount": 25
+    "factCount": 638,
+    "lexiconCount": 129,
+    "ruleCount": 46
   },
-  "digest": "d61b601786219703f6eccb25f47de916d322e7648015bcb014e842e3e0cbd4c1"
+  "digest": "8697dce213676c64e69e86702387c20d3847bf6cd4e97e138d36b2572c3bf6c9"
 }

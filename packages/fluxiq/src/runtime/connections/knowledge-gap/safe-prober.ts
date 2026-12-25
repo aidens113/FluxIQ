@@ -1,17 +1,89 @@
-import type { ActionSafetyLevel } from "@fluxiq/contracts/connections";
+import type { ActionSafetyLevel, GoalFilterExpr, GoalSpec } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
+import { environmentActionNodeParams } from "@fluxiq/contracts/environment-nodes";
 import type {
   Environment,
+  EnvironmentAction,
   EnvironmentActionCall,
   EnvironmentNodeAttributeMap,
   EnvironmentNodeAttributeValue
 } from "@fluxiq/contracts/environment-nodes";
+import { analyzeText } from "../grounding/index.ts";
+import type { InferenceState } from "../inference/index.ts";
 import { compareCodeUnits } from "../knowledge-base/index.ts";
 import { buildActionKey, resolveEffectiveSafety } from "../planner/index.ts";
-import type { WorkingMemoryNodeSnapshot } from "../working-memory/index.ts";
+import type { WorkingMemoryNodeSnapshot, WorkingMemoryState } from "../working-memory/index.ts";
 import type { SafeProbeCandidate, SelectSafeProbeInput } from "./types.ts";
 
 const EMPTY_PARAMS: Readonly<Record<string, JsonValue>> = Object.freeze({});
+
+/** Optional goal and inference context enabling goal-guided safe probe ranking. */
+export type GoalGuidedSafeProbeInput = SelectSafeProbeInput & {
+  readonly goal?: GoalSpec;
+  readonly inferenceState?: InferenceState;
+};
+
+const STOP_WORDS = new Set<string>([
+  "a",
+  "an",
+  "the",
+  "of",
+  "to",
+  "in",
+  "for",
+  "and",
+  "or",
+  "by",
+  "on",
+  "is",
+  "at",
+  "as",
+  "be",
+  "with",
+  "from",
+  "into",
+  "that",
+  "this",
+  "all"
+]);
+
+const PREFERRED_CONTROL_CONCEPTS = new Set<string>([
+  "nav_section",
+  "search_input",
+  "sort_control",
+  "next_batch",
+  "previous_batch",
+  "grid_container",
+  "record_row",
+  "detail_target",
+  "open_item",
+  "search"
+]);
+
+const PREFERRED_CONTROL_ROLES = new Set<string>([
+  "list",
+  "grid",
+  "data_grid",
+  "datagrid",
+  "rowgroup",
+  "row",
+  "record_row",
+  "nav",
+  "navigation",
+  "search",
+  "searchbox",
+  "combobox",
+  "listbox",
+  "option",
+  "control",
+  "item",
+  "article",
+  "heading"
+]);
+
+function actionAcceptsNodeTarget(decl: EnvironmentAction): boolean {
+  return decl.offeredOn === "shown" || environmentActionNodeParams(decl).length > 0;
+}
 
 function toAttributeValue(value: JsonValue): EnvironmentNodeAttributeValue | undefined {
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
@@ -80,8 +152,9 @@ export function buildSafeProbeKey(
  * 2. `explorable === true`,
  * 3. `lasting === undefined`,
  * 4. `consequences === undefined`,
- * 5. `environment.lastingAct` does not flag the call (and does not throw), and
- * 6. Action params validate without unprovided free-form arguments.
+ * 5. `environment.lastingAct` does not flag the call (and does not throw),
+ * 6. A node-targeted action always carries a target node (never emitted with `{}`), and
+ * 7. Action params validate without unprovided free-form arguments.
  */
 export function isSafeExplorableCall(params: {
   readonly environment: Environment;
@@ -105,13 +178,13 @@ export function isSafeExplorableCall(params: {
   if (decl.consequences !== undefined) {
     return false;
   }
+  if (targetNode === undefined && actionAcceptsNodeTarget(decl)) {
+    return false;
+  }
 
   const probePayload: JsonObject =
     targetNode !== undefined ? { target: targetNode.nodeId } : {};
-  const payloadValid =
-    decl.params.safeParse(probePayload).success ||
-    (targetNode !== undefined && decl.params.safeParse({}).success);
-  if (!payloadValid) {
+  if (!decl.params.safeParse(probePayload).success) {
     return false;
   }
 
@@ -131,20 +204,276 @@ export function isSafeExplorableCall(params: {
   return true;
 }
 
+type GoalProbeSignals = {
+  readonly phrases: ReadonlySet<string>;
+  readonly tokens: ReadonlySet<string>;
+  readonly concepts: ReadonlySet<string>;
+  prefersExtraction: boolean;
+  prefersDrillDown: boolean;
+};
+
+function addTextSignals(text: string, signals: { phrases: Set<string>; tokens: Set<string> }): void {
+  const analyzed = analyzeText(text);
+  if (analyzed.normalized.length >= 2) {
+    signals.phrases.add(analyzed.normalized);
+  }
+  for (const token of analyzed.tokens) {
+    if (token.length > 1 && !STOP_WORDS.has(token)) {
+      signals.tokens.add(token);
+    }
+  }
+  for (const lemma of analyzed.lemmas) {
+    if (lemma.length > 1 && !STOP_WORDS.has(lemma)) {
+      signals.tokens.add(lemma);
+    }
+  }
+}
+
+function collectFilterSignals(
+  expr: GoalFilterExpr,
+  signals: { phrases: Set<string>; tokens: Set<string>; concepts: Set<string> }
+): void {
+  if (expr.kind === "and" || expr.kind === "or") {
+    for (const child of expr.exprs) {
+      collectFilterSignals(child, signals);
+    }
+    return;
+  }
+  if (expr.kind === "not") {
+    collectFilterSignals(expr.expr, signals);
+    return;
+  }
+  addTextSignals(expr.field, signals);
+  for (const targetField of expr.targetFields ?? []) {
+    addTextSignals(targetField, signals);
+  }
+  if (expr.value.kind === "literal" && typeof expr.value.value === "string") {
+    addTextSignals(expr.value.value, signals);
+    if (expr.operator === "matches_concept") {
+      signals.concepts.add(expr.value.value.toLowerCase());
+    }
+  }
+}
+
+function collectGoalSignalsRecursive(
+  goal: GoalSpec,
+  signals: {
+    phrases: Set<string>;
+    tokens: Set<string>;
+    concepts: Set<string>;
+    prefersExtraction: boolean;
+    prefersDrillDown: boolean;
+  }
+): void {
+  for (const [key, value] of Object.entries(goal.inputBindings ?? {})) {
+    addTextSignals(key, signals);
+    if (typeof value === "string") {
+      addTextSignals(value, signals);
+    }
+  }
+  for (const constraint of goal.constraints ?? []) {
+    addTextSignals(constraint.field, signals);
+    for (const targetField of constraint.targetFields ?? []) {
+      addTextSignals(targetField, signals);
+    }
+    if (constraint.value.kind === "literal" && typeof constraint.value.value === "string") {
+      addTextSignals(constraint.value.value, signals);
+      if (constraint.operator === "matches_concept") {
+        signals.concepts.add(constraint.value.value.toLowerCase());
+      }
+    }
+  }
+  if (goal.select?.orderBy !== undefined) {
+    addTextSignals(goal.select.orderBy, signals);
+  }
+  if (goal.kind === "achieve_facts") {
+    for (const clause of goal.facts) {
+      addTextSignals(clause.atom.predicate, signals);
+      for (const arg of clause.atom.args) {
+        if (arg.kind === "literal" && typeof arg.value === "string") {
+          addTextSignals(arg.value, signals);
+          signals.concepts.add(arg.value.toLowerCase());
+        }
+      }
+    }
+    return;
+  }
+  if (goal.kind === "extract_data") {
+    signals.prefersExtraction = true;
+    for (const field of goal.fields) {
+      addTextSignals(field, signals);
+    }
+    if (goal.extraction?.sourceHint !== undefined) {
+      addTextSignals(goal.extraction.sourceHint, signals);
+    }
+    if (goal.extraction?.sort?.field !== undefined) {
+      addTextSignals(goal.extraction.sort.field, signals);
+    }
+    if (goal.filter !== undefined) {
+      collectFilterSignals(goal.filter, signals);
+    }
+    if (goal.fromPattern !== undefined) {
+      addTextSignals(goal.fromPattern.predicate, signals);
+    }
+    return;
+  }
+  if (goal.kind === "sequence") {
+    for (const step of goal.steps) {
+      collectGoalSignalsRecursive(step, signals);
+    }
+    return;
+  }
+  if (goal.kind === "any_of") {
+    for (const alt of goal.alternatives) {
+      collectGoalSignalsRecursive(alt, signals);
+    }
+    return;
+  }
+  signals.prefersExtraction = true;
+  signals.prefersDrillDown = true;
+  collectGoalSignalsRecursive(goal.source, signals);
+  collectGoalSignalsRecursive(goal.itemGoal, signals);
+}
+
+function extractGoalProbeSignals(goal: GoalSpec | undefined): GoalProbeSignals {
+  const signals = {
+    phrases: new Set<string>(),
+    tokens: new Set<string>(),
+    concepts: new Set<string>(),
+    prefersExtraction: false,
+    prefersDrillDown: false
+  };
+  if (goal !== undefined) {
+    collectGoalSignalsRecursive(goal, signals);
+  }
+  return signals;
+}
+
+function scoreNodeForProbe(params: {
+  readonly node: WorkingMemoryNodeSnapshot;
+  readonly actionName: string;
+  readonly workingMemory: WorkingMemoryState;
+  readonly goalSignals: GoalProbeSignals;
+  readonly isSubtypeOf?: (child: string, ancestor: string) => boolean;
+}): number {
+  const { node, actionName, workingMemory, goalSignals, isSubtypeOf } = params;
+  let score = 0;
+
+  if (actionName === "read_list") {
+    score += goalSignals.prefersExtraction ? 6 : 2;
+  }
+
+  const roleValue =
+    typeof node.attributes.role === "string"
+      ? node.attributes.role.toLowerCase()
+      : typeof node.attributes.kind === "string"
+        ? node.attributes.kind.toLowerCase()
+        : undefined;
+  if (roleValue !== undefined && PREFERRED_CONTROL_ROLES.has(roleValue)) {
+    score += 2;
+  }
+
+  const matchedPhrases = new Set<string>();
+  const matchedTokens = new Set<string>();
+  const matchedTaxonomyTokens = new Set<string>();
+  const nodeConcepts = new Set<string>();
+  let sawInformativeText = false;
+
+  for (const [attrName, attrValue] of Object.entries(node.attributes)) {
+    if (attrName === "role" || attrName === "kind" || typeof attrValue !== "string") continue;
+    const trimmed = attrValue.trim();
+    if (trimmed.length === 0) continue;
+    sawInformativeText = true;
+    const analyzed = analyzeText(trimmed);
+
+    for (const phrase of goalSignals.phrases) {
+      if (
+        !matchedPhrases.has(phrase) &&
+        analyzed.normalized.length > 0 &&
+        analyzed.normalized.includes(phrase)
+      ) {
+        matchedPhrases.add(phrase);
+        score += 10;
+      }
+    }
+
+    for (const token of [...analyzed.tokens, ...analyzed.lemmas]) {
+      if (token.length <= 1 || STOP_WORDS.has(token)) continue;
+      if (goalSignals.tokens.has(token) && !matchedTokens.has(token)) {
+        matchedTokens.add(token);
+        score += 4;
+        continue;
+      }
+      if (isSubtypeOf !== undefined) {
+        for (const goalConcept of goalSignals.concepts) {
+          if (
+            !matchedTaxonomyTokens.has(goalConcept) &&
+            isSubtypeOf(token, goalConcept)
+          ) {
+            matchedTaxonomyTokens.add(goalConcept);
+            score += 3;
+          }
+        }
+      }
+    }
+  }
+
+  const nodeObs = workingMemory.observationsByNodeId.get(node.nodeId) ?? [];
+  for (const obs of nodeObs) {
+    if (obs.predicate !== "phrase_concept") continue;
+    const conceptArg = obs.args[1];
+    if (conceptArg?.kind !== "literal" || typeof conceptArg.value !== "string") continue;
+    const concept = conceptArg.value.toLowerCase();
+    if (nodeConcepts.has(concept)) continue;
+    nodeConcepts.add(concept);
+
+    if (PREFERRED_CONTROL_CONCEPTS.has(concept)) {
+      score += 2;
+      if (goalSignals.prefersExtraction && (concept === "grid_container" || concept === "record_row" || concept === "next_batch")) {
+        score += 3;
+      }
+      if (goalSignals.prefersDrillDown && (concept === "detail_target" || concept === "open_item" || concept === "previous_batch")) {
+        score += 3;
+      }
+    }
+
+    if (goalSignals.concepts.has(concept) || goalSignals.tokens.has(concept)) {
+      score += 4;
+    } else if (isSubtypeOf !== undefined) {
+      for (const goalConcept of goalSignals.concepts) {
+        if (!matchedTaxonomyTokens.has(goalConcept) && isSubtypeOf(concept, goalConcept)) {
+          matchedTaxonomyTokens.add(goalConcept);
+          score += 3;
+        }
+      }
+    }
+  }
+
+  if (!sawInformativeText && nodeConcepts.size === 0) {
+    score -= 2;
+  }
+
+  return score;
+}
+
 type RankedProbeCandidate = {
   readonly candidate: SafeProbeCandidate;
+  readonly goalScore: number;
   readonly isReadOnly: boolean;
 };
 
 /**
- * Fail-closed safe prober.
- * Selects the next untried non-lasting `explorable: true` action candidate in deterministic order,
- * preferring read-only (`returns: "data"`) probes first. Returns `undefined` when no safe probes remain.
+ * Fail-closed goal-guided safe prober.
+ * Selects the highest-ranked untried non-lasting `explorable: true` action candidate,
+ * never dispatching a node-targeted action without `targetNodeId`, and preferring
+ * goal-matching controls and read-only (`returns: "data"`) probes.
  */
 export function selectSafeProbeCandidate(
-  input: SelectSafeProbeInput
+  input: GoalGuidedSafeProbeInput
 ): SafeProbeCandidate | undefined {
-  const { environment, workingMemory, triedProbeKeys, knowledgeBase } = input;
+  const { environment, workingMemory, triedProbeKeys, knowledgeBase, goal, inferenceState } = input;
+  const effectiveKb = knowledgeBase ?? inferenceState?.kb;
+  const goalSignals = extractGoalProbeSignals(goal);
   const candidates: RankedProbeCandidate[] = [];
   const seenProbeKeys = new Set<string>();
 
@@ -153,7 +482,7 @@ export function selectSafeProbeCandidate(
   );
 
   for (const node of sortedNodes) {
-    if (node.attributes.disabled === true) continue;
+    if (node.attributes.disabled === true || node.attributes.hidden === true) continue;
 
     const sortedActions = [...node.actions].sort(compareCodeUnits);
     for (const actionName of sortedActions) {
@@ -169,7 +498,7 @@ export function selectSafeProbeCandidate(
 
       const decl = environment.actions[actionName];
       const declaredSafety: ActionSafetyLevel = decl?.returns === "data" ? "read_only" : "reversible";
-      const safety = resolveEffectiveSafety(declaredSafety, actionName, environment, knowledgeBase);
+      const safety = resolveEffectiveSafety(declaredSafety, actionName, environment, effectiveKb);
       if (safety === "lasting") continue;
 
       const probeKey = buildSafeProbeKey(
@@ -185,8 +514,16 @@ export function selectSafeProbeCandidate(
 
       const isReadOnly = safety === "read_only";
       const actionKey = buildActionKey(actionName, node.nodeId, EMPTY_PARAMS);
+      const goalScore = scoreNodeForProbe({
+        node,
+        actionName,
+        workingMemory,
+        goalSignals,
+        ...(effectiveKb !== undefined ? { isSubtypeOf: effectiveKb.isSubtypeOf } : {})
+      });
 
       candidates.push({
+        goalScore,
         isReadOnly,
         candidate: {
           action: actionName,
@@ -195,7 +532,7 @@ export function selectSafeProbeCandidate(
           safety,
           actionKey,
           probeKey,
-          rationale: `Fail-closed safe probe on explorable non-lasting action "${actionName}" targeting node "${node.nodeId}".`
+          rationale: `Goal-guided fail-closed safe probe on explorable non-lasting action "${actionName}" targeting node "${node.nodeId}" (score=${String(goalScore)}).`
         }
       });
     }
@@ -205,6 +542,8 @@ export function selectSafeProbeCandidate(
   for (const actionName of sortedEnvActions) {
     const decl = environment.actions[actionName];
     if (decl === undefined) continue;
+    // Never probe a node-targeted action (e.g. `read` with optional `target`) without a target ref.
+    if (actionAcceptsNodeTarget(decl)) continue;
     if (!decl.params.safeParse({}).success) continue;
     if (
       !isSafeExplorableCall({
@@ -215,7 +554,12 @@ export function selectSafeProbeCandidate(
       continue;
     }
 
-    const safety = resolveEffectiveSafety(decl.returns === "data" ? "read_only" : "reversible", actionName, environment, knowledgeBase);
+    const safety = resolveEffectiveSafety(
+      decl.returns === "data" ? "read_only" : "reversible",
+      actionName,
+      environment,
+      effectiveKb
+    );
     if (safety === "lasting") continue;
 
     const probeKey = buildSafeProbeKey(
@@ -233,6 +577,7 @@ export function selectSafeProbeCandidate(
     const actionKey = buildActionKey(actionName, undefined, EMPTY_PARAMS);
 
     candidates.push({
+      goalScore: 0,
       isReadOnly,
       candidate: {
         action: actionName,
@@ -250,6 +595,9 @@ export function selectSafeProbeCandidate(
   }
 
   candidates.sort((left, right) => {
+    if (left.goalScore !== right.goalScore) {
+      return right.goalScore - left.goalScore;
+    }
     if (left.isReadOnly !== right.isReadOnly) {
       return left.isReadOnly ? -1 : 1;
     }

@@ -3,7 +3,7 @@ import type {
   FactTerm,
   SymbolicObservation
 } from "@fluxiq/contracts/connections";
-import { matchLexicon } from "./lexicon-match.ts";
+import { matchLexicon, type LexiconMatchContext } from "./lexicon-match.ts";
 import { analyzeText } from "./normalize.ts";
 import { extractTypedValues } from "./values.ts";
 
@@ -14,6 +14,7 @@ export interface GroundAttributeTextInput {
   readonly lexicon: readonly ConceptLexiconEntry[];
   readonly stepIndex?: number;
   readonly observedAtMs?: number;
+  readonly wsdContext?: LexiconMatchContext | undefined;
 }
 
 const CURRENCY_CODE_PATTERN = /^[A-Z]{3}$/u;
@@ -59,7 +60,9 @@ function observationId(
 /**
  * Grounds a single node attribute string into deterministic typed symbolic observations:
  * `text_tokens`, `parsed_currency`, `parsed_rating`, `parsed_percent`, `parsed_count`,
+ * `parsed_metric`, `parsed_abbreviated_number`, `parsed_duration`, `parsed_relative_time`,
  * `parsed_date`, `parsed_datetime`, `parsed_file_extension`, `parsed_country`, `parsed_region`, and `phrase_concept`.
+ * Accepts optional `wsdContext` so both `driver.ts` and `session.ts` share WSD disambiguation.
  */
 export function groundAttributeText(input: GroundAttributeTextInput): SymbolicObservation[] {
   const { nodeId, attribute, text, lexicon } = input;
@@ -150,6 +153,62 @@ export function groundAttributeText(input: GroundAttributeTextInput): SymbolicOb
     });
   });
 
+  values.metrics.forEach((metric, index) => {
+    observations.push({
+      id: observationId(stepIndex, nodeId, attribute, "parsed_metric", index),
+      predicate: "parsed_metric",
+      args: [targetNode, literalTerm(metric.value), literalTerm(metric.unit)],
+      truth: "true",
+      stepIndex,
+      observedAtMs,
+      nodeId,
+      evidenceGrade: "observed_fact",
+      source: "grounder:values"
+    });
+  });
+
+  values.abbreviatedNumbers.forEach((abbr, index) => {
+    observations.push({
+      id: observationId(stepIndex, nodeId, attribute, "parsed_abbreviated_number", index),
+      predicate: "parsed_abbreviated_number",
+      args: [targetNode, literalTerm(abbr.value), literalTerm(abbr.suffix)],
+      truth: "true",
+      stepIndex,
+      observedAtMs,
+      nodeId,
+      evidenceGrade: "observed_fact",
+      source: "grounder:values"
+    });
+  });
+
+  values.durations.forEach((duration, index) => {
+    observations.push({
+      id: observationId(stepIndex, nodeId, attribute, "parsed_duration", index),
+      predicate: "parsed_duration",
+      args: [targetNode, literalTerm(duration.seconds)],
+      truth: "true",
+      stepIndex,
+      observedAtMs,
+      nodeId,
+      evidenceGrade: "observed_fact",
+      source: "grounder:values"
+    });
+  });
+
+  values.relativeTimes.forEach((rel, index) => {
+    observations.push({
+      id: observationId(stepIndex, nodeId, attribute, "parsed_relative_time", index),
+      predicate: "parsed_relative_time",
+      args: [targetNode, literalTerm(rel.deltaSeconds)],
+      truth: "true",
+      stepIndex,
+      observedAtMs,
+      nodeId,
+      evidenceGrade: "observed_fact",
+      source: "grounder:values"
+    });
+  });
+
   values.dates.forEach((date, index) => {
     observations.push({
       id: observationId(stepIndex, nodeId, attribute, "parsed_date", index),
@@ -192,7 +251,10 @@ export function groundAttributeText(input: GroundAttributeTextInput): SymbolicOb
     });
   });
 
-  const lexiconMatches = matchLexicon(text, lexicon);
+  const lexiconMatches =
+    input.wsdContext !== undefined
+      ? matchLexicon(text, lexicon, input.wsdContext)
+      : matchLexicon(text, lexicon);
   lexiconMatches.forEach((match, index) => {
     observations.push({
       id: observationId(stepIndex, nodeId, attribute, "phrase_concept", index),

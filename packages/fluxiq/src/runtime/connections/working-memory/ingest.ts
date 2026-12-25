@@ -12,7 +12,9 @@ import type {
   EnvironmentNode,
   EnvironmentNodeAttributeValue
 } from "@fluxiq/contracts/environment-nodes";
+import { emitGridStructure, type StructuralNodeRecord } from "./grid-structure.ts";
 import { attachNodeRefMap, mintDeterministicNodeId } from "./node-id.ts";
+import { emitRepeatingGroups } from "./repeating-groups.ts";
 import { computeStateSignature, computeViewStateDiff } from "./state-diff.ts";
 import type {
   IngestEnvironmentViewInput,
@@ -158,6 +160,8 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
 
   const shownActions = collectShownActions(environment);
   const nodeSnapshots = new Map<string, WorkingMemoryNodeSnapshot>();
+  const structuralRecords: StructuralNodeRecord[] = [];
+  const structuralRecordsById = new Map<string, StructuralNodeRecord>();
 
   for (const record of visibleRecords) {
     const { nodeId, parentId, node, childIds } = record;
@@ -312,40 +316,75 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
       );
     }
 
+    const frozenAttributes = Object.freeze(exposedAttributes);
     nodeSnapshots.set(nodeId, {
       nodeId,
       ...(parentId !== undefined ? { parentId } : {}),
       childIds: [...childIds],
-      attributes: Object.freeze(exposedAttributes),
+      attributes: frozenAttributes,
       actions,
       secretAttributeNames
     });
+
+    const structuralRecord: StructuralNodeRecord = {
+      nodeId,
+      ...(parentId !== undefined ? { parentId } : {}),
+      childIds,
+      exposedAttributes: frozenAttributes,
+      actions
+    };
+    structuralRecords.push(structuralRecord);
+    structuralRecordsById.set(nodeId, structuralRecord);
   }
 
-  function emitSiblings(siblingIds: readonly string[]): void {
-    for (const leftId of siblingIds) {
-      for (const rightId of siblingIds) {
-        if (leftId === rightId) continue;
+  function emitOrderedSiblings(siblingIds: readonly string[]): void {
+    for (let index = 0; index < siblingIds.length; index += 1) {
+      const currentId = siblingIds[index]!;
+      emitObservation(
+        "child_index",
+        [
+          { kind: "nodeId", nodeId: currentId },
+          { kind: "literal", value: String(index) }
+        ],
+        currentId
+      );
+      if (index > 0) {
+        const previousId = siblingIds[index - 1]!;
         emitObservation(
-          "sibling_of",
+          "next_sibling",
           [
-            { kind: "nodeId", nodeId: leftId },
-            { kind: "nodeId", nodeId: rightId }
+            { kind: "nodeId", nodeId: previousId },
+            { kind: "nodeId", nodeId: currentId }
           ],
-          leftId
+          previousId
         );
       }
     }
   }
 
-  if (rootNodeIds.length > 1) {
-    emitSiblings(rootNodeIds);
+  if (rootNodeIds.length > 0) {
+    emitOrderedSiblings(rootNodeIds);
   }
   for (const record of visibleRecords) {
-    if (record.childIds.length > 1) {
-      emitSiblings(record.childIds);
+    if (record.childIds.length > 0) {
+      emitOrderedSiblings(record.childIds);
     }
   }
+
+  emitGridStructure({
+    rootNodeIds,
+    visibleRecords: structuralRecords,
+    recordsById: structuralRecordsById,
+    emitObservation
+  });
+
+  emitRepeatingGroups({
+    environment,
+    rootNodeIds,
+    visibleRecords: structuralRecords,
+    recordsById: structuralRecordsById,
+    emitObservation
+  });
 
   const contextCopy: Record<string, string> = {};
   const rawContext = cleanView.context ?? {};

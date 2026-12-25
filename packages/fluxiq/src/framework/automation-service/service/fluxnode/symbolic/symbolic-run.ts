@@ -4,7 +4,7 @@
 // scope.acts / permittedConsequences enforcement, secret input stripping, settings provenance,
 // progress events, and fail-closed offline-engine failure handling.
 
-import { goalSpecSchema, type GoalSpec } from "@fluxiq/contracts/connections";
+import { goalSpecSchema, type ExtractDataGoalSpec, type GoalSpec } from "@fluxiq/contracts/connections";
 import type { Environment, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import {
   fluxNodeFieldSchemas,
@@ -29,7 +29,10 @@ import { runWithModelRouterActor } from "../../../../../runtime/models/router/in
 import {
   createCachedGoalCompiler,
   createSymbolicActScope,
+  groundAttributeText,
+  ingestEnvironmentView,
   runSymbolicFluxNode,
+  shapeSymbolicRunOutputs,
   type CompiledKnowledgeBase,
   type KnowledgeGapResolution,
   type KnowledgeGapTeacherPort,
@@ -240,6 +243,7 @@ export async function runFluxNodeSymbolic(
 
   let outcome: SymbolicFluxNodeRunOutcome | undefined;
   let goalFailure: string | undefined;
+  let resolvedGoal: GoalSpec | undefined;
   let stoppedDuringRun = false;
   let activeBinding: FluxNodeSymbolicRuntimeBinding | undefined;
 
@@ -299,6 +303,7 @@ export async function runFluxNodeSymbolic(
               goalFailure = goalResolution.cause;
               return undefined;
             }
+            resolvedGoal = goalResolution.goal;
 
             const onLastingPermission = createScopedLastingPermissionPort({
               permittedSet, hasAnyActGrant: spec.scope.acts.length > 0, confirmActsAtStart, hostPermission: binding.onLastingPermission
@@ -424,7 +429,10 @@ export async function runFluxNodeSymbolic(
 
   emitOfflineEvent(run, outcome.offline);
   const offline = mapOfflineOutcome(outcome.offline, offlineSettings, true);
-  const mapped = await mapSymbolicOutcomeToResult({ run, on, spec, strippedInputs: input.strippedInputs, outcome, cost: runCost, offline, resumeHandle, endedAt: context.now() });
+  const mapped = await mapSymbolicOutcomeToResult({
+    run, on, spec, strippedInputs: input.strippedInputs, outcome, cost: runCost, offline, resumeHandle, endedAt: context.now(),
+    goal: resolvedGoal, environment: activeBinding?.environment, kb: activeBinding?.kb
+  });
   const pin = await fluxNodeRunPin({ run, registered: input.registered, pins: context.pins, pinned: input.pinned, path: mapped.path, mode: input.options.mode });
   return { result: pin ? { ...mapped, pinned: pin } : mapped, judgeDigest };
 }
@@ -528,6 +536,13 @@ function stripSecretsFromGoal(goal: GoalSpec, secretNames: ReadonlySet<string>):
 function stripNestedGoalSecrets(goal: GoalSpec, secretNames: ReadonlySet<string>): GoalSpec {
   if (goal.kind === "sequence") return { ...goal, steps: goal.steps.map((step) => stripSecretsFromGoal(step, secretNames)) };
   if (goal.kind === "any_of") return { ...goal, alternatives: goal.alternatives.map((alt) => stripSecretsFromGoal(alt, secretNames)) };
+  if (goal.kind === "for_each") {
+    return {
+      ...goal,
+      source: stripSecretsFromGoal(goal.source, secretNames) as ExtractDataGoalSpec,
+      itemGoal: stripSecretsFromGoal(goal.itemGoal, secretNames)
+    };
+  }
   return goal;
 }
 
@@ -541,6 +556,9 @@ async function mapSymbolicOutcomeToResult(given: {
   readonly offline: FluxNodeRunOffline;
   readonly resumeHandle: string;
   readonly endedAt: number;
+  readonly goal?: GoalSpec | undefined;
+  readonly environment?: Environment | undefined;
+  readonly kb?: CompiledKnowledgeBase | undefined;
 }): Promise<FluxNodeRunResult> {
   const { run, on, spec, outcome, cost, offline, resumeHandle, endedAt } = given;
 
@@ -551,7 +569,9 @@ async function mapSymbolicOutcomeToResult(given: {
   }
 
   if (outcome.status === "achieved") {
-    const rawOutputs = shapeSymbolicOutputs(outcome.dataReturned);
+    const rawOutputs = shapeSymbolicOutputs(outcome.dataReturned, {
+      goal: given.goal, finalView: outcome.finalView, environment: given.environment, kb: given.kb, inputBindings: given.strippedInputs
+    });
     const fitsDeclaredType = spec.outputs === undefined || (rawOutputs !== undefined && validateJsonValue(spec.outputs, rawOutputs).length === 0);
     const outputs = fitsDeclaredType ? rawOutputs : undefined;
     const outputsType = outputs !== undefined && spec.outputs === undefined ? fluxNodeInferredType(outputs) : undefined;
@@ -614,10 +634,36 @@ async function mapSymbolicOutcomeToResult(given: {
   return buildBaseResult({ run, status: "failed", path: outcome.path, verdict: { label: "unverified" }, endedAt, cost, offline, endingCode: "run_failed", endingCause: failureDetail });
 }
 
-function shapeSymbolicOutputs(dataReturned: readonly JsonValue[]): JsonValue | undefined {
-  if (dataReturned.length === 0) return undefined;
-  if (dataReturned.length === 1) return structuredClone(dataReturned[0]);
-  return { records: dataReturned.map((item) => structuredClone(item)) };
+function shapeSymbolicOutputs(
+  dataReturned: readonly JsonValue[],
+  context?: {
+    readonly goal?: GoalSpec | undefined;
+    readonly finalView?: EnvironmentView | undefined;
+    readonly environment?: Environment | undefined;
+    readonly kb?: CompiledKnowledgeBase | undefined;
+    readonly inputBindings?: JsonObject | undefined;
+  }
+): JsonValue | undefined {
+  const needsVm =
+    context?.finalView !== undefined &&
+    context.environment !== undefined &&
+    context.kb !== undefined &&
+    context.goal !== undefined &&
+    context.goal.kind !== "achieve_facts";
+  const workingMemory = needsVm
+    ? ingestEnvironmentView({
+        environment: context.environment!,
+        view: context.finalView!,
+        lexicon: context.kb!.lexicon,
+        groundText: (input) => groundAttributeText({ nodeId: input.nodeId, attribute: input.attribute, text: input.text, lexicon: input.lexicon ?? context.kb!.lexicon, stepIndex: input.stepIndex, observedAtMs: input.observedAtMs })
+      })
+    : undefined;
+  return shapeSymbolicRunOutputs(dataReturned, {
+    goal: context?.goal,
+    workingMemory,
+    kb: context?.kb,
+    inputBindings: context?.inputBindings
+  });
 }
 
 function emitOfflineEvent(run: FluxNodeRun, gate: SymbolicOfflineGateOutcome): void {

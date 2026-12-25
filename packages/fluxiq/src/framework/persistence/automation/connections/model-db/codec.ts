@@ -410,30 +410,52 @@ export function buildMetaFromFxkmStats(
   layer: KnowledgeLayer = "l1_global"
 ): ModelDbMeta {
   const baseName = path.basename(filePath, ".fxkm");
-  const digest =
-    layer === "l2_5_workspace"
-      ? (stats.l25BaseDigestHex ?? stats.l1DigestHex)
-      : layer === "l2_environment"
-        ? (stats.l2DigestHexes[0] ?? stats.l1DigestHex)
-        : stats.l1DigestHex;
+  if (layer === "l2_5_workspace") {
+    return {
+      filePath,
+      formatVersion: 2,
+      packId: baseName,
+      version: "1.0.0",
+      name: baseName,
+      layer,
+      digest: stats.l25BaseDigestHex ?? "",
+      factCount: stats.l25BaseFacts + stats.l25WalFacts,
+      lexiconCount: stats.l25BaseLexicon + stats.l25WalLexicon,
+      ruleCount: stats.l25BaseRules + stats.l25WalRules,
+      symbolCount: stats.l25BaseSyms,
+      fileSizeBytes: stats.l25BaseFileBytes + stats.l25WalBytes
+    };
+  }
+  if (layer === "l2_environment") {
+    const ls = stats.l2LayerStats[0];
+    return {
+      filePath,
+      formatVersion: ls?.formatVersion ?? 2,
+      packId: baseName,
+      version: "1.0.0",
+      name: baseName,
+      layer,
+      digest: ls?.digestHex ?? stats.l2DigestHexes[0] ?? "",
+      factCount: ls?.factCount ?? 0,
+      lexiconCount: ls?.lexCount ?? 0,
+      ruleCount: ls?.ruleCount ?? 0,
+      symbolCount: ls?.symCount ?? 0,
+      fileSizeBytes: ls?.fileBytes ?? 0
+    };
+  }
   return {
     filePath,
-    formatVersion: 1,
+    formatVersion: stats.l1FormatVersion || 2,
     packId: baseName,
     version: "1.0.0",
     name: baseName,
     layer,
-    digest,
-    factCount:
-      layer === "l2_5_workspace"
-        ? stats.l25BaseFacts + stats.l25WalFacts
-        : stats.l1Facts,
-    lexiconCount:
-      layer === "l2_5_workspace" ? stats.l25WalLexicon : stats.l1Lexicon,
-    ruleCount:
-      layer === "l2_5_workspace" ? stats.l25WalRules : stats.l1Rules,
+    digest: stats.l1DigestHex,
+    factCount: stats.l1Facts,
+    lexiconCount: stats.l1Lexicon,
+    ruleCount: stats.l1Rules,
     symbolCount: stats.l1Syms,
-    fileSizeBytes: stats.totalFileBytes
+    fileSizeBytes: stats.l1FileBytes
   };
 }
 
@@ -446,33 +468,66 @@ export function buildLayeredStatsFromFxkm(input: {
 }): LayeredModelStats {
   const layers: ModelDbMeta[] = [];
   if (input.workspacePath !== undefined) {
-    layers.push(buildMetaFromFxkmStats(input.workspacePath, input.stats, "l2_5_workspace"));
+    const wsName = path.basename(input.workspacePath, ".fxkm");
+    // `layered-db.ts` appends an immutable L2.5 `.fxkm` file after `envPaths` in `l2Paths`.
+    const wsAsL2 =
+      input.stats.l2LayerStats.length > input.envPaths.length
+        ? input.stats.l2LayerStats[input.envPaths.length]
+        : undefined;
+    if (wsAsL2 !== undefined) {
+      layers.push({
+        filePath: input.workspacePath,
+        formatVersion: wsAsL2.formatVersion,
+        packId: wsName,
+        version: "1.0.0",
+        name: wsName,
+        layer: "l2_5_workspace",
+        digest: wsAsL2.digestHex,
+        factCount: wsAsL2.factCount + input.stats.l25BaseFacts + input.stats.l25WalFacts,
+        lexiconCount: wsAsL2.lexCount + input.stats.l25BaseLexicon + input.stats.l25WalLexicon,
+        ruleCount: wsAsL2.ruleCount + input.stats.l25BaseRules + input.stats.l25WalRules,
+        symbolCount: wsAsL2.symCount + input.stats.l25BaseSyms,
+        fileSizeBytes: wsAsL2.fileBytes + input.stats.l25BaseFileBytes + input.stats.l25WalBytes
+      });
+    } else {
+      layers.push(buildMetaFromFxkmStats(input.workspacePath, input.stats, "l2_5_workspace"));
+    }
   }
   for (let i = input.envPaths.length - 1; i >= 0; i -= 1) {
     const envPath = input.envPaths[i];
     if (envPath === undefined) continue;
-    const digest = input.stats.l2DigestHexes[i] ?? "";
+    const ls = input.stats.l2LayerStats[i];
+    const digest = ls?.digestHex ?? input.stats.l2DigestHexes[i] ?? "";
     const baseName = path.basename(envPath, ".fxkm");
     layers.push({
       filePath: envPath,
-      formatVersion: 1,
+      formatVersion: ls?.formatVersion ?? 2,
       packId: baseName,
       version: "1.0.0",
       name: baseName,
       layer: "l2_environment",
       digest,
-      factCount: 0,
-      lexiconCount: 0,
-      ruleCount: 0,
-      symbolCount: 0,
-      fileSizeBytes: 0
+      factCount: ls?.factCount ?? 0,
+      lexiconCount: ls?.lexCount ?? 0,
+      ruleCount: ls?.ruleCount ?? 0,
+      symbolCount: ls?.symCount ?? 0,
+      fileSizeBytes: ls?.fileBytes ?? 0
     });
   }
   layers.push(buildMetaFromFxkmStats(input.globalPath, input.stats, "l1_global"));
 
-  const totalFacts = input.stats.l1Facts + input.stats.l25BaseFacts + input.stats.l25WalFacts;
-  const totalLexicon = input.stats.l1Lexicon + input.stats.l25WalLexicon;
-  const totalRules = input.stats.l1Rules + input.stats.l25WalRules;
+  const l2Facts = input.stats.l2LayerStats.reduce((sum, entry) => sum + entry.factCount, 0);
+  const l2Lexicon = input.stats.l2LayerStats.reduce((sum, entry) => sum + entry.lexCount, 0);
+  const l2Rules = input.stats.l2LayerStats.reduce((sum, entry) => sum + entry.ruleCount, 0);
+  const l2Syms = input.stats.l2LayerStats.reduce((sum, entry) => sum + entry.symCount, 0);
+
+  const totalFacts =
+    input.stats.l1Facts + l2Facts + input.stats.l25BaseFacts + input.stats.l25WalFacts;
+  const totalLexicon =
+    input.stats.l1Lexicon + l2Lexicon + input.stats.l25BaseLexicon + input.stats.l25WalLexicon;
+  const totalRules =
+    input.stats.l1Rules + l2Rules + input.stats.l25BaseRules + input.stats.l25WalRules;
+  const totalSymbols = input.stats.l1Syms + l2Syms + input.stats.l25BaseSyms;
   const packIds = layers.map((entry) => entry.packId);
   const combinedDigest = layers.map((entry) => `${entry.packId}:${entry.digest}`).join("|");
 
@@ -481,7 +536,7 @@ export function buildLayeredStatsFromFxkm(input: {
     totalFacts,
     totalLexicon,
     totalRules,
-    totalSymbols: input.stats.l1Syms,
+    totalSymbols,
     totalFileSizeBytes: input.stats.totalFileBytes,
     packIds,
     combinedDigest,

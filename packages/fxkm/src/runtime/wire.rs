@@ -552,8 +552,9 @@ pub fn encode_step_decision_with_aux(
     out.extend_from_slice(&frame.proof_id_hash.to_le_bytes());
     out.extend_from_slice(&frame.state_sig_u64.to_le_bytes());
     out.extend_from_slice(&frame.total_score_fx10k.to_le_bytes());
-    out.extend_from_slice(&(frame.runner_ups.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(frame.derivations.len() as u16).to_le_bytes());
+    let rc = frame.runner_ups.len().min(u16::MAX as usize);
+    out.extend_from_slice(&(rc as u16).to_le_bytes());
+    out.extend_from_slice(&(frame.derivations.len().min(u16::MAX as usize) as u16).to_le_bytes());
 
     if let Some(act) = frame.action {
         out.extend_from_slice(&act.action_id.to_le_bytes());
@@ -579,7 +580,7 @@ pub fn encode_step_decision_with_aux(
         out.extend_from_slice(&0u16.to_le_bytes());
         out.extend_from_slice(&d.seq_or_slot.to_le_bytes());
     }
-    for r in &frame.runner_ups {
+    for r in frame.runner_ups.iter().take(rc) {
         out.extend_from_slice(&r.rule_idx.to_le_bytes());
         out.push(r.reason);
         out.push(0);
@@ -596,7 +597,6 @@ pub fn encode_step_decision_with_aux(
         write_str(out, &a.winner_rule_id);
         write_str(out, &a.winner_params_json);
         write_str(out, &a.winner_action_key);
-        let rc = frame.runner_ups.len();
         out.extend_from_slice(&(rc as u32).to_le_bytes());
         for i in 0..rc {
             write_str(out, a.runner_up_ids.get(i).map(String::as_str).unwrap_or(""));

@@ -23,10 +23,110 @@ function relationFact(
   };
 }
 
+function fieldProjectionFact(
+  fieldName: string,
+  derivedPredicate: string,
+  argIndex: number,
+  mode: "truth" | "truth_or_phrase" | "number" | "string" | "boolean" | "literal"
+): KnowledgeFact {
+  return {
+    id: `l1.fact.field_projection.${fieldName}.${derivedPredicate}`,
+    predicate: "field_projection",
+    args: [
+      literal(fieldName),
+      literal(derivedPredicate),
+      { kind: "literal", value: argIndex },
+      literal(mode)
+    ],
+    layer: "l1_global",
+    evidenceGrade: "promoted",
+    source: SCHEMA_SOURCE,
+    license: SCHEMA_LICENSE
+  };
+}
+
+function fieldAliasFact(canonical: string, alias: string): KnowledgeFact {
+  return relationFact(
+    `l1.fact.field_alias.${canonical}.${alias}`,
+    "field_alias",
+    canonical,
+    alias,
+    SCHEMA_SOURCE,
+    SCHEMA_LICENSE
+  );
+}
+
 const SCHEMA_SOURCE = "schema.org-curated";
 const SCHEMA_LICENSE = "Apache-2.0";
 const OEWN_SOURCE = "oewn-curated";
 const OEWN_LICENSE = "CC-BY-4.0";
+
+/**
+ * Domain-neutral declarative `field_alias(canonical, alias)` facts enabling cross-source
+ * column and metric normalization without platform-specific vocabulary.
+ */
+export const GLOBAL_FIELD_ALIAS_FACTS: readonly KnowledgeFact[] = [
+  fieldAliasFact("score", "points"),
+  fieldAliasFact("score", "votes"),
+  fieldAliasFact("score", "upvotes"),
+  fieldAliasFact("score", "karma"),
+  fieldAliasFact("author", "owner"),
+  fieldAliasFact("author", "creator"),
+  fieldAliasFact("author", "by"),
+  fieldAliasFact("author", "maintainer"),
+  fieldAliasFact("comments", "replies"),
+  fieldAliasFact("comments", "responses"),
+  fieldAliasFact("comments", "discussions"),
+  fieldAliasFact("title", "name"),
+  fieldAliasFact("title", "label"),
+  fieldAliasFact("title", "heading"),
+  fieldAliasFact("title", "subject"),
+  fieldAliasFact("identifier", "id"),
+  fieldAliasFact("identifier", "code"),
+  fieldAliasFact("identifier", "key"),
+  fieldAliasFact("published_at", "submitted_date"),
+  fieldAliasFact("published_at", "release_date"),
+  fieldAliasFact("published_at", "created_at"),
+  fieldAliasFact("published_at", "date"),
+  fieldAliasFact("published_at", "updated_at"),
+  fieldAliasFact("stars", "stargazers"),
+  fieldAliasFact("stars", "favorites"),
+  fieldAliasFact("downloads", "installs"),
+  fieldAliasFact("duration", "length"),
+  fieldAliasFact("duration", "runtime"),
+  fieldAliasFact("duration", "elapsed"),
+  fieldAliasFact("summary", "description"),
+  fieldAliasFact("summary", "abstract"),
+  fieldAliasFact("summary", "excerpt"),
+  fieldAliasFact("summary", "overview"),
+  fieldAliasFact("tags", "labels"),
+  fieldAliasFact("tags", "topics"),
+  fieldAliasFact("tags", "categories"),
+  fieldAliasFact("tags", "keywords"),
+  fieldAliasFact("level", "lvl"),
+  fieldAliasFact("level", "tier"),
+  fieldAliasFact("level", "rank"),
+  fieldAliasFact("resource_ref", "reference"),
+  fieldAliasFact("resource_ref", "target_ref")
+];
+
+/**
+ * Declarative L1 `field_projection(fieldName, derivedPredicate, argIndex, mode)` facts
+ * mapping generic record fields to derived predicates (overridable by L2/L2.5/L3 packs).
+ */
+export const GLOBAL_FIELD_PROJECTION_FACTS: readonly KnowledgeFact[] = [
+  fieldProjectionFact("available", "item_available", 0, "truth_or_phrase"),
+  fieldProjectionFact("price", "container_price", 1, "number"),
+  fieldProjectionFact("rating", "container_rating", 1, "number"),
+  fieldProjectionFact("item", "item_label", 1, "string"),
+  fieldProjectionFact("title", "record_title", 1, "string"),
+  fieldProjectionFact("title", "item_label", 1, "string"),
+  fieldProjectionFact("metric", "record_metric", 1, "number"),
+  fieldProjectionFact("date", "record_date", 1, "string"),
+  fieldProjectionFact("published_at", "record_date", 1, "string"),
+  fieldProjectionFact("duration", "record_duration", 1, "number"),
+  fieldProjectionFact("relative_time", "record_relative_time", 1, "number")
+];
 
 /**
  * Curated domain-neutral Schema.org- and Open-English-WordNet-inspired taxonomy
@@ -142,5 +242,24 @@ export const GLOBAL_TAXONOMY_FACTS: readonly KnowledgeFact[] = [
   relationFact("l1.fact.has_property.previous_batch.read_only", "has_property", "previous_batch", "read_only", SCHEMA_SOURCE, SCHEMA_LICENSE),
   relationFact("l1.fact.has_property.add_to_cart.reversible", "has_property", "add_to_cart", "reversible", SCHEMA_SOURCE, SCHEMA_LICENSE),
   relationFact("l1.fact.has_property.remove_item.reversible", "has_property", "remove_item", "reversible", SCHEMA_SOURCE, SCHEMA_LICENSE),
-  relationFact("l1.fact.has_property.triage_flag.reversible", "has_property", "triage_flag", "reversible", SCHEMA_SOURCE, SCHEMA_LICENSE)
+  relationFact("l1.fact.has_property.triage_flag.reversible", "has_property", "triage_flag", "reversible", SCHEMA_SOURCE, SCHEMA_LICENSE),
+
+  // Domain-neutral structural navigation, sorting, search, and grid concepts
+  relationFact("l1.fact.is_a.sort_control.control", "is_a", "sort_control", "control", SCHEMA_SOURCE, SCHEMA_LICENSE),
+  relationFact("l1.fact.is_a.search_input.input_control", "is_a", "search_input", "input_control", SCHEMA_SOURCE, SCHEMA_LICENSE),
+  relationFact("l1.fact.is_a.nav_section.control", "is_a", "nav_section", "control", SCHEMA_SOURCE, SCHEMA_LICENSE),
+  relationFact("l1.fact.is_a.detail_target.navigation_target", "is_a", "detail_target", "navigation_target", SCHEMA_SOURCE, SCHEMA_LICENSE),
+  relationFact("l1.fact.is_a.grid_container.container", "is_a", "grid_container", "container", SCHEMA_SOURCE, SCHEMA_LICENSE),
+  relationFact("l1.fact.is_a.record_row.row", "is_a", "record_row", "row", SCHEMA_SOURCE, SCHEMA_LICENSE),
+  relationFact("l1.fact.is_a.record_row.container", "is_a", "record_row", "container", SCHEMA_SOURCE, SCHEMA_LICENSE),
+  relationFact("l1.fact.has_property.sort_control.read_only", "has_property", "sort_control", "read_only", SCHEMA_SOURCE, SCHEMA_LICENSE),
+  relationFact("l1.fact.has_property.nav_section.read_only", "has_property", "nav_section", "read_only", SCHEMA_SOURCE, SCHEMA_LICENSE),
+  relationFact("l1.fact.has_property.detail_target.read_only", "has_property", "detail_target", "read_only", SCHEMA_SOURCE, SCHEMA_LICENSE),
+  relationFact("l1.fact.indicates.parsed_metric.metric", "indicates", "parsed_metric", "metric", SCHEMA_SOURCE, SCHEMA_LICENSE),
+  relationFact("l1.fact.indicates.parsed_date.published_at", "indicates", "parsed_date", "published_at", SCHEMA_SOURCE, SCHEMA_LICENSE),
+  relationFact("l1.fact.indicates.parsed_duration.duration", "indicates", "parsed_duration", "duration", SCHEMA_SOURCE, SCHEMA_LICENSE),
+  relationFact("l1.fact.indicates.parsed_relative_time.relative_age", "indicates", "parsed_relative_time", "relative_age", SCHEMA_SOURCE, SCHEMA_LICENSE),
+
+  ...GLOBAL_FIELD_ALIAS_FACTS,
+  ...GLOBAL_FIELD_PROJECTION_FACTS
 ];

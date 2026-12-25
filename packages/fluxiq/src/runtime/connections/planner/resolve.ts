@@ -1,33 +1,29 @@
+import { k3And, serializeCanonicalJson } from "@fluxiq/contracts/connections";
 import type {
-  ActionSafetyLevel,
-  ConditionClause,
-  ContrastiveProofTree,
-  ContrastiveRunnerUp,
-  FactAtom,
-  FactTerm,
-  GoalSpec,
-  KnowledgeFact,
-  TransitionRule,
-  TruthValue
+  ActionSafetyLevel, ConditionClause, ContrastiveRunnerUp, FactAtom, FactTerm,
+  ForEachGoalSpec, GoalSpec, KnowledgeFact, TransitionRule, TruthValue
 } from "@fluxiq/contracts/connections";
-import type { JsonValue } from "@fluxiq/contracts/core";
+import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import {
-  attachInferenceCompleteness,
-  buildUnificationContext,
-  evaluateConditionClauses,
-  factTermsEqual,
-  substituteAtom,
-  termMatchesValueType,
-  unifyAtomArgs
+  attachInferenceCompleteness, buildUnificationContext, evaluateConditionClauses,
+  factTermsEqual, substituteAtom, termMatchesValueType, unifyAtomArgs
 } from "../inference/index.ts";
 import type { Bindings, UnificationContext } from "../inference/index.ts";
 import { compareCodeUnits, getLayerRank } from "../knowledge-base/index.ts";
-import { compareScoredCandidates, evaluateCandidateMatchesForRule } from "./candidate-eval.ts";
-import type { ScoredCandidate } from "./candidate-eval.ts";
+import {
+  buildBatchReadContextFacts, collectBatchReadFactKeys, compareScoredCandidates,
+  evaluateCandidateMatchesForRule, extractForEachSourceItems, hasNextBatchControlInView,
+  isCandidateReturnControl, isNodeGroundedWithConcept, scoreCandidateForForEachItem
+} from "./candidate-eval.ts";
+import type { ForEachSourceItem, ScoredCandidate } from "./candidate-eval.ts";
 import { buildKnowledgeGap } from "./gap-builder.ts";
 import { evaluateGoalSatisfaction } from "./goal-check.ts";
+import type { GoalEvaluationRunState } from "./goal-check.ts";
 import { scoreCandidateRule } from "./scoring.ts";
-import type { ResolveSymbolicStepInput, SymbolicDecision } from "./types.ts";
+import type {
+  GoalEvaluationResult, ResolveSymbolicStepInput, SymbolicDecision,
+  SymbolicForEachPhase, SymbolicForEachUpdate, SymbolicSubgoalFrame
+} from "./types.ts";
 
 /** Causal goal-alignment metadata computed for one candidate `TransitionRule` without mutating `ScoreBreakdown`. */
 export type GoalAlignmentResult = {
@@ -39,42 +35,28 @@ export type GoalAlignmentResult = {
 };
 
 const EMPTY_GOAL_ALIGNMENT: GoalAlignmentResult = Object.freeze({
-  aligned: false,
-  expectMatchCount: 0,
-  frameEffectMatchCount: 0,
-  totalMatchCount: 0,
-  matchedSources: Object.freeze([])
+  aligned: false, expectMatchCount: 0, frameEffectMatchCount: 0, totalMatchCount: 0, matchedSources: Object.freeze([])
 });
 
 function atomsPotentiallyAlign(
-  expectedAtom: FactAtom,
-  goalAtom: FactAtom,
-  isSubtypeOf: (child: string, ancestor: string) => boolean
+  expectedAtom: FactAtom, goalAtom: FactAtom, isSubtypeOf: (child: string, ancestor: string) => boolean
 ): boolean {
-  if (expectedAtom.predicate !== goalAtom.predicate) return false;
-  if (expectedAtom.args.length !== goalAtom.args.length) return false;
-
+  if (expectedAtom.predicate !== goalAtom.predicate || expectedAtom.args.length !== goalAtom.args.length) return false;
   const expVarMap = new Map<string, FactTerm>();
   const goalVarMap = new Map<string, FactTerm>();
-
   for (let i = 0; i < expectedAtom.args.length; i += 1) {
     const expArg = expectedAtom.args[i];
     const goalArg = goalAtom.args[i];
     if (expArg === undefined || goalArg === undefined) return false;
-
     if (expArg.kind === "variable" && goalArg.kind === "variable") {
       if (
-        expArg.valueType !== undefined &&
-        goalArg.valueType !== undefined &&
+        expArg.valueType !== undefined && goalArg.valueType !== undefined &&
         expArg.valueType !== goalArg.valueType &&
         !isSubtypeOf(expArg.valueType, goalArg.valueType) &&
         !isSubtypeOf(goalArg.valueType, expArg.valueType)
-      ) {
-        return false;
-      }
+      ) return false;
       continue;
     }
-
     if (expArg.kind === "variable") {
       const bound = expVarMap.get(expArg.name);
       if (bound !== undefined) {
@@ -85,7 +67,6 @@ function atomsPotentiallyAlign(
       }
       continue;
     }
-
     if (goalArg.kind === "variable") {
       const bound = goalVarMap.get(goalArg.name);
       if (bound !== undefined) {
@@ -96,39 +77,25 @@ function atomsPotentiallyAlign(
       }
       continue;
     }
-
     if (!factTermsEqual(expArg, goalArg)) return false;
   }
-
   return true;
 }
 
-function resolveActionConceptAliases(
-  actionName: string,
-  context: UnificationContext
-): ReadonlySet<string> {
+function resolveActionConceptAliases(actionName: string, context: UnificationContext): ReadonlySet<string> {
   const concepts = new Set<string>([actionName, actionName.toLowerCase()]);
   const queue: string[] = [...concepts];
   const aliasFacts: readonly KnowledgeFact[] = [
     ...(context.kb.factsByPredicate.get("action_alias") ?? []),
     ...context.extraFacts.filter((fact) => fact.predicate === "action_alias")
   ];
-
   while (queue.length > 0) {
     const current = queue.shift();
     if (current === undefined) break;
     for (const fact of aliasFacts) {
       if ((fact.truth ?? "true") !== "true" || fact.args.length !== 2) continue;
-      const fromArg = fact.args[0];
-      const toArg = fact.args[1];
-      if (
-        fromArg?.kind !== "literal" ||
-        typeof fromArg.value !== "string" ||
-        toArg?.kind !== "literal" ||
-        typeof toArg.value !== "string"
-      ) {
-        continue;
-      }
+      const [fromArg, toArg] = fact.args;
+      if (fromArg?.kind !== "literal" || typeof fromArg.value !== "string" || toArg?.kind !== "literal" || typeof toArg.value !== "string") continue;
       if (fromArg.value !== current && fromArg.value.toLowerCase() !== current) continue;
       for (const next of [toArg.value, toArg.value.toLowerCase()]) {
         if (!concepts.has(next)) {
@@ -138,64 +105,42 @@ function resolveActionConceptAliases(
       }
     }
   }
-
   return concepts;
 }
 
 function collectVerbNetFrameEffects(
-  actionName: string,
-  context: UnificationContext
+  actionName: string, context: UnificationContext
 ): readonly { readonly frameId: string; readonly predicate: string; readonly truth: TruthValue }[] {
   const actionConcepts = resolveActionConceptAliases(actionName, context);
   const frameIds = new Set<string>();
-  const actionFrameFacts: readonly KnowledgeFact[] = [
+  const actionFrameFacts = [
     ...(context.kb.factsByPredicate.get("action_frame") ?? []),
     ...context.extraFacts.filter((fact) => fact.predicate === "action_frame")
   ];
-
   for (const fact of actionFrameFacts) {
     if ((fact.truth ?? "true") !== "true" || fact.args.length !== 2) continue;
-    const conceptArg = fact.args[0];
-    const frameArg = fact.args[1];
+    const [conceptArg, frameArg] = fact.args;
     if (
-      conceptArg?.kind !== "literal" ||
-      typeof conceptArg.value !== "string" ||
-      frameArg?.kind !== "literal" ||
-      typeof frameArg.value !== "string"
-    ) {
-      continue;
-    }
-    if (
-      actionConcepts.has(conceptArg.value) ||
-      actionConcepts.has(conceptArg.value.toLowerCase())
-    ) {
-      frameIds.add(frameArg.value);
-    }
+      conceptArg?.kind === "literal" && typeof conceptArg.value === "string" &&
+      frameArg?.kind === "literal" && typeof frameArg.value === "string" &&
+      (actionConcepts.has(conceptArg.value) || actionConcepts.has(conceptArg.value.toLowerCase()))
+    ) frameIds.add(frameArg.value);
   }
-
   if (frameIds.size === 0) return [];
-
-  const effectFacts: readonly KnowledgeFact[] = [
+  const effectFacts = [
     ...(context.kb.factsByPredicate.get("action_frame_effect") ?? []),
     ...context.extraFacts.filter((fact) => fact.predicate === "action_frame_effect")
   ];
-
   const effects: { readonly frameId: string; readonly predicate: string; readonly truth: TruthValue }[] = [];
   const seen = new Set<string>();
-
   for (const fact of effectFacts) {
     if ((fact.truth ?? "true") !== "true" || fact.args.length < 2) continue;
-    const frameArg = fact.args[0];
-    const predArg = fact.args[1];
+    const [frameArg, predArg] = fact.args;
     if (
-      frameArg?.kind !== "literal" ||
-      typeof frameArg.value !== "string" ||
-      predArg?.kind !== "literal" ||
-      typeof predArg.value !== "string"
-    ) {
-      continue;
-    }
-    if (!frameIds.has(frameArg.value) || predArg.value.length === 0) continue;
+      frameArg?.kind !== "literal" || typeof frameArg.value !== "string" ||
+      predArg?.kind !== "literal" || typeof predArg.value !== "string" ||
+      !frameIds.has(frameArg.value) || predArg.value.length === 0
+    ) continue;
     const isNegated = predArg.value.startsWith("!");
     const predicate = isNegated ? predArg.value.slice(1) : predArg.value;
     if (predicate.length === 0) continue;
@@ -205,23 +150,18 @@ function collectVerbNetFrameEffects(
     seen.add(dedupeKey);
     effects.push({ frameId: frameArg.value, predicate, truth });
   }
-
   return effects;
 }
 
 /**
  * Checks whether a candidate `TransitionRule`'s `expect` clauses or linked L1 VerbNet
- * `action_frame_effect` facts directly align with one or more unsatisfied `activeGoal.facts` clauses.
+ * `action_frame_effect` facts directly align with one or more unsatisfied goal clauses.
  */
 export function evaluateRuleGoalAlignment(
-  rule: TransitionRule,
-  actionName: string,
-  bindings: Bindings,
-  unsatisfiedGoalClauses: readonly ConditionClause[],
-  context: UnificationContext
+  rule: TransitionRule, actionName: string, bindings: Bindings,
+  unsatisfiedGoalClauses: readonly ConditionClause[], context: UnificationContext
 ): GoalAlignmentResult {
   if (unsatisfiedGoalClauses.length === 0) return EMPTY_GOAL_ALIGNMENT;
-
   const expectMatchedIndices = new Set<number>();
   const frameMatchedIndices = new Set<number>();
   const matchedSources = new Set<string>();
@@ -238,8 +178,7 @@ export function evaluateRuleGoalAlignment(
       candidateAtom = {
         predicate: "node_attr",
         args: [
-          expectation.target,
-          { kind: "literal", value: expectation.attribute },
+          expectation.target, { kind: "literal", value: expectation.attribute },
           expectation.expectedValue ?? { kind: "variable", name: "__expected_attr_value" }
         ]
       };
@@ -253,91 +192,60 @@ export function evaluateRuleGoalAlignment(
       };
     }
     if (candidateAtom === undefined) continue;
-
     const groundedExpect = substituteAtom(candidateAtom, bindings);
     for (let idx = 0; idx < unsatisfiedGoalClauses.length; idx += 1) {
       const goalClause = unsatisfiedGoalClauses[idx];
-      if (goalClause === undefined) continue;
-      if ((goalClause.expectedTruth ?? "true") !== expectedTruth) continue;
+      if (goalClause === undefined || (goalClause.expectedTruth ?? "true") !== expectedTruth) continue;
       if (atomsPotentiallyAlign(groundedExpect, goalClause.atom, context.kb.isSubtypeOf)) {
         expectMatchedIndices.add(idx);
         matchedSources.add(`expect:${groundedExpect.predicate}`);
       }
     }
   }
-
-  const frameEffects = collectVerbNetFrameEffects(actionName, context);
-  if (frameEffects.length > 0) {
-    for (const effect of frameEffects) {
-      for (let idx = 0; idx < unsatisfiedGoalClauses.length; idx += 1) {
-        const goalClause = unsatisfiedGoalClauses[idx];
-        if (goalClause === undefined) continue;
-        if ((goalClause.expectedTruth ?? "true") !== effect.truth) continue;
-        if (
-          effect.predicate === goalClause.atom.predicate ||
-          context.kb.isSubtypeOf(effect.predicate, goalClause.atom.predicate)
-        ) {
-          frameMatchedIndices.add(idx);
-          matchedSources.add(`action_frame_effect:${effect.frameId}:${effect.predicate}`);
-        }
+  for (const effect of collectVerbNetFrameEffects(actionName, context)) {
+    for (let idx = 0; idx < unsatisfiedGoalClauses.length; idx += 1) {
+      const goalClause = unsatisfiedGoalClauses[idx];
+      if (goalClause === undefined || (goalClause.expectedTruth ?? "true") !== effect.truth) continue;
+      if (effect.predicate === goalClause.atom.predicate || context.kb.isSubtypeOf(effect.predicate, goalClause.atom.predicate)) {
+        frameMatchedIndices.add(idx);
+        matchedSources.add(`action_frame_effect:${effect.frameId}:${effect.predicate}`);
       }
     }
   }
-
   const combined = new Set<number>([...expectMatchedIndices, ...frameMatchedIndices]);
   if (combined.size === 0) return EMPTY_GOAL_ALIGNMENT;
-
   return {
-    aligned: true,
-    expectMatchCount: expectMatchedIndices.size,
-    frameEffectMatchCount: frameMatchedIndices.size,
-    totalMatchCount: combined.size,
+    aligned: true, expectMatchCount: expectMatchedIndices.size,
+    frameEffectMatchCount: frameMatchedIndices.size, totalMatchCount: combined.size,
     matchedSources: [...matchedSources].sort(compareCodeUnits)
   };
 }
 
 function compareCandidatesWithGoalAlignment(
-  left: ScoredCandidate,
-  right: ScoredCandidate,
+  left: ScoredCandidate, right: ScoredCandidate,
   alignmentByCandidate: ReadonlyMap<ScoredCandidate, GoalAlignmentResult>
 ): number {
-  const leftLayerRank = getLayerRank(left.layer);
-  const rightLayerRank = getLayerRank(right.layer);
-  if (
-    leftLayerRank === rightLayerRank &&
-    left.ruleKind === "transition" &&
-    right.ruleKind === "transition"
-  ) {
-    const leftAlign = alignmentByCandidate.get(left) ?? EMPTY_GOAL_ALIGNMENT;
-    const rightAlign = alignmentByCandidate.get(right) ?? EMPTY_GOAL_ALIGNMENT;
-    if (leftAlign.totalMatchCount !== rightAlign.totalMatchCount) {
-      return rightAlign.totalMatchCount - leftAlign.totalMatchCount;
-    }
-    if (leftAlign.expectMatchCount !== rightAlign.expectMatchCount) {
-      return rightAlign.expectMatchCount - leftAlign.expectMatchCount;
-    }
-    if (leftAlign.frameEffectMatchCount !== rightAlign.frameEffectMatchCount) {
-      return rightAlign.frameEffectMatchCount - leftAlign.frameEffectMatchCount;
-    }
+  if (getLayerRank(left.layer) === getLayerRank(right.layer) && left.ruleKind === "transition" && right.ruleKind === "transition") {
+    const la = alignmentByCandidate.get(left) ?? EMPTY_GOAL_ALIGNMENT;
+    const ra = alignmentByCandidate.get(right) ?? EMPTY_GOAL_ALIGNMENT;
+    if (la.totalMatchCount !== ra.totalMatchCount) return ra.totalMatchCount - la.totalMatchCount;
+    if (la.expectMatchCount !== ra.expectMatchCount) return ra.expectMatchCount - la.expectMatchCount;
+    if (la.frameEffectMatchCount !== ra.frameEffectMatchCount) return ra.frameEffectMatchCount - la.frameEffectMatchCount;
   }
   return compareScoredCandidates(left, right);
 }
 
 function mergeActiveGoal(parent: GoalSpec, subgoal: GoalSpec | undefined): GoalSpec {
   if (subgoal === undefined || subgoal === parent) return parent;
-  const mergedInputs: Record<string, JsonValue> = {
-    ...(parent.inputBindings ?? {}),
-    ...(subgoal.inputBindings ?? {})
-  };
+  const mergedInputs: Record<string, JsonValue> = { ...(parent.inputBindings ?? {}), ...(subgoal.inputBindings ?? {}) };
+  // Only `any_of` alternatives inherit outer constraints/select; never leak outer
+  // `extract_data` filters or limits into navigation/search/sort/drill-down subgoals.
+  const inherit = parent.kind === "any_of";
   return {
     ...subgoal,
     ...(Object.keys(mergedInputs).length > 0 ? { inputBindings: mergedInputs } : {}),
-    ...(subgoal.constraints === undefined && parent.constraints !== undefined
-      ? { constraints: parent.constraints }
-      : {}),
-    ...(subgoal.select === undefined && parent.select !== undefined
-      ? { select: parent.select }
-      : {})
+    ...(inherit && subgoal.constraints === undefined && parent.constraints !== undefined ? { constraints: parent.constraints } : {}),
+    ...(inherit && subgoal.select === undefined && parent.select !== undefined ? { select: parent.select } : {})
   };
 }
 
@@ -346,21 +254,116 @@ function buildGoalContextFact(activeGoal: GoalSpec): KnowledgeFact {
     id: `goal_context:active_goal_kind:${activeGoal.kind}`,
     predicate: "active_goal_kind",
     args: [{ kind: "literal", value: activeGoal.kind }],
-    layer: "l3_task",
-    evidenceGrade: "observed_fact",
-    source: "planner.goal_context"
+    layer: "l3_task", evidenceGrade: "observed_fact", source: "planner.goal_context"
   };
 }
 
 function compareRunnerUps(left: ContrastiveRunnerUp, right: ContrastiveRunnerUp): number {
-  const leftScore = left.scoreBreakdown?.totalScore ?? Number.NEGATIVE_INFINITY;
-  const rightScore = right.scoreBreakdown?.totalScore ?? Number.NEGATIVE_INFINITY;
-  if (leftScore !== rightScore) return rightScore - leftScore;
-  const idOrder = compareCodeUnits(left.ruleId, right.ruleId);
-  if (idOrder !== 0) return idOrder;
-  const reasonOrder = compareCodeUnits(left.reason, right.reason);
-  if (reasonOrder !== 0) return reasonOrder;
-  return compareCodeUnits(left.detail ?? "", right.detail ?? "");
+  const ls = left.scoreBreakdown?.totalScore ?? Number.NEGATIVE_INFINITY;
+  const rs = right.scoreBreakdown?.totalScore ?? Number.NEGATIVE_INFINITY;
+  if (ls !== rs) return rs - ls;
+  return (
+    compareCodeUnits(left.ruleId, right.ruleId) ||
+    compareCodeUnits(left.reason, right.reason) ||
+    compareCodeUnits(left.detail ?? "", right.detail ?? "")
+  );
+}
+
+function serializeBindingsSubset(bindings: Bindings): Readonly<Record<string, JsonValue>> {
+  const out: Record<string, JsonValue> = {};
+  for (const [key, term] of Object.entries(bindings)) {
+    if (term.kind === "literal") out[key] = term.value;
+    else if (term.kind === "nodeId") out[key] = term.nodeId;
+  }
+  return out;
+}
+
+type ForEachStepPlan = {
+  readonly phase: SymbolicForEachPhase;
+  readonly update?: SymbolicForEachUpdate;
+  readonly targetItem?: ForEachSourceItem;
+  readonly activeGoal?: GoalSpec;
+  readonly achieved?: GoalEvaluationResult;
+};
+
+function resolveForEachStepPlan(
+  goal: ForEachGoalSpec, input: ResolveSymbolicStepInput, payloads: readonly JsonValue[],
+  runState: GoalEvaluationRunState, isAtomComplete: ResolveSymbolicStepInput["isAtomComplete"]
+): ForEachStepPlan {
+  const tracking = input.trackingState;
+  const visited = new Set<string>(tracking?.visitedItemIds ?? runState.visitedItemIds ?? []);
+  // Freeze source payloads before drill-down so item detail payloads never pollute sourceItems.
+  const sourceEnd = tracking?.sourceDataEndIndex;
+  const sourcePayloads = sourceEnd !== undefined ? payloads.slice(0, sourceEnd) : payloads;
+  const sourceItems = extractForEachSourceItems(sourcePayloads);
+  const limit = goal.limit ?? goal.source.extraction?.rowLimit;
+  const targetItems = limit !== undefined ? sourceItems.slice(0, limit) : sourceItems;
+  const activeItemId = tracking?.activeItemId;
+  const originSig = tracking?.activeItemOriginSignature;
+  const childRunState: GoalEvaluationRunState = { ...runState, latchedStepIndices: undefined };
+  const verifyTruth =
+    goal.verify === undefined || goal.verify.length === 0
+      ? "true"
+      : evaluateConditionClauses(
+          goal.verify,
+          buildUnificationContext(input.inferenceState, input.workingMemory, goal.inputBindings, isAtomComplete)
+        ).truth;
+
+  if (activeItemId !== undefined) {
+    const itemPayloads = payloads.slice(tracking?.activeItemDataStartIndex ?? payloads.length);
+    const itemGoal = mergeActiveGoal(goal, goal.itemGoal);
+    const itemEval = evaluateGoalSatisfaction(itemGoal, input.inferenceState, input.workingMemory, itemPayloads, childRunState);
+    if (itemEval.truth !== "true") {
+      return { phase: "run_item_goal", activeGoal: mergeActiveGoal(itemGoal, itemEval.activeSubgoal) };
+    }
+    const nextVisited = new Set<string>(visited);
+    nextVisited.add(activeItemId);
+    const resultEntry: JsonObject = { itemId: activeItemId, ...(itemPayloads.length > 0 ? { data: [...itemPayloads] } : {}) };
+    const update: SymbolicForEachUpdate = { markVisitedItemId: activeItemId, appendResult: resultEntry, clearActiveItem: true };
+    const allVisited = targetItems.every((item) => nextVisited.has(item.itemId));
+    const needsReturn =
+      goal.returnToSource !== false && originSig !== undefined &&
+      input.workingMemory.stateSignature !== originSig && (!allVisited || goal.returnToSource === true);
+    if (allVisited && !needsReturn) {
+      return {
+        phase: "done", update,
+        achieved: { truth: k3And("true", verifyTruth), details: `Completed all ${String(targetItems.length)} for_each item(s).` }
+      };
+    }
+    return { phase: needsReturn ? "return_to_source" : "open_next_item", activeGoal: goal, update };
+  }
+
+  const sourceGoal = mergeActiveGoal(goal, goal.source);
+  const sourceEval = evaluateGoalSatisfaction(sourceGoal, input.inferenceState, input.workingMemory, sourcePayloads, childRunState);
+  const hasEnough = limit !== undefined && sourceItems.length >= limit;
+  if (sourceItems.length === 0 || (sourceEval.truth === "unknown" && !hasEnough)) {
+    if (sourceItems.length === 0 && sourceEval.truth === "true") {
+      return { phase: "done", achieved: { truth: k3And("true", verifyTruth), details: "for_each source completed with 0 items." } };
+    }
+    return { phase: "extract_source", activeGoal: sourceGoal };
+  }
+
+  const nextItem = targetItems.find((item) => !visited.has(item.itemId));
+  if (nextItem === undefined) {
+    if (goal.returnToSource === true && originSig !== undefined && input.workingMemory.stateSignature !== originSig) {
+      return { phase: "return_to_source", activeGoal: goal };
+    }
+    return { phase: "done", achieved: { truth: k3And("true", verifyTruth), details: `Completed all ${String(targetItems.length)} for_each item(s).` } };
+  }
+  if (goal.returnToSource !== false && originSig !== undefined && input.workingMemory.stateSignature !== originSig) {
+    return { phase: "return_to_source", activeGoal: goal };
+  }
+  return {
+    phase: "open_next_item",
+    activeGoal: goal,
+    targetItem: nextItem,
+    update: {
+      activeItemId: nextItem.itemId,
+      activeItemOriginSignature: input.workingMemory.stateSignature,
+      activeItemDataStartIndex: payloads.length,
+      ...(sourceEnd === undefined ? { sourceDataEndIndex: payloads.length } : {})
+    }
+  };
 }
 
 /**
@@ -369,338 +372,299 @@ function compareRunnerUps(left: ContrastiveRunnerUp, right: ContrastiveRunnerUp)
  */
 export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): SymbolicDecision {
   const kb = input.slice?.kb ?? input.kb;
-  if (kb === undefined) {
-    throw new Error("planner.resolve.missing_knowledge_base");
-  }
+  if (kb === undefined) throw new Error("planner.resolve.missing_knowledge_base");
   const isAtomComplete = input.isAtomComplete ?? input.slice?.isAtomComplete;
   const { workingMemory, goal } = input;
-  const inferenceState =
-    isAtomComplete !== undefined
-      ? attachInferenceCompleteness(input.inferenceState, isAtomComplete)
-      : input.inferenceState;
+  const inferenceState = isAtomComplete !== undefined ? attachInferenceCompleteness(input.inferenceState, isAtomComplete) : input.inferenceState;
+  const hydratedInput: ResolveSymbolicStepInput = { ...input, inferenceState };
   const decidedAtMs = input.nowMs ?? workingMemory.observedAtMs;
   const proofTreeId = `proof_${String(workingMemory.stepIndex)}_${workingMemory.snapshotId}_${kb.modelDigest.slice(0, 8)}`;
 
-  const goalEvaluation = evaluateGoalSatisfaction(
-    goal,
-    inferenceState,
-    workingMemory,
-    input.dataReturned
+  const payloads: JsonValue[] = [...(input.dataReturned ?? [])];
+  if (workingMemory.diffFromPrevious?.dataReturned !== undefined && payloads.length === 0) {
+    payloads.push(workingMemory.diffFromPrevious.dataReturned);
+  }
+
+  const readCollectionKeys = collectBatchReadFactKeys(inferenceState, workingMemory, input.trackingState);
+  const batchReadStateKeys = input.trackingState?.batchReadStateKeys;
+  const hasNextBatchControl = input.runState?.hasNextBatchControl ?? hasNextBatchControlInView(workingMemory, inferenceState);
+  const batchesRead = input.runState?.batchesRead ?? input.trackingState?.batchesRead ?? 0;
+  const visitedItemIds = input.runState?.visitedItemIds ?? input.trackingState?.visitedItemIds;
+  const forEachResults = input.runState?.forEachResults ?? input.trackingState?.forEachResults;
+  const latchedStepIndices = new Set<number>(
+    goal.kind === "sequence" && goal.latchCompleted === false
+      ? []
+      : (input.runState?.latchedStepIndices ?? input.trackingState?.latchedStepIndices ?? [])
   );
+  const baseRunState: GoalEvaluationRunState = {
+    batchesRead, hasNextBatchControl,
+    ...(visitedItemIds !== undefined ? { visitedItemIds } : {}),
+    ...(forEachResults !== undefined ? { forEachResults } : {})
+  };
+
+  // Latch contiguous newly completed prefix steps for `sequence` (default latchCompleted !== false).
+  if (goal.kind === "sequence" && goal.latchCompleted !== false) {
+    for (let idx = 0; idx < goal.steps.length; idx += 1) {
+      if (latchedStepIndices.has(idx)) continue;
+      const step = goal.steps[idx];
+      if (step === undefined) break;
+      const stepEval = evaluateGoalSatisfaction(mergeActiveGoal(goal, step), inferenceState, workingMemory, payloads, baseRunState);
+      if (stepEval.truth === "true") latchedStepIndices.add(idx);
+      else break;
+    }
+  }
+
+  const effectiveRunState: GoalEvaluationRunState = {
+    ...baseRunState, ...(latchedStepIndices.size > 0 ? { latchedStepIndices } : {})
+  };
+  let goalEvaluation = evaluateGoalSatisfaction(goal, inferenceState, workingMemory, payloads, effectiveRunState);
+  const forEachTarget: ForEachGoalSpec | undefined =
+    goal.kind === "for_each" ? goal : goalEvaluation.activeSubgoal?.kind === "for_each" ? goalEvaluation.activeSubgoal : undefined;
+  let forEachPlan: ForEachStepPlan | undefined;
+  if (forEachTarget !== undefined && goalEvaluation.truth === "unknown") {
+    forEachPlan = resolveForEachStepPlan(forEachTarget, hydratedInput, payloads, effectiveRunState, isAtomComplete);
+    if (forEachPlan.achieved !== undefined) goalEvaluation = forEachPlan.achieved;
+  }
 
   if (goalEvaluation.truth === "true" || goalEvaluation.truth === "false") {
     const goalId = goal.id ?? goal.kind;
     const derivation =
       goal.kind === "achieve_facts"
-        ? evaluateConditionClauses(
-            goal.facts,
-            buildUnificationContext(inferenceState, workingMemory, goal.inputBindings, isAtomComplete)
-          ).matches[0]?.derivationSteps ?? []
+        ? evaluateConditionClauses(goal.facts, buildUnificationContext(inferenceState, workingMemory, goal.inputBindings, isAtomComplete)).matches[0]?.derivationSteps ?? []
         : [];
-    const proofTree: ContrastiveProofTree = {
-      id: proofTreeId,
-      snapshotId: workingMemory.snapshotId,
-      modelDigest: kb.modelDigest,
-      stepIndex: workingMemory.stepIndex,
-      decidedAtMs,
-      goalId,
-      derivation: [...derivation],
-      runnerUps: []
-    };
     return {
       status: goalEvaluation.truth === "true" ? "achieved" : "refuted",
-      goalEvaluation,
-      proofTree
+      goalEvaluation, latchedStepIndices,
+      ...(forEachPlan?.phase !== undefined ? { forEachAction: forEachPlan.phase } : {}),
+      ...(forEachPlan?.update !== undefined ? { forEachUpdate: forEachPlan.update } : {}),
+      proofTree: { id: proofTreeId, snapshotId: workingMemory.snapshotId, modelDigest: kb.modelDigest, stepIndex: workingMemory.stepIndex, decidedAtMs, goalId, derivation: [...derivation], runnerUps: [] }
     };
   }
 
-  const activeGoal = mergeActiveGoal(goal, goalEvaluation.activeSubgoal);
+  const activeGoal = forEachPlan?.activeGoal ?? mergeActiveGoal(goal, goalEvaluation.activeSubgoal);
   const goalId = activeGoal.id ?? goal.id ?? activeGoal.kind;
-  const mergedInputs: Readonly<Record<string, JsonValue>> = Object.freeze({
-    ...inferenceState.inputBindings,
-    ...(activeGoal.inputBindings ?? {})
-  });
-
-  const baseContext = buildUnificationContext(
-    inferenceState,
-    workingMemory,
-    mergedInputs,
-    isAtomComplete
-  );
-  const evalContext: UnificationContext = {
-    ...baseContext,
-    extraFacts: [...baseContext.extraFacts, buildGoalContextFact(activeGoal)]
-  };
+  const mergedInputs: Readonly<Record<string, JsonValue>> = Object.freeze({ ...inferenceState.inputBindings, ...(activeGoal.inputBindings ?? {}) });
+  const baseContext = buildUnificationContext(inferenceState, workingMemory, mergedInputs, isAtomComplete);
+  const batchFacts = buildBatchReadContextFacts(workingMemory.stateSignature, readCollectionKeys, batchReadStateKeys);
+  const evalContext: UnificationContext = { ...baseContext, extraFacts: [...baseContext.extraFacts, buildGoalContextFact(activeGoal), ...batchFacts] };
 
   const runnerUps: ContrastiveRunnerUp[] = [];
   const validCandidates: ScoredCandidate[] = [];
+  const subgoalStackByCandidate = new WeakMap<ScoredCandidate, readonly SymbolicSubgoalFrame[]>();
+  const alignmentByCandidate = new Map<ScoredCandidate, GoalAlignmentResult>();
   let sawCycle = false;
 
   const targetGoalAtoms: FactAtom[] =
-    activeGoal.kind === "achieve_facts" ? activeGoal.facts.map((clause) => clause.atom) : [];
+    activeGoal.kind === "achieve_facts"
+      ? activeGoal.facts.map((clause) => clause.atom)
+      : activeGoal.kind === "extract_data" && activeGoal.fromPattern !== undefined
+        ? [activeGoal.fromPattern]
+        : [];
   const unsatisfiedGoalClauses: ConditionClause[] =
     activeGoal.kind === "achieve_facts"
-      ? activeGoal.facts.filter(
-          (clause) => evaluateConditionClauses([clause], evalContext).truth !== "true"
-        )
+      ? activeGoal.facts.filter((clause) => evaluateConditionClauses([clause], evalContext).truth !== "true")
       : [];
-  const alignmentByCandidate = new Map<ScoredCandidate, GoalAlignmentResult>();
 
-  for (const rule of kb.methodRules) {
-    if (rule.enabled === false) continue;
+  if (activeGoal.kind === "extract_data" && activeGoal.extraction?.sort?.applyInEnvironment === true) {
+    const sortAtom: FactAtom = {
+      predicate: "sort_applied",
+      args: [{ kind: "literal", value: activeGoal.extraction.sort.field }, { kind: "literal", value: activeGoal.extraction.sort.direction }]
+    };
+    if (evaluateConditionClauses([{ atom: sortAtom }], evalContext).truth !== "true") {
+      targetGoalAtoms.push(sortAtom);
+      unsatisfiedGoalClauses.push({ atom: sortAtom });
+    }
+  }
 
-    let initialBindings: Bindings | undefined;
-    for (const targetAtom of targetGoalAtoms) {
-      if (rule.goal.predicate !== targetAtom.predicate) continue;
-      const unified = unifyAtomArgs(rule.goal.args, targetAtom.args, {}, kb.isSubtypeOf);
-      if (unified !== undefined) {
-        initialBindings = unified;
+  const expandMethodSubgoals = (
+    atoms: readonly FactAtom[], depth: number, visitedKeys: ReadonlySet<string>, stack: readonly SymbolicSubgoalFrame[]
+  ): void => {
+    for (const rule of kb.methodRules) {
+      if (rule.enabled === false) continue;
+      let initialBindings: Bindings | undefined;
+      for (const targetAtom of atoms) {
+        if (rule.goal.predicate !== targetAtom.predicate) continue;
+        const unified = unifyAtomArgs(rule.goal.args, targetAtom.args, {}, kb.isSubtypeOf);
+        if (unified !== undefined) {
+          initialBindings = unified;
+          break;
+        }
+      }
+      if (initialBindings === undefined) continue;
+      if (rule.evidenceGrade === "needs_refinement" || rule.evidenceGrade === "refuted") {
+        runnerUps.push({
+          ruleId: rule.id, ruleKind: "method", layer: rule.layer, evidenceGrade: rule.evidenceGrade,
+          reason: rule.evidenceGrade === "needs_refinement" ? "needs_refinement" : "precondition_false",
+          scoreBreakdown: scoreCandidateRule(rule, { nowMs: decidedAtMs, tieBreakerId: rule.id }),
+          detail: rule.evidenceGrade === "needs_refinement" ? "MethodRule requires refinement before execution." : "MethodRule evidence grade is refuted."
+        });
+        continue;
+      }
+      const evaluation = evaluateConditionClauses(rule.when, evalContext, initialBindings);
+      if (evaluation.truth !== "true" || evaluation.matches.length === 0) {
+        runnerUps.push({
+          ruleId: rule.id, ruleKind: "method", layer: rule.layer, evidenceGrade: rule.evidenceGrade,
+          reason: evaluation.truth === "false" ? "precondition_false" : "precondition_unknown",
+          scoreBreakdown: scoreCandidateRule(rule, { nowMs: decidedAtMs, tieBreakerId: rule.id }),
+          ...(evaluation.failedConditions.length > 0 ? { failedConditions: [...evaluation.failedConditions] } : {})
+        });
+        continue;
+      }
+      const primaryBindings = evaluation.matches[0]?.bindings ?? initialBindings;
+      for (const step of rule.steps) {
+        if (step.kind === "subgoal") {
+          const subAtom = substituteAtom(step.goal, primaryBindings);
+          if (evaluateConditionClauses([{ atom: subAtom }], evalContext).truth === "true") continue;
+          const subKey = serializeCanonicalJson(subAtom);
+          if (visitedKeys.has(subKey)) {
+            sawCycle = true;
+            runnerUps.push({
+              ruleId: rule.id, ruleKind: "method", layer: rule.layer, evidenceGrade: rule.evidenceGrade,
+              reason: "cycle_detected", scoreBreakdown: scoreCandidateRule(rule, { nowMs: decidedAtMs, tieBreakerId: rule.id }),
+              detail: `Subgoal cycle detected on "${subAtom.predicate}".`
+            });
+            break;
+          }
+          const nextVisited = new Set<string>(visitedKeys);
+          nextVisited.add(subKey);
+          const nextStack: readonly SymbolicSubgoalFrame[] = [
+            ...stack, { ruleId: rule.id, goal: subAtom, depth: depth + 1, bindings: serializeBindingsSubset(primaryBindings) }
+          ];
+          unsatisfiedGoalClauses.push({ atom: subAtom });
+          expandMethodSubgoals([subAtom], depth + 1, nextVisited, nextStack);
+          break;
+        }
+        const actionDef = input.environment?.actions[step.action.action];
+        const stepSafety: ActionSafetyLevel = actionDef?.lasting !== undefined ? "lasting" : actionDef?.returns === "data" ? "read_only" : "reversible";
+        const beforeLen = validCandidates.length;
+        const outcome = evaluateCandidateMatchesForRule({
+          rule, ruleKind: "method", actionSpec: step.action, declaredSafety: stepSafety, matches: evaluation.matches,
+          activeGoal: depth > 0 ? { id: goalId, kind: "achieve_facts", facts: [{ atom: atoms[0] ?? rule.goal }] } : activeGoal,
+          goalId, inputBindings: mergedInputs, input: hydratedInput, decidedAtMs, runnerUps, validCandidates,
+          skipCycleCheck: forEachPlan?.phase === "return_to_source", readCollectionKeys, batchReadFactKeys: readCollectionKeys
+        });
+        for (let idx = beforeLen; idx < validCandidates.length; idx += 1) {
+          const cand = validCandidates[idx];
+          if (cand !== undefined && stack.length > 0) subgoalStackByCandidate.set(cand, stack);
+        }
+        if (outcome.sawCycle) sawCycle = true;
         break;
       }
     }
-    if (initialBindings === undefined) continue;
+  };
 
-    if (rule.evidenceGrade === "needs_refinement") {
-      runnerUps.push({
-        ruleId: rule.id,
-        ruleKind: "method",
-        layer: rule.layer,
-        evidenceGrade: rule.evidenceGrade,
-        reason: "needs_refinement",
-        scoreBreakdown: scoreCandidateRule(rule, { nowMs: decidedAtMs, tieBreakerId: rule.id }),
-        detail: "MethodRule requires refinement before execution."
-      });
-      continue;
-    }
-    if (rule.evidenceGrade === "refuted") {
-      runnerUps.push({
-        ruleId: rule.id,
-        ruleKind: "method",
-        layer: rule.layer,
-        evidenceGrade: rule.evidenceGrade,
-        reason: "precondition_false",
-        scoreBreakdown: scoreCandidateRule(rule, { nowMs: decidedAtMs, tieBreakerId: rule.id }),
-        detail: "MethodRule evidence grade is refuted."
-      });
-      continue;
-    }
-
-    const evaluation = evaluateConditionClauses(rule.when, evalContext, initialBindings);
-    if (evaluation.truth !== "true" || evaluation.matches.length === 0) {
-      runnerUps.push({
-        ruleId: rule.id,
-        ruleKind: "method",
-        layer: rule.layer,
-        evidenceGrade: rule.evidenceGrade,
-        reason: evaluation.truth === "false" ? "precondition_false" : "precondition_unknown",
-        scoreBreakdown: scoreCandidateRule(rule, { nowMs: decidedAtMs, tieBreakerId: rule.id }),
-        ...(evaluation.failedConditions.length > 0
-          ? { failedConditions: [...evaluation.failedConditions] }
-          : {})
-      });
-      continue;
-    }
-
-    for (const step of rule.steps) {
-      if (step.kind === "subgoal") {
-        const subAtom = substituteAtom(step.goal, evaluation.matches[0]?.bindings ?? initialBindings);
-        const subCheck = evaluateConditionClauses([{ atom: subAtom }], evalContext);
-        if (subCheck.truth === "true") continue;
-        break;
-      }
-      const stepSafety: ActionSafetyLevel =
-        input.environment?.actions[step.action.action]?.lasting !== undefined
-          ? "lasting"
-          : input.environment?.actions[step.action.action]?.returns === "data"
-            ? "read_only"
-            : "reversible";
-      const outcome = evaluateCandidateMatchesForRule({
-        rule,
-        ruleKind: "method",
-        actionSpec: step.action,
-        declaredSafety: stepSafety,
-        matches: evaluation.matches,
-        activeGoal,
-        goalId,
-        inputBindings: mergedInputs,
-        input,
-        decidedAtMs,
-        runnerUps,
-        validCandidates
-      });
-      if (outcome.sawCycle) sawCycle = true;
-      break;
-    }
+  if (targetGoalAtoms.length > 0) {
+    expandMethodSubgoals(targetGoalAtoms, 0, new Set(targetGoalAtoms.map((a) => serializeCanonicalJson(a))), []);
   }
 
   for (const rule of kb.transitionRules) {
     if (rule.enabled === false) continue;
-
-    if (rule.evidenceGrade === "needs_refinement") {
+    if (rule.evidenceGrade === "needs_refinement" || rule.evidenceGrade === "refuted") {
       runnerUps.push({
-        ruleId: rule.id,
-        ruleKind: "transition",
-        layer: rule.layer,
-        evidenceGrade: rule.evidenceGrade,
-        reason: "needs_refinement",
+        ruleId: rule.id, ruleKind: "transition", layer: rule.layer, evidenceGrade: rule.evidenceGrade,
+        reason: rule.evidenceGrade === "needs_refinement" ? "needs_refinement" : "precondition_false",
         scoreBreakdown: scoreCandidateRule(rule, { nowMs: decidedAtMs, tieBreakerId: rule.id }),
-        detail: "TransitionRule requires refinement before execution."
+        detail: rule.evidenceGrade === "needs_refinement" ? "TransitionRule requires refinement before execution." : "TransitionRule evidence grade is refuted."
       });
       continue;
     }
-
-    if (rule.evidenceGrade === "refuted") {
-      runnerUps.push({
-        ruleId: rule.id,
-        ruleKind: "transition",
-        layer: rule.layer,
-        evidenceGrade: rule.evidenceGrade,
-        reason: "precondition_false",
-        scoreBreakdown: scoreCandidateRule(rule, { nowMs: decidedAtMs, tieBreakerId: rule.id }),
-        detail: "TransitionRule evidence grade is refuted."
-      });
-      continue;
-    }
-
     const evaluation = evaluateConditionClauses(rule.when, evalContext);
     if (evaluation.truth !== "true" || evaluation.matches.length === 0) {
       runnerUps.push({
-        ruleId: rule.id,
-        ruleKind: "transition",
-        layer: rule.layer,
-        evidenceGrade: rule.evidenceGrade,
+        ruleId: rule.id, ruleKind: "transition", layer: rule.layer, evidenceGrade: rule.evidenceGrade,
         reason: evaluation.truth === "false" ? "precondition_false" : "precondition_unknown",
         scoreBreakdown: scoreCandidateRule(rule, { nowMs: decidedAtMs, tieBreakerId: rule.id }),
-        ...(evaluation.failedConditions.length > 0
-          ? { failedConditions: [...evaluation.failedConditions] }
-          : {})
+        ...(evaluation.failedConditions.length > 0 ? { failedConditions: [...evaluation.failedConditions] } : {})
       });
       continue;
     }
-
     const beforeLen = validCandidates.length;
     const outcome = evaluateCandidateMatchesForRule({
-      rule,
-      ruleKind: "transition",
-      actionSpec: rule.do,
-      declaredSafety: rule.safety,
-      matches: evaluation.matches,
-      activeGoal,
-      goalId,
-      inputBindings: mergedInputs,
-      input,
-      decidedAtMs,
-      runnerUps,
-      validCandidates
+      rule, ruleKind: "transition", actionSpec: rule.do, declaredSafety: rule.safety, matches: evaluation.matches,
+      activeGoal, goalId, inputBindings: mergedInputs, input: hydratedInput, decidedAtMs, runnerUps, validCandidates,
+      skipCycleCheck: forEachPlan?.phase === "return_to_source", readCollectionKeys, batchReadFactKeys: readCollectionKeys
     });
     if (unsatisfiedGoalClauses.length > 0 && validCandidates.length > beforeLen) {
       for (let idx = beforeLen; idx < validCandidates.length; idx += 1) {
-        const candidate = validCandidates[idx];
-        if (candidate === undefined) continue;
-        alignmentByCandidate.set(
-          candidate,
-          evaluateRuleGoalAlignment(
-            rule,
-            candidate.action.action,
-            candidate.bindings,
-            unsatisfiedGoalClauses,
-            evalContext
-          )
-        );
+        const cand = validCandidates[idx];
+        if (cand !== undefined) {
+          alignmentByCandidate.set(cand, evaluateRuleGoalAlignment(rule, cand.action.action, cand.bindings, unsatisfiedGoalClauses, evalContext));
+        }
       }
     }
     if (outcome.sawCycle) sawCycle = true;
   }
 
-  validCandidates.sort((left, right) =>
-    compareCandidatesWithGoalAlignment(left, right, alignmentByCandidate)
-  );
-  const winner = validCandidates[0];
+  let rankedCandidates = validCandidates;
+  if (forEachPlan?.phase === "return_to_source") {
+    rankedCandidates = validCandidates.filter((cand) => isCandidateReturnControl(cand, workingMemory));
+  } else if (forEachPlan?.phase === "open_next_item" && forEachPlan.targetItem !== undefined) {
+    const targetItem = forEachPlan.targetItem;
+    const matched = validCandidates
+      .map((cand) => ({ cand, itemScore: scoreCandidateForForEachItem(cand, targetItem, workingMemory) }))
+      .filter((entry) => entry.itemScore > 0);
+    if (matched.length > 0) {
+      matched.sort((l, r) => r.itemScore - l.itemScore || compareScoredCandidates(l.cand, r.cand));
+      rankedCandidates = matched.map((entry) => entry.cand);
+    }
+  }
 
+  const alreadyReadThisView = batchReadStateKeys?.has(workingMemory.stateSignature) === true || batchFacts.length > 0;
+  if (forEachPlan?.phase !== "open_next_item" || forEachPlan.targetItem === undefined) {
+    rankedCandidates.sort((left, right) => {
+      if (activeGoal.kind === "extract_data" && !alreadyReadThisView) {
+        const leftReads = input.environment?.actions[left.action.action]?.returns === "data";
+        const rightReads = input.environment?.actions[right.action.action]?.returns === "data";
+        const leftNext = isNodeGroundedWithConcept(workingMemory, left.action.targetNodeId, "next_batch");
+        const rightNext = isNodeGroundedWithConcept(workingMemory, right.action.targetNodeId, "next_batch");
+        if (leftReads && rightNext) return -1;
+        if (rightReads && leftNext) return 1;
+      }
+      return compareCandidatesWithGoalAlignment(left, right, alignmentByCandidate);
+    });
+  }
+
+  const winner = rankedCandidates[0];
   if (winner === undefined) {
     runnerUps.sort(compareRunnerUps);
-    const proofTree: ContrastiveProofTree = {
-      id: proofTreeId,
-      snapshotId: workingMemory.snapshotId,
-      modelDigest: kb.modelDigest,
-      stepIndex: workingMemory.stepIndex,
-      decidedAtMs,
-      goalId,
-      derivation: [],
-      runnerUps
-    };
-    const gap = buildKnowledgeGap({
-      workingMemory,
-      activeGoal,
-      runnerUps,
-      sawCycle,
-      proofTreeId,
-      decidedAtMs,
-      environment: input.environment
-    });
     return {
-      status: "knowledge_gap",
-      goalEvaluation,
-      ...(sawCycle ? { cycleDetected: true } : {}),
-      proofTree,
-      gap
+      status: "knowledge_gap", goalEvaluation, ...(sawCycle ? { cycleDetected: true } : {}), latchedStepIndices,
+      ...(forEachPlan?.phase !== undefined ? { forEachAction: forEachPlan.phase } : {}),
+      ...(forEachPlan?.update?.clearActiveItem === true ? { forEachUpdate: forEachPlan.update } : {}),
+      proofTree: { id: proofTreeId, snapshotId: workingMemory.snapshotId, modelDigest: kb.modelDigest, stepIndex: workingMemory.stepIndex, decidedAtMs, goalId, derivation: [], runnerUps },
+      gap: buildKnowledgeGap({ workingMemory, activeGoal, runnerUps, sawCycle, proofTreeId, decidedAtMs, environment: input.environment })
     };
   }
 
   const winnerAlign = alignmentByCandidate.get(winner) ?? EMPTY_GOAL_ALIGNMENT;
-  for (let index = 1; index < validCandidates.length; index += 1) {
-    const candidate = validCandidates[index];
-    if (candidate === undefined) continue;
+  for (const candidate of validCandidates) {
+    if (candidate === winner) continue;
     const candidateAlign = alignmentByCandidate.get(candidate) ?? EMPTY_GOAL_ALIGNMENT;
     const alignedOutrank =
       getLayerRank(winner.layer) === getLayerRank(candidate.layer) &&
-      winner.ruleKind === "transition" &&
-      candidate.ruleKind === "transition" &&
+      winner.ruleKind === "transition" && candidate.ruleKind === "transition" &&
       (winnerAlign.totalMatchCount !== candidateAlign.totalMatchCount ||
         winnerAlign.expectMatchCount !== candidateAlign.expectMatchCount ||
         winnerAlign.frameEffectMatchCount !== candidateAlign.frameEffectMatchCount);
     const detail = alignedOutrank
       ? `Outranked by goal-aligned "${winner.ruleId}" (aligned=${String(winnerAlign.totalMatchCount)} [${winnerAlign.matchedSources.join(", ")}] vs ${String(candidateAlign.totalMatchCount)}; score=${String(winner.scoreBreakdown.totalScore)} vs ${String(candidate.scoreBreakdown.totalScore)}).`
       : `Outranked by "${winner.ruleId}" (${String(winner.scoreBreakdown.totalScore)} vs ${String(candidate.scoreBreakdown.totalScore)}).`;
-    runnerUps.push({
-      ruleId: candidate.ruleId,
-      ruleKind: candidate.ruleKind,
-      layer: candidate.layer,
-      evidenceGrade: candidate.evidenceGrade,
-      reason: "outranked",
-      scoreBreakdown: candidate.scoreBreakdown,
-      detail
-    });
+    runnerUps.push({ ruleId: candidate.ruleId, ruleKind: candidate.ruleKind, layer: candidate.layer, evidenceGrade: candidate.evidenceGrade, reason: "outranked", scoreBreakdown: candidate.scoreBreakdown, detail });
   }
-
   runnerUps.sort(compareRunnerUps);
 
-  const proofTree: ContrastiveProofTree = {
-    id: proofTreeId,
-    snapshotId: workingMemory.snapshotId,
-    modelDigest: kb.modelDigest,
-    stepIndex: workingMemory.stepIndex,
-    decidedAtMs,
-    goalId,
-    winner: {
-      ruleId: winner.ruleId,
-      ruleKind: winner.ruleKind,
-      layer: winner.layer,
-      evidenceGrade: winner.evidenceGrade,
-      bindings: { ...winner.bindings },
-      scoreBreakdown: winner.scoreBreakdown,
-      action: winner.actionSpec
-    },
-    scoreBreakdown: winner.scoreBreakdown,
-    derivation: [winner.derivationStep],
-    runnerUps
-  };
-
+  const winningStack = subgoalStackByCandidate.get(winner);
   return {
-    status: "act",
-    goalEvaluation,
-    action: winner.action,
-    requiresPermission: winner.action.requiresPermission,
-    proofTree
+    status: "act", goalEvaluation, action: winner.action, requiresPermission: winner.action.requiresPermission,
+    latchedStepIndices,
+    ...(winningStack !== undefined ? { subgoalStack: winningStack } : {}),
+    ...(forEachPlan?.phase !== undefined ? { forEachAction: forEachPlan.phase } : {}),
+    ...(forEachPlan?.update !== undefined ? { forEachUpdate: forEachPlan.update } : {}),
+    proofTree: {
+      id: proofTreeId, snapshotId: workingMemory.snapshotId, modelDigest: kb.modelDigest,
+      stepIndex: workingMemory.stepIndex, decidedAtMs, goalId,
+      winner: { ruleId: winner.ruleId, ruleKind: winner.ruleKind, layer: winner.layer, evidenceGrade: winner.evidenceGrade, bindings: { ...winner.bindings }, scoreBreakdown: winner.scoreBreakdown, action: winner.actionSpec },
+      scoreBreakdown: winner.scoreBreakdown, derivation: [winner.derivationStep], runnerUps
+    }
   };
 }

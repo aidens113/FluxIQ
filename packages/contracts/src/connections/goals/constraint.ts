@@ -17,11 +17,20 @@ export const goalConstraintOperatorSchema = z.enum(GOAL_CONSTRAINT_OPERATORS);
 
 export type GoalConstraintOperator = z.infer<typeof goalConstraintOperatorSchema>;
 
+export const GOAL_FILTER_VALUE_KINDS = ["number", "date", "duration", "text"] as const;
+
+export const goalFilterValueKindSchema = z.enum(GOAL_FILTER_VALUE_KINDS);
+
+export type GoalFilterValueKind = z.infer<typeof goalFilterValueKindSchema>;
+
 export const goalConstraintSchema = z
   .object({
     field: z.string().min(1),
     operator: goalConstraintOperatorSchema,
-    value: factTermSchema
+    value: factTermSchema,
+    targetFields: z.array(z.string().min(1)).min(1).optional(),
+    unit: z.string().min(1).optional(),
+    valueKind: goalFilterValueKindSchema.optional()
   })
   .strict();
 
@@ -29,11 +38,15 @@ export type GoalConstraint = z.infer<typeof goalConstraintSchema>;
 
 export const GOAL_SELECTION_DIRECTIONS = ["asc", "desc"] as const;
 
+export const goalSelectionDirectionSchema = z.enum(GOAL_SELECTION_DIRECTIONS);
+
+export type GoalSelectionDirection = z.infer<typeof goalSelectionDirectionSchema>;
+
 export const goalSelectionSchema = z
   .object({
     targetVar: z.string().min(1),
     orderBy: z.string().min(1).optional(),
-    direction: z.enum(GOAL_SELECTION_DIRECTIONS).optional(),
+    direction: goalSelectionDirectionSchema.optional(),
     limit: z.number().int().positive().optional()
   })
   .strict();

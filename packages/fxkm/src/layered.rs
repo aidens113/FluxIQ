@@ -148,16 +148,34 @@ pub struct ItemDetailResponse {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LayerFileStats {
+    pub sym_count: u32,
+    pub fact_count: u32,
+    pub lex_count: u32,
+    pub rule_count: u32,
+    pub file_bytes: u64,
+    pub digest_hex: String,
+    pub format_version: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StoreStats {
     pub layers_mounted: usize,
     pub l1_syms: u32,
     pub l1_facts: u32,
     pub l1_lexicon: u32,
     pub l1_rules: u32,
+    pub l1_file_bytes: u64,
+    pub l1_format_version: u32,
     pub l1_digest_hex: String,
     pub l2_count: usize,
     pub l2_digest_hexes: Vec<String>,
+    pub l2_layer_stats: Vec<LayerFileStats>,
+    pub l2_5_base_syms: u32,
     pub l2_5_base_facts: u32,
+    pub l2_5_base_lexicon: u32,
+    pub l2_5_base_rules: u32,
+    pub l2_5_base_file_bytes: u64,
     pub l2_5_base_digest_hex: Option<String>,
     pub l2_5_wal_facts: usize,
     pub l2_5_wal_lexicon: usize,
@@ -1997,23 +2015,50 @@ impl FxkmLayeredStore {
     pub fn get_stats(&self) -> StoreStats {
         let snap = self.snapshot.read().unwrap().clone();
         let wal = self.wal.read().unwrap();
-        let (l1_syms, l1_facts, l1_lex, l1_rules, l1_digest_hex) = match snap.l1 {
-            Some(ref f) => (
-                f.header.sym_count,
-                f.header.fact_count,
-                f.header.lex_count,
-                f.header.rule_count,
-                f.digest_hex(),
-            ),
-            None => (0, 0, 0, 0, String::new()),
-        };
-        let l2_digest_hexes: Vec<String> = snap.l2.iter().map(|f| f.digest_hex()).collect();
-        let l2_5_base_digest_hex = snap.l2_5_base.as_ref().map(|f| f.digest_hex());
-        let mut total_bytes = snap.l1.as_ref().map(|f| f.file_size()).unwrap_or(0);
-        for l in &snap.l2 {
-            total_bytes += l.file_size();
+        let (l1_syms, l1_facts, l1_lex, l1_rules, l1_file_bytes, l1_format_version, l1_digest_hex) =
+            match snap.l1 {
+                Some(ref f) => (
+                    f.header.sym_count,
+                    f.header.fact_count,
+                    f.header.lex_count,
+                    f.header.rule_count,
+                    f.file_size(),
+                    f.header.format_version as u32,
+                    f.digest_hex(),
+                ),
+                None => (0, 0, 0, 0, 0, 0, String::new()),
+            };
+        let l2_layer_stats: Vec<LayerFileStats> = snap
+            .l2
+            .iter()
+            .map(|f| LayerFileStats {
+                sym_count: f.header.sym_count,
+                fact_count: f.header.fact_count,
+                lex_count: f.header.lex_count,
+                rule_count: f.header.rule_count,
+                file_bytes: f.file_size(),
+                digest_hex: f.digest_hex(),
+                format_version: f.header.format_version as u32,
+            })
+            .collect();
+        let l2_digest_hexes: Vec<String> = l2_layer_stats.iter().map(|s| s.digest_hex.clone()).collect();
+        let (l2_5_base_syms, l2_5_base_facts, l2_5_base_lexicon, l2_5_base_rules, l2_5_base_file_bytes, l2_5_base_digest_hex) =
+            match snap.l2_5_base {
+                Some(ref f) => (
+                    f.header.sym_count,
+                    f.header.fact_count,
+                    f.header.lex_count,
+                    f.header.rule_count,
+                    f.file_size(),
+                    Some(f.digest_hex()),
+                ),
+                None => (0, 0, 0, 0, 0, None),
+            };
+        let mut total_bytes = l1_file_bytes;
+        for s in &l2_layer_stats {
+            total_bytes += s.file_bytes;
         }
-        total_bytes += snap.l2_5_base.as_ref().map(|f| f.file_size()).unwrap_or(0);
+        total_bytes += l2_5_base_file_bytes;
         total_bytes += wal.wal_bytes();
         StoreStats {
             layers_mounted: snap.layers_desc().len(),
@@ -2021,10 +2066,17 @@ impl FxkmLayeredStore {
             l1_facts,
             l1_lexicon: l1_lex,
             l1_rules,
+            l1_file_bytes,
+            l1_format_version,
             l1_digest_hex,
             l2_count: snap.l2.len(),
             l2_digest_hexes,
-            l2_5_base_facts: snap.l2_5_base.as_ref().map(|f| f.header.fact_count).unwrap_or(0),
+            l2_layer_stats,
+            l2_5_base_syms,
+            l2_5_base_facts,
+            l2_5_base_lexicon,
+            l2_5_base_rules,
+            l2_5_base_file_bytes,
             l2_5_base_digest_hex,
             l2_5_wal_facts: wal.facts.len(),
             l2_5_wal_lexicon: wal.lexicon.len(),

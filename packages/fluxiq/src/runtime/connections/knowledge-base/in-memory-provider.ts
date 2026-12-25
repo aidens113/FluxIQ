@@ -236,6 +236,9 @@ function summarizeGoal(goal: GoalSpec): GoalSummary {
       }
     } else if (current.kind === "sequence") {
       for (const step of current.steps) visit(step);
+    } else if (current.kind === "for_each") {
+      visit(current.source);
+      visit(current.itemGoal);
     } else {
       for (const alt of current.alternatives) visit(alt);
     }

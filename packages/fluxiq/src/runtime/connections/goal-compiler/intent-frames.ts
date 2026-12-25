@@ -5,6 +5,7 @@ export type CanonicalGoalIntent =
   | "dismiss_overlay"
   | "search_catalog"
   | "extract_records"
+  | "for_each_extract"
   | "add_to_cart"
   | "purchase_item"
   | "submit_form"

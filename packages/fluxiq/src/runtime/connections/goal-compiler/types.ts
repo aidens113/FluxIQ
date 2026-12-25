@@ -1,6 +1,9 @@
 import type {
   ConceptLexiconEntry,
+  ExtractionPolicy,
+  ExtractionSort,
   GoalConstraint,
+  GoalFilterExpr,
   GoalSelection,
   GoalSpec
 } from "@fluxiq/contracts/connections";
@@ -115,6 +118,16 @@ export type PlainEnglishGoalCompileResult =
 /** Structured constraint bundle extracted deterministically from instruction clauses. */
 export type ParsedGoalConstraints = {
   readonly constraints: readonly GoalConstraint[];
+  readonly filterExpr?: GoalFilterExpr;
+  readonly extractionPolicy?: ExtractionPolicy;
+  readonly sortSpec?: ExtractionSort;
+  readonly batchLimit?: number;
+  readonly rowLimit?: number;
+  readonly dedupeBy?: "all" | readonly string[];
+  readonly preserveOrder?: boolean;
+  readonly optionalFields?: readonly string[];
+  readonly sourceHint?: string;
+  readonly siteHint?: string;
   readonly select?: GoalSelection;
   readonly inputBindings: Readonly<Record<string, JsonValue>>;
   readonly explicitFields?: readonly string[];
@@ -126,6 +139,7 @@ export type ParsedGoalConstraints = {
   readonly hasSortClause: boolean;
   readonly hasCheckClause: boolean;
   readonly consumedSpans: readonly string[];
+  readonly consumedRanges: readonly (readonly [number, number])[];
   readonly contradictions: readonly string[];
   readonly trace: readonly string[];
 };

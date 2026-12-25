@@ -1,6 +1,7 @@
 export * from "./types.ts";
 export * from "./scoring.ts";
 export * from "./constraints.ts";
+export * from "./extraction-engine.ts";
 export * from "./goal-check.ts";
 export * from "./action-spec.ts";
 export * from "./candidate-eval.ts";

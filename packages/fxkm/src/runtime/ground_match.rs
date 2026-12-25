@@ -40,10 +40,11 @@ struct CachedLexEntry {
 }
 
 /// Session-local per-token `[S5]` + `WalMirror` phrase cache AND per-text template cache
-/// (both invalidated cleanly on `lex_epoch`).
+/// (both invalidated cleanly on `lex_epoch` or `demand_hash`).
 #[derive(Default)]
 pub struct PhraseGroundingCache {
     cached_epoch: u32,
+    cached_demand_hash: u64,
     by_token: HashMap<String, Vec<Arc<CachedLexEntry>>>,
     by_text: HashMap<String, Vec<RichObsTemplate>>,
 }
@@ -70,6 +71,16 @@ impl PhraseGroundingCache {
         }
     }
 
+    #[inline]
+    pub fn sync_demand(&mut self, lex_epoch: u32, demand_hash: u64) {
+        if self.cached_epoch != lex_epoch || self.cached_demand_hash != demand_hash {
+            self.by_token.clear();
+            self.by_text.clear();
+            self.cached_epoch = lex_epoch;
+            self.cached_demand_hash = demand_hash;
+        }
+    }
+
     fn lookup_token(
         &mut self,
         tok: &str,
@@ -77,14 +88,26 @@ impl PhraseGroundingCache {
         l2: &[Arc<FxkmFile>],
         l2_5_base: Option<&FxkmFile>,
         wal: &WalMirror,
+        demand_concepts: Option<&HashSet<String>>,
     ) -> &[Arc<CachedLexEntry>] {
         if !self.by_token.contains_key(tok) {
             let mut entries: Vec<Arc<CachedLexEntry>> = Vec::with_capacity(16);
             let mut seen_sem: HashSet<u64> = HashSet::new();
+            let wants_entry = |concept: &str, negates: &[String]| -> bool {
+                match demand_concepts {
+                    None => true,
+                    Some(set) => {
+                        set.contains(concept) || negates.iter().any(|n| set.contains(n))
+                    }
+                }
+            };
 
             // 1. Live L2.5 WAL lexicon (highest precedence)
             for wl in wal.lexicon.values() {
                 if wal.lex_tombstones.contains(&wl.sem_key) {
+                    continue;
+                }
+                if !wants_entry(&wl.concept, &wl.negates) {
                     continue;
                 }
                 let matches_tok = wl.surface_forms.iter().chain(wl.synonyms.iter()).any(|sf| {
@@ -119,6 +142,9 @@ impl PhraseGroundingCache {
                     else {
                         continue;
                     };
+                    if !wants_entry(&concept, &h.negates) {
+                        continue;
+                    }
                     let primary = h
                         .surface_forms
                         .first()
@@ -316,15 +342,22 @@ pub fn lemmatize(tok: &str) -> &str {
     }
 }
 
-fn find_negated_indices(raw_lower: &str) -> HashSet<usize> {
-    // Fast bypass when no negation trigger substring appears in the input text.
-    const TRIGS: [&str; 12] = [
-        "avoid", "cannot", "cant", "neither", "never", "no", "none", "nor", "not", "unable",
-        "without", "zero",
+fn has_negation_trigger_ci(raw: &str) -> bool {
+    const TRIGS: [&[u8]; 12] = [
+        b"avoid", b"cannot", b"cant", b"neither", b"never", b"no", b"none", b"nor", b"not",
+        b"unable", b"without", b"zero",
     ];
-    if !TRIGS.iter().any(|t| raw_lower.contains(t)) {
+    let b = raw.as_bytes();
+    TRIGS
+        .iter()
+        .any(|pat| b.windows(pat.len()).any(|w| w.eq_ignore_ascii_case(pat)))
+}
+
+fn find_negated_indices(raw: &str) -> HashSet<usize> {
+    if !has_negation_trigger_ci(raw) {
         return HashSet::new();
     }
+    let raw_lower = raw.to_lowercase();
     let mut set = HashSet::new();
     let mut global_idx = 0usize;
     for clause in raw_lower.split(|c: char| matches!(c, ',' | ';' | '.' | '!' | '?' | ':')) {
@@ -400,6 +433,8 @@ pub fn ground_attribute_rich(
     l2: &[Arc<FxkmFile>],
     l2_5_base: Option<&FxkmFile>,
     wal: &WalMirror,
+    demand_concepts: Option<&HashSet<String>>,
+    emit_text_tokens: bool,
     out: &mut Vec<RichObs>,
 ) {
     if text.is_empty() {
@@ -409,6 +444,9 @@ pub fn ground_attribute_rich(
     // Fast text-template cache hit (`~1 µs` vs `~100–300 µs` on repeated UI strings).
     if let Some(templates) = cache.by_text.get(text) {
         for tmpl in templates {
+            if !emit_text_tokens && tmpl.pred == "text_tokens" {
+                continue;
+            }
             let mut args = Vec::with_capacity(1 + tmpl.rest_args.len());
             args.push(target.clone());
             if tmpl.pred == "text_tokens" {
@@ -434,15 +472,17 @@ pub fn ground_attribute_rich(
         return;
     }
     let mut templates: Vec<RichObsTemplate> = Vec::with_capacity(8);
-    templates.push(RichObsTemplate {
-        pred: "text_tokens",
-        rest_args: vec![
-            TermVal::Str(String::new()),
-            TermVal::Str(analyzed.normalized.clone()),
-            TermVal::Str(analyzed.lemmas.join(" ")),
-        ],
-        match_strength: None,
-    });
+    if emit_text_tokens {
+        templates.push(RichObsTemplate {
+            pred: "text_tokens",
+            rest_args: vec![
+                TermVal::Str(String::new()),
+                TermVal::Str(analyzed.normalized.clone()),
+                TermVal::Str(analyzed.lemmas.join(" ")),
+            ],
+            match_strength: None,
+        });
+    }
 
     // Typed values (regex-free single-pass byte FSM)
     let mut vals = Vec::new();
@@ -506,19 +546,21 @@ pub fn ground_attribute_rich(
     }
 
     // Gather unique candidate lexicon entries matching any token/lemma in this text
-    let mut query_toks: Vec<String> = Vec::with_capacity(analyzed.tokens.len() * 2);
+    let mut query_toks: Vec<&str> = Vec::with_capacity(analyzed.tokens.len() * 2);
+    let mut tok_set: HashSet<&str> = HashSet::with_capacity(analyzed.tokens.len());
+    let mut lemma_set: HashSet<&str> = HashSet::with_capacity(analyzed.lemmas.len());
     for (t, l) in analyzed.tokens.iter().zip(analyzed.lemmas.iter()) {
-        if !query_toks.contains(t) {
-            query_toks.push(t.clone());
+        if tok_set.insert(t.as_str()) {
+            query_toks.push(t.as_str());
         }
-        if l != t && !query_toks.contains(l) {
-            query_toks.push(l.clone());
+        if lemma_set.insert(l.as_str()) && l != t && !tok_set.contains(l.as_str()) {
+            query_toks.push(l.as_str());
         }
     }
     let mut candidates: Vec<Arc<CachedLexEntry>> = Vec::new();
     let mut seen_ptr: HashSet<*const CachedLexEntry> = HashSet::new();
-    for tok in &query_toks {
-        for entry in cache.lookup_token(tok, l1, l2, l2_5_base, wal) {
+    for &tok in &query_toks {
+        for entry in cache.lookup_token(tok, l1, l2, l2_5_base, wal, demand_concepts) {
             let p = Arc::as_ptr(entry);
             if seen_ptr.insert(p) {
                 candidates.push(Arc::clone(entry));
@@ -526,7 +568,7 @@ pub fn ground_attribute_rich(
         }
     }
 
-    let negated_indices = find_negated_indices(&text.to_lowercase());
+    let negated_indices = find_negated_indices(text);
     let input_tok_len = analyzed.tokens.len();
     let mut best_by_key: HashMap<(String, u8), (Polarity, f64, bool, u8, u8)> = HashMap::new();
     let mut negated_concepts: Vec<(String, f64)> = Vec::new();
@@ -534,6 +576,13 @@ pub fn ground_attribute_rich(
     for entry in &candidates {
         let mut best_match: Option<(usize, usize, bool, bool)> = None;
         for ph in &entry.phrases {
+            let Some(first_t) = ph.tokens.first() else {
+                continue;
+            };
+            let first_l = &ph.lemmas[0];
+            if !tok_set.contains(first_t.as_str()) && !lemma_set.contains(first_l.as_str()) {
+                continue;
+            }
             if let Some((start, exact)) = match_phrase_span(&analyzed.tokens, &analyzed.lemmas, ph) {
                 let len = ph.tokens.len();
                 let replace = match best_match {

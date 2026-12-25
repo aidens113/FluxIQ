@@ -4,6 +4,7 @@ import type {
   DerivationStep,
   EvidenceGrade,
   GoalSpec,
+  KnowledgeFact,
   KnowledgeLayer,
   MethodRule,
   ProofRuleKind,
@@ -11,10 +12,12 @@ import type {
   TransitionActionSpec,
   TransitionRule
 } from "@fluxiq/contracts/connections";
-import type { JsonValue } from "@fluxiq/contracts/core";
+import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
+import { analyzeText } from "../grounding/index.ts";
 import { sortBindings } from "../inference/index.ts";
-import type { Bindings, ClauseBindingMatch } from "../inference/index.ts";
+import type { Bindings, ClauseBindingMatch, InferenceState } from "../inference/index.ts";
 import { compareCodeUnits } from "../knowledge-base/index.ts";
+import type { WorkingMemoryState } from "../working-memory/index.ts";
 import {
   compareSelectionValues,
   isActionCycle,
@@ -26,7 +29,12 @@ import {
   resolveFieldValueForCandidate
 } from "./constraints.ts";
 import { scoreCandidateRule } from "./scoring.ts";
-import type { ResolvedSymbolicAction, ResolveSymbolicStepInput } from "./types.ts";
+import type {
+  ResolvedSymbolicAction,
+  ResolveSymbolicStepInput,
+  SymbolicDecision,
+  SymbolicRunTrackingState
+} from "./types.ts";
 
 /** Validated, scored candidate decision ready for deterministic ranking. */
 export type ScoredCandidate = {
@@ -127,6 +135,9 @@ export function evaluateCandidateMatchesForRule(params: {
   readonly decidedAtMs: number;
   readonly runnerUps: ContrastiveRunnerUp[];
   readonly validCandidates: ScoredCandidate[];
+  readonly skipCycleCheck?: boolean;
+  readonly readCollectionKeys?: ReadonlySet<string>;
+  readonly batchReadFactKeys?: ReadonlySet<string>;
 }): { readonly sawCycle: boolean } {
   const {
     rule,
@@ -140,11 +151,15 @@ export function evaluateCandidateMatchesForRule(params: {
     input,
     decidedAtMs,
     runnerUps,
-    validCandidates
+    validCandidates,
+    skipCycleCheck = false,
+    readCollectionKeys,
+    batchReadFactKeys
   } = params;
   const allowLasting = input.allowLasting === true;
   const blockLasting = input.blockLasting === true;
   const effectiveSafety = resolveEffectiveSafety(declaredSafety, actionSpec.action, input.environment, input.inferenceState.kb);
+  const actionReturnsData = input.environment?.actions[actionSpec.action]?.returns === "data";
 
   const ruleValid: ScoredCandidate[] = [];
   let sawCycle = false;
@@ -201,7 +216,31 @@ export function evaluateCandidateMatchesForRule(params: {
       continue;
     }
 
+    const collectionKey = buildBatchReadKey(
+      input.workingMemory.stateSignature,
+      resolved.resolved.targetNodeId
+    );
     if (
+      activeGoal.kind === "extract_data" &&
+      actionReturnsData &&
+      (readCollectionKeys?.has(collectionKey) === true ||
+        batchReadFactKeys?.has(collectionKey) === true)
+    ) {
+      sawCycle = true;
+      runnerUps.push({
+        ruleId: rule.id,
+        ruleKind,
+        layer: rule.layer,
+        evidenceGrade: rule.evidenceGrade,
+        reason: "cycle_detected",
+        scoreBreakdown,
+        detail: `Batch already read for collection "${resolved.resolved.targetNodeId ?? "view"}" at state "${input.workingMemory.stateSignature}".`
+      });
+      continue;
+    }
+
+    if (
+      !skipCycleCheck &&
       isActionCycle(
         input.history,
         input.workingMemory.stateSignature,
@@ -314,4 +353,368 @@ export function evaluateCandidateMatchesForRule(params: {
   }
 
   return { sawCycle };
+}
+
+/** One flattened item record extracted by a `for_each` source goal. */
+export type ForEachSourceItem = {
+  readonly itemId: string;
+  readonly record: JsonObject;
+  readonly label?: string;
+  readonly tokens: ReadonlySet<string>;
+};
+
+const RETURN_ACTION_NAMES = new Set<string>([
+  "back",
+  "go_back",
+  "navigate_back",
+  "previous_view",
+  "return_back"
+]);
+
+/** Canonical key tracking whether a collection node was already read on a given state signature. */
+export function buildBatchReadKey(stateSignature: string, targetNodeId: string | undefined): string {
+  return `${stateSignature}::${targetNodeId ?? "view"}`;
+}
+
+/** Collects `batch_read(collectionKey, stateSig)` keys already present in WM, inference, or tracking state. */
+export function collectBatchReadFactKeys(
+  inferenceState: InferenceState,
+  workingMemory: WorkingMemoryState,
+  trackingState: SymbolicRunTrackingState | undefined
+): ReadonlySet<string> {
+  const keys = new Set<string>(trackingState?.readCollectionKeys ?? []);
+  const inspectFacts = (
+    facts: readonly {
+      readonly args: readonly { readonly kind: string; readonly nodeId?: string | undefined; readonly value?: JsonValue | undefined }[];
+      readonly truth?: string | undefined;
+    }[]
+  ): void => {
+    for (const fact of facts) {
+      if (fact.truth !== undefined && fact.truth !== "true") continue;
+      if (fact.args.length < 2) continue;
+      const collectionArg = fact.args[0];
+      const stateArg = fact.args[1];
+      if (stateArg?.kind !== "literal" || typeof stateArg.value !== "string") continue;
+      const collectionId =
+        collectionArg?.kind === "nodeId"
+          ? collectionArg.nodeId
+          : collectionArg?.kind === "literal" && typeof collectionArg.value === "string"
+            ? collectionArg.value
+            : undefined;
+      if (collectionId !== undefined) {
+        keys.add(buildBatchReadKey(stateArg.value, collectionId === "view" ? undefined : collectionId));
+      }
+    }
+  };
+  inspectFacts(inferenceState.derivedFactsByPredicate.get("batch_read") ?? []);
+  inspectFacts(inferenceState.extraFacts.filter((fact) => fact.predicate === "batch_read"));
+  inspectFacts(workingMemory.observationsByPredicate.get("batch_read") ?? []);
+  return keys;
+}
+
+/** Synthesizes `batch_read(collectionKey, stateSig)` facts for the active view signature. */
+export function buildBatchReadContextFacts(
+  stateSignature: string,
+  readCollectionKeys: ReadonlySet<string>,
+  batchReadStateKeys: ReadonlySet<string> | undefined
+): KnowledgeFact[] {
+  const facts: KnowledgeFact[] = [];
+  const prefix = `${stateSignature}::`;
+  for (const key of readCollectionKeys) {
+    if (!key.startsWith(prefix)) continue;
+    const collectionId = key.slice(prefix.length);
+    facts.push({
+      id: `planner:batch_read:${collectionId}:${stateSignature}`,
+      predicate: "batch_read",
+      args: [
+        collectionId === "view" || collectionId.length === 0
+          ? { kind: "literal", value: "view" }
+          : { kind: "nodeId", nodeId: collectionId },
+        { kind: "literal", value: stateSignature }
+      ],
+      layer: "l3_task",
+      evidenceGrade: "observed_fact",
+      source: "planner.batch_tracker"
+    });
+  }
+  if (batchReadStateKeys?.has(stateSignature) === true && facts.length === 0) {
+    facts.push({
+      id: `planner:batch_read:current:${stateSignature}`,
+      predicate: "batch_read",
+      args: [
+        { kind: "literal", value: "current" },
+        { kind: "literal", value: stateSignature }
+      ],
+      layer: "l3_task",
+      evidenceGrade: "observed_fact",
+      source: "planner.batch_tracker"
+    });
+  }
+  return facts;
+}
+
+/** Returns true when a node grounds the given `phrase_concept` with non-negative polarity. */
+export function isNodeGroundedWithConcept(
+  workingMemory: WorkingMemoryState,
+  nodeId: string | undefined,
+  conceptName: string
+): boolean {
+  if (nodeId === undefined) return false;
+  const observations = workingMemory.observationsByNodeId.get(nodeId) ?? [];
+  return observations.some((obs) => {
+    if (obs.predicate !== "phrase_concept" || obs.truth !== "true") return false;
+    const conceptArg = obs.args[1];
+    const polarityArg = obs.args[2];
+    if (conceptArg?.kind !== "literal" || conceptArg.value !== conceptName) return false;
+    return polarityArg?.kind !== "literal" || polarityArg.value !== "negative";
+  });
+}
+
+/** Detects whether the current view exposes an enabled, available `next_batch` control. */
+export function hasNextBatchControlInView(
+  workingMemory: WorkingMemoryState,
+  inferenceState: InferenceState
+): boolean {
+  const unavailableNodes = new Set<string>();
+  for (const fact of inferenceState.derivedFactsByPredicate.get("control_unavailable") ?? []) {
+    if (fact.truth !== "true") continue;
+    const arg = fact.args[0];
+    if (arg?.kind === "nodeId") unavailableNodes.add(arg.nodeId);
+  }
+  for (const node of workingMemory.nodes.values()) {
+    if (node.attributes.disabled === true || node.attributes.hidden === true) continue;
+    if (unavailableNodes.has(node.nodeId)) continue;
+    if (node.actions.length === 0) continue;
+    if (isNodeGroundedWithConcept(workingMemory, node.nodeId, "next_batch")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isJsonRecord(value: JsonValue): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Counts flattened extracted records across raw row arrays and `{ rows }` payloads. */
+export function countExtractedRows(payloads: readonly JsonValue[] | undefined): number {
+  if (payloads === undefined || payloads.length === 0) return 0;
+  let count = 0;
+  for (const payload of payloads) {
+    if (Array.isArray(payload)) {
+      for (const entry of payload) {
+        if (isJsonRecord(entry)) count += 1;
+      }
+      continue;
+    }
+    if (!isJsonRecord(payload)) continue;
+    if (Array.isArray(payload.rows)) {
+      for (const row of payload.rows) {
+        if (isJsonRecord(row)) count += 1;
+      }
+    } else {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function deriveSourceItemId(record: JsonObject): string {
+  for (const key of ["id", "itemId", "identifier", "nodeId", "key", "code", "label", "title", "name"]) {
+    const val = record[key];
+    if (typeof val === "string" && val.trim().length > 0) return val.trim();
+    if (typeof val === "number" && Number.isFinite(val)) return String(val);
+  }
+  return JSON.stringify(record);
+}
+
+/** Extracts deduplicated source items from `for_each` source payloads preserving first-seen order. */
+export function extractForEachSourceItems(
+  payloads: readonly JsonValue[] | undefined
+): readonly ForEachSourceItem[] {
+  if (payloads === undefined || payloads.length === 0) return [];
+  const items: ForEachSourceItem[] = [];
+  const seenIds = new Set<string>();
+
+  const pushRecord = (record: JsonObject): void => {
+    const itemId = deriveSourceItemId(record);
+    if (seenIds.has(itemId)) return;
+    seenIds.add(itemId);
+    const label =
+      typeof record.label === "string"
+        ? record.label
+        : typeof record.title === "string"
+          ? record.title
+          : typeof record.name === "string"
+            ? record.name
+            : undefined;
+    const tokens = new Set<string>();
+    for (const raw of [itemId, label]) {
+      if (raw === undefined || raw.length === 0) continue;
+      const analyzed = analyzeText(raw);
+      for (const tok of [...analyzed.tokens, ...analyzed.lemmas]) {
+        if (tok.length > 0) tokens.add(tok);
+      }
+    }
+    items.push({
+      itemId,
+      record,
+      ...(label !== undefined ? { label } : {}),
+      tokens
+    });
+  };
+
+  for (const payload of payloads) {
+    if (Array.isArray(payload)) {
+      for (const entry of payload) {
+        if (isJsonRecord(entry)) pushRecord(entry);
+      }
+      continue;
+    }
+    if (!isJsonRecord(payload)) continue;
+    if (Array.isArray(payload.rows)) {
+      for (const row of payload.rows) {
+        if (isJsonRecord(row)) pushRecord(row);
+      }
+    } else {
+      pushRecord(payload);
+    }
+  }
+
+  return items;
+}
+
+/** Scores how strongly a candidate targets a specific `for_each` source item (0 = no match). */
+export function scoreCandidateForForEachItem(
+  candidate: ScoredCandidate,
+  item: ForEachSourceItem,
+  workingMemory: WorkingMemoryState
+): number {
+  const targetId = candidate.action.targetNodeId;
+  if (targetId === undefined) return 0;
+  if (targetId === item.itemId) return 100;
+
+  const node = workingMemory.nodes.get(targetId);
+  if (node === undefined) return 0;
+
+  const inspectIds = [node.nodeId];
+  if (node.parentId !== undefined) inspectIds.push(node.parentId);
+
+  let best = 0;
+  for (const currentId of inspectIds) {
+    const current = workingMemory.nodes.get(currentId);
+    if (current === undefined) continue;
+    for (const key of ["id", "itemId", "identifier", "key", "code"]) {
+      const value = current.attributes[key];
+      if (typeof value === "string" && value.trim() === item.itemId) return 90;
+    }
+    for (const key of ["label", "title", "name", "heading"]) {
+      const value = current.attributes[key];
+      if (typeof value !== "string" || value.trim().length === 0) continue;
+      if (item.label !== undefined && value.trim().toLowerCase() === item.label.trim().toLowerCase()) {
+        best = Math.max(best, 80);
+        continue;
+      }
+      const analyzed = analyzeText(value);
+      let overlap = 0;
+      for (const tok of analyzed.tokens) {
+        if (item.tokens.has(tok)) overlap += 1;
+      }
+      if (overlap > 0) best = Math.max(best, overlap * 10);
+    }
+  }
+  return best;
+}
+
+/** Returns true when a candidate triggers a return/previous-batch transition. */
+export function isCandidateReturnControl(
+  candidate: ScoredCandidate,
+  workingMemory: WorkingMemoryState
+): boolean {
+  if (RETURN_ACTION_NAMES.has(candidate.action.action)) return true;
+  return isNodeGroundedWithConcept(workingMemory, candidate.action.targetNodeId, "previous_batch");
+}
+
+/**
+ * Advances persistent `SymbolicRunTrackingState` deterministically after a step decision
+ * and (optional) environment execution result. Shared by `session.ts` and `driver.ts`.
+ */
+export function advanceSymbolicTrackingState(params: {
+  readonly previous: SymbolicRunTrackingState;
+  readonly decision: SymbolicDecision;
+  readonly executedOk: boolean;
+  readonly actionReturnsData: boolean;
+  readonly beforeStateSignature: string;
+  readonly targetNodeId?: string;
+  readonly dataReturned?: JsonValue;
+}): SymbolicRunTrackingState {
+  const {
+    previous,
+    decision,
+    executedOk,
+    actionReturnsData,
+    beforeStateSignature,
+    targetNodeId,
+    dataReturned
+  } = params;
+
+  const latchedStepIndices = new Set<number>(previous.latchedStepIndices ?? []);
+  for (const idx of decision.latchedStepIndices ?? []) {
+    latchedStepIndices.add(idx);
+  }
+
+  const readCollectionKeys = new Set<string>(previous.readCollectionKeys ?? []);
+  const batchReadStateKeys = new Set<string>(previous.batchReadStateKeys ?? []);
+  let batchesRead = previous.batchesRead ?? 0;
+
+  if (executedOk && actionReturnsData && dataReturned !== undefined) {
+    const key = buildBatchReadKey(beforeStateSignature, targetNodeId);
+    const isNewCollectionRead = !readCollectionKeys.has(key);
+    readCollectionKeys.add(key);
+    batchReadStateKeys.add(beforeStateSignature);
+    if (isNewCollectionRead && decision.forEachAction !== "run_item_goal") {
+      batchesRead += 1;
+    }
+  }
+
+  const visitedItemIds = new Set<string>(previous.visitedItemIds ?? []);
+  const forEachResults = [...(previous.forEachResults ?? [])];
+  let activeItemId = previous.activeItemId;
+  let activeItemOriginSignature = previous.activeItemOriginSignature;
+  let activeItemDataStartIndex = previous.activeItemDataStartIndex;
+  let sourceDataEndIndex = previous.sourceDataEndIndex;
+
+  const update = decision.forEachUpdate;
+  if (update !== undefined) {
+    if (update.markVisitedItemId !== undefined) visitedItemIds.add(update.markVisitedItemId);
+    if (update.appendResult !== undefined) forEachResults.push(update.appendResult);
+    if (update.clearActiveItem === true) {
+      activeItemId = undefined;
+      activeItemDataStartIndex = undefined;
+    }
+    if (executedOk && update.activeItemId !== undefined) activeItemId = update.activeItemId;
+    if (executedOk && update.activeItemOriginSignature !== undefined) {
+      activeItemOriginSignature = update.activeItemOriginSignature;
+    }
+    if (executedOk && update.activeItemDataStartIndex !== undefined) {
+      activeItemDataStartIndex = update.activeItemDataStartIndex;
+    }
+    if (executedOk && update.sourceDataEndIndex !== undefined && sourceDataEndIndex === undefined) {
+      sourceDataEndIndex = update.sourceDataEndIndex;
+    }
+  }
+
+  return {
+    latchedStepIndices,
+    batchesRead,
+    readCollectionKeys,
+    batchReadStateKeys,
+    visitedItemIds,
+    ...(activeItemId !== undefined ? { activeItemId } : {}),
+    ...(activeItemOriginSignature !== undefined ? { activeItemOriginSignature } : {}),
+    ...(activeItemDataStartIndex !== undefined ? { activeItemDataStartIndex } : {}),
+    ...(sourceDataEndIndex !== undefined ? { sourceDataEndIndex } : {}),
+    forEachResults,
+    ...(decision.subgoalStack !== undefined ? { subgoalStack: decision.subgoalStack } : {})
+  };
 }

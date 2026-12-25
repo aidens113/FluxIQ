@@ -65,33 +65,106 @@ function l1FactRule(input: L1FactRuleInput): FactRule {
   };
 }
 
+function propagationRuleSet(config: {
+  readonly slug: string;
+  readonly label: string;
+  readonly sourcePredicate: string;
+  readonly targetPredicate: string;
+  readonly valueArgs: readonly FactTerm[];
+  readonly includeDirectChild?: boolean;
+}): readonly FactRule[] {
+  const { slug, label, sourcePredicate, targetPredicate, valueArgs, includeDirectChild = true } = config;
+  const rules: FactRule[] = [];
+  if (includeDirectChild) {
+    rules.push(
+      l1FactRule({
+        id: `l1.rule.container-${slug}`,
+        name: `Propagate ${label} to parent container`,
+        description: `Propagates a grounded ${sourcePredicate} observation on a child node to its parent container.`,
+        stratum: 0,
+        when: [
+          whenClause(atom(sourcePredicate, variable("node", "nodeId"), ...valueArgs)),
+          whenClause(atom("child_of", variable("node", "nodeId"), variable("parent", "nodeId")))
+        ],
+        assert: atom(targetPredicate, variable("parent", "nodeId"), ...valueArgs)
+      })
+    );
+  }
+  rules.push(
+    l1FactRule({
+      id: `l1.rule.group-${slug}`,
+      name: `Propagate ${label} to owning repeating group`,
+      description: `Propagates a grounded ${sourcePredicate} observation from any descendant node up to its record_owner group.`,
+      stratum: 0,
+      when: [
+        whenClause(atom(sourcePredicate, variable("node", "nodeId"), ...valueArgs)),
+        whenClause(atom("record_owner", variable("node", "nodeId"), variable("group", "nodeId")))
+      ],
+      assert: atom(targetPredicate, variable("group", "nodeId"), ...valueArgs)
+    }),
+    l1FactRule({
+      id: `l1.rule.group-anchor-${slug}`,
+      name: `Propagate ${label} to repeating group anchor row`,
+      description: `Propagates a grounded ${sourcePredicate} observation through record_owner to the offset-0 record_member node.`,
+      stratum: 0,
+      when: [
+        whenClause(atom(sourcePredicate, variable("node", "nodeId"), ...valueArgs)),
+        whenClause(atom("record_owner", variable("node", "nodeId"), variable("group", "nodeId"))),
+        whenClause(atom("record_member", variable("group", "nodeId"), variable("row", "nodeId"), literal("0")))
+      ],
+      assert: atom(targetPredicate, variable("row", "nodeId"), ...valueArgs)
+    })
+  );
+  return rules;
+}
+
 /**
  * Universal domain-neutral stratified L1 FactRules (strata 0-2) shipped in FluxIQ Global Model v0.
  * Strictly acyclic: each stratum reads only base observations or strictly lower-stratum predicates.
  */
 export const GLOBAL_L1_RULES: readonly FactRule[] = [
-  // Stratum 0: direct propagation from grounded observations
-  l1FactRule({
-    id: "l1.rule.container-price",
-    name: "Propagate currency to parent container",
-    description: "Propagates a grounded currency observation on a child node to its parent container.",
-    stratum: 0,
-    when: [
-      whenClause(atom("parsed_currency", variable("node", "nodeId"), variable("amount", "number"), variable("currency", "string"))),
-      whenClause(atom("child_of", variable("node", "nodeId"), variable("parent", "nodeId")))
-    ],
-    assert: atom("container_price", variable("parent", "nodeId"), variable("amount", "number"), variable("currency", "string"))
+  // Stratum 0: 1-hop child_of and deep record_owner propagation from grounded observations
+  ...propagationRuleSet({
+    slug: "price",
+    label: "currency",
+    sourcePredicate: "parsed_currency",
+    targetPredicate: "container_price",
+    valueArgs: [variable("amount", "number"), variable("currency", "string")]
   }),
-  l1FactRule({
-    id: "l1.rule.container-rating",
-    name: "Propagate rating to parent container",
-    description: "Propagates a grounded rating observation on a child node to its parent container.",
-    stratum: 0,
-    when: [
-      whenClause(atom("parsed_rating", variable("node", "nodeId"), variable("value", "number"), variable("scale", "number"))),
-      whenClause(atom("child_of", variable("node", "nodeId"), variable("parent", "nodeId")))
-    ],
-    assert: atom("container_rating", variable("parent", "nodeId"), variable("value", "number"), variable("scale", "number"))
+  ...propagationRuleSet({
+    slug: "rating",
+    label: "rating",
+    sourcePredicate: "parsed_rating",
+    targetPredicate: "container_rating",
+    valueArgs: [variable("value", "number"), variable("scale", "number")]
+  }),
+  ...propagationRuleSet({
+    slug: "metric",
+    label: "metric",
+    sourcePredicate: "parsed_metric",
+    targetPredicate: "record_metric",
+    valueArgs: [variable("value", "number"), variable("unit", "string")]
+  }),
+  ...propagationRuleSet({
+    slug: "date",
+    label: "date",
+    sourcePredicate: "parsed_date",
+    targetPredicate: "record_date",
+    valueArgs: [variable("isoDate", "string")]
+  }),
+  ...propagationRuleSet({
+    slug: "duration",
+    label: "duration",
+    sourcePredicate: "parsed_duration",
+    targetPredicate: "record_duration",
+    valueArgs: [variable("seconds", "number")]
+  }),
+  ...propagationRuleSet({
+    slug: "relative-time",
+    label: "relative time",
+    sourcePredicate: "parsed_relative_time",
+    targetPredicate: "record_relative_time",
+    valueArgs: [variable("deltaSeconds", "number")]
   }),
   l1FactRule({
     id: "l1.rule.item-available-positive",
@@ -115,6 +188,56 @@ export const GLOBAL_L1_RULES: readonly FactRule[] = [
       whenClause(atom("child_of", variable("node", "nodeId"), variable("parent", "nodeId")))
     ],
     assert: atom("item_available", variable("parent", "nodeId")),
+    assertTruth: "false"
+  }),
+  l1FactRule({
+    id: "l1.rule.group-available-positive",
+    name: "Propagate positive availability to owning repeating group",
+    description: "Marks a record_owner group as available when any descendant node grounds positive availability.",
+    stratum: 0,
+    when: [
+      whenClause(atom("phrase_concept", variable("node", "nodeId"), literal("available"), literal("positive"))),
+      whenClause(atom("record_owner", variable("node", "nodeId"), variable("group", "nodeId")))
+    ],
+    assert: atom("item_available", variable("group", "nodeId")),
+    assertTruth: "true"
+  }),
+  l1FactRule({
+    id: "l1.rule.group-available-negative",
+    name: "Propagate negative availability to owning repeating group",
+    description: "Marks a record_owner group as unavailable when any descendant node grounds negative availability.",
+    stratum: 0,
+    when: [
+      whenClause(atom("phrase_concept", variable("node", "nodeId"), literal("available"), literal("negative"))),
+      whenClause(atom("record_owner", variable("node", "nodeId"), variable("group", "nodeId")))
+    ],
+    assert: atom("item_available", variable("group", "nodeId")),
+    assertTruth: "false"
+  }),
+  l1FactRule({
+    id: "l1.rule.group-anchor-available-positive",
+    name: "Propagate positive availability to repeating group anchor row",
+    description: "Marks the offset-0 record_member node available when any group descendant grounds positive availability.",
+    stratum: 0,
+    when: [
+      whenClause(atom("phrase_concept", variable("node", "nodeId"), literal("available"), literal("positive"))),
+      whenClause(atom("record_owner", variable("node", "nodeId"), variable("group", "nodeId"))),
+      whenClause(atom("record_member", variable("group", "nodeId"), variable("row", "nodeId"), literal("0")))
+    ],
+    assert: atom("item_available", variable("row", "nodeId")),
+    assertTruth: "true"
+  }),
+  l1FactRule({
+    id: "l1.rule.group-anchor-available-negative",
+    name: "Propagate negative availability to repeating group anchor row",
+    description: "Marks the offset-0 record_member node unavailable when any group descendant grounds negative availability.",
+    stratum: 0,
+    when: [
+      whenClause(atom("phrase_concept", variable("node", "nodeId"), literal("available"), literal("negative"))),
+      whenClause(atom("record_owner", variable("node", "nodeId"), variable("group", "nodeId"))),
+      whenClause(atom("record_member", variable("group", "nodeId"), variable("row", "nodeId"), literal("0")))
+    ],
+    assert: atom("item_available", variable("row", "nodeId")),
     assertTruth: "false"
   }),
   l1FactRule({
@@ -235,5 +358,17 @@ export const GLOBAL_L1_RULES: readonly FactRule[] = [
       whenClause(atom("view_blocked", variable("reason", "string")))
     ],
     assert: atom("workflow_status", literal("blocked"))
+  }),
+  l1FactRule({
+    id: "l1.rule.actionable-submit-control",
+    name: "Gate submit_form to actionable available controls",
+    description: "Marks a node actionable_submit_control only when submit_form is grounded on an available node offering an action.",
+    stratum: 2,
+    when: [
+      whenClause(atom("phrase_concept", variable("node", "nodeId"), literal("submit_form"), literal("positive"))),
+      whenClause(atom("offers_action", variable("node", "nodeId"), variable("action", "string"))),
+      whenClause(atom("control_unavailable", variable("node", "nodeId")), "unknown")
+    ],
+    assert: atom("actionable_submit_control", variable("node", "nodeId"))
   })
 ];

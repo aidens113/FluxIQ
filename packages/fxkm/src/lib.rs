@@ -234,16 +234,34 @@ mod napi_api {
     }
 
     #[napi(object)]
+    pub struct FxkmLayerFileStatsJs {
+        pub sym_count: u32,
+        pub fact_count: u32,
+        pub lex_count: u32,
+        pub rule_count: u32,
+        pub file_bytes: f64,
+        pub digest_hex: String,
+        pub format_version: u32,
+    }
+
+    #[napi(object)]
     pub struct FxkmStoreStatsJs {
         pub layers_mounted: u32,
         pub l1_syms: u32,
         pub l1_facts: u32,
         pub l1_lexicon: u32,
         pub l1_rules: u32,
+        pub l1_file_bytes: f64,
+        pub l1_format_version: u32,
         pub l1_digest_hex: String,
         pub l2_count: u32,
         pub l2_digest_hexes: Vec<String>,
+        pub l2_layer_stats: Vec<FxkmLayerFileStatsJs>,
+        pub l2_5_base_syms: u32,
         pub l2_5_base_facts: u32,
+        pub l2_5_base_lexicon: u32,
+        pub l2_5_base_rules: u32,
+        pub l2_5_base_file_bytes: f64,
         pub l2_5_base_digest_hex: Option<String>,
         pub l2_5_wal_facts: u32,
         pub l2_5_wal_lexicon: u32,
@@ -784,10 +802,29 @@ mod napi_api {
                 l1_facts: s.l1_facts,
                 l1_lexicon: s.l1_lexicon,
                 l1_rules: s.l1_rules,
+                l1_file_bytes: s.l1_file_bytes as f64,
+                l1_format_version: s.l1_format_version,
                 l1_digest_hex: s.l1_digest_hex,
                 l2_count: s.l2_count as u32,
                 l2_digest_hexes: s.l2_digest_hexes,
+                l2_layer_stats: s
+                    .l2_layer_stats
+                    .into_iter()
+                    .map(|ls| FxkmLayerFileStatsJs {
+                        sym_count: ls.sym_count,
+                        fact_count: ls.fact_count,
+                        lex_count: ls.lex_count,
+                        rule_count: ls.rule_count,
+                        file_bytes: ls.file_bytes as f64,
+                        digest_hex: ls.digest_hex,
+                        format_version: ls.format_version,
+                    })
+                    .collect(),
+                l2_5_base_syms: s.l2_5_base_syms,
                 l2_5_base_facts: s.l2_5_base_facts,
+                l2_5_base_lexicon: s.l2_5_base_lexicon,
+                l2_5_base_rules: s.l2_5_base_rules,
+                l2_5_base_file_bytes: s.l2_5_base_file_bytes as f64,
                 l2_5_base_digest_hex: s.l2_5_base_digest_hex,
                 l2_5_wal_facts: s.l2_5_wal_facts as u32,
                 l2_5_wal_lexicon: s.l2_5_wal_lexicon as u32,

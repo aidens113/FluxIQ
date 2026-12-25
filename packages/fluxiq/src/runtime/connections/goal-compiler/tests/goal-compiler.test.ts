@@ -67,11 +67,15 @@ describe("goal-compiler deterministic grammar", () => {
       direction: "asc"
     });
     expect(spec?.constraints).toEqual([
-      { field: "available", operator: "eq", value: { kind: "literal", value: true } },
       { field: "price", operator: "lte", value: { kind: "literal", value: 25 } },
+      { field: "available", operator: "eq", value: { kind: "literal", value: true } },
       { field: "item", operator: "matches_concept", value: { kind: "variable", name: "item" } }
     ]);
-    expect(spec?.inputBindings).toEqual({ item: "mug" });
+    expect(spec?.inputBindings).toEqual({
+      item: "mug",
+      currency: "USD",
+      lastingIntent: true
+    });
   });
 
   it("compiles submit form phrasing into a valid achieve_facts GoalSpec", () => {
@@ -163,7 +167,7 @@ describe("createCachedGoalCompiler", () => {
     });
     expect(first.source).toBe("grammar");
     expect(first.cacheHit).toBe(false);
-    expect(first.goalSpec.inputBindings).toEqual({ item: "mug" });
+    expect(first.goalSpec.inputBindings).toEqual({ item: "mug", lastingIntent: true });
 
     const second = await compiler.compile({
       goal: "  Order   the cheapest available {item} ",
@@ -172,8 +176,8 @@ describe("createCachedGoalCompiler", () => {
     expect(second.source).toBe("cache");
     expect(second.cacheHit).toBe(true);
     expect(second.goalHash).toBe(first.goalHash);
-    expect(second.goalSpec.inputBindings).toEqual({ item: "flask" });
-    expect(first.goalSpec.inputBindings).toEqual({ item: "mug" });
+    expect(second.goalSpec.inputBindings).toEqual({ item: "flask", lastingIntent: true });
+    expect(first.goalSpec.inputBindings).toEqual({ item: "mug", lastingIntent: true });
     expect(translator).not.toHaveBeenCalled();
   });
 

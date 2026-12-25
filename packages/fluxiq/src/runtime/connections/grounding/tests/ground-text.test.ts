@@ -31,6 +31,7 @@ describe("grounding/ground-text", () => {
         "parsed_rating",
         "parsed_percent",
         "parsed_count",
+        "parsed_metric",
         "parsed_date",
         "phrase_concept"
       ])
@@ -217,15 +218,145 @@ describe("grounding/ground-text", () => {
           obs.args[2].value === "BGN"
       )
     ).toBe(true);
-    expect(
-      groundedB.some(
-        (obs) =>
-          obs.predicate === "parsed_currency" &&
-          obs.args[1]?.kind === "literal" &&
-          obs.args[1].value === 250 &&
-          obs.args[2]?.kind === "literal" &&
-          obs.args[2].value === "CZK"
-      )
-    ).toBe(true);
+      expect(
+        groundedB.some(
+          (obs) =>
+            obs.predicate === "parsed_currency" &&
+            obs.args[1]?.kind === "literal" &&
+            obs.args[1].value === 250 &&
+            obs.args[2]?.kind === "literal" &&
+            obs.args[2].value === "CZK"
+        )
+      ).toBe(true);
+    });
+
+  it("emits parsed_metric, parsed_abbreviated_number, parsed_duration, and parsed_relative_time observations", () => {
+    const observations = groundAttributeText({
+      nodeId: "node-metrics",
+      attribute: "meta",
+      text: "12.4k | 1,234 stars | 234 comments | lvl 75 | 3d 4h 22m | 3 hours ago",
+      lexicon: CORE_LEXICON_ENTRIES
+    });
+
+    for (const observation of observations) {
+      expect(() => symbolicObservationSchema.parse(observation)).not.toThrow();
+    }
+
+    expect(observations).toContainEqual(
+      expect.objectContaining({
+        predicate: "parsed_abbreviated_number",
+        args: [
+          { kind: "nodeId", nodeId: "node-metrics" },
+          { kind: "literal", value: 12400 },
+          { kind: "literal", value: "k" }
+        ]
+      })
+    );
+    expect(observations).toContainEqual(
+      expect.objectContaining({
+        predicate: "parsed_metric",
+        args: [
+          { kind: "nodeId", nodeId: "node-metrics" },
+          { kind: "literal", value: 1234 },
+          { kind: "literal", value: "star" }
+        ]
+      })
+    );
+    expect(observations).toContainEqual(
+      expect.objectContaining({
+        predicate: "parsed_metric",
+        args: [
+          { kind: "nodeId", nodeId: "node-metrics" },
+          { kind: "literal", value: 234 },
+          { kind: "literal", value: "comment" }
+        ]
+      })
+    );
+    expect(observations).toContainEqual(
+      expect.objectContaining({
+        predicate: "parsed_metric",
+        args: [
+          { kind: "nodeId", nodeId: "node-metrics" },
+          { kind: "literal", value: 75 },
+          { kind: "literal", value: "lvl" }
+        ]
+      })
+    );
+    expect(observations).toContainEqual(
+      expect.objectContaining({
+        predicate: "parsed_duration",
+        args: [
+          { kind: "nodeId", nodeId: "node-metrics" },
+          { kind: "literal", value: 274920 }
+        ]
+      })
+    );
+    expect(observations).toContainEqual(
+      expect.objectContaining({
+        predicate: "parsed_relative_time",
+        args: [
+          { kind: "nodeId", nodeId: "node-metrics" },
+          { kind: "literal", value: -10800 }
+        ]
+      })
+    );
+  });
+
+  it("supports unified optional wsdContext disambiguation directly in groundAttributeText", () => {
+    const lexicon: readonly ConceptLexiconEntry[] = [
+      {
+        id: "lex.place_order",
+        concept: "place_order",
+        surfaceForms: ["order"],
+        synonyms: ["purchase", "checkout"],
+        polarity: "positive",
+        partOfSpeech: "verb",
+        layer: "l1_global",
+        evidenceGrade: "linguistic_hypothesis",
+        source: "oewn-curated"
+      },
+      {
+        id: "lex.sort_order",
+        concept: "sort_order",
+        surfaceForms: ["order"],
+        synonyms: ["ascending", "descending", "rank"],
+        polarity: "positive",
+        partOfSpeech: "noun",
+        layer: "l1_global",
+        evidenceGrade: "linguistic_hypothesis",
+        source: "oewn-curated"
+      }
+    ];
+
+    const buttonObs = groundAttributeText({
+      nodeId: "node-btn",
+      attribute: "label",
+      text: "Order",
+      lexicon,
+      wsdContext: {
+        role: "button",
+        offeredActions: ["activate", "commit_order"],
+        coOccurringConcepts: ["cart", "checkout"],
+        maxSensesPerSpan: 1
+      }
+    });
+    const labelObs = groundAttributeText({
+      nodeId: "node-lbl",
+      attribute: "label",
+      text: "Order",
+      lexicon,
+      wsdContext: {
+        role: "label",
+        coOccurringConcepts: ["ascending", "rank"],
+        maxSensesPerSpan: 1
+      }
+    });
+
+    expect(buttonObs.filter((o) => o.predicate === "phrase_concept").map((o) => o.args[1])).toEqual([
+      { kind: "literal", value: "place_order" }
+    ]);
+    expect(labelObs.filter((o) => o.predicate === "phrase_concept").map((o) => o.args[1])).toEqual([
+      { kind: "literal", value: "sort_order" }
+    ]);
   });
 });

@@ -23,12 +23,13 @@ import {
 } from "./intent-frames.ts";
 import {
   CONSTRAINED_ITEM_DESCRIPTOR_SKIP,
-  DEFAULT_EXTRACTION_FIELDS,
   ENGLISH_GOAL_PATTERNS as P,
   extractActionTarget,
   extractSectionTarget,
-  hasFormFieldBindings
+  hasFormFieldBindings,
+  hasPurchaseVerb
 } from "./intent-patterns.ts";
+import { tryCompileMultiClauseGoal } from "./multi-clause-compiler.ts";
 import type {
   ParsedGoalConstraints,
   PlainEnglishGoalAsyncCompileInput,
@@ -327,47 +328,36 @@ export function compilePlainEnglishGoal(
     );
   }
 
-  // Filter + sort + extract / collect list (and sequence with triage follow-up).
-  if (P.extractVerb.test(primaryText) && P.recordNoun.test(primaryText)) {
-    const fields = parsed.explicitFields !== undefined ? [...parsed.explicitFields] : [...DEFAULT_EXTRACTION_FIELDS];
-    const hasTriageFollowUp = P.triageVerb.test(primaryText);
-    const tail = attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, false, input.goalHash);
-    const extractGoal: GoalSpec = {
-      id: "english.extract_records",
-      kind: "extract_data",
-      fields,
-      ...(parsed.constraints.length > 0 ? { constraints: [...parsed.constraints] } : {}),
-      ...(parsed.select !== undefined ? { select: parsed.select } : {}),
-      ...(!hasTriageFollowUp ? tail : {})
-    };
-    if (hasTriageFollowUp) {
-      trace.push("frame:sequence(extract_records,triage_item)");
-      return finalizeGoal(
-        {
-          id: "english.extract_and_triage",
-          kind: "sequence",
-          steps: [
-            extractGoal,
-            {
-              id: "english.triage_item",
-              kind: "achieve_facts",
-              facts: [clause(atom("node_attr", variable("banner", "nodeId"), lit("status"), lit("triaged")))]
-            }
-          ],
-          ...tail
-        },
-        "compositional",
-        ["extract_records", "triage_item", ...grounded.intents],
-        trace
-      );
+  // Multi-clause navigation / search / filter / sort / pagination / drill-down (`for_each`) pipeline
+  // guarded by strict fail-closed residual coverage verification.
+  const isShoppingAction =
+    P.addToCart.test(primaryText) ||
+    ((forbidConfirmOrder || forbidPurchase) && hasPurchaseVerb(primaryText)) ||
+    hasPurchaseVerb(primaryText);
+  const isExplicitFormAction =
+    P.formSubmitVerb.test(primaryText) && (P.formNoun.test(primaryText) || parsed.hasCheckClause || hasFormFieldBindings(parsed.inputBindings));
+  if (!isShoppingAction && !isExplicitFormAction) {
+    const multiOutcome = tryCompileMultiClauseGoal(primaryText, parsed, input.goalHash);
+    if (multiOutcome !== undefined) {
+      if (multiOutcome.matched) {
+        return finalizeGoal(
+          multiOutcome.goal,
+          multiOutcome.confidence,
+          [...multiOutcome.intents, ...grounded.intents],
+          [...trace, ...multiOutcome.trace]
+        );
+      }
+      return {
+        ok: false,
+        code: "ambiguous",
+        reason: multiOutcome.reason ?? "Instruction contains unhandled clauses or predicates.",
+        unresolvedPhrases: multiOutcome.unresolvedPhrases ?? buildUnresolvedPhrases(parsed, primaryText)
+      };
     }
-    const composed = parsed.hasFilterClause || parsed.hasSortClause || parsed.constraints.length > 0 || parsed.select !== undefined;
-    trace.push("frame:extract_records");
-    return finalizeGoal(extractGoal, composed ? "compositional" : "exact", ["extract_records", ...grounded.intents], trace);
   }
 
   // Reversible add to cart / bag / basket (also downgraded purchase when confirm_order is forbidden).
-  if (P.addToCart.test(primaryText) || ((forbidConfirmOrder || forbidPurchase) && P.purchaseVerb.test(primaryText))) {
+  if (P.addToCart.test(primaryText) || ((forbidConfirmOrder || forbidPurchase) && hasPurchaseVerb(primaryText))) {
     const itemConstraints = extractDescriptorConstraints(parsed, true);
     const placeholder = parsed.placeholders[0];
     if (placeholder !== undefined) itemConstraints.push({ field: "item", operator: "matches_concept", value: variable(placeholder) });
@@ -390,7 +380,9 @@ export function compilePlainEnglishGoal(
   }
 
   // Purchase / buy / order targeting workflow completion (Store A & Store B compatible).
-  if (P.purchaseVerb.test(primaryText) || grounded.intents.includes("purchase_item")) {
+  // Use `hasPurchaseVerb` (never matches `"in page order"` or `"order by"`) and require
+  // non-lexicon ambiguity gating when no genuine purchase verb is present.
+  if (hasPurchaseVerb(primaryText) || (grounded.intents.includes("purchase_item") && !/\border\b/iu.test(primaryText))) {
     const itemConstraints = extractDescriptorConstraints(parsed, true);
     const placeholder = parsed.placeholders[0];
     if (placeholder !== undefined) itemConstraints.push({ field: "item", operator: "matches_concept", value: variable(placeholder) });
@@ -485,10 +477,11 @@ export function compilePlainEnglishGoal(
     );
   }
 
-  // Navigation / open section.
+  // Navigation / open section (fail closed if trailing clauses remain unhandled).
   if (P.navigateVerb.test(primaryText)) {
     const section = extractSectionTarget(primaryText);
-    if (section !== undefined) {
+    const hasTrailingClause = /[,;]\s*\S|\b(?:and|then)\s+(?:email|send|export|compare|compute|calculate|delete|publish|log\s+out|sign\s+out)\b/iu.test(primaryText);
+    if (section !== undefined && !hasTrailingClause) {
       trace.push(`frame:navigate_section(${section})`);
       return finalizeGoal(
         {
@@ -504,8 +497,17 @@ export function compilePlainEnglishGoal(
     }
   }
 
-  // Search / query catalog (or constrained discovery).
+  // Search / query catalog (or constrained discovery; fail closed if trailing unhandled action/clause exists).
   if (P.searchVerb.test(primaryText)) {
+    const hasTrailingUnhandled = /\b(?:and|then|,)\s+(?:open|compare|compute|calculate|email|send|return|give|provide|extract|list|collect|scrape|sort|filter|delete|publish|log\s+out)\b/iu.test(primaryText);
+    if (hasTrailingUnhandled) {
+      return {
+        ok: false,
+        code: "ambiguous",
+        reason: "Search instruction includes additional unhandled clauses that cannot be compiled deterministically.",
+        unresolvedPhrases: buildUnresolvedPhrases(parsed, primaryText)
+      };
+    }
     const rawQuery = typeof parsed.inputBindings.targetQuery === "string" ? parsed.inputBindings.targetQuery.trim() : undefined;
     const hasStructuredFilter = parsed.constraints.length > 0 || parsed.descriptorTokens.length > 0 || parsed.select !== undefined;
     if (rawQuery !== undefined && rawQuery.length > 0 && !isGenericTargetNoun(rawQuery)) {

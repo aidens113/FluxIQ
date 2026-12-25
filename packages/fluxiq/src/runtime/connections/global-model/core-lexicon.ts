@@ -94,7 +94,7 @@ export const CORE_LEXICON_ENTRIES: readonly ConceptLexiconEntry[] = [
       "apply",
       "confirm details"
     ],
-    synonyms: ["finish", "create", "register", "update"],
+    synonyms: ["finish", "register"],
     polarity: "positive",
     partOfSpeech: "verb"
   }),
@@ -130,7 +130,7 @@ export const CORE_LEXICON_ENTRIES: readonly ConceptLexiconEntry[] = [
       "active",
       "ready"
     ],
-    synonyms: ["open", "obtainable"],
+    synonyms: ["obtainable"],
     polarity: "positive",
     partOfSpeech: "adjective"
   }),
@@ -182,6 +182,8 @@ export const CORE_LEXICON_ENTRIES: readonly ConceptLexiconEntry[] = [
       "next",
       "next batch",
       "next group",
+      "more",
+      "older",
       "load more",
       "show more",
       "more items",
@@ -205,7 +207,7 @@ export const CORE_LEXICON_ENTRIES: readonly ConceptLexiconEntry[] = [
       "back",
       "prior"
     ],
-    synonyms: ["earlier", "return"],
+    synonyms: ["earlier"],
     polarity: "neutral",
     partOfSpeech: "phrase"
   }),
@@ -344,5 +346,106 @@ export const CORE_LEXICON_ENTRIES: readonly ConceptLexiconEntry[] = [
     synonyms: ["cart", "bag", "basket"],
     polarity: "neutral",
     partOfSpeech: "phrase"
+  }),
+  lexiconEntry({
+    id: "l1.lex.sort_control",
+    concept: "sort_control",
+    surfaceForms: [
+      "sort",
+      "sort by",
+      "sort order",
+      "order by",
+      "arrange by",
+      "newest first",
+      "oldest first",
+      "highest first",
+      "lowest first"
+    ],
+    synonyms: ["sort control", "rank by"],
+    polarity: "neutral",
+    partOfSpeech: "phrase"
+  }),
+  lexiconEntry({
+    id: "l1.lex.search_input",
+    concept: "search_input",
+    surfaceForms: [
+      "search box",
+      "search field",
+      "search input",
+      "query field",
+      "query input",
+      "filter input",
+      "lookup field"
+    ],
+    synonyms: ["find box", "search bar", "filter field"],
+    polarity: "neutral",
+    partOfSpeech: "phrase"
+  }),
+  lexiconEntry({
+    id: "l1.lex.nav_section",
+    concept: "nav_section",
+    surfaceForms: [
+      "section",
+      "category",
+      "menu item",
+      "navigation section",
+      "view switch",
+      "directory section",
+      "topic"
+    ],
+    synonyms: ["nav section", "channel", "feed", "index section"],
+    polarity: "neutral",
+    partOfSpeech: "phrase"
+  }),
+  lexiconEntry({
+    id: "l1.lex.detail_target",
+    concept: "detail_target",
+    surfaceForms: [
+      "detail",
+      "details",
+      "full record",
+      "record details",
+      "item details",
+      "summary view",
+      "entry details",
+      "full entry"
+    ],
+    synonyms: ["detail target", "detail view", "inspect item"],
+    polarity: "neutral",
+    partOfSpeech: "phrase"
+  }),
+  lexiconEntry({
+    id: "l1.lex.grid_container",
+    concept: "grid_container",
+    surfaceForms: [
+      "grid",
+      "data grid",
+      "datagrid",
+      "matrix",
+      "sheet",
+      "spreadsheet",
+      "result grid",
+      "record grid"
+    ],
+    synonyms: ["grid container", "tabular view", "columnar list"],
+    polarity: "neutral",
+    partOfSpeech: "noun"
+  }),
+  lexiconEntry({
+    id: "l1.lex.record_row",
+    concept: "record_row",
+    surfaceForms: [
+      "record row",
+      "data row",
+      "grid row",
+      "row entry",
+      "list record",
+      "repeating row",
+      "record card",
+      "result entry"
+    ],
+    synonyms: ["row item", "entry row", "data entry"],
+    polarity: "neutral",
+    partOfSpeech: "noun"
   })
 ];

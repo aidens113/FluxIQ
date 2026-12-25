@@ -1,4 +1,4 @@
-import type { FactAtom, GoalSpec } from "@fluxiq/contracts/connections";
+import type { ConceptLexiconEntry, FactAtom, GoalSpec } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import {
   environmentNodeSecretNames,
@@ -10,11 +10,9 @@ import type {
   EnvironmentNode,
   EnvironmentView
 } from "@fluxiq/contracts/environment-nodes";
-import type { ConceptLexiconEntry, FactTerm, SymbolicObservation } from "@fluxiq/contracts/connections";
 import {
   analyzeText,
-  extractCurrencyCodes,
-  extractTypedValues,
+  groundAttributeText,
   matchLexicon
 } from "../grounding/index.ts";
 import type { LexiconMatchContext } from "../grounding/index.ts";
@@ -26,12 +24,14 @@ import type {
 } from "../knowledge-base/index.ts";
 import { ingestEnvironmentView, mintDeterministicNodeId } from "../working-memory/index.ts";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
+import { advanceSymbolicTrackingState } from "./candidate-eval.ts";
 import { decideNextSymbolicStep } from "./resolve.ts";
 import type {
   ActionHistoryEntry,
   SymbolicBenchmarkLoopInput,
   SymbolicBenchmarkLoopResult,
   SymbolicDecision,
+  SymbolicRunTrackingState,
   SymbolicSessionStatus,
   SymbolicSessionStepTrace,
   SymbolicSessionWorld,
@@ -70,7 +70,8 @@ function buildLoopResult(
   history: readonly ActionHistoryEntry[],
   dataReturned: readonly JsonValue[],
   decisionTimings: readonly number[],
-  finalDecision: SymbolicDecision
+  finalDecision: SymbolicDecision,
+  trackingState: SymbolicRunTrackingState
 ): SymbolicBenchmarkLoopResult {
   return {
     status,
@@ -79,7 +80,8 @@ function buildLoopResult(
     dataReturned,
     totalDecisionMs: decisionTimings.reduce((acc, value) => acc + value, 0),
     medianDecisionMs: computeMedian(decisionTimings),
-    finalDecision
+    finalDecision,
+    trackingState
   };
 }
 
@@ -138,6 +140,7 @@ type SessionLoopAccumulator = {
   readonly decisionTimings: number[];
   previousMemory: WorkingMemoryState | undefined;
   lastStepData: JsonValue | undefined;
+  trackingState: SymbolicRunTrackingState;
   stepIndex: number;
 };
 
@@ -150,7 +153,8 @@ type NodeWsdSignals = {
   readonly ownTokens: readonly string[];
 };
 
-type NodeWsdBaseContext = {
+/** Per-node context signals used for deterministic WSD disambiguation across `session.ts` and `driver.ts`. */
+export type NodeWsdBaseContext = {
   readonly role?: string;
   readonly offeredActions: readonly string[];
   readonly coOccurringConcepts: readonly string[];
@@ -293,7 +297,8 @@ function collectNodeWsdSignals(
   return { signalsById, contextTokens: [...contextTokens] };
 }
 
-function buildNodeWsdContextMap(
+/** Builds per-node WSD disambiguation context shared by `session.ts` and `driver.ts`. */
+export function buildNodeWsdContextMap(
   environment: Environment,
   view: EnvironmentView,
   lexicon: readonly ConceptLexiconEntry[]
@@ -339,96 +344,6 @@ function buildNodeWsdContextMap(
   return contexts;
 }
 
-function makeObsId(
-  stepIndex: number,
-  nodeId: string,
-  attribute: string,
-  predicate: string,
-  index: number
-): string {
-  return `obs:${stepIndex}:${nodeId}:${attribute}:${predicate}:${index}`;
-}
-
-function nodeIdTerm(nodeId: string): FactTerm {
-  return { kind: "nodeId", nodeId };
-}
-
-function literalTerm(value: string | number | boolean | null): FactTerm {
-  return { kind: "literal", value };
-}
-
-function groundAttributeTextWithWsd(input: {
-  readonly nodeId: string;
-  readonly attribute: string;
-  readonly text: string;
-  readonly lexicon: readonly ConceptLexiconEntry[];
-  readonly stepIndex: number;
-  readonly observedAtMs: number;
-  readonly wsdContext: LexiconMatchContext;
-}): SymbolicObservation[] {
-  const { nodeId, attribute, text, lexicon, stepIndex, observedAtMs, wsdContext } = input;
-  const analyzed = analyzeText(text);
-  if (analyzed.tokens.length === 0) return [];
-
-  const observations: SymbolicObservation[] = [];
-  const targetNode = nodeIdTerm(nodeId);
-  const pushObs = (
-    predicate: string,
-    index: number,
-    args: readonly FactTerm[],
-    source: string,
-    evidenceGrade: SymbolicObservation["evidenceGrade"] = "observed_fact",
-    matchStrength?: number
-  ): void => {
-    observations.push({
-      id: makeObsId(stepIndex, nodeId, attribute, predicate, index),
-      predicate,
-      args: [targetNode, ...args],
-      truth: "true",
-      stepIndex,
-      observedAtMs,
-      nodeId,
-      evidenceGrade,
-      ...(matchStrength !== undefined ? { matchStrength } : {}),
-      source
-    });
-  };
-
-  pushObs(
-    "text_tokens",
-    0,
-    [literalTerm(attribute), literalTerm(analyzed.normalized), literalTerm(analyzed.lemmas.join(" "))],
-    "grounder:normalize"
-  );
-
-  const values = extractTypedValues(text, { currencyCodes: extractCurrencyCodes(lexicon) });
-  values.currencies.forEach((c, i) => pushObs("parsed_currency", i, [literalTerm(c.amount), literalTerm(c.currency)], "grounder:values"));
-  values.ratings.forEach((r, i) => pushObs("parsed_rating", i, [literalTerm(r.value), literalTerm(r.scale)], "grounder:values"));
-  values.percents.forEach((p, i) => pushObs("parsed_percent", i, [literalTerm(p.value)], "grounder:values"));
-  values.counts.forEach((c, i) => pushObs("parsed_count", i, [literalTerm(c.value), literalTerm(c.unit)], "grounder:values"));
-  values.dates.forEach((d, i) => pushObs("parsed_date", i, [literalTerm(d.isoDate)], "grounder:values"));
-  values.dateTimes.forEach((dt, i) => pushObs("parsed_datetime", i, [literalTerm(dt.isoDateTime)], "grounder:values"));
-  values.fileExtensions.forEach((f, i) => pushObs("parsed_file_extension", i, [literalTerm(f.extension)], "grounder:values"));
-
-  matchLexicon(text, lexicon, wsdContext).forEach((match, index) => {
-    pushObs(
-      "phrase_concept",
-      index,
-      [literalTerm(match.concept), literalTerm(match.polarity)],
-      `grounder:lexicon:${match.entryId}`,
-      "linguistic_hypothesis",
-      match.strength
-    );
-    if (match.concept.startsWith("country_")) {
-      pushObs("parsed_country", index, [literalTerm(match.concept)], `grounder:country:${match.entryId}`);
-    } else if (match.concept.startsWith("region_")) {
-      pushObs("parsed_region", index, [literalTerm(match.concept)], `grounder:region:${match.entryId}`);
-    }
-  });
-
-  return observations;
-}
-
 function executeSingleSessionStep(
   acc: SessionLoopAccumulator,
   view: EnvironmentView,
@@ -459,7 +374,7 @@ function executeSingleSessionStep(
           ...(baseContext?.coOccurringConcepts ?? [])
         ]
       };
-      return groundAttributeTextWithWsd({
+      return groundAttributeText({
         nodeId: groundInput.nodeId,
         attribute: groundInput.attribute,
         text: groundInput.text,
@@ -488,6 +403,21 @@ function executeSingleSessionStep(
     goal,
     history,
     dataReturned,
+    trackingState: acc.trackingState,
+    runState: {
+      ...(acc.trackingState.latchedStepIndices !== undefined
+        ? { latchedStepIndices: acc.trackingState.latchedStepIndices }
+        : {}),
+      ...(acc.trackingState.batchesRead !== undefined
+        ? { batchesRead: acc.trackingState.batchesRead }
+        : {}),
+      ...(acc.trackingState.visitedItemIds !== undefined
+        ? { visitedItemIds: acc.trackingState.visitedItemIds }
+        : {}),
+      ...(acc.trackingState.forEachResults !== undefined
+        ? { forEachResults: acc.trackingState.forEachResults }
+        : {})
+    },
     nowMs: observedAtMs,
     allowLasting,
     environment,
@@ -497,8 +427,23 @@ function executeSingleSessionStep(
   decisionTimings.push(decisionMs);
 
   if (decision.status === "achieved" || decision.status === "refuted") {
+    acc.trackingState = advanceSymbolicTrackingState({
+      previous: acc.trackingState,
+      decision,
+      executedOk: false,
+      actionReturnsData: false,
+      beforeStateSignature: workingMemory.stateSignature
+    });
     steps.push({ stepIndex, workingMemory, inferenceState, decision, decisionMs });
-    return buildLoopResult(decision.status, steps, history, dataReturned, decisionTimings, decision);
+    return buildLoopResult(
+      decision.status,
+      steps,
+      history,
+      dataReturned,
+      decisionTimings,
+      decision,
+      acc.trackingState
+    );
   }
 
   if (decision.status === "knowledge_gap") {
@@ -509,14 +454,23 @@ function executeSingleSessionStep(
       history,
       dataReturned,
       decisionTimings,
-      decision
+      decision,
+      acc.trackingState
     );
   }
 
   const chosen = decision.action;
   if (chosen === undefined) {
     steps.push({ stepIndex, workingMemory, inferenceState, decision, decisionMs });
-    return buildLoopResult("knowledge_gap", steps, history, dataReturned, decisionTimings, decision);
+    return buildLoopResult(
+      "knowledge_gap",
+      steps,
+      history,
+      dataReturned,
+      decisionTimings,
+      decision,
+      acc.trackingState
+    );
   }
 
   if (chosen.requiresPermission && !allowLasting) {
@@ -527,7 +481,8 @@ function executeSingleSessionStep(
       history,
       dataReturned,
       decisionTimings,
-      decision
+      decision,
+      acc.trackingState
     );
   }
 
@@ -542,7 +497,8 @@ function executeSingleSessionStep(
         history,
         dataReturned,
         decisionTimings,
-        decision
+        decision,
+        acc.trackingState
       );
     }
     callParams.target = resolvedRef;
@@ -558,16 +514,31 @@ function executeSingleSessionStep(
     executionResult
   });
 
-  const activeGoalId = decision.proofTree.goalId ?? goal.id ?? goal.kind;
-  history.push({
-    stepIndex,
-    stateSignature: workingMemory.stateSignature,
-    goalId: activeGoalId,
-    actionKey: chosen.actionKey,
-    action: chosen.action,
+  const actionDef = Object.hasOwn(environment.actions, chosen.action)
+    ? environment.actions[chosen.action]
+    : undefined;
+  acc.trackingState = advanceSymbolicTrackingState({
+    previous: acc.trackingState,
+    decision,
+    executedOk: executionResult.ok,
+    actionReturnsData: actionDef?.returns === "data",
+    beforeStateSignature: workingMemory.stateSignature,
     ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
     ...(executionResult.data !== undefined ? { dataReturned: executionResult.data } : {})
   });
+
+  const activeGoalId = decision.proofTree.goalId ?? goal.id ?? goal.kind;
+  if (decision.forEachAction !== "return_to_source") {
+    history.push({
+      stepIndex,
+      stateSignature: workingMemory.stateSignature,
+      goalId: activeGoalId,
+      actionKey: chosen.actionKey,
+      action: chosen.action,
+      ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
+      ...(executionResult.data !== undefined ? { dataReturned: executionResult.data } : {})
+    });
+  }
 
   if (executionResult.data !== undefined) {
     dataReturned.push(executionResult.data);
@@ -577,14 +548,30 @@ function executeSingleSessionStep(
   }
 
   if (!executionResult.ok) {
-    return buildLoopResult("knowledge_gap", steps, history, dataReturned, decisionTimings, decision);
+    return buildLoopResult(
+      "knowledge_gap",
+      steps,
+      history,
+      dataReturned,
+      decisionTimings,
+      decision,
+      acc.trackingState
+    );
   }
 
   acc.previousMemory = workingMemory;
   acc.stepIndex += 1;
 
   if (acc.maxCycleSafeSteps !== undefined && steps.length >= acc.maxCycleSafeSteps) {
-    return buildLoopResult("cycle_stopped", steps, history, dataReturned, decisionTimings, decision);
+    return buildLoopResult(
+      "cycle_stopped",
+      steps,
+      history,
+      dataReturned,
+      decisionTimings,
+      decision,
+      acc.trackingState
+    );
   }
 
   return undefined;
@@ -611,6 +598,7 @@ export function runSymbolicBenchmarkLoop(
     decisionTimings: [],
     previousMemory: undefined,
     lastStepData: undefined,
+    trackingState: {},
     stepIndex: 0
   };
 
@@ -657,6 +645,7 @@ export async function runSymbolicSliceLoop(
     decisionTimings: [],
     previousMemory: undefined,
     lastStepData: undefined,
+    trackingState: {},
     stepIndex: 0
   };
 

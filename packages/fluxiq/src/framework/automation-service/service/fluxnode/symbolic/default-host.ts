@@ -152,21 +152,68 @@ function toAttributeMap(attributes: Readonly<Record<string, JsonValue>>): Enviro
   return out;
 }
 
-function hasExtractDataFromPattern(goal: GoalSpec): boolean {
-  if (goal.kind === "extract_data") return goal.fromPattern !== undefined;
-  if (goal.kind === "sequence") return goal.steps.some(hasExtractDataFromPattern);
-  if (goal.kind === "any_of") return goal.alternatives.some(hasExtractDataFromPattern);
-  return false;
+function findGoalRustParityGap(goal: GoalSpec): string | undefined {
+  if (goal.kind === "for_each") {
+    return "Goal uses kind \"for_each\", which is evaluated by the TS reference planner.";
+  }
+  if (goal.kind === "extract_data") {
+    if (goal.fromPattern !== undefined) {
+      return "Goal uses extract_data.fromPattern, which is evaluated by the TS reference planner.";
+    }
+    if (goal.filter !== undefined) {
+      return "Goal uses extract_data.filter, which is evaluated by the TS reference planner.";
+    }
+    if (goal.extraction?.batchLimit !== undefined) {
+      return "Goal uses extract_data.extraction.batchLimit, which is evaluated by the TS reference planner.";
+    }
+    if (goal.extraction?.rowLimit !== undefined) {
+      return "Goal uses extract_data.extraction.rowLimit, which is evaluated by the TS reference planner.";
+    }
+    if (goal.extraction?.dedupeBy !== undefined) {
+      return "Goal uses extract_data.extraction.dedupeBy, which is evaluated by the TS reference planner.";
+    }
+    if (goal.extraction?.optionalFields !== undefined) {
+      return "Goal uses extract_data.extraction.optionalFields, which is evaluated by the TS reference planner.";
+    }
+    if (goal.extraction?.minFieldCoverage !== undefined) {
+      return "Goal uses extract_data.extraction.minFieldCoverage, which is evaluated by the TS reference planner.";
+    }
+    if (goal.extraction?.sort !== undefined) {
+      return "Goal uses extract_data.extraction.sort, which is evaluated by the TS reference planner.";
+    }
+    if (goal.extraction?.sourceHint !== undefined) {
+      return "Goal uses extract_data.extraction.sourceHint, which is evaluated by the TS reference planner.";
+    }
+    if (goal.extraction?.preserveOrder !== undefined) {
+      return "Goal uses extract_data.extraction.preserveOrder, which is evaluated by the TS reference planner.";
+    }
+    return undefined;
+  }
+  if (goal.kind === "sequence") {
+    if (goal.latchCompleted === true) {
+      return "Goal uses latched sequence (latchCompleted: true), which is evaluated by the TS reference planner.";
+    }
+    for (const step of goal.steps) {
+      const nested = findGoalRustParityGap(step);
+      if (nested !== undefined) return nested;
+    }
+    return undefined;
+  }
+  if (goal.kind === "any_of") {
+    for (const alt of goal.alternatives) {
+      const nested = findGoalRustParityGap(alt);
+      if (nested !== undefined) return nested;
+    }
+    return undefined;
+  }
+  return undefined;
 }
 
 function findRustParityGap(environment: Environment, goal: GoalSpec): string | undefined {
   if (Object.keys(environment.actions).length > RUST_ACTION_MASK_BITS) {
     return "Environment declares more than 64 actions (exceeds FXKD 64-bit actionMask).";
   }
-  if (hasExtractDataFromPattern(goal)) {
-    return "Goal uses extract_data.fromPattern, which is evaluated by the TS reference planner.";
-  }
-  return undefined;
+  return findGoalRustParityGap(goal);
 }
 
 function breakdownContributions(breakdown: FxkmDecodedBreakdown): ScoreContribution[] {
@@ -232,7 +279,11 @@ function collectGoalSeeds(goal: GoalSpec, preds: Set<string>, concepts: Set<stri
   if (goal.kind === "achieve_facts") for (const clause of goal.facts) visitAtom(clause.atom);
   else if (goal.kind === "extract_data") { if (goal.fromPattern !== undefined) visitAtom(goal.fromPattern); }
   else if (goal.kind === "sequence") for (const step of goal.steps) collectGoalSeeds(step, preds, concepts);
-  else for (const alt of goal.alternatives) collectGoalSeeds(alt, preds, concepts);
+  else if (goal.kind === "any_of") for (const alt of goal.alternatives) collectGoalSeeds(alt, preds, concepts);
+  else {
+    collectGoalSeeds(goal.source, preds, concepts);
+    collectGoalSeeds(goal.itemGoal, preds, concepts);
+  }
   for (const clause of goal.verify ?? []) visitAtom(clause.atom);
 }
 

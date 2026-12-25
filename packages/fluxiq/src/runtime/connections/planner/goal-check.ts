@@ -1,47 +1,34 @@
 import { k3And, k3AndAll, k3OrAll } from "@fluxiq/contracts/connections";
-import type { ConditionClause, GoalSpec, TruthValue } from "@fluxiq/contracts/connections";
+import type { ConditionClause, ExtractDataGoalSpec, GoalSpec, TruthValue } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import { buildUnificationContext, evaluateConditionClauses } from "../inference/index.ts";
 import type { InferenceState } from "../inference/index.ts";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
+import { extractAndShapeRecords } from "./extraction-engine.ts";
 import type { GoalEvaluationResult } from "./types.ts";
 
-function isJsonObject(value: JsonValue): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+/** Optional run-scoped progress state supplied by the planner loop for bounded extraction, latching, and `for_each`. */
+export type GoalEvaluationRunState = {
+  readonly latchedStepIndices?: ReadonlySet<number> | undefined;
+  readonly batchesRead?: number | undefined;
+  readonly hasNextBatchControl?: boolean | undefined;
+  readonly visitedItemIds?: ReadonlySet<string> | undefined;
+  readonly forEachResults?: readonly JsonObject[] | undefined;
+};
+
+function stripSequenceLatches(runState: GoalEvaluationRunState | undefined): GoalEvaluationRunState | undefined {
+  if (runState === undefined) return undefined;
+  return {
+    ...(runState.batchesRead !== undefined ? { batchesRead: runState.batchesRead } : {}),
+    ...(runState.hasNextBatchControl !== undefined ? { hasNextBatchControl: runState.hasNextBatchControl } : {}),
+    ...(runState.visitedItemIds !== undefined ? { visitedItemIds: runState.visitedItemIds } : {}),
+    ...(runState.forEachResults !== undefined ? { forEachResults: runState.forEachResults } : {})
+  };
 }
 
-function collectExtractedRecords(payloads: readonly JsonValue[]): readonly JsonObject[] {
-  const records: JsonObject[] = [];
-  for (const payload of payloads) {
-    if (Array.isArray(payload)) {
-      for (const entry of payload) {
-        if (isJsonObject(entry)) records.push(entry);
-      }
-      continue;
-    }
-    if (!isJsonObject(payload)) continue;
-    const rows = payload.rows;
-    if (Array.isArray(rows)) {
-      for (const row of rows) {
-        if (isJsonObject(row)) records.push(row);
-      }
-    } else {
-      records.push(payload);
-    }
-  }
-  return records;
-}
-
-function hasPendingCoverageMore(payloads: readonly JsonValue[]): boolean {
-  for (let index = payloads.length - 1; index >= 0; index -= 1) {
-    const payload = payloads[index];
-    if (payload === undefined || !isJsonObject(payload)) continue;
-    const coverage = payload.coverage;
-    if (coverage !== undefined && isJsonObject(coverage) && typeof coverage.more === "boolean") {
-      return coverage.more;
-    }
-  }
-  return false;
+function withInheritedInputs<T extends GoalSpec>(step: T, parentInputs: Readonly<Record<string, JsonValue>> | undefined): T {
+  if (step.inputBindings !== undefined || parentInputs === undefined) return step;
+  return { ...step, inputBindings: { ...parentInputs } };
 }
 
 function evaluateVerifyClauses(
@@ -55,15 +42,94 @@ function evaluateVerifyClauses(
   return evaluateConditionClauses(verify, context).truth;
 }
 
+function evaluateExtractDataGoal(
+  goal: ExtractDataGoalSpec,
+  inferenceState: InferenceState,
+  workingMemory: WorkingMemoryState,
+  payloads: readonly JsonValue[],
+  goalInputs: Readonly<Record<string, JsonValue>>,
+  verifyTruth: TruthValue,
+  runState: GoalEvaluationRunState | undefined
+): GoalEvaluationResult {
+  const shaped = extractAndShapeRecords({
+    goal,
+    payloads,
+    inferenceState,
+    workingMemory,
+    inputBindings: goalInputs
+  });
+
+  if (verifyTruth === "false") {
+    return {
+      truth: "false",
+      details: "Data extraction verification condition was explicitly refuted."
+    };
+  }
+
+  const effectiveBatchesRead = Math.max(runState?.batchesRead ?? 0, shaped.batchesObserved);
+  const batchLimit = goal.extraction?.batchLimit;
+  const rowLimit = goal.extraction?.rowLimit ?? goal.select?.limit;
+  const reachedBatchLimit = batchLimit !== undefined && effectiveBatchesRead >= batchLimit;
+  const reachedRowLimit = rowLimit !== undefined && shaped.filteredRows.length >= rowLimit;
+  const noMoreBatches = !shaped.hasPendingCoverageMore && runState?.hasNextBatchControl !== true;
+  const hasRecords = shaped.dedupedRecordCount > 0;
+  const fieldsSatisfied = shaped.missingRequiredFields.length === 0;
+  const shouldStop = reachedBatchLimit || reachedRowLimit || noMoreBatches;
+
+  if (hasRecords && fieldsSatisfied && shouldStop) {
+    const combinedTruth = k3And("true", verifyTruth);
+    const stopReason = reachedBatchLimit
+      ? `reached batchLimit (${String(batchLimit)})`
+      : reachedRowLimit
+        ? `reached rowLimit (${String(rowLimit)})`
+        : "no further batches remain";
+    const dedupeNote =
+      shaped.dedupedRemoved > 0
+        ? `, deduplicated ${String(shaped.dedupedRemoved)} duplicate(s)`
+        : "";
+    return {
+      truth: combinedTruth,
+      details:
+        combinedTruth === "true"
+          ? `Extracted ${String(shaped.rows.length)} row(s) (${String(shaped.filteredRows.length)} matched, ${String(shaped.dedupedRecordCount)} unique${dedupeNote}); ${stopReason}.`
+          : "Extracted records did not satisfy verification clauses."
+    };
+  }
+
+  if (reachedBatchLimit && effectiveBatchesRead > 0) {
+    return {
+      truth: "false",
+      details: hasRecords
+        ? `Reached batchLimit (${String(batchLimit)}) without satisfying required field(s): ${shaped.missingRequiredFields.join(", ")}.`
+        : `Reached batchLimit (${String(batchLimit)}) with 0 extracted records.`
+    };
+  }
+
+  if (shaped.hasPendingCoverageMore || runState?.hasNextBatchControl === true) {
+    return {
+      truth: "unknown",
+      details: `Extracted ${String(shaped.filteredRows.length)} matching row(s) from ${String(effectiveBatchesRead)} batch(es); additional slices remain to be read.`
+    };
+  }
+
+  return {
+    truth: "unknown",
+    details: hasRecords
+      ? `Required fields (${shaped.missingRequiredFields.join(", ")}) did not reach required coverage.`
+      : `Required fields (${goal.fields.join(", ")}) have not yet been extracted.`
+  };
+}
+
 /**
  * Evaluates GoalSpec satisfaction under Kleene strong K3 (`true | false | unknown`)
- * across `achieve_facts`, `extract_data`, `sequence`, and `any_of` (including `verify`).
+ * across `achieve_facts`, `extract_data`, `sequence`, `for_each`, and `any_of` (including `verify`).
  */
 export function evaluateGoalSatisfaction(
   goal: GoalSpec,
   inferenceState: InferenceState,
   workingMemory: WorkingMemoryState,
-  dataReturned?: readonly JsonValue[]
+  dataReturned?: readonly JsonValue[],
+  runState?: GoalEvaluationRunState
 ): GoalEvaluationResult {
   const goalInputs = goal.inputBindings ?? {};
   const payloads: JsonValue[] = [...(dataReturned ?? [])];
@@ -97,52 +163,37 @@ export function evaluateGoalSatisfaction(
   }
 
   if (goal.kind === "extract_data") {
-    const records = collectExtractedRecords(payloads);
-    const morePending = hasPendingCoverageMore(payloads);
-    const allFieldsPresent =
-      records.length > 0 &&
-      records.every((record) => goal.fields.every((field) => Object.hasOwn(record, field)));
-
-    if (allFieldsPresent && !morePending) {
-      const combinedTruth = k3And("true", verifyTruth);
-      return {
-        truth: combinedTruth,
-        details:
-          combinedTruth === "true"
-            ? `Extracted ${String(records.length)} record(s) containing required field(s): ${goal.fields.join(", ")}.`
-            : "Extracted records did not satisfy verification clauses."
-      };
-    }
-
-    if (verifyTruth === "false") {
-      return {
-        truth: "false",
-        details: "Data extraction verification condition was explicitly refuted."
-      };
-    }
-
-    return {
-      truth: "unknown",
-      details: morePending
-        ? `Extracted ${String(records.length)} record(s); additional slices remain to be read.`
-        : `Required fields (${goal.fields.join(", ")}) have not yet been extracted.`
-    };
+    return evaluateExtractDataGoal(
+      goal,
+      inferenceState,
+      workingMemory,
+      payloads,
+      goalInputs,
+      verifyTruth,
+      runState
+    );
   }
 
   if (goal.kind === "sequence") {
-    const stepResults = goal.steps.map((step) =>
-      evaluateGoalSatisfaction(
-        {
-          ...step,
-          ...(step.inputBindings === undefined && goal.inputBindings !== undefined
-            ? { inputBindings: goal.inputBindings }
-            : {})
-        },
+    const shouldLatch = goal.latchCompleted !== false;
+    const latched = shouldLatch ? runState?.latchedStepIndices : undefined;
+    const childRunState = stripSequenceLatches(runState);
+
+    const stepResults = goal.steps.map((step, index) => {
+      if (latched !== undefined && latched.has(index)) {
+        return {
+          truth: "true" as const,
+          details: `Sequential step ${String(index + 1)} previously latched as satisfied.`
+        };
+      }
+      return evaluateGoalSatisfaction(
+        withInheritedInputs(step, goal.inputBindings),
         inferenceState,
         workingMemory,
-        payloads
-      )
-    );
+        payloads,
+        childRunState
+      );
+    });
 
     const sequenceTruth = k3And(k3AndAll(stepResults.map((result) => result.truth)), verifyTruth);
     if (sequenceTruth === "true") {
@@ -170,17 +221,107 @@ export function evaluateGoalSatisfaction(
     };
   }
 
-  const altResults = goal.alternatives.map((alternative) =>
-    evaluateGoalSatisfaction(
-      {
-        ...alternative,
-        ...(alternative.inputBindings === undefined && goal.inputBindings !== undefined
-          ? { inputBindings: goal.inputBindings }
-          : {})
-      },
+  if (goal.kind === "for_each") {
+    if (verifyTruth === "false") {
+      return {
+        truth: "false",
+        details: "for_each verification condition was explicitly refuted."
+      };
+    }
+
+    const childRunState = stripSequenceLatches(runState);
+    const sourceGoal = withInheritedInputs(goal.source, goal.inputBindings);
+    const sourceEval = evaluateGoalSatisfaction(
+      sourceGoal,
       inferenceState,
       workingMemory,
-      payloads
+      payloads,
+      childRunState
+    );
+    if (sourceEval.truth === "false") {
+      return {
+        truth: "false",
+        details: "for_each source extraction was explicitly refuted."
+      };
+    }
+
+    const sourceShaped = extractAndShapeRecords({
+      goal: sourceGoal,
+      payloads,
+      inferenceState,
+      workingMemory,
+      inputBindings: { ...goalInputs, ...(sourceGoal.inputBindings ?? {}) }
+    });
+    const sourceCount = sourceShaped.rows.length;
+    const visitedCount = runState?.visitedItemIds?.size ?? 0;
+    const resultsCount = runState?.forEachResults?.length ?? 0;
+    const completedCount = Math.max(visitedCount, resultsCount);
+
+    if (goal.limit !== undefined && resultsCount >= goal.limit) {
+      const combinedTruth = k3And("true", verifyTruth);
+      return {
+        truth: combinedTruth,
+        details:
+          combinedTruth === "true"
+            ? `for_each completed limit of ${String(goal.limit)} item(s).`
+            : "for_each verification condition was explicitly refuted."
+      };
+    }
+
+    if (sourceCount === 0) {
+      if (sourceEval.truth === "true") {
+        const combinedTruth = k3And("true", verifyTruth);
+        return {
+          truth: combinedTruth,
+          details:
+            combinedTruth === "true"
+              ? "for_each source extraction completed with 0 items to process."
+              : "for_each verification condition was explicitly refuted."
+        };
+      }
+      return {
+        truth: "unknown",
+        details: "for_each waiting for source extraction.",
+        activeSubgoal: sourceGoal
+      };
+    }
+
+    const hasEnoughForLimit = goal.limit !== undefined && sourceCount >= goal.limit;
+    if (sourceEval.truth === "unknown" && !hasEnoughForLimit) {
+      return {
+        truth: "unknown",
+        details: `for_each source extraction still pending (${String(sourceCount)} item(s) collected so far).`,
+        activeSubgoal: sourceGoal
+      };
+    }
+
+    const targetCount = goal.limit !== undefined ? Math.min(sourceCount, goal.limit) : sourceCount;
+    if (completedCount >= targetCount) {
+      const combinedTruth = k3And("true", verifyTruth);
+      return {
+        truth: combinedTruth,
+        details:
+          combinedTruth === "true"
+            ? `for_each completed ${String(completedCount)} of ${String(targetCount)} item(s).`
+            : "for_each verification condition was explicitly refuted."
+      };
+    }
+
+    return {
+      truth: "unknown",
+      details: `for_each pending: completed ${String(completedCount)} of ${String(targetCount)} item(s).`,
+      activeSubgoal: withInheritedInputs(goal.itemGoal, goal.inputBindings)
+    };
+  }
+
+  const childRunState = stripSequenceLatches(runState);
+  const altResults = goal.alternatives.map((alternative) =>
+    evaluateGoalSatisfaction(
+      withInheritedInputs(alternative, goal.inputBindings),
+      inferenceState,
+      workingMemory,
+      payloads,
+      childRunState
     )
   );
 

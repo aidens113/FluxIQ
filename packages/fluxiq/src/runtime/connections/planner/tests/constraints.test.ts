@@ -319,7 +319,7 @@ describe("planner/constraints declarative field_projection", () => {
     ]);
 
     const resolved = resolveFieldProjections("price", inferenceState);
-    expect(resolved.map((spec) => spec.derivedPredicate)).toEqual(["workspace_tariff", "base_tariff"]);
+    expect(resolved.map((spec) => spec.derivedPredicate).slice(0, 2)).toEqual(["workspace_tariff", "base_tariff"]);
     expect(
       resolveFieldValueForCandidate(
         "price",

@@ -1,6 +1,12 @@
-import type { GoalSpec, KnowledgeLayer, EvidenceGrade } from "@fluxiq/contracts/connections";
+import {
+  serializeCanonicalJson,
+  type EvidenceGrade,
+  type GoalSpec,
+  type KnowledgeLayer
+} from "@fluxiq/contracts/connections";
 import type { JsonValue } from "@fluxiq/contracts/core";
 import {
+  environmentNodeKeyDigest,
   environmentNodeSecretNames,
   environmentViewWithoutSecrets,
   isAttributeExposedToReasoner,
@@ -221,10 +227,49 @@ export function createFxkmRuntimeSession(
   let stepCounter = 0;
   let refMap = new Map<string, string>();
   const checkpoints: DiffSnapshot[] = [];
-  const baseNodeIdCache = new Map<string, string>();
+  const baseNodeIdCache = new Map<string, { readonly baseDigest: string; readonly nodeId: string }>();
   const idFromAttrs = environment.identity.idFrom.filter(
     (name) => !isEnvironmentNodeReference(environment.attributes[name])
   );
+
+  function buildBaseIdParts(node: EnvironmentNode): string[] {
+    const parts: string[] = [environment.id];
+    for (const attrName of environment.identity.idFrom) {
+      const declaration = environment.attributes[attrName];
+      if (isEnvironmentNodeReference(declaration)) {
+        parts.push(`${attrName}:<ref>`);
+        continue;
+      }
+      const attrValue = node.attributes[attrName];
+      if (attrValue === undefined) {
+        parts.push(`${attrName}:<absent>`);
+        continue;
+      }
+      parts.push(`${attrName}=${serializeCanonicalJson(attrValue)}`);
+    }
+    return parts;
+  }
+
+  function buildIdCacheKey(node: EnvironmentNode): string {
+    let key = "";
+    for (let i = 0; i < idFromAttrs.length; i += 1) {
+      const attrName = idFromAttrs[i]!;
+      const val = node.attributes[attrName];
+      if (val === undefined) {
+        key += "u;";
+      } else if (typeof val === "string") {
+        key += `s${String(val.length)}:${val};`;
+      } else if (typeof val === "number") {
+        key += `n${Number.isFinite(val) ? String(val) : serializeCanonicalJson(val)};`;
+      } else if (typeof val === "boolean") {
+        key += val ? "t;" : "f;";
+      } else {
+        const json = serializeCanonicalJson(val);
+        key += `j${String(json.length)}:${json};`;
+      }
+    }
+    return key;
+  }
 
   function hasAnyNodeSecret(nodes: readonly EnvironmentNode[]): boolean {
     for (const node of nodes) {
@@ -248,35 +293,23 @@ export function createFxkmRuntimeSession(
     if (isSecret !== undefined) {
       return mintDeterministicNodeId(environment, node, baseCounts, usedIds);
     }
-    let key = "";
-    for (let i = 0; i < idFromAttrs.length; i += 1) {
-      const attrName = idFromAttrs[i]!;
-      const val = node.attributes[attrName];
-      const tag =
-        val === undefined
-          ? "\u0000"
-          : typeof val === "string"
-            ? `s:${val}`
-            : typeof val === "number" || typeof val === "boolean"
-              ? `p:${String(val)}`
-              : `j:${JSON.stringify(val)}`;
-      key += `${attrName}=${tag}\u0001`;
+    const key = buildIdCacheKey(node);
+    const cached = baseNodeIdCache.get(key);
+    if (cached !== undefined && !baseCounts.has(cached.baseDigest) && !usedIds.has(cached.nodeId)) {
+      baseCounts.set(cached.baseDigest, 1);
+      usedIds.add(cached.nodeId);
+      return cached.nodeId;
     }
-    const occurrence = baseCounts.get(key) ?? 0;
-    const cached = occurrence === 0 ? baseNodeIdCache.get(key) : undefined;
-    if (cached !== undefined && !usedIds.has(cached)) {
-      baseCounts.set(key, 1);
-      usedIds.add(cached);
-      return cached;
+    if (cached !== undefined) {
+      // Duplicate idFrom or prefix collision: share the view's real baseCounts and usedIds maps.
+      return mintDeterministicNodeId(environment, node, baseCounts, usedIds);
     }
-    if (occurrence > 0 || cached !== undefined) {
-      // Fall back to exact collision-handling path when duplicate idFrom keys appear.
-      const fallbackCounts = new Map<string, number>();
-      return mintDeterministicNodeId(environment, node, fallbackCounts, usedIds);
+    const baseDigest = environmentNodeKeyDigest(buildBaseIdParts(node));
+    const prevCount = baseCounts.get(baseDigest) ?? 0;
+    const minted = mintDeterministicNodeId(environment, node, baseCounts, usedIds);
+    if (prevCount === 0 && minted === `n${baseDigest.slice(0, 8)}`) {
+      baseNodeIdCache.set(key, { baseDigest, nodeId: minted });
     }
-    const minted = mintDeterministicNodeId(environment, node, new Map<string, number>(), usedIds);
-    baseNodeIdCache.set(key, minted);
-    baseCounts.set(key, 1);
     return minted;
   }
 

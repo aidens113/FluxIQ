@@ -14,7 +14,7 @@ use crate::format::{hash64, semantic_rule_key, TruthValue, NONE_U32};
 use crate::reader::FxkmFile;
 use crate::runtime::arena::{ArenaObs, L3Arena};
 use crate::runtime::bytecode::{trigger_bit, RuleProgram};
-use crate::runtime::engine::{plan_step, KbStepCache, StepScratch, StepWorld};
+use crate::runtime::engine::{plan_step, KbStepCache, RuleDemand, StepScratch, StepWorld};
 use crate::runtime::filters::{ExactHashSet, FastTombstoneSet, OwnedSkipFilters, PartitionedXor8};
 use crate::runtime::ground_match::{ground_attribute_rich, PhraseGroundingCache, RichObs};
 use crate::runtime::grounder::{
@@ -119,6 +119,7 @@ pub struct FxkmRuntimeSession {
     checkpoints: Vec<SessionCheckpoint>,
     seen_sigs: Vec<u64>,
     lex_epoch: u32,
+    cached_demand: Option<(u64, u32, Arc<RuleDemand>)>,
     last_shortcut_key: Option<ShortcutKey>,
     last_decision_sig: Option<u64>,
     last_decision_frame: Option<StepDecisionFrame>,
@@ -284,6 +285,7 @@ impl FxkmRuntimeSession {
             checkpoints: Vec::new(),
             seen_sigs: Vec::with_capacity(64),
             lex_epoch: 1,
+            cached_demand: None,
             last_shortcut_key: None,
             last_decision_sig: None,
             last_decision_frame: None,
@@ -371,6 +373,7 @@ impl FxkmRuntimeSession {
         self.wal_snapshot = snap;
         self.sym_cache.bump_l25_epoch();
         self.lex_epoch = self.lex_epoch.wrapping_add(1);
+        self.cached_demand = None;
         self.last_shortcut_key = None;
         Ok(())
     }
@@ -474,6 +477,7 @@ impl FxkmRuntimeSession {
         }
         self.sym_cache.bump_l25_epoch();
         self.lex_epoch = self.lex_epoch.wrapping_add(1);
+        self.cached_demand = None;
         self.last_shortcut_key = None;
     }
 
@@ -600,6 +604,7 @@ impl FxkmRuntimeSession {
     pub fn rollback(&mut self, cp: (usize, usize)) {
         self.arena.rollback(cp.0);
         self.rete.rollback(cp.1);
+        self.step_scratch.index_valid = false;
         self.last_shortcut_key = None;
         self.last_decision_sig = None;
         self.last_decision_frame = None;
@@ -642,6 +647,7 @@ impl FxkmRuntimeSession {
             }
         }
         self.action_history = cp.history;
+        self.step_scratch.index_valid = false;
         self.last_shortcut_key = cp.last_key;
         self.last_decision_sig = cp.last_key.map(|k| k.state_sig);
         self.last_decision_frame = cp.last_frame;
@@ -684,6 +690,39 @@ impl FxkmRuntimeSession {
         let full_reset = (delta.flags & IN_FLAG_FULL_RESET) != 0;
         let allow_lasting = (delta.flags & IN_FLAG_ALLOW_LASTING) != 0;
         let block_lasting = (delta.flags & IN_FLAG_BLOCK_LASTING) != 0;
+
+        let use_full_ir = self
+            .envs_full
+            .get(delta.env_handle as usize)
+            .and_then(Option::as_ref)
+            .is_some()
+            && self
+                .goals_full
+                .get(delta.goal_handle as usize)
+                .and_then(Option::as_ref)
+                .is_some();
+
+        let demand_opt = if use_full_ir {
+            let need_rebuild = match &self.cached_demand {
+                Some((ep, gh, _)) => *ep != self.synced_wal_epoch || *gh != delta.goal_handle,
+                None => true,
+            };
+            if need_rebuild {
+                let goal_ref = self.goals_full[delta.goal_handle as usize].as_ref().unwrap();
+                let next_d = Arc::new(RuleDemand::from_rules_and_goal(&self.active_rules_ir, Some(goal_ref)));
+                if let Some((_, _, ref prev_d)) = self.cached_demand {
+                    if prev_d.hash != next_d.hash {
+                        self.lex_epoch = self.lex_epoch.wrapping_add(1);
+                    }
+                }
+                self.cached_demand = Some((self.synced_wal_epoch, delta.goal_handle, Arc::clone(&next_d)));
+                Some(next_d)
+            } else {
+                self.cached_demand.as_ref().map(|(_, _, d)| Arc::clone(d))
+            }
+        } else {
+            None
+        };
 
         let ingest = self
             .arena
@@ -728,22 +767,13 @@ impl FxkmRuntimeSession {
             }
         }
 
-        let use_full_ir = self
-            .envs_full
-            .get(delta.env_handle as usize)
-            .and_then(Option::as_ref)
-            .is_some()
-            && self
-                .goals_full
-                .get(delta.goal_handle as usize)
-                .and_then(Option::as_ref)
-                .is_some();
-
-        if use_full_ir {
+        if let Some(demand) = demand_opt {
             return self.decide_full_ir(
                 &delta,
                 &ingest,
+                &demand,
                 env_attr_ver,
+                full_reset,
                 allow_lasting,
                 block_lasting,
                 sc_key,
@@ -762,7 +792,9 @@ impl FxkmRuntimeSession {
         &mut self,
         delta: &StepDeltaView<'_>,
         ingest: &crate::runtime::arena::DeltaIngestResult,
+        demand: &RuleDemand,
         env_attr_ver: u32,
+        full_reset: bool,
         allow_lasting: bool,
         block_lasting: bool,
         sc_key: ShortcutKey,
@@ -772,7 +804,7 @@ impl FxkmRuntimeSession {
     ) -> Result<Option<StepDecisionFrame>, String> {
         let env_full = Arc::clone(self.envs_full[delta.env_handle as usize].as_ref().unwrap());
         let goal_full = Arc::clone(self.goals_full[delta.goal_handle as usize].as_ref().unwrap());
-        self.ground_cache.sync_epoch(self.lex_epoch);
+        self.ground_cache.sync_demand(self.lex_epoch, demand.hash);
 
         for &attr_idx in &ingest.dirty_attrs {
             let attr = self.arena.attrs[attr_idx as usize];
@@ -801,6 +833,8 @@ impl FxkmRuntimeSession {
                     &self.l2,
                     self.l2_5_base.as_deref(),
                     &self.wal_snapshot,
+                    demand.phrase_concepts.as_ref(),
+                    demand.need_text_tokens,
                     &mut obs_vec,
                 );
                 if !obs_vec.is_empty() {
@@ -816,10 +850,25 @@ impl FxkmRuntimeSession {
             self.rete.completeness.mark_incomplete(hash64(pred.as_bytes()));
         }
 
-        StepWorld::build_l3_index_into(
+        let mut removed_slots: Vec<u32> = Vec::new();
+        for i in 0..delta.node_ops_count {
+            if let Ok(op) = delta.node_op(i) {
+                if op.op == crate::runtime::wire::NodeOpKind::Remove {
+                    removed_slots.push(op.node_slot);
+                }
+            }
+        }
+        StepWorld::sync_l3_index(
             &self.arena,
             &env_full,
             &self.attr_obs,
+            demand,
+            delta.env_handle,
+            delta.goal_handle,
+            self.synced_wal_epoch,
+            full_reset,
+            &ingest.dirty_nodes,
+            &removed_slots,
             &mut self.step_scratch,
         );
         for (k, v) in goal_full.input_bindings() {
@@ -1197,6 +1246,226 @@ mod tests {
         sess.tombstone_l25_fact("is_a", "widget_item", "control_node");
         assert!(!sess.is_subtype_of_unified("widget_item", "entity"));
         assert!(sess.is_subtype_of_unified("branch_b", "entity"));
+        drop(sess);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn session_full_ir_5500_nodes_scales_linearly_and_incremental_matches_full_reset() {
+        let dir = std::env::temp_dir().join(format!("fxkm-session-5500-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let l1_path = dir.join("l1.fxkm");
+        let l2_path = dir.join("l2.fxkm");
+
+        let mut b1 = StreamingBuilder::new(BuildOptions {
+            layer: KnowledgeLayer::L1Global,
+            with_trigram: false,
+            with_provenance: false,
+            with_filters: true,
+            ..BuildOptions::default()
+        })
+        .unwrap();
+        b1.push_fact(&RawFactInput {
+            predicate: "unit_of".to_owned(),
+            arg0: "USD".to_owned(),
+            arg1: Some("currency".to_owned()),
+            layer: KnowledgeLayer::L1Global,
+            grade: EvidenceGrade::Promoted,
+            truth: TruthValue::True,
+            extras: None,
+            source: String::new(),
+            license: String::new(),
+            metadata_json: "{}".to_owned(),
+        })
+        .unwrap();
+        b1.finish(&l1_path).unwrap();
+
+        let mut b2 = StreamingBuilder::new(BuildOptions {
+            layer: KnowledgeLayer::L2Environment,
+            with_trigram: false,
+            with_provenance: false,
+            with_filters: true,
+            ..BuildOptions::default()
+        })
+        .unwrap();
+        // Fact rules exercising indexed joins on `parsed_currency`, `parsed_count`, `unit_of`, `child_of`, `node_attr`, and `offers_action`.
+        let r_price = serde_json::json!({
+            "kind": "fact",
+            "id": "r.container-price",
+            "stratum": 0,
+            "layer": "l2_environment",
+            "evidenceGrade": "validated",
+            "provenance": { "supportCount": 1, "distinctContextCount": 1, "logicalCounterexampleCount": 0, "environmentFaultCount": 0, "specificity": 1, "recencyMs": 1, "linguisticMatchStrength": 1, "supportIds": [], "logicalCounterexampleIds": [] },
+            "when": [
+                { "atom": { "predicate": "parsed_currency", "args": [{ "kind": "variable", "name": "node", "valueType": "nodeId" }, { "kind": "variable", "name": "amount", "valueType": "number" }, { "kind": "variable", "name": "currency", "valueType": "string" }] }, "expectedTruth": "true" },
+                { "atom": { "predicate": "child_of", "args": [{ "kind": "variable", "name": "node", "valueType": "nodeId" }, { "kind": "variable", "name": "parent", "valueType": "nodeId" }] }, "expectedTruth": "true" }
+            ],
+            "assert": { "predicate": "container_price", "args": [{ "kind": "variable", "name": "parent", "valueType": "nodeId" }, { "kind": "variable", "name": "amount", "valueType": "number" }, { "kind": "variable", "name": "currency", "valueType": "string" }] }
+        });
+        let r_unit = serde_json::json!({
+            "kind": "fact",
+            "id": "r.unit-dimension",
+            "stratum": 0,
+            "layer": "l2_environment",
+            "evidenceGrade": "validated",
+            "provenance": { "supportCount": 1, "distinctContextCount": 1, "logicalCounterexampleCount": 0, "environmentFaultCount": 0, "specificity": 1, "recencyMs": 1, "linguisticMatchStrength": 1, "supportIds": [], "logicalCounterexampleIds": [] },
+            "when": [
+                { "atom": { "predicate": "parsed_count", "args": [{ "kind": "variable", "name": "node", "valueType": "nodeId" }, { "kind": "variable", "name": "count", "valueType": "number" }, { "kind": "variable", "name": "unit", "valueType": "string" }] }, "expectedTruth": "true" },
+                { "atom": { "predicate": "unit_of", "args": [{ "kind": "variable", "name": "unit", "valueType": "string" }, { "kind": "variable", "name": "dimension", "valueType": "string" }] }, "expectedTruth": "true" },
+                { "atom": { "predicate": "child_of", "args": [{ "kind": "variable", "name": "node", "valueType": "nodeId" }, { "kind": "variable", "name": "parent", "valueType": "nodeId" }] }, "expectedTruth": "true" }
+            ],
+            "assert": { "predicate": "container_dim", "args": [{ "kind": "variable", "name": "parent", "valueType": "nodeId" }, { "kind": "variable", "name": "dimension", "valueType": "string" }] }
+        });
+        let r_act = serde_json::json!({
+            "kind": "transition",
+            "id": "r.inspect-ready",
+            "name": "Inspect ready",
+            "layer": "l2_environment",
+            "evidenceGrade": "validated",
+            "provenance": { "supportCount": 5, "distinctContextCount": 2, "logicalCounterexampleCount": 0, "environmentFaultCount": 0, "specificity": 2, "recencyMs": 1, "linguisticMatchStrength": 1, "supportIds": [], "logicalCounterexampleIds": [] },
+            "when": [
+                { "atom": { "predicate": "offers_action", "args": [{ "kind": "variable", "name": "n", "valueType": "nodeId" }, { "kind": "literal", "value": "inspect" }] } },
+                { "atom": { "predicate": "node_attr", "args": [{ "kind": "variable", "name": "n", "valueType": "nodeId" }, { "kind": "literal", "value": "role" }, { "kind": "literal", "value": "collection" }] } },
+                { "atom": { "predicate": "container_price", "args": [{ "kind": "variable", "name": "n", "valueType": "nodeId" }, { "kind": "variable", "name": "p", "valueType": "number" }, { "kind": "literal", "value": "USD" }] } }
+            ],
+            "do": { "action": "inspect", "target": { "kind": "variable", "name": "n", "valueType": "nodeId" } },
+            "expect": [],
+            "safety": "read_only",
+            "enabled": true
+        });
+        b2.push_rule(&RawRuleInput { rule_id: "r.container-price".to_owned(), name: "price".to_owned(), kind: RuleKind::Fact, layer: KnowledgeLayer::L2Environment, grade: EvidenceGrade::Validated, enabled: true, goal_preds: vec![], when_preds: vec!["parsed_currency".to_owned(), "child_of".to_owned()], actions: vec![], concepts: vec![], body_json: serde_json::to_vec(&r_price).unwrap(), source: String::new(), license: String::new(), metadata_json: "{}".to_owned() }).unwrap();
+        b2.push_rule(&RawRuleInput { rule_id: "r.unit-dimension".to_owned(), name: "unit".to_owned(), kind: RuleKind::Fact, layer: KnowledgeLayer::L2Environment, grade: EvidenceGrade::Validated, enabled: true, goal_preds: vec![], when_preds: vec!["parsed_count".to_owned(), "unit_of".to_owned(), "child_of".to_owned()], actions: vec![], concepts: vec![], body_json: serde_json::to_vec(&r_unit).unwrap(), source: String::new(), license: String::new(), metadata_json: "{}".to_owned() }).unwrap();
+        b2.push_rule(&RawRuleInput { rule_id: "r.inspect-ready".to_owned(), name: "inspect".to_owned(), kind: RuleKind::Transition, layer: KnowledgeLayer::L2Environment, grade: EvidenceGrade::Validated, enabled: true, goal_preds: vec![], when_preds: vec!["offers_action".to_owned(), "node_attr".to_owned(), "container_price".to_owned()], actions: vec!["inspect".to_owned()], concepts: vec![], body_json: serde_json::to_vec(&r_act).unwrap(), source: String::new(), license: String::new(), metadata_json: "{}".to_owned() }).unwrap();
+        b2.finish(&l2_path).unwrap();
+
+        let mut sess = FxkmRuntimeSession::open_paths(Some(&l1_path), &[l2_path], None, false).unwrap();
+        let env_json = serde_json::json!({
+            "envId": "scale-env",
+            "attrVersion": 1,
+            "actions": [{ "name": "inspect", "offeredOnShown": false, "lasting": false, "returnsData": true }],
+            "attrNames": ["role", "label"],
+            "ctxKeys": []
+        });
+        let mut env_bin = Vec::with_capacity(4 + 4 + 128);
+        env_bin.extend_from_slice(&FXKE_MAGIC.to_le_bytes());
+        env_bin.extend_from_slice(&1u32.to_le_bytes());
+        let ej = serde_json::to_vec(&env_json).unwrap();
+        env_bin.extend_from_slice(&(ej.len() as u32).to_le_bytes());
+        env_bin.extend_from_slice(&ej);
+        let env_h = sess.register_environment_bin(&env_bin).unwrap();
+
+        let goal_json = serde_json::json!({ "id": "g1", "kind": "extract_data", "fields": ["id"] });
+        let mut goal_bin = Vec::with_capacity(4 + 4 + 64);
+        goal_bin.extend_from_slice(&FXKG_MAGIC.to_le_bytes());
+        goal_bin.extend_from_slice(&1u32.to_le_bytes());
+        let gj = serde_json::to_vec(&goal_json).unwrap();
+        goal_bin.extend_from_slice(&(gj.len() as u32).to_le_bytes());
+        goal_bin.extend_from_slice(&gj);
+        let goal_h = sess.register_goal_bin(&goal_bin).unwrap();
+
+        let n_nodes = 5_500usize;
+        let mut node_ops = Vec::with_capacity(n_nodes);
+        let mut attr_ops = Vec::with_capacity(n_nodes * 2);
+        for i in 0..n_nodes {
+            let parent_slot = if i == 0 { NONE_U32 } else { ((i - 1) / 6) as u32 };
+            let is_target_collection = i == 5;
+            node_ops.push(NodeOpOwned {
+                op: NodeOpKind::Add,
+                node_slot: i as u32,
+                parent_slot,
+                action_mask: u64::from(is_target_collection),
+                node_id: format!("n{i:06}"),
+            });
+            attr_ops.push(AttrOpOwned {
+                node_slot: i as u32,
+                attr_id: 0,
+                kind: AttrValKind::Str,
+                str_val: if is_target_collection { "collection".to_owned() } else { "entry".to_owned() },
+                f64_val: 0.0,
+                bool_val: false,
+                node_ref: NONE_U32,
+            });
+            attr_ops.push(AttrOpOwned {
+                node_slot: i as u32,
+                attr_id: 1,
+                kind: AttrValKind::Str,
+                str_val: if i == 31 { "Item $19.99 ready".to_owned() } else { format!("Record {i} detail") },
+                f64_val: 0.0,
+                bool_val: false,
+                node_ref: NONE_U32,
+            });
+        }
+        let mut in_buf = Vec::new();
+        let mut out_buf = Vec::new();
+        let d0 = StepDeltaOwned {
+            flags: IN_FLAG_FULL_RESET,
+            env_handle: env_h,
+            goal_handle: goal_h,
+            step_index: 0,
+            observed_at_ms: 1000,
+            node_ops,
+            attr_ops,
+            ctx_ops: vec![],
+        };
+        encode_step_delta(&d0, &mut in_buf);
+        let f0 = sess.decide_step_delta(&in_buf, &mut out_buf).unwrap();
+        assert_eq!(f0.status, DecisionStatus::Act);
+        assert_eq!(f0.action.unwrap().target_slot, 5);
+
+        // Warm incremental edit removing the price on child 31 -> must flip to KnowledgeGap in <15ms!
+        let d1 = StepDeltaOwned {
+            flags: 0,
+            env_handle: env_h,
+            goal_handle: goal_h,
+            step_index: 1,
+            observed_at_ms: 1100,
+            node_ops: vec![],
+            attr_ops: vec![AttrOpOwned {
+                node_slot: 31,
+                attr_id: 1,
+                kind: AttrValKind::Str,
+                str_val: "No amount here".to_owned(),
+                f64_val: 0.0,
+                bool_val: false,
+                node_ref: NONE_U32,
+            }],
+            ctx_ops: vec![],
+        };
+        encode_step_delta(&d1, &mut in_buf);
+        let t_warm = Instant::now();
+        let f1 = sess.decide_step_delta(&in_buf, &mut out_buf).unwrap();
+        let warm_ms = t_warm.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(f1.status, DecisionStatus::KnowledgeGap);
+        assert!(warm_ms < 15.0, "expected warm 5500-node decide < 15ms, got {warm_ms:.3}ms");
+
+        // Warm incremental edit restoring a price on child 31 -> must return Act in <15ms!
+        let d2 = StepDeltaOwned {
+            flags: 0,
+            env_handle: env_h,
+            goal_handle: goal_h,
+            step_index: 2,
+            observed_at_ms: 1200,
+            node_ops: vec![],
+            attr_ops: vec![AttrOpOwned {
+                node_slot: 31,
+                attr_id: 1,
+                kind: AttrValKind::Str,
+                str_val: "Updated $42.50".to_owned(),
+                f64_val: 0.0,
+                bool_val: false,
+                node_ref: NONE_U32,
+            }],
+            ctx_ops: vec![],
+        };
+        encode_step_delta(&d2, &mut in_buf);
+        let t_warm2 = Instant::now();
+        let f2 = sess.decide_step_delta(&in_buf, &mut out_buf).unwrap();
+        let warm2_ms = t_warm2.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(f2.status, DecisionStatus::Act);
+        assert_eq!(f2.action.unwrap().target_slot, 5);
+        assert!(warm2_ms < 15.0, "expected warm2 5500-node decide < 15ms, got {warm2_ms:.3}ms");
+
         drop(sess);
         let _ = std::fs::remove_dir_all(&dir);
     }

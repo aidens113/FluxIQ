@@ -150,7 +150,7 @@ describe("working-memory ingestEnvironmentView", () => {
     expect(state.observationsByPredicate.get("view_context")).toHaveLength(2);
   });
 
-  it("handles identical idFrom attributes deterministically with collision counters and emits symmetric sibling_of", () => {
+  it("handles identical idFrom attributes deterministically with collision counters and emits O(k) ordered siblings", () => {
     const environment = buildTestEnvironment();
     const view: EnvironmentView = {
       settled: true,
@@ -187,9 +187,18 @@ describe("working-memory ingestEnvironmentView", () => {
     expect(children[0]).toMatch(/^n[a-z2-7]{8}$/);
     expect(children[1]).toMatch(/^n[a-z2-7]{8}$/);
 
-    // Symmetric sibling_of observations for the two children.
-    const siblingObs = firstRun.observationsByPredicate.get("sibling_of") ?? [];
-    expect(siblingObs).toHaveLength(2);
+    // Quadratic all-pairs sibling_of is replaced by O(k) child_index and next_sibling.
+    expect(firstRun.observationsByPredicate.get("sibling_of") ?? []).toHaveLength(0);
+    const childIndices = firstRun.observationsByPredicate.get("child_index") ?? [];
+    expect(childIndices.map((obs) => obs.args)).toEqual([
+      [{ kind: "nodeId", nodeId: groupId! }, { kind: "literal", value: "0" }],
+      [{ kind: "nodeId", nodeId: children[0]! }, { kind: "literal", value: "0" }],
+      [{ kind: "nodeId", nodeId: children[1]! }, { kind: "literal", value: "1" }]
+    ]);
+    const nextSiblings = firstRun.observationsByPredicate.get("next_sibling") ?? [];
+    expect(nextSiblings.map((obs) => obs.args)).toEqual([
+      [{ kind: "nodeId", nodeId: children[0]! }, { kind: "nodeId", nodeId: children[1]! }]
+    ]);
   });
 
   it("invokes optional groundText callback on exposed string attributes and appends grounded observations", () => {

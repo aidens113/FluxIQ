@@ -1,4 +1,13 @@
+import { extractDurationSpans, type DurationTextSpan, type ParsedDurationValue } from "./duration.ts";
+import {
+  extractAbbreviatedNumbers,
+  extractMetrics,
+  parseFormattedNumber,
+  type ParsedAbbreviatedNumberValue,
+  type ParsedMetricValue
+} from "./metrics.ts";
 import { lemmatizeToken } from "./normalize.ts";
+import { extractRelativeTimeSpans, type ParsedRelativeTimeValue } from "./relative-time.ts";
 
 export interface ParsedCurrencyValue {
   readonly amount: number;
@@ -39,15 +48,34 @@ export interface ParsedTimeValue {
   readonly raw: string;
 }
 
+export type TypedValue =
+  | ({ readonly kind: "currency" } & ParsedCurrencyValue)
+  | ({ readonly kind: "rating" } & ParsedRatingValue)
+  | ({ readonly kind: "percent" } & ParsedPercentValue)
+  | ({ readonly kind: "count" } & ParsedCountValue)
+  | ({ readonly kind: "metric" } & ParsedMetricValue)
+  | ({ readonly kind: "abbreviated_number" } & ParsedAbbreviatedNumberValue)
+  | ({ readonly kind: "duration" } & ParsedDurationValue)
+  | ({ readonly kind: "relative_time" } & ParsedRelativeTimeValue)
+  | ({ readonly kind: "date" } & ParsedDateValue)
+  | ({ readonly kind: "time" } & ParsedTimeValue)
+  | { readonly kind: "datetime"; readonly isoDateTime: string; readonly raw: string }
+  | { readonly kind: "file_extension"; readonly extension: string; readonly raw: string };
+
 export interface ExtractedValues {
   readonly currencies: readonly ParsedCurrencyValue[];
   readonly ratings: readonly ParsedRatingValue[];
   readonly percents: readonly ParsedPercentValue[];
   readonly counts: readonly ParsedCountValue[];
+  readonly metrics: readonly ParsedMetricValue[];
+  readonly abbreviatedNumbers: readonly ParsedAbbreviatedNumberValue[];
+  readonly durations: readonly ParsedDurationValue[];
+  readonly relativeTimes: readonly ParsedRelativeTimeValue[];
   readonly dates: readonly ParsedDateValue[];
   readonly times: readonly ParsedTimeValue[];
   readonly dateTimes: readonly { readonly isoDateTime: string; readonly raw: string }[];
   readonly fileExtensions: readonly { readonly extension: string; readonly raw: string }[];
+  readonly typedValues: readonly TypedValue[];
 }
 
 export interface ExtractDatesOptions {
@@ -61,25 +89,25 @@ const CURRENCY_SYMBOL_TO_CODE: Readonly<Record<string, string>> = {
   "\u00A5": "JPY"
 };
 
-const CURRENCY_AMOUNT_SOURCE = "(\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)";
+const CURRENCY_AMOUNT_SOURCE = "(\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)([kKmMbBtT])?(?![a-zA-Z])";
 const CURRENCY_CODE_PATTERN = /^[A-Z]{3}$/u;
 const OFFSET_ZONE_SIGN_PATTERN = /^[+-]/u;
 const DIGITS_ONLY_PATTERN = /^\d+$/u;
-const SYMBOL_CURRENCY_PATTERN = /([$€£¥])\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)/g;
+const SYMBOL_CURRENCY_PATTERN = /([$€£¥])\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)([kKmMbBtT])?(?![a-zA-Z])/g;
 
 const FRACTION_RATING_PATTERN =
   /(?<![/\d-])(\d+(?:\.\d+)?)\s*(?:\/|out\s+of)\s*(5|10|100)(?:\s*stars?)?(?![/\d%])/gi;
-const STAR_RATING_PATTERN = /(?<![\d-])(\d+(?:\.\d+)?)\s*(?:stars?|\u2605)\b/gi;
-const STAR_UNICODE_RATING_PATTERN = /(?<![\d-])(\d+(?:\.\d+)?)\s*\u2605/g;
+const STAR_RATING_PATTERN = /(?<![\d,-])(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:stars?|\u2605)\b/gi;
+const STAR_UNICODE_RATING_PATTERN = /(?<![\d,-])(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*\u2605/g;
 
 const PERCENT_PATTERN = /(?<![\w])(-?\d+(?:\.\d+)?)\s*(?:%|percent\b|pct\b)/gi;
 
 const LABEL_COUNT_PATTERN =
-  /\b(qty|quantity|count|total|available|stock|items|units|results|records|entries)\s*[:=#]\s*(\d{1,3}(?:,\d{3})*|\d+)\b/gi;
+  /\b(qty|quantity|count|total|available|stock|items|units|results|records|entries)\s*[:=#]\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)([kKmMbBtT])?(?![a-zA-Z])/gi;
 const LABEL_SPACE_COUNT_PATTERN =
-  /\b(qty|quantity|count)\s+(\d{1,3}(?:,\d{3})*|\d+)\b/gi;
+  /\b(qty|quantity|count)\s+(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)([kKmMbBtT])?(?![a-zA-Z])/gi;
 const UNIT_COUNT_PATTERN =
-  /\b(\d{1,3}(?:,\d{3})*|\d+)\s+(items?|units?|pieces?|pcs?|packs?|boxes?|mugs?|cups?|bottles?|products?|orders?|entries|entry|records?|results?|matches?|reviews?|messages?|alerts?|tasks?|tickets?|cases?|flags?|rows?|batches?|left|remaining)\b/gi;
+  /\b(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)([kKmMbBtT])?\s+(?:(items?|units?|pieces?|pcs?|packs?|boxes?|mugs?|cups?|bottles?|products?|orders?|entries|entry|records?|results?|matches?|reviews?|messages?|alerts?|tasks?|tickets?|cases?|flags?|rows?|batches?|comments?|points?|views?|answers?|upvotes?|votes?|likes?|replies|downloads?|installs?|forks?|issues?|watchers?|followers?|subscribers?|stars?|left|remaining)\b|(\u2605))/gi;
 
 const ISO_DATE_PATTERN = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
 const MONTH_DAY_DATE_PATTERN =
@@ -173,8 +201,30 @@ function getCurrencyCodePatterns(knownCurrencyCodes: readonly string[]): Currenc
 
 const STANDARD_STAR_SCALE = Number("5");
 
-function parseNumericLiteral(rawNumber: string): number {
-  return Number(rawNumber.replace(/,/g, ""));
+function parseNumericLiteral(rawNumber: string, suffix?: string): number {
+  return parseFormattedNumber(rawNumber, suffix);
+}
+
+function collectRawSpans(
+  text: string,
+  items: readonly { readonly raw: string }[]
+): DurationTextSpan[] {
+  const spans: DurationTextSpan[] = [];
+  let cursor = 0;
+  for (const item of items) {
+    if (item.raw.length === 0) continue;
+    const foundAt = text.indexOf(item.raw, cursor);
+    if (foundAt >= 0) {
+      spans.push({ start: foundAt, end: foundAt + item.raw.length });
+      cursor = foundAt + item.raw.length;
+      continue;
+    }
+    const fallbackAt = text.indexOf(item.raw);
+    if (fallbackAt >= 0) {
+      spans.push({ start: fallbackAt, end: fallbackAt + item.raw.length });
+    }
+  }
+  return spans;
 }
 
 /** Extracts currency amounts and ISO currency codes deterministically. */
@@ -193,11 +243,12 @@ export function extractCurrencies(text: string, knownCurrencyCodes: readonly str
   for (const match of text.matchAll(SYMBOL_CURRENCY_PATTERN)) {
     const symbol = match[1];
     const amountRaw = match[2];
+    const suffixRaw = match[3];
     const index = match.index;
     if (symbol === undefined || amountRaw === undefined || index === undefined) continue;
     const currency = CURRENCY_SYMBOL_TO_CODE[symbol];
     if (currency === undefined) continue;
-    record(index, match[0], parseNumericLiteral(amountRaw), currency);
+    record(index, match[0], parseNumericLiteral(amountRaw, suffixRaw), currency);
   }
 
   const { prefix: prefixPattern, suffix: suffixPattern } = getCurrencyCodePatterns(knownCurrencyCodes);
@@ -205,17 +256,19 @@ export function extractCurrencies(text: string, knownCurrencyCodes: readonly str
   for (const match of text.matchAll(prefixPattern)) {
     const code = match[1];
     const amountRaw = match[2];
+    const suffixRaw = match[3];
     const index = match.index;
     if (code === undefined || amountRaw === undefined || index === undefined) continue;
-    record(index, match[0], parseNumericLiteral(amountRaw), code.toUpperCase());
+    record(index, match[0], parseNumericLiteral(amountRaw, suffixRaw), code.toUpperCase());
   }
 
   for (const match of text.matchAll(suffixPattern)) {
     const amountRaw = match[1];
-    const code = match[2];
+    const suffixRaw = match[2];
+    const code = match[3];
     const index = match.index;
     if (amountRaw === undefined || code === undefined || index === undefined) continue;
-    record(index, match[0], parseNumericLiteral(amountRaw), code.toUpperCase());
+    record(index, match[0], parseNumericLiteral(amountRaw, suffixRaw), code.toUpperCase());
   }
 
   matched.sort((left, right) => left.start - right.start);
@@ -252,7 +305,7 @@ export function extractRatings(text: string): readonly ParsedRatingValue[] {
       if (valueRaw === undefined || index === undefined) continue;
       const end = index + match[0].length;
       if (overlapsCovered(index, end)) continue;
-      const value = Number(valueRaw);
+      const value = parseNumericLiteral(valueRaw);
       if (!Number.isFinite(value) || value < 0 || value > STANDARD_STAR_SCALE) continue;
       coveredRanges.push([index, end]);
       results.push({ value, scale: STANDARD_STAR_SCALE, raw: match[0] });
@@ -285,38 +338,44 @@ export function extractCounts(text: string): readonly ParsedCountValue[] {
   const overlapsCovered = (start: number, end: number): boolean =>
     coveredRanges.some(([existingStart, existingEnd]) => start < existingEnd && end > existingStart);
 
-  const pushMatch = (start: number, raw: string, valueRaw: string, rawUnit: string): void => {
+  const pushMatch = (start: number, raw: string, valueRaw: string, rawUnit: string, suffix?: string): void => {
     const end = start + raw.length;
     if (overlapsCovered(start, end)) return;
-    const value = parseNumericLiteral(valueRaw);
+    const value = parseNumericLiteral(valueRaw, suffix);
     if (!Number.isFinite(value)) return;
     coveredRanges.push([start, end]);
-    const normalizedUnit = lemmatizeToken(rawUnit.toLowerCase());
+    const normalizedUnit = rawUnit === "\u2605" ? "star" : lemmatizeToken(rawUnit.toLowerCase());
+    if (normalizedUnit === "star" && value <= STANDARD_STAR_SCALE) {
+      return;
+    }
     results.push({ value, unit: normalizedUnit, raw });
   };
 
   for (const match of text.matchAll(LABEL_COUNT_PATTERN)) {
     const label = match[1];
     const valueRaw = match[2];
+    const suffix = match[3];
     const index = match.index;
     if (label === undefined || valueRaw === undefined || index === undefined) continue;
-    pushMatch(index, match[0], valueRaw, label);
+    pushMatch(index, match[0], valueRaw, label, suffix);
   }
 
   for (const match of text.matchAll(LABEL_SPACE_COUNT_PATTERN)) {
     const label = match[1];
     const valueRaw = match[2];
+    const suffix = match[3];
     const index = match.index;
     if (label === undefined || valueRaw === undefined || index === undefined) continue;
-    pushMatch(index, match[0], valueRaw, label);
+    pushMatch(index, match[0], valueRaw, label, suffix);
   }
 
   for (const match of text.matchAll(UNIT_COUNT_PATTERN)) {
     const valueRaw = match[1];
-    const unit = match[2];
+    const suffix = match[2];
+    const unit = match[3] ?? match[4];
     const index = match.index;
     if (valueRaw === undefined || unit === undefined || index === undefined) continue;
-    pushMatch(index, match[0], valueRaw, unit);
+    pushMatch(index, match[0], valueRaw, unit, suffix);
   }
 
   return results;
@@ -590,14 +649,78 @@ export function extractTypedValues(
   text: string,
   options: { readonly currencyCodes?: readonly string[]; readonly referenceYear?: number } = {}
 ): ExtractedValues {
+  const currencyCodes = options.currencyCodes ?? DEFAULT_CURRENCY_CODES;
+  const currencies = extractCurrencies(text, currencyCodes);
+  const ratings = extractRatings(text);
+  const percents = extractPercents(text);
+  const counts = extractCounts(text);
+  const dates = extractDates(text, options.referenceYear !== undefined ? { referenceYear: options.referenceYear } : {});
+  const times = extractTimes(text);
+  const dateTimes = extractIsoDateTimes(text);
+  const fileExtensions = extractFileExtensions(text);
+
+  const meridiemTimes = times.filter((t) => /[ap]\.?m\.?/i.test(t.raw));
+  const nonDurationExclusions: DurationTextSpan[] = [
+    ...collectRawSpans(text, dateTimes),
+    ...collectRawSpans(text, dates),
+    ...collectRawSpans(text, meridiemTimes),
+    ...collectRawSpans(text, currencies),
+    ...collectRawSpans(text, ratings),
+    ...collectRawSpans(text, percents)
+  ];
+
+  const relativeTimeSpans = extractRelativeTimeSpans(text, nonDurationExclusions);
+  const relativeTimes: ParsedRelativeTimeValue[] = relativeTimeSpans.map(({ deltaSeconds, raw }) => ({
+    deltaSeconds,
+    raw
+  }));
+
+  const durationSpans = extractDurationSpans(text, [
+    ...nonDurationExclusions,
+    ...relativeTimeSpans
+  ]);
+  const durations: ParsedDurationValue[] = durationSpans.map(({ seconds, raw }) => ({
+    seconds,
+    raw
+  }));
+
+  const allClaimedForMetrics: DurationTextSpan[] = [
+    ...nonDurationExclusions,
+    ...collectRawSpans(text, times),
+    ...relativeTimeSpans,
+    ...durationSpans
+  ];
+  const abbreviatedNumbers = extractAbbreviatedNumbers(text, allClaimedForMetrics);
+  const metrics = extractMetrics(text, { excludedRanges: allClaimedForMetrics, currencyCodes });
+
+  const typedValues: TypedValue[] = [
+    ...currencies.map((entry) => ({ kind: "currency" as const, ...entry })),
+    ...ratings.map((entry) => ({ kind: "rating" as const, ...entry })),
+    ...percents.map((entry) => ({ kind: "percent" as const, ...entry })),
+    ...counts.map((entry) => ({ kind: "count" as const, ...entry })),
+    ...metrics.map((entry) => ({ kind: "metric" as const, ...entry })),
+    ...abbreviatedNumbers.map((entry) => ({ kind: "abbreviated_number" as const, ...entry })),
+    ...durations.map((entry) => ({ kind: "duration" as const, ...entry })),
+    ...relativeTimes.map((entry) => ({ kind: "relative_time" as const, ...entry })),
+    ...dates.map((entry) => ({ kind: "date" as const, ...entry })),
+    ...times.map((entry) => ({ kind: "time" as const, ...entry })),
+    ...dateTimes.map((entry) => ({ kind: "datetime" as const, ...entry })),
+    ...fileExtensions.map((entry) => ({ kind: "file_extension" as const, ...entry }))
+  ];
+
   return {
-    currencies: extractCurrencies(text, options.currencyCodes ?? DEFAULT_CURRENCY_CODES),
-    ratings: extractRatings(text),
-    percents: extractPercents(text),
-    counts: extractCounts(text),
-    dates: extractDates(text, options.referenceYear !== undefined ? { referenceYear: options.referenceYear } : {}),
-    times: extractTimes(text),
-    dateTimes: extractIsoDateTimes(text),
-    fileExtensions: extractFileExtensions(text)
+    currencies,
+    ratings,
+    percents,
+    counts,
+    metrics,
+    abbreviatedNumbers,
+    durations,
+    relativeTimes,
+    dates,
+    times,
+    dateTimes,
+    fileExtensions,
+    typedValues
   };
 }

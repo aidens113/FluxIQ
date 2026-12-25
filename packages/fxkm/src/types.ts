@@ -208,16 +208,33 @@ export interface FxkmItemDetail {
   elapsedUs: number;
 }
 
+export interface FxkmLayerFileStats {
+  symCount: number;
+  factCount: number;
+  lexCount: number;
+  ruleCount: number;
+  fileBytes: number;
+  digestHex: string;
+  formatVersion: number;
+}
+
 export interface FxkmStoreStats {
   layersMounted: number;
   l1Syms: number;
   l1Facts: number;
   l1Lexicon: number;
   l1Rules: number;
+  l1FileBytes: number;
+  l1FormatVersion: number;
   l1DigestHex: string;
   l2Count: number;
   l2DigestHexes: string[];
+  l2LayerStats: FxkmLayerFileStats[];
+  l25BaseSyms: number;
   l25BaseFacts: number;
+  l25BaseLexicon: number;
+  l25BaseRules: number;
+  l25BaseFileBytes: number;
   l25BaseDigestHex?: string;
   l25WalFacts: number;
   l25WalLexicon: number;

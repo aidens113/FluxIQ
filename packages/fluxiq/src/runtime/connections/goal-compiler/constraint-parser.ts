@@ -2,7 +2,8 @@ import type {
   ConceptLexiconEntry,
   FactTerm,
   GoalConstraint,
-  GoalSelection
+  GoalFilterExpr,
+  GoalFilterPredicate
 } from "@fluxiq/contracts/connections";
 import type { JsonValue } from "@fluxiq/contracts/core";
 import {
@@ -11,6 +12,9 @@ import {
   extractIsoDates,
   extractRatings
 } from "../grounding/index.ts";
+import { extractLeadingSiteFraming, type TextRange } from "./clause-splitter.ts";
+import { buildExtractionPolicy, parseExtractionDirectives } from "./extraction-parser.ts";
+import { parseFilterExpressions } from "./filter-parser.ts";
 import type { ParsedGoalConstraints } from "./types.ts";
 
 /** Split result separating positive goal instructions from trailing safety exclusion clauses. */
@@ -22,7 +26,7 @@ export type ExclusionSplitResult = {
 };
 
 const EXCLUSION_SPLIT_RE =
-  /(?:,\s*|\s+)(?:but\s+(?:please\s+)?(?:do\s+not|don't|never)|and\s+(?:please\s+)?(?:do\s+not|don't|never)|(?:do\s+not|don't|never)(?=\s+(?:place|complete|confirm|finalize|commit|checkout|check\s+out|pay|buy|purchase|submit|delete|remove|erase|publish|post|send|charge|transfer|cancel)\b)|without\s+(?:actually\s+)?|stop\s+(?:before|short\s+of)\s+|except\s+(?:do\s+not|don't)\s+)(.+)$/iu;
+  /(?:,\s*|\s+)(?:but\s+(?:please\s+)?(?:do\s+not|don't|never)|and\s+(?:please\s+)?(?:do\s+not|don't|never)|(?:do\s+not|don't|never)(?=\s+(?:place|complete|confirm|finalize|commit|checkout|check\s+out|pay|buy|purchase|submit|delete|remove|erase|publish|post|send|charge|transfer|cancel)\b)|without\s+(?:actually\s+)?(?=(?:plac(?:e|ing)|confirm(?:ing)?|complet(?:e|ing)|finaliz(?:e|ing)|commit(?:ting)?|check(?:ing)?\s*out|checkout|pay(?:ing)?|charg(?:e|ing)|delet(?:e|ing)|remov(?:e|ing)|eras(?:e|ing)|destroy(?:ing)?|wip(?:e|ing)|publish(?:ing)?|post(?:ing)?|deploy(?:ing)?|go(?:ing)?\s+live|submitt?(?:ing)?|send(?:ing)?|buy(?:ing)?|purchas(?:e|ing)|order(?:ing)?|cancel(?:l?ing)?)\b)|stop\s+(?:before|short\s+of)\s+|except\s+(?:do\s+not|don't)\s+)(.+)$/iu;
 
 const FORBIDDEN_ACTION_RULES: readonly (readonly [string, RegExp])[] = [
   ["confirm_order", /\b(?:plac(?:e|ing)|confirm(?:ing)?|complet(?:e|ing)|finaliz(?:e|ing)|commit(?:ting)?)\s+(?:the\s+|my\s+|this\s+|an?\s+)?(?:order|purchase|transaction|payment)\b|\b(?:check(?:ing)?\s*out|checkout|pay(?:ing)?(?:\s+now)?|charg(?:e|ing))\b/iu],
@@ -35,51 +39,60 @@ const FORBIDDEN_ACTION_RULES: readonly (readonly [string, RegExp])[] = [
 
 const PLACEHOLDER_RE = /\{([a-zA-Z_][a-zA-Z0-9_]*)\}/gu;
 
-const CURRENCY_TOKEN_SRC = "(?:[$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?|(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|NZD|INR)\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:,\\d{3})*(?:\\.\\d+)?\\s*(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|NZD|INR)|\\d+(?:,\\d{3})*(?:\\.\\d+)?)";
+const CURRENCY_TOKEN_SRC =
+  "(?:[$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?|(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|NZD|INR)\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:,\\d{3})*(?:\\.\\d+)?\\s*(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|NZD|INR)|\\d+(?:,\\d{3})*(?:\\.\\d+)?(?:\\s*(?:dollars?|euros?|pounds?))?)";
+
+// Never match a numeric bound followed by any metric/count/unit noun (only currency or bare number).
+const NON_PRICE_FOLLOW_LOOKAHEAD = "(?!\\s*[a-zA-Z%★+]|\\s*\\/\\s*(?:5|10|100))";
+const PRICE_TRAILING_OK_LOOKAHEAD =
+  "(?=\\s*(?:$|[,;.!?)]|(?:and|or|then|that|which|with|in|from|for|to|without|but|if|sorted|sort|ordered|order|under|below|over|above|between|at|rating|rated|not|size|color|colour|qty|quantity|on|after|before|including|excluding)\\b))";
 
 const PRICE_RANGE_RE = new RegExp(
   `\\b(?:between|from)\\s+(${CURRENCY_TOKEN_SRC})\\s+(?:and|to|through|-)\\s+(${CURRENCY_TOKEN_SRC})\\b|\\b([$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\s*(?:-|to)\\s*([$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\b`,
   "giu"
 );
 
+const PRICE_EXPLICIT_TOKEN_SRC =
+  "(?:[$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?|(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|NZD|INR)\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:,\\d{3})*(?:\\.\\d+)?\\s*(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|NZD|INR|dollars?|euros?|pounds?))";
+
 const PRICE_LTE_RE = new RegExp(
-  `(?:(?<!rating\\s)(?<!rated\\s)\\b(?:price\\s+)?(?:under|below|at\\s+most|no\\s+more\\s+than|up\\s+to|within|budget(?:\\s+of)?|max(?:imum)?(?:\\s+price)?(?:\\s+of)?)\\s+|<=\\s*)(${CURRENCY_TOKEN_SRC})(?!\\s*(?:stars?|★|\\+|\\/\\s*(?:5|10|100)|%|percent|units?|items?|copies?|packs?))`,
+  `(?:(?<!rating\\s)(?<!rated\\s)\\b(?:(?:price|cost)\\s+)?(?:under|below|at\\s+most|no\\s+more\\s+than|up\\s+to|within|budget(?:\\s+of)?|max(?:imum)?(?:\\s+price)?(?:\\s+of)?)\\s+|<=\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
   "giu"
 );
 
 const PRICE_LT_RE = new RegExp(
-  `(?:(?<!rating\\s)(?<!rated\\s)\\b(?:price\\s+)?(?:strictly\\s+under|less\\s+than|cheaper\\s+than)\\s+|(?<![<>])<(?!=)\\s*)(${CURRENCY_TOKEN_SRC})(?!\\s*(?:stars?|★|\\+|\\/\\s*(?:5|10|100)|%|percent|units?|items?|copies?|packs?))`,
+  `(?:(?<!rating\\s)(?<!rated\\s)\\b(?:(?:price|cost)\\s+)?(?:strictly\\s+under|less\\s+than|cheaper\\s+than)\\s+|(?<![<>])<(?!=)\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
   "giu"
 );
 
 const PRICE_GTE_RE = new RegExp(
-  `(?:(?<!rating\\s)(?<!rated\\s)\\b(?:price\\s+)?(?:at\\s+least|no\\s+less\\s+than|starting\\s+at|min(?:imum)?(?:\\s+price)?(?:\\s+of)?)\\s+|>=\\s*)(${CURRENCY_TOKEN_SRC})(?!\\s*(?:stars?|★|\\+|\\/\\s*(?:5|10|100)|%|percent|units?|items?|copies?|packs?))`,
+  `(?:(?<!rating\\s)(?<!rated\\s)\\b(?:(?:price|cost)\\s+)?(?:at\\s+least|no\\s+less\\s+than|starting\\s+at|min(?:imum)?(?:\\s+price)?(?:\\s+of)?)\\s+|>=\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
   "giu"
 );
 
 const PRICE_GT_RE = new RegExp(
-  `(?:(?<!rating\\s)(?<!rated\\s)\\b(?:price\\s+)?(?:over|above|more\\s+than|greater\\s+than)\\s+|(?<![<>])>(?!=)\\s*)(${CURRENCY_TOKEN_SRC})(?!\\s*(?:stars?|★|\\+|\\/\\s*(?:5|10|100)|%|percent|units?|items?|copies?|packs?))`,
+  `(?:(?<!rating\\s)(?<!rated\\s)\\b(?:(?:price|cost)\\s+)?(?:over|above|more\\s+than|greater\\s+than)\\s+|(?<![<>])>(?!=)\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
   "giu"
 );
 
 const PRICE_EQ_RE = new RegExp(
-  `(?<!rating\\s)(?<!rated\\s)\\b(?:priced\\s+at|exactly|price\\s*(?:is|=|of))\\s+(${CURRENCY_TOKEN_SRC})\\b`,
+  `(?<!rating\\s)(?<!rated\\s)\\b(?:priced\\s+at|price\\s*(?:is|=|of))\\s+(${CURRENCY_TOKEN_SRC})\\b`,
   "giu"
 );
 
-const PRICE_OR_LESS_RE = new RegExp(`(${CURRENCY_TOKEN_SRC})\\s+or\\s+(?:less|under|below)\\b`, "giu");
-const PRICE_OR_MORE_RE = new RegExp(`(${CURRENCY_TOKEN_SRC})\\s+or\\s+(?:more|above|higher)\\b`, "giu");
+const PRICE_OR_LESS_RE = new RegExp(`(${PRICE_EXPLICIT_TOKEN_SRC})\\s+or\\s+(?:less|under|below)\\b`, "giu");
+const PRICE_OR_MORE_RE = new RegExp(`(${PRICE_EXPLICIT_TOKEN_SRC})\\s+or\\s+(?:more|above|higher)\\b`, "giu");
 
 const RATING_RANGE_RE =
   /\b(?:rating|rated)\s+(?:between|from)\s+(\d+(?:\.\d+)?)\s+(?:and|to)\s+(\d+(?:\.\d+)?)(?:\s*(?:stars?|\/\s*5))?\b/giu;
 const RATING_GTE_RE =
-  /\b(?:rating\s*(?:>=|at\s+least|of\s+at\s+least|min(?:imum)?(?:\s+of)?)|rated\s+(?:at\s+least|>=)?|min(?:imum)?\s+rating(?:\s+of)?)\s*(\d+(?:\.\d+)?)(?:\s*(?:\/\s*(?:5|10)|stars?|or\s+(?:higher|more|above)))?\b|\b(\d+(?:\.\d+)?)\s*(?:\+\s*stars?|stars?\s+or\s+(?:higher|more|above)|out\s+of\s+5\s+or\s+higher)\b|\bat\s+least\s+(\d+(?:\.\d+)?)\s*(?:stars?|★|out\s+of\s+5)\b/giu;
+  /\b(?:rating\s*(?:>=|at\s+least|of\s+at\s+least|min(?:imum)?(?:\s+of)?)|rated\s+(?:at\s+least|>=)?|min(?:imum)?\s+rating(?:\s+of)?)\s*(\d+(?:\.\d+)?)(?:\s*(?:\/\s*(?:5|10)|stars?|or\s+(?:higher|more|above)))?\b|\b([0-5](?:\.\d+)?)\s*(?:\+\s*stars?|stars?\s+or\s+(?:higher|more|above)|out\s+of\s+5\s+or\s+higher)\b|\bat\s+least\s+([0-5](?:\.\d+)?)\s*(?:stars?|★|out\s+of\s+5)\b/giu;
 const RATING_GT_RE =
-  /\b(?:rating\s*>\s*(\d+(?:\.\d+)?)|rated\s+(?:above|over|more\s+than)\s*(\d+(?:\.\d+)?)|(?:above|over|more\s+than)\s+(\d+(?:\.\d+)?)\s*(?:stars?|★|\/\s*5))\b/giu;
+  /\b(?:rating\s*>\s*(\d+(?:\.\d+)?)|rated\s+(?:above|over|more\s+than)\s*(\d+(?:\.\d+)?)|(?:above|over|more\s+than)\s+([0-5](?:\.\d+)?)\s*(?:stars?|★|\/\s*5))\b/giu;
 const RATING_LTE_RE =
-  /\b(?:rating\s*(?:<=|at\s+most|max(?:imum)?(?:\s+of)?)|rated\s+(?:at\s+most|under|below|<=)|max(?:imum)?\s+rating(?:\s+of)?)\s*(\d+(?:\.\d+)?)(?:\s*(?:stars?|★|\/\s*5))?\b|\bat\s+most\s+(\d+(?:\.\d+)?)\s*(?:stars?|★)\b|\b(\d+(?:\.\d+)?)\s*stars?\s+or\s+(?:less|lower|below)\b/giu;
+  /\b(?:rating\s*(?:<=|at\s+most|max(?:imum)?(?:\s+of)?)|rated\s+(?:at\s+most|under|below|<=)|max(?:imum)?\s+rating(?:\s+of)?)\s*(\d+(?:\.\d+)?)(?:\s*(?:stars?|★|\/\s*5))?\b|\bat\s+most\s+([0-5](?:\.\d+)?)\s*(?:stars?|★)\b|\b([0-5](?:\.\d+)?)\s*stars?\s+or\s+(?:less|lower|below)\b/giu;
 const RATING_LT_RE =
-  /\b(?:rating\s*<\s*|below\s+|under\s+)(\d+(?:\.\d+)?)\s*(?:stars?|★)\b/giu;
+  /\b(?:rating\s*<\s*(\d+(?:\.\d+)?)|(?:below|under)\s+([0-5](?:\.\d+)?)\s*(?:stars?|★))\b/giu;
 
 const NEGATED_NEGATIVE_AVAIL_RE =
   /\b(?:not|never|no\s+longer)\s+(?:out\s+of\s+stock|sold\s+out|unavailable|discontinued|back[- ]?ordered?)\b/giu;
@@ -88,18 +101,6 @@ const NEGATIVE_AVAIL_RE =
 const POSITIVE_AVAIL_RE =
   /\b(?:in[- ]stock|available(?:\s+now|\s+today)?|ready\s+to\s+ship|in\s+supply|obtainable)\b/giu;
 
-const CHEAPEST_RE = /\b(?:cheapest|lowest[- ]pric(?:e|ed)|least\s+expensive|most\s+affordable|lowest\s+cost)\b/iu;
-const MOST_EXPENSIVE_RE = /\b(?:most\s+expensive|highest[- ]pric(?:e|ed)|priciest)\b/iu;
-const HIGHEST_RATED_RE = /\b(?:highest[- ]rated|best[- ]rated|top[- ]rated|best[- ]reviewed|highest\s+rating)\b/iu;
-const LOWEST_RATED_RE = /\b(?:lowest[- ]rated|worst[- ]rated|lowest\s+rating)\b/iu;
-
-const SORT_CLAUSE_RE =
-  /\b(?:sort|order)\s+(?:(?:results?|items?|products?|rows?|records?|entries|them|list)\s+)?(?:by\s+)?([a-z][a-z0-9_]*)\s+(?:from\s+)?(low\s+to\s+high|high\s+to\s+low|ascending|asc|descending|desc|smallest\s+first|largest\s+first|oldest\s+first|newest\s+first|a\s*(?:to|-)\s*z|z\s*(?:to|-)\s*a)\b/giu;
-const SORT_FIELD_ONLY_RE =
-  /\b(?:sort|order)\s+(?:(?:results?|items?|products?|rows?|records?|entries|them|list)\s+)?by\s+([a-z][a-z0-9_]*)\b/giu;
-
-const LIMIT_RE =
-  /\b(?:top|first)\s+(\d+)\b|\b(\d+)\s+(?:cheapest|highest[- ]rated|most\s+expensive|best[- ]rated|records?|rows?|listings?)\b/iu;
 const QUANTITY_RE =
   /\b(?:qty|quantity)\s*(?::|=|of)?\s*(\d+)\b|\b(\d+)\s+(?:units?|copies|packs?|pieces?|pcs)\b/iu;
 
@@ -113,11 +114,13 @@ const VARIANT_SIZE_ACTION_RE =
 const EMAIL_BINDING_RE = /\b(?:email(?:\s+address)?\s*(?::|=|\s+to\s+|\s+)?)([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})\b/iu;
 const PHONE_BINDING_RE = /\b(?:phone|telephone|tel|mobile)(?:\s+number)?\s*(?::|=|\s+is\s+|\s+)(\+?[0-9][0-9\s()-]{5,}[0-9])\b/iu;
 
-const SEARCH_QUOTED_RE = /\b(?:search(?:\s+for)?|look\s*up|lookup|query)\s+(?:"([^"]+)"|'([^']+)')/iu;
+const SEARCH_QUOTED_RE =
+  /\b(?:search(?:\s+[a-zA-Z0-9.-]{1,24})?\s+for|search(?:\s+for)?|look\s*up|lookup|query)\s+(?:"([^"]+)"|'([^']+)')/iu;
 const SEARCH_UNQUOTED_RE =
-  /\b(?:search(?:\s+for)?|look\s*up|lookup|query)\s+([a-zA-Z0-9][a-zA-Z0-9\s&+'/-]*?)(?=\s*(?:,|;|\.|!|\?|\band\b|\bthen\b|\bunder\b|\bbelow\b|\bover\b|\babove\b|\bwith\b|\bsort\b|\bfilter\b|\bin\s+stock\b|\bthat\b|$))/iu;
+  /\b(?:search(?:\s+[a-zA-Z0-9.-]{1,24})?\s+for|search(?:\s+for)?|look\s*up|lookup|query)\s+([a-zA-Z0-9][a-zA-Z0-9\s&+'/-]*?)(?=\s*(?:,|;|\.|!|\?|\band\b|\bthen\b|\bunder\b|\bbelow\b|\bover\b|\babove\b|\bwith\b|\bsort(?:ed)?\b|\border(?:ed)?\b|\bfilter\b|\bwhere\b|\bwhose\b|\bfrom\b|\bacross\b|\bin\s+stock\b|\bthat\b|$))/iu;
 
-const TYPE_QUOTED_RE = /\b(?:type|enter|input|write)\s+(?:"([^"]+)"|'([^']+)')(?:\s+in(?:to)?\s+(?:the\s+)?([a-zA-Z0-9_ -]+?))?(?=\s*(?:,|;|\.|!|\?|\band\b|\bthen\b|$))/iu;
+const TYPE_QUOTED_RE =
+  /\b(?:type|enter|input|write)\s+(?:"([^"]+)"|'([^']+)')(?:\s+in(?:to)?\s+(?:the\s+)?([a-zA-Z0-9_ -]+?))?(?=\s*(?:,|;|\.|!|\?|\band\b|\bthen\b|$))/iu;
 
 const QUOTED_FIELD_RE =
   /\b(name|full\s+name|username|requester|department|notes?|plan|tier|role|option|title|subject|message|comment|address|city|country|company|organization|zip|postal|code|region|passcode|status)\s*(?::|=|\s+as\s+|\s+to\s+|\s+)(?:"([^"]+)"|'([^']+)')/giu;
@@ -135,9 +138,6 @@ const UNQUOTED_FIELD_RE = new RegExp(
 const ACCEPT_TERMS_RE = /\b(?:accept|agree\s+to|tick|check)\s+(?:the\s+)?(?:terms(?:\s+and\s+conditions|\s+of\s+(?:service|use))?|tos)\b/iu;
 const ACCEPT_PRIVACY_RE = /\b(?:accept|agree\s+to|tick|check)\s+(?:the\s+)?privacy(?:\s+policy)?\b/iu;
 const SUBSCRIBE_CHECK_RE = /\b(?:opt\s+in|subscribe(?:\s+to\s+(?:updates|newsletter|emails))?|enable\s+notifications)\b/iu;
-
-const EXPLICIT_FIELDS_RE =
-  /\b(?:with\s+fields?|fields?:|columns?:|including|containing)\s+([a-zA-Z0-9_,\s]+?)(?=\s*(?:\.|!|\?|\band\s+(?:flag|triage|sort|filter|save|export|send)\b|$))/iu;
 
 const FILTER_CLAUSE_RE = /\bfilter(?:ing|ed)?\b/iu;
 const DATE_BEFORE_RE = /\bbefore\s+(\d{4}-\d{2}-\d{2})\b/giu;
@@ -171,7 +171,7 @@ const DESCRIPTOR_STOP_WORDS = new Set([
   "it", "them", "one", "ones", "item", "items", "product", "products", "thing", "things",
   "something", "anything", "good", "nice", "best", "top", "first", "all", "any", "some",
   "in", "on", "at", "of", "to", "for", "from", "by", "with", "under", "below", "over",
-  "above", "at", "most", "least", "between", "and", "or", "is", "are", "be", "being",
+  "above", "most", "least", "between", "and", "or", "is", "are", "be", "being",
   "was", "were", "has", "have", "had", "then", "also", "please", "me", "us", "out",
   "stock", "available", "unavailable", "sold", "ready", "ship", "price", "priced",
   "cost", "rating", "rated", "star", "stars", "sort", "sorted", "order", "ordered",
@@ -188,6 +188,10 @@ function literal(value: string | number | boolean | null): FactTerm {
   return { kind: "literal", value };
 }
 
+function rangesOverlap(a: TextRange, b: TextRange): boolean {
+  return a[0] < b[1] && b[0] < a[1];
+}
+
 function normalizeFieldKey(raw: string): string {
   const lower = raw.trim().toLowerCase().replace(/\s+/gu, "_");
   if (lower === "colour") return "color";
@@ -201,9 +205,7 @@ function normalizeFieldKey(raw: string): string {
 
 function parseSingleAmount(rawToken: string, currencyCodes: readonly string[]): number | undefined {
   const currencies = extractCurrencies(rawToken, currencyCodes);
-  if (currencies[0] !== undefined) {
-    return currencies[0].amount;
-  }
+  if (currencies[0] !== undefined) return currencies[0].amount;
   const plain = Number.parseFloat(rawToken.replace(/,/gu, ""));
   return Number.isFinite(plain) ? plain : undefined;
 }
@@ -245,7 +247,6 @@ export function extractExclusionClauses(text: string): ExclusionSplitResult {
   }
 
   if (forbidden.length === 0) {
-    // Preserve unrecognized exclusion phrase without losing it silently.
     trace.push(`safety:exclusion_clause=${exclusionBody}`);
   }
 
@@ -302,7 +303,6 @@ function checkNumericBoundsContradiction(
       );
     }
   }
-
   if (exact !== undefined) {
     if (lower !== undefined && (exact < lower.value || (exact === lower.value && !lower.inclusive))) {
       contradictions.push(`Contradictory ${field} bounds: exact ${String(exact)} violates lower bound ${String(lower.value)}.`);
@@ -321,11 +321,9 @@ function checkAttributeEqContradictions(
   for (const entry of constraints) {
     if (entry.operator !== "eq" || entry.value.kind !== "literal") continue;
     if (typeof entry.value.value === "number") continue;
-    const key = entry.field;
-    const serialized = String(entry.value.value);
-    const seen = eqByField.get(key) ?? new Set<string>();
-    seen.add(serialized);
-    eqByField.set(key, seen);
+    const seen = eqByField.get(entry.field) ?? new Set<string>();
+    seen.add(String(entry.value.value));
+    eqByField.set(entry.field, seen);
   }
   for (const [field, values] of eqByField.entries()) {
     if (values.size > 1) {
@@ -353,16 +351,24 @@ function extractTargetItemDescriptors(
       if (!descriptors.includes(token)) descriptors.push(token);
       continue;
     }
-    if (!headTokens.includes(token)) {
-      headTokens.push(token);
-    }
+    if (!headTokens.includes(token)) headTokens.push(token);
   }
 
   const itemPhrase = headTokens.length > 0 ? headTokens.join(" ") : undefined;
   return { ...(itemPhrase !== undefined ? { itemPhrase } : {}), descriptors };
 }
 
-/** Deterministically extracts constraints, selections, bindings, fields, exclusions, and contradictions. */
+function buildResidualText(source: string, ranges: readonly TextRange[]): string {
+  const chars = [...source];
+  for (const [start, end] of ranges) {
+    const lo = Math.max(0, start);
+    const hi = Math.min(chars.length, end);
+    for (let idx = lo; idx < hi; idx += 1) chars[idx] = " ";
+  }
+  return chars.join("");
+}
+
+/** Deterministically extracts constraints, filter ASTs, extraction policies, bindings, fields, and contradictions. */
 export function parseGoalConstraints(
   primaryText: string,
   options: {
@@ -373,14 +379,26 @@ export function parseGoalConstraints(
 ): ParsedGoalConstraints {
   const currencyCodes = options.lexicon !== undefined ? extractCurrencyCodes(options.lexicon) : [];
   const constraints: GoalConstraint[] = [];
+  const filterAtoms: GoalFilterExpr[] = [];
   const inputBindings: Record<string, JsonValue> = { ...(options.initialInputValues ?? {}) };
   const contradictions: string[] = [];
   const trace: string[] = [];
   const consumedSpans: string[] = [];
+  const consumedRanges: TextRange[] = [];
   const seenConstraintKeys = new Set<string>();
   const excludedDescriptorWords = new Set<string>();
 
-  const pushConstraint = (constraint: GoalConstraint, label?: string): void => {
+  const isClaimed = (start: number, end: number): boolean =>
+    consumedRanges.some((r) => rangesOverlap(r, [start, end]));
+
+  const claim = (start: number, end: number, spanText?: string): void => {
+    if (end <= start) return;
+    consumedRanges.push([start, end]);
+    const raw = (spanText ?? primaryText.slice(start, end)).trim();
+    if (raw.length > 0) consumedSpans.push(raw);
+  };
+
+  const pushConstraint = (constraint: GoalConstraint, label?: string, addToFilter = true): void => {
     const valKey = constraint.value.kind === "literal"
       ? String(constraint.value.value)
       : constraint.value.kind === "variable"
@@ -390,51 +408,100 @@ export function parseGoalConstraints(
     if (seenConstraintKeys.has(key)) return;
     seenConstraintKeys.add(key);
     constraints.push(constraint);
+    if (addToFilter) {
+      const inferredKind =
+        constraint.valueKind ??
+        (constraint.field === "date"
+          ? "date"
+          : constraint.value.kind === "literal" && typeof constraint.value.value === "number"
+            ? "number"
+            : undefined);
+      const pred: GoalFilterPredicate = {
+        kind: "predicate",
+        field: constraint.field,
+        operator: constraint.operator,
+        value: constraint.value,
+        ...(constraint.targetFields !== undefined ? { targetFields: constraint.targetFields } : {}),
+        ...(constraint.unit !== undefined ? { unit: constraint.unit } : {}),
+        ...(inferredKind !== undefined ? { valueKind: inferredKind } : {})
+      };
+      filterAtoms.push(pred);
+    }
     trace.push(label ?? `constraint:${constraint.field} ${constraint.operator} ${valKey}`);
-  };
-
-  let residual = primaryText;
-  const consume = (span: string): void => {
-    if (span.trim().length > 0) consumedSpans.push(span.trim());
-    residual = residual.replace(span, " ");
   };
 
   const placeholders = extractPlaceholders(primaryText);
 
-  // 1. Rating ranges & bounds BEFORE price bounds so "rating at least 4.0" is never parsed as price.
-  for (const match of [...residual.matchAll(RATING_RANGE_RE)]) {
+  // 0. Leading site framing ("On Hacker News, ...").
+  const siteFraming = extractLeadingSiteFraming(primaryText);
+  if (siteFraming.siteHint !== undefined && siteFraming.consumedRange !== undefined) {
+    inputBindings.siteHint = siteFraming.siteHint;
+    trace.push(`context:siteHint="${siteFraming.siteHint}"`);
+    claim(siteFraming.consumedRange[0], siteFraming.consumedRange[1]);
+  }
+
+  // 1. Extraction directives (sourceHint, fields, batchLimit, rowLimit, dedupeBy, preserveOrder, sort).
+  const directives = parseExtractionDirectives(primaryText);
+  for (const [s, e] of directives.consumedRanges) claim(s, e);
+  contradictions.push(...directives.contradictions);
+  trace.push(...directives.trace);
+
+  // 2. Generic metric, duration, multi-field text (`OR`/`AND`), and exclusion (`NOT`) filter expressions.
+  const genericFilters = parseFilterExpressions(primaryText, consumedRanges);
+  for (const [s, e] of genericFilters.consumedRanges) claim(s, e);
+  contradictions.push(...genericFilters.contradictions);
+  trace.push(...genericFilters.trace);
+  if (genericFilters.filterExpr !== undefined) {
+    if (genericFilters.filterExpr.kind === "and") {
+      filterAtoms.push(...genericFilters.filterExpr.exprs);
+    } else {
+      filterAtoms.push(genericFilters.filterExpr);
+    }
+  }
+  for (const c of genericFilters.conjunctiveConstraints) {
+    pushConstraint(c, undefined, false);
+  }
+
+  // 3. Rating ranges & bounds (only 0..5 star ratings; high counts like `1,000 stars` already claimed above).
+  for (const match of primaryText.matchAll(RATING_RANGE_RE)) {
+    const start = match.index;
+    if (start === undefined || isClaimed(start, start + match[0].length)) continue;
     const low = Number.parseFloat(match[1] ?? "");
     const high = Number.parseFloat(match[2] ?? "");
     if (!Number.isFinite(low) || !Number.isFinite(high)) continue;
     pushConstraint({ field: "rating", operator: "gte", value: literal(low) });
     pushConstraint({ field: "rating", operator: "lte", value: literal(high) });
-    consume(match[0]);
+    claim(start, start + match[0].length);
   }
-  const ratingSingleRules: readonly (readonly [GoalConstraint["operator"], RegExp])[] = [
+  for (const [operator, pattern] of [
     ["gte", RATING_GTE_RE],
     ["gt", RATING_GT_RE],
     ["lte", RATING_LTE_RE],
     ["lt", RATING_LT_RE]
-  ];
-  for (const [operator, pattern] of ratingSingleRules) {
-    for (const match of [...residual.matchAll(pattern)]) {
+  ] as const) {
+    for (const match of primaryText.matchAll(pattern)) {
+      const start = match.index;
+      if (start === undefined || isClaimed(start, start + match[0].length)) continue;
       const rawVal = match[1] ?? match[2] ?? match[3];
       if (rawVal === undefined) continue;
       const val = Number.parseFloat(rawVal);
       if (!Number.isFinite(val)) continue;
       pushConstraint({ field: "rating", operator, value: literal(val) });
-      consume(match[0]);
+      claim(start, start + match[0].length);
     }
   }
-  // Check standalone star ratings (e.g., "4.5 stars") when no comparator matched.
-  const standaloneRatings = extractRatings(residual);
-  for (const rating of standaloneRatings) {
+  const residualForRatings = buildResidualText(primaryText, consumedRanges);
+  for (const rating of extractRatings(residualForRatings)) {
+    const idx = residualForRatings.indexOf(rating.raw);
+    if (idx < 0 || isClaimed(idx, idx + rating.raw.length)) continue;
     pushConstraint({ field: "rating", operator: "gte", value: literal(rating.value) });
-    consume(rating.raw);
+    claim(idx, idx + rating.raw.length, rating.raw);
   }
 
-  // 2. Price ranges next so inner endpoints aren't double-counted.
-  for (const match of [...residual.matchAll(PRICE_RANGE_RE)]) {
+  // 4. Price ranges & single-sided price bounds (never hijack metric nouns!).
+  for (const match of primaryText.matchAll(PRICE_RANGE_RE)) {
+    const start = match.index;
+    if (start === undefined || isClaimed(start, start + match[0].length)) continue;
     const lowRaw = match[1] ?? match[3];
     const highRaw = match[2] ?? match[4];
     if (lowRaw === undefined || highRaw === undefined) continue;
@@ -442,14 +509,19 @@ export function parseGoalConstraints(
     const high = parseSingleAmount(highRaw, currencyCodes);
     if (low === undefined || high === undefined) continue;
     const curr = detectCurrencyCode(lowRaw, currencyCodes) ?? detectCurrencyCode(highRaw, currencyCodes);
-    pushConstraint({ field: "price", operator: "gte", value: literal(low) }, `constraint:price>=${String(low)}${curr !== undefined ? ` ${curr}` : ""}`);
-    pushConstraint({ field: "price", operator: "lte", value: literal(high) }, `constraint:price<=${String(high)}${curr !== undefined ? ` ${curr}` : ""}`);
+    pushConstraint(
+      { field: "price", operator: "gte", value: literal(low) },
+      `constraint:price>=${String(low)}${curr !== undefined ? ` ${curr}` : ""}`
+    );
+    pushConstraint(
+      { field: "price", operator: "lte", value: literal(high) },
+      `constraint:price<=${String(high)}${curr !== undefined ? ` ${curr}` : ""}`
+    );
     if (curr !== undefined) inputBindings.currency = curr;
-    consume(match[0]);
+    claim(start, start + match[0].length);
   }
 
-  // 3. Single-sided price bounds on remaining text.
-  const priceSingleRules: readonly (readonly [GoalConstraint["operator"], RegExp])[] = [
+  for (const [operator, pattern] of [
     ["lt", PRICE_LT_RE],
     ["lte", PRICE_LTE_RE],
     ["lte", PRICE_OR_LESS_RE],
@@ -457,10 +529,11 @@ export function parseGoalConstraints(
     ["gte", PRICE_GTE_RE],
     ["gte", PRICE_OR_MORE_RE],
     ["eq", PRICE_EQ_RE]
-  ];
-  for (const [operator, pattern] of priceSingleRules) {
-    for (const match of [...residual.matchAll(pattern)]) {
-      const rawAmount = match[1];
+  ] as const) {
+    for (const match of primaryText.matchAll(pattern)) {
+      const start = match.index;
+      if (start === undefined || isClaimed(start, start + match[0].length)) continue;
+      const rawAmount = match[1] ?? match[2];
       if (rawAmount === undefined) continue;
       const amount = parseSingleAmount(rawAmount, currencyCodes);
       if (amount === undefined) continue;
@@ -472,154 +545,87 @@ export function parseGoalConstraints(
       if (curr !== undefined && inputBindings.currency === undefined) {
         inputBindings.currency = curr;
       }
-      consume(match[0]);
+      claim(start, start + match[0].length);
     }
   }
 
-  // 4. Availability polarity with double-negation handling ("not out of stock" -> available: true).
-  let availScan = residual;
+  // 5. Availability polarity with double-negation handling.
   let sawPositiveAvail = false;
   let sawNegativeAvail = false;
-  for (const match of [...availScan.matchAll(NEGATED_NEGATIVE_AVAIL_RE)]) {
+  for (const match of primaryText.matchAll(NEGATED_NEGATIVE_AVAIL_RE)) {
+    const start = match.index;
+    if (start === undefined || isClaimed(start, start + match[0].length)) continue;
     sawPositiveAvail = true;
-    consume(match[0]);
-    availScan = availScan.replace(match[0], " ");
+    claim(start, start + match[0].length);
   }
-  for (const match of [...availScan.matchAll(NEGATIVE_AVAIL_RE)]) {
+  for (const match of primaryText.matchAll(NEGATIVE_AVAIL_RE)) {
+    const start = match.index;
+    if (start === undefined || isClaimed(start, start + match[0].length)) continue;
     sawNegativeAvail = true;
-    consume(match[0]);
-    availScan = availScan.replace(match[0], " ");
+    claim(start, start + match[0].length);
   }
-  for (const match of [...availScan.matchAll(POSITIVE_AVAIL_RE)]) {
+  for (const match of primaryText.matchAll(POSITIVE_AVAIL_RE)) {
+    const start = match.index;
+    if (start === undefined || isClaimed(start, start + match[0].length)) continue;
     sawPositiveAvail = true;
-    consume(match[0]);
-    availScan = availScan.replace(match[0], " ");
+    claim(start, start + match[0].length);
   }
   if (sawPositiveAvail) pushConstraint({ field: "available", operator: "eq", value: literal(true) });
   if (sawNegativeAvail) pushConstraint({ field: "available", operator: "eq", value: literal(false) });
 
-  // 5. Sort & selection clauses.
-  const sortOrders: Array<{ readonly orderBy: string; readonly direction: "asc" | "desc" }> = [];
-  let hasSortClause = false;
-  const pushSort = (orderBy: string, direction: "asc" | "desc", span?: string): void => {
-    hasSortClause = true;
-    sortOrders.push({ orderBy, direction });
-    trace.push(`select:orderBy=${orderBy} ${direction}`);
-    if (span !== undefined) consume(span);
-  };
-
-  const cheapestMatch = CHEAPEST_RE.exec(residual);
-  if (cheapestMatch !== null) pushSort("price", "asc", cheapestMatch[0]);
-  const priciestMatch = MOST_EXPENSIVE_RE.exec(residual);
-  if (priciestMatch !== null) pushSort("price", "desc", priciestMatch[0]);
-  const highestRatedMatch = HIGHEST_RATED_RE.exec(residual);
-  if (highestRatedMatch !== null) pushSort("rating", "desc", highestRatedMatch[0]);
-  const lowestRatedMatch = LOWEST_RATED_RE.exec(residual);
-  if (lowestRatedMatch !== null) pushSort("rating", "asc", lowestRatedMatch[0]);
-
-  for (const match of [...residual.matchAll(SORT_CLAUSE_RE)]) {
-    const field = match[1]?.toLowerCase();
-    const rawDir = match[2]?.toLowerCase();
-    if (field === undefined || rawDir === undefined) continue;
-    const isDesc =
-      rawDir.includes("high to low") ||
-      rawDir.includes("desc") ||
-      rawDir.includes("largest") ||
-      rawDir.includes("newest") ||
-      rawDir.startsWith("z");
-    pushSort(field, isDesc ? "desc" : "asc", match[0]);
-  }
-  if (sortOrders.length === 0) {
-    for (const match of [...residual.matchAll(SORT_FIELD_ONLY_RE)]) {
-      const field = match[1]?.toLowerCase();
-      if (field === undefined) continue;
-      pushSort(field, "asc", match[0]);
-    }
-  }
-
-  for (let i = 0; i < sortOrders.length; i += 1) {
-    const a = sortOrders[i]!;
-    for (let j = i + 1; j < sortOrders.length; j += 1) {
-      const b = sortOrders[j]!;
-      if (a.orderBy === b.orderBy && a.direction !== b.direction) {
-        contradictions.push(
-          `Conflicting sort direction for "${a.orderBy}": ${a.direction} vs ${b.direction}.`
-        );
-      }
-    }
-  }
-
-  // 6. Quantity & limit.
-  const qtyMatch = QUANTITY_RE.exec(residual);
-  if (qtyMatch !== null) {
+  // 6. Quantity binding.
+  const qtyMatch = QUANTITY_RE.exec(primaryText);
+  if (qtyMatch?.index !== undefined && !isClaimed(qtyMatch.index, qtyMatch.index + qtyMatch[0].length)) {
     const parsedQty = Number.parseInt(qtyMatch[1] ?? qtyMatch[2] ?? "", 10);
     if (Number.isInteger(parsedQty) && parsedQty > 0) {
       inputBindings.quantity = parsedQty;
       trace.push(`binding:quantity=${String(parsedQty)}`);
-      consume(qtyMatch[0]);
-    }
-  }
-
-  let limit: number | undefined;
-  const limitMatch = LIMIT_RE.exec(residual);
-  if (limitMatch !== null) {
-    const parsedLimit = Number.parseInt(limitMatch[1] ?? limitMatch[2] ?? "", 10);
-    if (Number.isInteger(parsedLimit) && parsedLimit > 0) {
-      limit = parsedLimit;
-      trace.push(`select:limit=${String(parsedLimit)}`);
-      consume(limitMatch[0]);
+      claim(qtyMatch.index, qtyMatch.index + qtyMatch[0].length);
     }
   }
 
   // 7. ISO dates (before / after / on).
-  for (const match of [...residual.matchAll(DATE_BEFORE_RE)]) {
-    const dateVal = extractIsoDates(match[1] ?? "")[0]?.isoDate;
-    if (dateVal !== undefined) {
-      pushConstraint({ field: "date", operator: "lt", value: literal(dateVal) });
-      consume(match[0]);
-    }
-  }
-  for (const match of [...residual.matchAll(DATE_AFTER_RE)]) {
-    const dateVal = extractIsoDates(match[1] ?? "")[0]?.isoDate;
-    if (dateVal !== undefined) {
-      pushConstraint({ field: "date", operator: "gt", value: literal(dateVal) });
-      consume(match[0]);
-    }
-  }
-  for (const match of [...residual.matchAll(DATE_ON_RE)]) {
-    const dateVal = extractIsoDates(match[1] ?? "")[0]?.isoDate;
-    if (dateVal !== undefined) {
-      pushConstraint({ field: "date", operator: "eq", value: literal(dateVal) });
-      consume(match[0]);
+  for (const [operator, pattern] of [
+    ["lt", DATE_BEFORE_RE],
+    ["gt", DATE_AFTER_RE],
+    ["eq", DATE_ON_RE]
+  ] as const) {
+    for (const match of primaryText.matchAll(pattern)) {
+      const start = match.index;
+      if (start === undefined || isClaimed(start, start + match[0].length)) continue;
+      const dateVal = extractIsoDates(match[1] ?? "")[0]?.isoDate;
+      if (dateVal === undefined) continue;
+      pushConstraint({ field: "date", operator, value: literal(dateVal) });
+      claim(start, start + match[0].length);
     }
   }
 
   // 8. Structured & quoted input bindings.
   const emailMatch = EMAIL_BINDING_RE.exec(primaryText);
-  if (emailMatch?.[1] !== undefined) {
+  if (emailMatch?.index !== undefined && emailMatch[1] !== undefined && !isClaimed(emailMatch.index, emailMatch.index + emailMatch[0].length)) {
     inputBindings.email = emailMatch[1];
     trace.push("binding:email");
     excludedDescriptorWords.add(emailMatch[1].toLowerCase());
-    consume(emailMatch[0]);
+    claim(emailMatch.index, emailMatch.index + emailMatch[0].length);
   }
-  const phoneMatch = PHONE_BINDING_RE.exec(residual);
-  if (phoneMatch?.[1] !== undefined) {
+  const phoneMatch = PHONE_BINDING_RE.exec(primaryText);
+  if (phoneMatch?.index !== undefined && phoneMatch[1] !== undefined && !isClaimed(phoneMatch.index, phoneMatch.index + phoneMatch[0].length)) {
     inputBindings.phone = phoneMatch[1].trim();
     trace.push("binding:phone");
-    consume(phoneMatch[0]);
+    claim(phoneMatch.index, phoneMatch.index + phoneMatch[0].length);
   }
   const searchQuoted = SEARCH_QUOTED_RE.exec(primaryText);
-  if (searchQuoted !== null) {
+  if (searchQuoted?.index !== undefined && !isClaimed(searchQuoted.index, searchQuoted.index + searchQuoted[0].length)) {
     const query = (searchQuoted[1] ?? searchQuoted[2] ?? "").trim();
     if (query.length > 0) {
       inputBindings.targetQuery = query;
       trace.push(`binding:targetQuery="${query}"`);
       for (const word of query.toLowerCase().split(/\s+/u)) excludedDescriptorWords.add(word);
-      consume(searchQuoted[0]);
+      claim(searchQuoted.index, searchQuoted.index + searchQuoted[0].length);
     }
   }
-  const typeQuoted = TYPE_QUOTED_RE.exec(residual);
-  if (typeQuoted !== null) {
+  const typeQuoted = TYPE_QUOTED_RE.exec(primaryText);
+  if (typeQuoted?.index !== undefined && !isClaimed(typeQuoted.index, typeQuoted.index + typeQuoted[0].length)) {
     const textVal = (typeQuoted[1] ?? typeQuoted[2] ?? "").trim();
     if (textVal.length > 0) {
       inputBindings.text = textVal;
@@ -627,19 +633,23 @@ export function parseGoalConstraints(
       if (typeQuoted[3] !== undefined && typeQuoted[3].trim().length > 0) {
         inputBindings.targetField = typeQuoted[3].trim().toLowerCase();
       }
-      consume(typeQuoted[0]);
+      claim(typeQuoted.index, typeQuoted.index + typeQuoted[0].length);
     }
   }
-  for (const match of [...primaryText.matchAll(QUOTED_FIELD_RE)]) {
+  for (const match of primaryText.matchAll(QUOTED_FIELD_RE)) {
+    const start = match.index;
+    if (start === undefined || isClaimed(start, start + match[0].length)) continue;
     const rawKey = match[1];
     const value = (match[2] ?? match[3] ?? "").trim();
     if (rawKey === undefined || value.length === 0) continue;
     const key = normalizeFieldKey(rawKey);
     inputBindings[key] = value;
     trace.push(`binding:${key}="${value}"`);
-    consume(match[0]);
+    claim(start, start + match[0].length);
   }
-  for (const match of [...residual.matchAll(SELECT_OPTION_RE)]) {
+  for (const match of primaryText.matchAll(SELECT_OPTION_RE)) {
+    const start = match.index;
+    if (start === undefined || isClaimed(start, start + match[0].length)) continue;
     const rawKey = match[1];
     const value = (match[2] ?? match[3] ?? match[4] ?? "").trim();
     if (rawKey === undefined || value.length === 0 || ATTRIBUTE_SKIP_VALUES.has(value.toLowerCase())) continue;
@@ -650,9 +660,11 @@ export function parseGoalConstraints(
       inputBindings[key] = value;
       trace.push(`binding:${key}="${value}"`);
     }
-    consume(match[0]);
+    claim(start, start + match[0].length);
   }
-  for (const match of [...residual.matchAll(UNQUOTED_FIELD_RE)]) {
+  for (const match of primaryText.matchAll(UNQUOTED_FIELD_RE)) {
+    const start = match.index;
+    if (start === undefined || isClaimed(start, start + match[0].length)) continue;
     const rawKey = match[1];
     const value = match[2]?.trim();
     if (rawKey === undefined || value === undefined || value.length === 0) continue;
@@ -662,55 +674,60 @@ export function parseGoalConstraints(
       inputBindings[key] = value;
       trace.push(`binding:${key}="${value}"`);
       for (const word of value.toLowerCase().split(/\s+/u)) excludedDescriptorWords.add(word);
-      consume(match[0]);
+      claim(start, start + match[0].length);
     }
   }
   if (inputBindings.targetQuery === undefined) {
     const searchUnquoted = SEARCH_UNQUOTED_RE.exec(primaryText);
-    const rawQuery = searchUnquoted?.[1]?.trim();
-    if (rawQuery !== undefined && rawQuery.length > 0 && !ATTRIBUTE_SKIP_VALUES.has(rawQuery.toLowerCase())) {
-      inputBindings.targetQuery = rawQuery;
-      trace.push(`binding:targetQuery="${rawQuery}"`);
-      for (const word of rawQuery.toLowerCase().split(/\s+/u)) excludedDescriptorWords.add(word);
+    if (searchUnquoted?.index !== undefined && !isClaimed(searchUnquoted.index, searchUnquoted.index + searchUnquoted[0].length)) {
+      const rawQuery = searchUnquoted[1]?.trim();
+      if (rawQuery !== undefined && rawQuery.length > 0 && !ATTRIBUTE_SKIP_VALUES.has(rawQuery.toLowerCase())) {
+        inputBindings.targetQuery = rawQuery;
+        trace.push(`binding:targetQuery="${rawQuery}"`);
+        for (const word of rawQuery.toLowerCase().split(/\s+/u)) excludedDescriptorWords.add(word);
+        claim(searchUnquoted.index, searchUnquoted.index + searchUnquoted[0].length);
+      }
     }
   }
 
   let hasCheckClause = false;
-  if (ACCEPT_TERMS_RE.test(primaryText)) {
-    inputBindings.acceptTerms = true;
-    hasCheckClause = true;
-    trace.push("binding:acceptTerms=true");
-  }
-  if (ACCEPT_PRIVACY_RE.test(primaryText)) {
-    inputBindings.acceptPrivacy = true;
-    hasCheckClause = true;
-    trace.push("binding:acceptPrivacy=true");
-  }
-  if (SUBSCRIBE_CHECK_RE.test(primaryText)) {
-    inputBindings.subscribe = true;
-    hasCheckClause = true;
-    trace.push("binding:subscribe=true");
+  for (const [pattern, key] of [
+    [ACCEPT_TERMS_RE, "acceptTerms"],
+    [ACCEPT_PRIVACY_RE, "acceptPrivacy"],
+    [SUBSCRIBE_CHECK_RE, "subscribe"]
+  ] as const) {
+    const m = pattern.exec(primaryText);
+    if (m?.index !== undefined) {
+      inputBindings[key] = true;
+      hasCheckClause = true;
+      trace.push(`binding:${key}=true`);
+      claim(m.index, m.index + m[0].length);
+    }
   }
 
   // 9. Variant selection in "add Large to cart" phrases.
   const variantMatch = VARIANT_SIZE_ACTION_RE.exec(primaryText);
-  if (variantMatch?.[1] !== undefined) {
+  if (variantMatch?.index !== undefined && variantMatch[1] !== undefined) {
     const variant = variantMatch[1].trim();
     inputBindings.variant = variant;
     excludedDescriptorWords.add(variant.toLowerCase());
     trace.push(`binding:variant=${variant}`);
-    consume(variantMatch[0]);
+    claim(variantMatch.index, variantMatch.index + variantMatch[0].length);
   }
 
   // 10. Explicit attribute constraints ("category lighting", "color blue", "size M").
-  for (const match of [...residual.matchAll(IN_CATEGORY_SUFFIX_RE)]) {
+  for (const match of primaryText.matchAll(IN_CATEGORY_SUFFIX_RE)) {
+    const start = match.index;
+    if (start === undefined || isClaimed(start, start + match[0].length)) continue;
     const value = match[1]?.trim().toLowerCase();
     if (value === undefined || ATTRIBUTE_SKIP_VALUES.has(value)) continue;
     pushConstraint({ field: "category", operator: "eq", value: literal(value) });
     excludedDescriptorWords.add(value);
-    consume(match[0]);
+    claim(start, start + match[0].length);
   }
-  for (const match of [...residual.matchAll(EXPLICIT_ATTR_RE)]) {
+  for (const match of primaryText.matchAll(EXPLICIT_ATTR_RE)) {
+    const start = match.index;
+    if (start === undefined || isClaimed(start, start + match[0].length)) continue;
     const rawField = match[1];
     const rawVal = match[2];
     if (rawField === undefined || rawVal === undefined) continue;
@@ -720,58 +737,49 @@ export function parseGoalConstraints(
     const normalizedVal = field === "size" ? cleaned : cleaned.toLowerCase();
     pushConstraint({ field, operator: "eq", value: literal(normalizedVal) });
     excludedDescriptorWords.add(cleaned.toLowerCase());
-    consume(match[0]);
+    claim(start, start + match[0].length);
   }
 
-  // 11. Explicit field list for extraction goals.
-  let explicitFields: string[] | undefined;
-  const fieldsMatch = EXPLICIT_FIELDS_RE.exec(primaryText);
-  if (fieldsMatch?.[1] !== undefined) {
-    const parsedFields = fieldsMatch[1]
-      .split(/\s*(?:,|\band\b)\s*/iu)
-      .map((entry) => entry.trim().toLowerCase().replace(/\s+/gu, "_"))
-      .filter((entry) => /^[a-z][a-z0-9_]*$/u.test(entry));
-    if (parsedFields.length > 0) {
-      explicitFields = [...new Set(parsedFields)];
-      trace.push(`extract:fields=${explicitFields.join(",")}`);
-    }
-  }
-
-  const hasFilterClause = FILTER_CLAUSE_RE.test(primaryText);
-
-  // 12. Adjectival descriptors & target item noun extracted from remaining tokens.
+  const hasFilterClause = FILTER_CLAUSE_RE.test(primaryText) || filterAtoms.length > 0;
+  const residual = buildResidualText(primaryText, consumedRanges);
   const { itemPhrase, descriptors } = extractTargetItemDescriptors(residual, excludedDescriptorWords);
 
-  // 13. Contradiction checks across numeric bounds & exact attributes.
   checkNumericBoundsContradiction("price", constraints, contradictions);
   checkNumericBoundsContradiction("rating", constraints, contradictions);
   checkAttributeEqContradictions(constraints, contradictions);
 
-  const primarySort = sortOrders[0];
-  const select: GoalSelection | undefined =
-    primarySort !== undefined || limit !== undefined
-      ? {
-          targetVar: "item",
-          ...(primarySort !== undefined
-            ? { orderBy: primarySort.orderBy, direction: primarySort.direction }
-            : {}),
-          ...(limit !== undefined ? { limit } : {})
-        }
-      : undefined;
+  const filterExpr: GoalFilterExpr | undefined =
+    filterAtoms.length === 0
+      ? undefined
+      : filterAtoms.length === 1
+        ? filterAtoms[0]!
+        : { kind: "and", exprs: filterAtoms };
+  const extractionPolicy = buildExtractionPolicy(directives);
 
   return {
     constraints,
-    ...(select !== undefined ? { select } : {}),
+    ...(filterExpr !== undefined ? { filterExpr } : {}),
+    ...(extractionPolicy !== undefined ? { extractionPolicy } : {}),
+    ...(directives.sort !== undefined ? { sortSpec: directives.sort } : {}),
+    ...(directives.batchLimit !== undefined ? { batchLimit: directives.batchLimit } : {}),
+    ...(directives.rowLimit !== undefined ? { rowLimit: directives.rowLimit } : {}),
+    ...(directives.dedupeBy !== undefined ? { dedupeBy: directives.dedupeBy } : {}),
+    ...(directives.preserveOrder !== undefined ? { preserveOrder: directives.preserveOrder } : {}),
+    ...(directives.optionalFields !== undefined ? { optionalFields: directives.optionalFields } : {}),
+    ...(directives.sourceHint !== undefined ? { sourceHint: directives.sourceHint } : {}),
+    ...(siteFraming.siteHint !== undefined ? { siteHint: siteFraming.siteHint } : {}),
+    ...(directives.select !== undefined ? { select: directives.select } : {}),
     inputBindings,
-    ...(explicitFields !== undefined ? { explicitFields } : {}),
+    ...(directives.fields !== undefined ? { explicitFields: directives.fields } : {}),
     forbiddenActions: [...(options.forbiddenActions ?? [])],
     ...(itemPhrase !== undefined ? { itemPhrase } : {}),
     descriptorTokens: descriptors,
     placeholders,
     hasFilterClause,
-    hasSortClause,
+    hasSortClause: directives.hasSortClause,
     hasCheckClause,
     consumedSpans,
+    consumedRanges,
     contradictions,
     trace
   };

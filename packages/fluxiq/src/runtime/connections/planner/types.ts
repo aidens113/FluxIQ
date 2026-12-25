@@ -54,6 +54,57 @@ export type ResolvedSymbolicAction = {
   readonly actionKey: string;
 };
 
+/** Run-scoped goal evaluation state matching the frozen WS-5 `GoalEvaluationRunState` contract. */
+export type SymbolicGoalRunState = {
+  readonly latchedStepIndices?: ReadonlySet<number> | undefined;
+  readonly batchesRead?: number | undefined;
+  readonly hasNextBatchControl?: boolean | undefined;
+  readonly visitedItemIds?: ReadonlySet<string> | undefined;
+  readonly forEachResults?: readonly JsonObject[] | undefined;
+};
+
+/** One active frame on the planner's Soar-style subgoal stack. */
+export type SymbolicSubgoalFrame = {
+  readonly ruleId?: string;
+  readonly goal: FactAtom;
+  readonly depth: number;
+  readonly bindings: Readonly<Record<string, JsonValue>>;
+};
+
+/** Phase of `for_each` drill-down execution emitted by `decideNextSymbolicStep`. */
+export type SymbolicForEachPhase =
+  | "extract_source"
+  | "open_next_item"
+  | "run_item_goal"
+  | "return_to_source"
+  | "done";
+
+/** Incremental `for_each` tracking update emitted by `decideNextSymbolicStep` for callers to commit. */
+export type SymbolicForEachUpdate = {
+  readonly activeItemId?: string;
+  readonly clearActiveItem?: boolean;
+  readonly activeItemOriginSignature?: string;
+  readonly activeItemDataStartIndex?: number;
+  readonly sourceDataEndIndex?: number;
+  readonly markVisitedItemId?: string;
+  readonly appendResult?: JsonObject;
+};
+
+/** Persistent per-run planner tracking state across snapshots (latching, batches, drill-down). */
+export type SymbolicRunTrackingState = {
+  readonly latchedStepIndices?: ReadonlySet<number>;
+  readonly batchesRead?: number;
+  readonly readCollectionKeys?: ReadonlySet<string>;
+  readonly batchReadStateKeys?: ReadonlySet<string>;
+  readonly visitedItemIds?: ReadonlySet<string>;
+  readonly activeItemId?: string;
+  readonly activeItemOriginSignature?: string;
+  readonly activeItemDataStartIndex?: number;
+  readonly sourceDataEndIndex?: number;
+  readonly forEachResults?: readonly JsonObject[];
+  readonly subgoalStack?: readonly SymbolicSubgoalFrame[];
+};
+
 /** Terminal or actionable decision outcome produced by `decideNextSymbolicStep`. */
 export type SymbolicDecisionStatus = "achieved" | "act" | "knowledge_gap" | "refuted";
 
@@ -66,6 +117,10 @@ export type SymbolicDecision = {
   readonly cycleDetected?: boolean;
   readonly proofTree: ContrastiveProofTree;
   readonly gap?: KnowledgeGap;
+  readonly latchedStepIndices?: ReadonlySet<number>;
+  readonly subgoalStack?: readonly SymbolicSubgoalFrame[];
+  readonly forEachAction?: SymbolicForEachPhase;
+  readonly forEachUpdate?: SymbolicForEachUpdate;
 };
 
 /** Inputs required to compute the next symbolic decision on a single working-memory snapshot. */
@@ -78,6 +133,8 @@ export type ResolveSymbolicStepInput = (
   readonly goal: GoalSpec;
   readonly history?: readonly ActionHistoryEntry[];
   readonly dataReturned?: readonly JsonValue[];
+  readonly runState?: SymbolicGoalRunState;
+  readonly trackingState?: SymbolicRunTrackingState;
   readonly nowMs?: number;
   readonly allowLasting?: boolean;
   readonly blockLasting?: boolean;
@@ -166,4 +223,5 @@ export type SymbolicBenchmarkLoopResult = {
   readonly totalDecisionMs: number;
   readonly medianDecisionMs: number;
   readonly finalDecision: SymbolicDecision;
+  readonly trackingState?: SymbolicRunTrackingState;
 };

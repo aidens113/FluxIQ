@@ -49,7 +49,7 @@ function attachRuntimeContext(
  * Resolution priority:
  * 1. Native `goalSpec` (validated via `goalSpecSchema`; never hits cache, grammar, or translator)
  * 2. Cached template by SHA-256 `(normalizedGoal, inputSchemaSignature)`
- * 3. Deterministic zero-LLM grammar compiler (`compileGoalWithGrammar`), cached on success
+ * 3. Unified zero-LLM deterministic compiler (`compileGoalWithGrammar` -> `compilePlainEnglishGoal`), cached on success
  * 4. Optional injected `translator` port, invoked at most once per unique `goalHash`,
  *    validated via `goalSpecSchema` before caching (in-flight requests for the same hash are deduplicated).
  */

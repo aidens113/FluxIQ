@@ -43,4 +43,5 @@ Related: [AGENTS.md](../../AGENTS.md), [symbolic-connections-engine-plan.md](./s
 
 | Iteration | Date | Scope | Live Real-Site Result | Key Structural Gains | Commits |
 | --- | --- | --- | --- | --- | --- |
-| 0 | 2026-12-25 | MeritRouter Google AI Studio saved-model & discovery fix | Pending live baseline | `caller-key-choice` keeps live-discovered models; `ModelRouterService` respects Settings default + `discoveredModels`; Google catalog updated to Gemini 3.5 | pending |
+| 0 | 2026-12-25 | MeritRouter Google AI Studio saved-model & discovery fix | Pending live baseline | `caller-key-choice` keeps live-discovered models; `ModelRouterService` respects Settings default + `discoveredModels`; Google catalog updated to Gemini 3.5 | `09b161c8e`, `ba8ab65ba` |
+| 1 | 2026-12-25 | Real-Website Chrome Lab 12-site baseline + Core & Extension audits | **0/11 achieved** (`1/12` Cloudflare 403 `so-typescript-votes` skipped; `0` LLM calls; `p50=2648ms`, `osrs=151.7s`, `mdn=>300s`) | Built zero-cheat real-extension Chrome Lab (`real-web-lab.mjs`); pinpointed 5 P0 root causes: Goal Compiler miscompilation, Rust `decide_full_ir` ~O(N^2.15), `mintCachedNodeId` collision bug, false-positive `covering`/spinners, and `dismiss-modal-close` clicking skip-links | `real-web-lab.mjs` (ext) |
