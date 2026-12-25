@@ -5365,6 +5365,26 @@
       }
     },
     "packages/fluxiq/src/runtime/connections/planner/extraction-field-match.ts": {
+      "CREATOR_LABEL_MAX_CHARS": {
+        "class": "threshold",
+        "reason": "Maximum character length (60) for a short creator/author display label in Tier-4 companion-profile field matching so full paragraphs are not misclassified as creator handles; drops no data."
+      },
+      "DATE_PREFIX_MIN_TOKEN_LENGTH": {
+        "class": "threshold",
+        "reason": "Minimum token length (3 chars) for non-generic requested field tokens (e.g. submitted, released, launched) used to score date-value fallback matches; drops no data."
+      },
+      "DATE_PREFIX_STEM_MIN_LENGTH": {
+        "class": "threshold",
+        "reason": "Minimum token length (4 chars) required before matching prefix stems in date-value fallback text (e.g. launch -> launched) to avoid spurious short-prefix hits; drops no data."
+      },
+      "PROSE_MIN_CHARS": {
+        "class": "threshold",
+        "reason": "Minimum character length (24) required for a candidate string in Tier-4 prose-column fallback (description/summary/abstract) so short badges or labels are not mistaken for prose; drops no data."
+      },
+      "PROSE_MIN_WORDS": {
+        "class": "threshold",
+        "reason": "Minimum alphanumeric word count (4) required for a candidate string in Tier-4 prose-column fallback (description/summary/abstract) so single-word fragments are excluded; drops no data."
+      },
       "scoreTokenizedEntry:min:20": {
         "class": "threshold",
         "reason": "Caps alias rank tie-breaker penalty (20) in field-name token scoring so later aliases remain lower-priority without overpowering base match tier."

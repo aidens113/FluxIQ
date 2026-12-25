@@ -26,7 +26,10 @@ import {
   writeKnowledgePackToModelDb
 } from "../../packages/fluxiq/src/framework/persistence/automation/connections/model-db/index.ts";
 import { SHARED_BENCHMARK_ENVIRONMENT } from "../../packages/fluxiq/src/runtime/connections/benchmarks/index.ts";
-import { FLUXIQ_GLOBAL_MODEL_V1 } from "../../packages/fluxiq/src/runtime/connections/global-model/index.ts";
+import {
+  FLUXIQ_GLOBAL_MODEL_V0,
+  FLUXIQ_GLOBAL_MODEL_V1
+} from "../../packages/fluxiq/src/runtime/connections/global-model/index.ts";
 import { verifyKnowledgeBase } from "../../packages/fluxiq/src/runtime/connections/index.ts";
 import { runFiveEnvironmentVerification } from "./assemble-cli.ts";
 import {
@@ -362,6 +365,7 @@ export async function buildGlobalModelDatabase(options: BuildGlobalDbOptions = {
   startedAt = performance.now();
   const mergeInputs: GlobalModelMergeInput[] = [
     { name: "core-v1", facts: FLUXIQ_GLOBAL_MODEL_V1.facts, lexicon: FLUXIQ_GLOBAL_MODEL_V1.lexicon, rules: FLUXIQ_GLOBAL_MODEL_V1.rules },
+    { name: "core-v0", facts: FLUXIQ_GLOBAL_MODEL_V0.facts, lexicon: FLUXIQ_GLOBAL_MODEL_V0.lexicon, rules: FLUXIQ_GLOBAL_MODEL_V0.rules },
     { name: "ui-workflow", facts: ui.facts, lexicon: ui.lexicon, rules: ui.allGlobalRules },
     { name: "units", facts: units.facts, lexicon: units.lexicon, rules: [] },
     { name: "math-ontology", facts: math.facts, lexicon: math.lexicon, rules: [] },

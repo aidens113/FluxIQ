@@ -1,4 +1,4 @@
-import type { ContrastiveProofTree, GoalSpec } from "@fluxiq/contracts/connections";
+import type { ContrastiveProofTree, DerivationStep, GoalSpec, KnowledgeFact } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import {
   environmentActionNodeParams,
@@ -8,6 +8,8 @@ import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { groundAttributeText } from "../grounding/index.ts";
 import type { LexiconMatchContext } from "../grounding/index.ts";
 import { runStratifiedInference } from "../inference/index.ts";
+import type { DerivedFact, InferenceState } from "../inference/index.ts";
+import type { CompiledKnowledgeBase } from "../knowledge-base/index.ts";
 import {
   DEFAULT_MAX_CONSECUTIVE_NO_PROGRESS_PROBES,
   buildSafeProbeKey,
@@ -35,6 +37,29 @@ import type {
 } from "./types.ts";
 
 const DETERMINISTIC_CLOCK_TICK_MS = 1000;
+const EMPTY_LIST: readonly never[] = Object.freeze([]);
+const EMPTY_RECORD: Readonly<Record<string, JsonValue>> = Object.freeze({});
+const EMPTY_DERIVED_MAP: ReadonlyMap<string, readonly DerivedFact[]> = new Map();
+const EMPTY_DERIVATION_MAP: ReadonlyMap<string, DerivationStep> = new Map();
+
+function createEmptyInferenceState(
+  kb: CompiledKnowledgeBase,
+  workingMemory: WorkingMemoryState,
+  inputBindings?: Readonly<Record<string, JsonValue>>
+): InferenceState {
+  return {
+    snapshotId: workingMemory.snapshotId,
+    modelDigest: kb.modelDigest,
+    stepIndex: workingMemory.stepIndex,
+    derivedFacts: EMPTY_LIST,
+    derivedFactsByPredicate: EMPTY_DERIVED_MAP,
+    derivationSteps: EMPTY_LIST,
+    derivationByFactId: EMPTY_DERIVATION_MAP,
+    extraFacts: EMPTY_LIST,
+    inputBindings: inputBindings !== undefined ? Object.freeze({ ...inputBindings }) : EMPTY_RECORD,
+    kb
+  };
+}
 
 function mergeActiveSubgoalForProbe(rootGoal: GoalSpec, activeSubgoal: GoalSpec | undefined): GoalSpec {
   if (activeSubgoal === undefined || activeSubgoal === rootGoal) return rootGoal;
@@ -215,13 +240,16 @@ export async function runSymbolicFluxNode(
 
   while (true) {
     const stepIndex = currentMemory.stepIndex;
-    const inferenceState = runStratifiedInference({
-      kb: input.kb,
-      workingMemory: currentMemory,
-      ...(input.goal.inputBindings !== undefined
-        ? { inputBindings: input.goal.inputBindings }
-        : {})
-    });
+    const inferenceState =
+      input.decideStep !== undefined && input.kb.rulesById.size === 0
+        ? createEmptyInferenceState(input.kb, currentMemory, input.goal.inputBindings)
+        : runStratifiedInference({
+            kb: input.kb,
+            workingMemory: currentMemory,
+            ...(input.goal.inputBindings !== undefined
+              ? { inputBindings: input.goal.inputBindings }
+              : {})
+          });
 
     const decision = decideStep({
       kb: input.kb,
@@ -538,7 +566,11 @@ export async function runSymbolicFluxNode(
           finalView: currentView
         };
       }
-      dispatchParams.target = targetRef;
+      const nodeParamKey =
+        preDispatchActionDef !== undefined
+          ? (environmentActionNodeParams(preDispatchActionDef)[0] ?? "target")
+          : "target";
+      dispatchParams[nodeParamKey] = targetRef;
     } else if (
       preDispatchActionDef !== undefined &&
       Object.keys(dispatchParams).length === 0 &&

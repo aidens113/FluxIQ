@@ -354,14 +354,31 @@ export function buildTriggeredFallbackKb(
   for (const [name, decl] of Object.entries(environment.actions)) {
     if (decl.offeredOn === "shown") offeredActions.add(name);
   }
+  const seenGeneralTexts = new Set<string>();
+  const seenSeedTexts = new Set<string>();
+  const analyzedTextCache = new Map<string, ReturnType<typeof analyzeText>>();
   const addText = (raw: string, targetSeeds?: Set<string>): void => {
+    if (raw.length === 0) return;
+    if (targetSeeds === undefined && seenGeneralTexts.has(raw)) return;
     const trimmed = raw.trim();
     if (trimmed.length === 0) return;
+    if (targetSeeds === undefined) {
+      if (seenGeneralTexts.has(trimmed)) return;
+      seenGeneralTexts.add(trimmed);
+    } else {
+      if (seenSeedTexts.has(trimmed)) return;
+      seenSeedTexts.add(trimmed);
+      seenGeneralTexts.add(trimmed);
+    }
     if (!/\s/u.test(trimmed)) {
       concepts.add(trimmed);
       targetSeeds?.add(trimmed);
     }
-    const analyzed = analyzeText(trimmed);
+    let analyzed = analyzedTextCache.get(trimmed);
+    if (analyzed === undefined) {
+      analyzed = analyzeText(trimmed);
+      analyzedTextCache.set(trimmed, analyzed);
+    }
     for (const tok of analyzed.tokens) {
       tokens.add(tok);
       concepts.add(tok);
@@ -384,7 +401,9 @@ export function buildTriggeredFallbackKb(
   }
   for (const node of stepInput.workingMemory.nodes.values()) {
     for (const act of node.actions) offeredActions.add(act);
-    for (const val of Object.values(node.attributes)) {
+    for (const key in node.attributes) {
+      if (!Object.hasOwn(node.attributes, key)) continue;
+      const val = node.attributes[key];
       if (typeof val === "string") addText(val);
       else if (Array.isArray(val)) {
         for (const item of val) {

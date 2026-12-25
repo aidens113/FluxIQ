@@ -26,7 +26,8 @@ const CONTRACTION_EXPANSIONS: readonly (readonly [RegExp, string])[] = [
   [/\bain't\b/g, "is not"]
 ];
 
-const IRREGULAR_LEMMAS: Readonly<Record<string, string>> = {
+const IRREGULAR_LEMMAS: ReadonlyMap<string, string> = new Map<string, string>(
+  Object.entries({
   adding: "add",
   added: "add",
   adds: "add",
@@ -186,7 +187,8 @@ const IRREGULAR_LEMMAS: Readonly<Record<string, string>> = {
   watches: "watch",
   went: "go",
   women: "woman"
-};
+  })
+);
 
 const INVARIANT_TOKENS = new Set<string>([
   "access",
@@ -343,7 +345,7 @@ export function lemmatizeToken(token: string): string {
     return lower;
   }
 
-  const irregular = IRREGULAR_LEMMAS[lower];
+  const irregular = IRREGULAR_LEMMAS.get(lower);
   if (irregular !== undefined) {
     return irregular;
   }

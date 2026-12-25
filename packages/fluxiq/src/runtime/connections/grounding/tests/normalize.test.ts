@@ -78,4 +78,33 @@ describe("grounding/normalize", () => {
     expect(first.tokens).toEqual(["purchasing", "ceramic", "mugs", "3", "entries", "submitted"]);
     expect(first.lemmas).toEqual(["purchase", "ceramic", "mug", "3", "entry", "submit"]);
   });
+
+  it("handles Object.prototype property names safely without prototype pollution", () => {
+    const prototypeNames = [
+      "constructor",
+      "toString",
+      "valueOf",
+      "__proto__",
+      "hasOwnProperty"
+    ] as const;
+
+    for (const token of prototypeNames) {
+      const lemma = lemmatizeToken(token);
+      expect(typeof lemma).toBe("string");
+    }
+
+    expect(lemmatizeToken("constructor")).toBe("constructor");
+    expect(lemmatizeToken("toString")).toBe("tostr");
+    expect(lemmatizeToken("valueOf")).toBe("valueof");
+    expect(lemmatizeToken("__proto__")).toBe("__proto__");
+    expect(lemmatizeToken("hasOwnProperty")).toBe("hasownproperty");
+
+    const analyzed = analyzeText("constructor toString valueOf __proto__ hasOwnProperty");
+    expect(analyzed.lemmas.every((lemma) => typeof lemma === "string")).toBe(true);
+    expect(analyzed.lemmas).toContain("constructor");
+    expect(analyzed.lemmas).toContain("string");
+    expect(analyzed.lemmas).toContain("value");
+    expect(analyzed.lemmas).toContain("proto");
+    expect(analyzed.lemmas).toContain("property");
+  });
 });

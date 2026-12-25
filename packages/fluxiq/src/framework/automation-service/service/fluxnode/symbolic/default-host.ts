@@ -8,7 +8,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ContrastiveProofTree, ContrastiveRunnerUp, GoalSpec, KnowledgeGap, RuleProvenance, ScoreBreakdown, ScoreContribution } from "@fluxiq/contracts/connections";
 import type { JsonValue } from "@fluxiq/contracts/core";
-import { environmentViewWithoutSecrets, type Environment, type EnvironmentActions, type EnvironmentNodeAttributeMap, type EnvironmentNodeAttributeValue, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { environmentActionNodeParams, environmentViewWithoutSecrets, type Environment, type EnvironmentActions, type EnvironmentNodeAttributeMap, type EnvironmentNodeAttributeValue, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { fluxNodeSecretInputs } from "@fluxiq/contracts/fluxnode";
 import type { FxkmDecodedBreakdown } from "@fluxiq/fxkm";
 import { compileKnowledgeBase, compilePlainEnglishGoal, compilePlainEnglishGoalAsync, compileSymbolicTraceToFlow, createCachedGoalCompiler, createSymbolicStepIdentityRecord, decideNextSymbolicStep, groundAttributeText, ingestEnvironmentView, replayCompiledSymbolicFlow, runStratifiedInference, verifyCompiledFlowOffline, type CompiledKnowledgeBase, type CompiledSymbolicFlow, type GoalTranslator, type KnowledgeGapResolution, type KnowledgeGapTeacherPort, type OfflineFlowRecording, type ResolveSymbolicStepInput, type SymbolicActScope, type SymbolicActionDispatchPort, type SymbolicActionDispatchRequest, type SymbolicDecision, type SymbolicFlowDispatchCall, type SymbolicFluxNodeTraceRecording, type SymbolicLastingClass, type SymbolicLastingPermissionPort, type SymbolicOfflineVerificationResult, type SymbolicRecordedStep, type SymbolicRepeatGuardConfig, type SymbolicReplayResult, type WorkingMemoryState } from "../../../../../runtime/connections/index.ts";
@@ -266,9 +266,16 @@ function buildStepsAndRecordings(environment: Environment, recordings: readonly 
     const targetIdentityRecord = rec.action.targetNodeId !== undefined && rec.action.targetNodeAttributes !== undefined
       ? createSymbolicStepIdentityRecord(environment, { ref: "", attributes: toAttributeMap(rec.action.targetNodeAttributes) })
       : undefined;
+    const actionDef = Object.hasOwn(environment.actions, rec.action.action)
+      ? environment.actions[rec.action.action]
+      : undefined;
+    const targetParamName = targetIdentityRecord !== undefined
+      ? (actionDef !== undefined ? (environmentActionNodeParams(actionDef)[0] ?? "target") : "target")
+      : undefined;
     steps.push({
       stepIndex: i, action: rec.action.action,
       ...(targetIdentityRecord !== undefined ? { targetIdentityRecord } : {}),
+      ...(targetParamName !== undefined ? { targetParamName } : {}),
       paramsWithoutSecrets: rec.action.params, safety: rec.action.safety, expectedDiff: rec.diff,
       beforeViewSignature: rec.beforeStateSignature, afterViewSignature: rec.afterStateSignature
     });
@@ -482,7 +489,18 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
         return result;
       };
       const replayDispatch = async (call: SymbolicFlowDispatchCall) => {
-        const targetRef = typeof call.params.target === "string" ? call.params.target : undefined;
+        const actionDef = Object.hasOwn(environment.actions, call.action)
+          ? environment.actions[call.action]
+          : undefined;
+        const nodeParamKey = actionDef !== undefined
+          ? (environmentActionNodeParams(actionDef)[0] ?? "target")
+          : "target";
+        const primaryRef = Object.hasOwn(call.params, nodeParamKey)
+          ? call.params[nodeParamKey]
+          : undefined;
+        const targetRef = typeof primaryRef === "string"
+          ? primaryRef
+          : (typeof call.params.target === "string" ? call.params.target : undefined);
         const result = await wrappedDispatch({ action: call.action, params: call.params, ...(targetRef !== undefined ? { targetRef } : {}), safety: call.safety });
         return { ok: result.ok, ...(result.view !== undefined ? { view: result.view } : {}), ...(result.data !== undefined ? { data: result.data } : {}), ...(result.error !== undefined ? { error: result.error } : {}) };
       };

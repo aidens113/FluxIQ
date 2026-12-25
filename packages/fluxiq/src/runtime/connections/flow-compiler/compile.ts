@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { serializeCanonicalJson } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import {
+  environmentActionNodeParams,
   isEnvironmentNodeReference,
   type Environment,
   type EnvironmentActions,
@@ -38,7 +39,10 @@ function sanitizeIdentityRecord<A extends EnvironmentActions>(
   for (const [attrName, attrValue] of Object.entries(record.attributes)) {
     if (attrName === "ref") continue;
     if (explicitSecretNames.has(attrName) || automationStudioSecretNamedKey(attrName)) continue;
-    if (isEnvironmentNodeReference(environment.attributes[attrName])) continue;
+    const attrDef = Object.hasOwn(environment.attributes, attrName)
+      ? environment.attributes[attrName]
+      : undefined;
+    if (isEnvironmentNodeReference(attrDef)) continue;
     if (attrValue === undefined || attrValue === null) continue;
     sanitizedAttributes[attrName] = structuredClone(attrValue);
   }
@@ -130,7 +134,10 @@ export function compileSymbolicTraceToFlow<A extends EnvironmentActions>(
       throw new Error(`flow_compiler.safety_downgrade_refused:${rawStep.action}`);
     }
 
-    const targetParamName = rawStep.targetParamName ?? DEFAULT_TARGET_PARAM_NAME;
+    const targetParamName =
+      rawStep.targetParamName ??
+      environmentActionNodeParams(actionDef)[0] ??
+      DEFAULT_TARGET_PARAM_NAME;
     const sanitizedTarget =
       rawStep.targetIdentityRecord !== undefined
         ? sanitizeIdentityRecord(
