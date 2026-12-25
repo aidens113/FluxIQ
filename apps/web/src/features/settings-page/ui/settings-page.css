@@ -89,3 +89,27 @@
 .settings-page h3 { font-size: var(--font-size-body, 1rem); }
 .settings-muted { color: var(--muted); font-size: var(--font-size-compact); overflow-wrap: anywhere; }
 .settings-page .field { max-width: 32rem; }
+
+/* Inline MeritRouter metadata, provider catalog, role routes, and endpoint health table. */
+.settings-key-error { color: var(--danger-text, var(--danger)); font-size: var(--font-size-compact); overflow-wrap: anywhere; }
+.settings-page .settings-keybox > .settings-router-meta { background: var(--surface-muted); padding: var(--space-md) var(--space-lg); display: grid; gap: var(--space-sm); }
+.settings-router-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--space-sm) var(--space-md); align-items: end; }
+.settings-page .settings-inline-check { display: inline-flex; flex-direction: row; align-items: center; gap: var(--space-compact, 6px); font-size: var(--font-size-compact); }
+.settings-routing-flags { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); }
+.settings-routing { display: grid; gap: var(--space-lg, 16px); margin-top: var(--space-md); padding-top: var(--space-md); border-top: 1px solid var(--divider); }
+.settings-routing-form { display: grid; gap: var(--space-md); }
+.settings-role-routes { display: grid; gap: var(--space-xs); }
+.settings-endpoint-health { display: grid; gap: var(--space-sm); padding-top: var(--space-md); border-top: 1px solid var(--divider); }
+.settings-endpoint-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+.settings-breakers { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-sm); }
+.settings-breaker-chip { display: inline-flex; align-items: center; gap: var(--space-xs); padding: 2px var(--space-sm); border: 1px solid var(--divider); border-radius: var(--radius-panel, 8px); font-size: var(--font-size-compact); }
+.settings-endpoint-scroll { overflow-x: auto; max-width: 100%; }
+.settings-endpoint-table, .settings-role-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-compact); }
+.settings-endpoint-table th, .settings-endpoint-table td, .settings-role-table th, .settings-role-table td { text-align: left; padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--divider); vertical-align: top; }
+.settings-endpoint-id { font-weight: var(--font-weight-semibold, 600); overflow-wrap: anywhere; }
+.settings-provider-catalog { margin-top: var(--space-sm); }
+.settings-provider-catalog summary { cursor: pointer; color: var(--muted); font-size: var(--font-size-compact); }
+.settings-provider-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-md); margin-top: var(--space-sm); }
+.settings-provider-group ul { list-style: none; margin: var(--space-xs) 0 0; padding: 0; display: grid; gap: var(--space-xs); font-size: var(--font-size-compact); }
+.settings-provider-group li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-xs); }
+.settings-key-buttons { flex-wrap: wrap; justify-content: flex-end; }

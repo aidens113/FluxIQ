@@ -1,3 +1,6 @@
+import { isModelProviderId, readModelKeyRouterMeta, type ModelKeyRouterMeta } from "@fluxiq/contracts/platform";
+import type { JsonObject } from "../../../core/index.ts";
+import { getProviderCatalogEntry } from "../../../runtime/models/catalog/index.ts";
 import type { GlobalProgramApiRegistry, ProgramApiActor, ProgramApiResponse } from "../../_shared/api.ts";
 import { endpointResource } from "../../_shared/iam/index.ts";
 import type { SecretKeysService } from "../runtime/service.ts";
@@ -14,10 +17,6 @@ export type ModelKeyWritePorts = {
   checkSavedKey?: SecretKeySavedKeyCheck | undefined;
 };
 
-const PROVIDERS: Readonly<Record<SaveModelKeyProvider, { stored: string; defaultName: string }>> = {
-  anthropic: { stored: "Anthropic", defaultName: "Anthropic key" },
-  deepseek: { stored: "DeepSeek", defaultName: "DeepSeek key" }
-};
 const MAX_NAME_LENGTH = 200;
 
 const NO_ACCESS_READING = "This server cannot tell which model key your chats use, so nothing was changed.";
@@ -110,17 +109,26 @@ export function registerModelKeyWriteEndpoints(registry: GlobalProgramApiRegistr
       if (!actor) return { ok: false, error: "Sign in to FluxIQ to save a key." };
       if (!ports.modelAccessOf) return { ok: false, error: NO_ACCESS_READING };
       return refusedPlainly(async () => {
-        const provider = PROVIDERS[input.provider];
-        // The free check comes first: a key the provider refuses, or whose account has no credit, is never stored, so
-        // it is never listed, turned on or made the person's choice, and their previous key stays in use (t950).
-        const checked = await checkModelKeyBeforeSaving(ports.checkSavedKey, { kind: "llm", enabled: true, provider: provider.stored }, input.value, "save");
+        const entry = getProviderCatalogEntry(input.provider);
+        const storedValue = input.value ?? "";
+        const checked = await checkModelKeyBeforeSaving(
+          ports.checkSavedKey,
+          { kind: "llm", enabled: true, provider: entry.id },
+          storedValue,
+          "save",
+          input.routerMeta
+        );
         if (!checked.ok) return checked;
-        // One change notice, given once the check is recorded: no client reads the new key as ready before the check says.
+        const metadata: JsonObject | undefined = input.routerMeta ? { routerMeta: input.routerMeta as unknown as JsonObject } : undefined;
         await service.holdingModelKeysNotice(async () => {
-          const key = await service.createKey({ name: input.name ?? provider.defaultName, value: input.value, kind: "llm", provider: provider.stored, createdBy: actor.userId });
-          // The caller's own calls use the key they just saved, and nobody else's change: the workspace's assistant key
-          // and model stay as an owner or administrator chose them. Only a workspace with no assistant key at all takes
-          // this first saved key as its own, and only from a saver who may choose it (t928, t950).
+          const key = await service.createKey({
+            name: input.name ?? `${entry.displayName} key`,
+            value: storedValue,
+            kind: "llm",
+            provider: entry.id,
+            ...(metadata ? { metadata } : {}),
+            createdBy: actor.userId
+          });
           await service.modelKeys.keySavedBy(key.id, actor.userId, { mayChooseForWorkspace: await mayChooseForWorkspace(actor) });
           checked.record(key);
         });
@@ -170,16 +178,27 @@ export function registerModelKeyWriteEndpoints(registry: GlobalProgramApiRegistr
   });
 }
 
-function readSaveModelKey(payload: unknown): { ok: true; provider: SaveModelKeyProvider; value: string; name?: string } | Refusal {
+function readSaveModelKey(payload: unknown): { ok: true; provider: SaveModelKeyProvider; value: string; name?: string; routerMeta?: ModelKeyRouterMeta } | Refusal {
   const record = recordOf(payload);
   const provider = record.provider;
-  if (provider !== "anthropic" && provider !== "deepseek") return { ok: false, error: 'provider must be "anthropic" or "deepseek"' };
-  const value = readValue(payload);
-  if (typeof value !== "string") return value;
+  if (!isModelProviderId(provider)) return { ok: false, error: `provider must be a supported model provider id` };
+  const entry = getProviderCatalogEntry(provider);
+  let value = "";
+  if (entry.keyPolicy === "required") {
+    const read = readValue(payload);
+    if (typeof read !== "string") return read;
+    value = read;
+  } else if (typeof record.value === "string") {
+    value = record.value.trim();
+  }
   if (record.name !== undefined && typeof record.name !== "string") return { ok: false, error: "name must be text" };
   const name = typeof record.name === "string" ? record.name.trim() : "";
   if (name.length > MAX_NAME_LENGTH) return { ok: false, error: "That key name is too long." };
-  return { ok: true, provider, value, ...(name ? { name } : {}) };
+  const routerMeta = readModelKeyRouterMeta(record.routerMeta);
+  if (entry.requiresAccountId && !routerMeta?.accountId && !routerMeta?.baseUrl) {
+    return { ok: false, error: `${entry.displayName} requires an accountId or custom baseUrl.` };
+  }
+  return { ok: true, provider, value, ...(name ? { name } : {}), ...(routerMeta ? { routerMeta } : {}) };
 }
 
 function readValue(payload: unknown): string | Refusal {

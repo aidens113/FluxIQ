@@ -34,7 +34,8 @@ import {
 } from "../../models/secrets/index.ts";
 import { createAutomationStudioAnthropicPanelCommandModel } from "../anthropic/index.ts";
 import { createAutomationStudioDeepSeekPanelCommandModel } from "../deepseek/index.ts";
-import type { AutomationStudioAnthropicModel, AutomationStudioDeepSeekModel } from "../../models/catalog/index.ts";
+import { createAutomationStudioOpenAiCompatiblePanelCommandModel } from "../openai-compatible/index.ts";
+import { isAutomationStudioAnthropicModel, isAutomationStudioDeepSeekModel, type AutomationStudioAnthropicModel, type AutomationStudioDeepSeekModel } from "../../models/catalog/index.ts";
 
 export type AutomationStudioCallerKeyChatModelOptions = {
   /** Secret Keys' operations, the same ports every per-use release goes through. */
@@ -75,9 +76,11 @@ export function createAutomationStudioCallerKeyChatModel(options: AutomationStud
         }
       };
       const fetching = options.fetchImpl ? { fetchImpl: options.fetchImpl } : {};
-      const model = choice.provider === "anthropic"
+      const model = choice.provider === "anthropic" && isAutomationStudioAnthropicModel(choice.model)
         ? createAutomationStudioAnthropicPanelCommandModel({ resolveKey, model: choice.model as AutomationStudioAnthropicModel, ...fetching })
-        : createAutomationStudioDeepSeekPanelCommandModel({ resolveKey, model: choice.model as AutomationStudioDeepSeekModel, ...fetching });
+        : choice.provider === "deepseek" && isAutomationStudioDeepSeekModel(choice.model)
+          ? createAutomationStudioDeepSeekPanelCommandModel({ resolveKey, model: choice.model as AutomationStudioDeepSeekModel, ...fetching })
+          : createAutomationStudioOpenAiCompatiblePanelCommandModel({ provider: choice.provider, model: choice.model, resolveKey, ...fetching });
       try {
         const answer = await model.decide(request, execution);
         options.ledger.note(choice.key, "answered");

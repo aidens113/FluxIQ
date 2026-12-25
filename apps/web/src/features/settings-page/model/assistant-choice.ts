@@ -23,12 +23,16 @@ export type AssistantChoice = {
 };
 
 /** What the "The assistant uses [key] [model]" row shows. */
-export function assistantChoice(keys: readonly SettingsKey[], choices: SettingsModelChoices): AssistantChoice {
+export function assistantChoice(
+  keys: readonly SettingsKey[],
+  choices: SettingsModelChoices,
+  discoveredModels?: Readonly<Record<string, readonly string[]>>
+): AssistantChoice {
   const usable = keys.filter((key) => key.kind === "llm" && key.enabled);
   const picked = usable.find((key) => key.id === choices.assistantKeyId);
   const standing = usable.find((key) => key.id === choices.defaultKeyId) ?? usable[0];
   const effectiveKey = picked ?? standing;
-  const models = modelsOfProvider(effectiveKey?.provider);
+  const models = modelsOfProvider(effectiveKey?.provider, discoveredModels);
   const model = choices.assistantModel && models.includes(choices.assistantModel) ? choices.assistantModel : "";
   return { keys: usable, keyId: picked?.id ?? "", effectiveKey, models, model, workspace: workspaceKey(keys, choices) };
 }

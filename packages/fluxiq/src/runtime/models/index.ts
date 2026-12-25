@@ -7,3 +7,4 @@ export * from "./silence/index.ts";
 export * from "./retry/index.ts";
 export * from "./secrets/index.ts";
 export * from "./providers/index.ts";
+export * from "./router/index.ts";

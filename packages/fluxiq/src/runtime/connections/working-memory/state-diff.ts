@@ -1,5 +1,11 @@
 import { serializeCanonicalJson } from "@fluxiq/contracts/connections";
-import type { AttributeChange, ContextChange, ViewStateDiff } from "@fluxiq/contracts/connections";
+import type {
+  AttributeChange,
+  ContextChange,
+  FactTerm,
+  SymbolicObservation,
+  ViewStateDiff
+} from "@fluxiq/contracts/connections";
 import type { JsonValue } from "@fluxiq/contracts/core";
 import { environmentNodeKeyDigest } from "@fluxiq/contracts/environment-nodes";
 import type { ViewStateDiffMeta, WorkingMemoryNodeSnapshot, WorkingMemoryState } from "./types.ts";
@@ -146,4 +152,75 @@ export function computeViewStateDiff(
     ...(meta?.targetNodeId !== undefined ? { targetNodeId: meta.targetNodeId } : {}),
     ...(meta?.recordedAtMs !== undefined ? { recordedAtMs: meta.recordedAtMs } : {})
   };
+}
+
+function toDiffLiteralTerm(value: JsonValue | undefined): FactTerm {
+  if (value === undefined || value === null) {
+    return { kind: "literal", value: null };
+  }
+  if (typeof value === "string" || typeof value === "boolean") {
+    return { kind: "literal", value };
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value)
+      ? { kind: "literal", value }
+      : { kind: "literal", value: serializeCanonicalJson(value) };
+  }
+  return { kind: "literal", value: serializeCanonicalJson(value) };
+}
+
+function compareAttributeChanges(left: AttributeChange, right: AttributeChange): number {
+  const nodeOrder = compareCodeUnits(left.nodeId, right.nodeId);
+  if (nodeOrder !== 0) return nodeOrder;
+  return compareCodeUnits(left.attribute, right.attribute);
+}
+
+/**
+ * Emits canonical symbolic causal-diff observations from a `ViewStateDiff`:
+ * - `appeared_node(nodeId)` for every node in `diff.nodesAdded`
+ * - `disappeared_node(nodeId)` for every node in `diff.nodesRemoved`
+ * - `changed_attr(nodeId, attr, beforeVal, afterVal)` for every entry in `diff.attrsChanged`
+ * Sorted deterministically for snapshot-replayable rule matching and relational learning.
+ */
+export function buildCausalDiffObservations(
+  diff: ViewStateDiff,
+  stepIndex: number,
+  observedAtMs: number
+): readonly SymbolicObservation[] {
+  const observations: SymbolicObservation[] = [];
+  let seq = 0;
+
+  const pushDiffObs = (predicate: string, nodeId: string, args: readonly FactTerm[]): void => {
+    observations.push({
+      id: `obs_diff_${String(stepIndex)}_${String(seq)}`,
+      predicate,
+      args: [...args],
+      truth: "true",
+      stepIndex,
+      observedAtMs,
+      nodeId,
+      evidenceGrade: "observed_fact",
+      source: "working_memory.state_diff"
+    });
+    seq += 1;
+  };
+
+  for (const nodeId of [...diff.nodesAdded].sort(compareCodeUnits)) {
+    pushDiffObs("appeared_node", nodeId, [{ kind: "nodeId", nodeId }]);
+  }
+
+  for (const nodeId of [...diff.nodesRemoved].sort(compareCodeUnits)) {
+    pushDiffObs("disappeared_node", nodeId, [{ kind: "nodeId", nodeId }]);
+  }
+
+  for (const change of [...diff.attrsChanged].sort(compareAttributeChanges)) {
+    pushDiffObs("changed_attr", change.nodeId, [
+      { kind: "nodeId", nodeId: change.nodeId },
+      { kind: "literal", value: change.attribute },
+      toDiffLiteralTerm(change.previousValue),
+      toDiffLiteralTerm(change.nextValue)
+    ]);
+  }
+
+  return observations;
 }

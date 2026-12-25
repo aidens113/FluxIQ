@@ -2,6 +2,7 @@
 // This metadata read never calls a provider or restricts deterministic work.
 
 import { readModelKeyAvailability, type ModelKeyAvailability } from "fluxiq/ui";
+import { findModelKeyProvider } from "../../model-access/index.ts";
 import type { ChatModelsPort } from "../ports/index.ts";
 
 type UnavailableCode = Extract<ModelKeyAvailability, { state: "unavailable" }>["code"] | "upgrade_required";
@@ -33,9 +34,8 @@ export async function readModelReadiness(models: ChatModelsPort | undefined): Pr
         malformed = true;
         continue;
       }
-      // Keep the runtime's provider matching: absent defaults to DeepSeek.
-      const provider = ((key.provider as string | undefined) ?? "deepseek").toLowerCase().replace(/[^a-z0-9]/gu, "");
-      if (provider !== "deepseek" && provider !== "anthropic" && provider !== "anthropicclaude") continue;
+      // Accept all 27 catalog providers; retain absent provider for older records without defaulting to one vendor.
+      if (key.provider !== undefined && !findModelKeyProvider(key.provider)) continue;
       if (key.availability !== undefined) {
         const availability = readModelKeyAvailability(key.availability);
         if (availability === null) malformed = true;

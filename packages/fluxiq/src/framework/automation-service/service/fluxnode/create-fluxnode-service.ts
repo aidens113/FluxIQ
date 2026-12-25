@@ -60,7 +60,7 @@ import { fluxNodeDeleteRecordings, fluxNodeDescribeRecording, fluxNodeListRecord
 import { fluxNodeResultOf } from "./result-of.ts";
 import { fluxNodeContextRefusal } from "./run-context/index.ts";
 import { fluxNodeRecordRunControl, fluxNodeRunControl } from "./run-control/index.ts";
-import { runFluxNode, type FluxNodeRunContext, type FluxNodeSymbolicRuntimePort } from "./run-fluxnode.ts";
+import { runFluxNode, type FluxNodeRunContext, type FluxNodeSymbolicRuntimePort, type SymbolicLlmCompleter } from "./run-fluxnode.ts";
 import { FluxNodeRunRegistry } from "./run-registry.ts";
 import { createMemoryFluxNodeRunStore, createProjectFluxNodeRunStore, type FluxNodeRunStore } from "./run-store/index.ts";
 import { fluxNodeEnvironmentScopeProblem, fluxNodeRuntimeView, type FluxNodeEnvironmentScope, type FluxNodeRuntimes } from "./runtime-view/index.ts";
@@ -121,6 +121,8 @@ export type FluxNodeServiceSource = {
   clientGatewayBridge?: AutomationStudioClientGatewayBridge | undefined;
   /** Optional symbolic Connections Engine host; used when a FluxNode resolves `reasoner: "symbolic"`. */
   symbolic?: FluxNodeSymbolicRuntimePort | undefined;
+  /** Optional structural LLM completer forwarded to symbolic hybrid adapters (`teacher` and `goal_compiler`). */
+  llmCompleter?: SymbolicLlmCompleter | undefined;
 };
 
 /** Who a run is for, beside what it runs: whose it is, whose key pays, and its home project. */
@@ -162,7 +164,8 @@ export function createFluxNodeService(source: FluxNodeServiceSource): FluxNodeSe
     service: source.service, flows: homes, pins, hosts: source.hosts, modelCaller: source.modelCaller ?? OWNER, now, startLocationOf, closing: closing.signal,
     heldAllowanceMs: source.hosts?.heldAllowanceMs ?? source.heldRunAllowanceMs,
     personWaitMs: source.personWaitMs ?? PERSON_WAIT_MS, judgedWith: (flowId) => runs.judgedWith(flowId), runtimeOf,
-    ...(source.symbolic !== undefined ? { symbolic: source.symbolic } : {})
+    ...(source.symbolic !== undefined ? { symbolic: source.symbolic } : {}),
+    ...(source.llmCompleter !== undefined ? { llmCompleter: source.llmCompleter } : {})
   };
   /** The stored runs read back before anything is asked of them; a store that cannot be read refuses the call. */
   const ready = async (): Promise<FluxNodeServiceRefusal | undefined> => {

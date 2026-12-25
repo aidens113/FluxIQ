@@ -1,11 +1,12 @@
+import { isAutomationStudioLlmProviderId } from "fluxiq/automation/llm-models";
 import type { CoreModelAccess } from "@fluxiq/ui-components";
 
 // Core's model-access state as the secret-keys snapshot carries it (`modelAccess`; the contract is
 // `readModelAccessState` in `@fluxiq/contracts/platform`, which this app does not depend on, so the same
-// checks are restated here). A value that contradicts itself reads as null, which the card shows as "Update FluxIQ".
+// checks are restated here using the 27-provider catalog from `fluxiq/automation/llm-models`).
+// A value that contradicts itself reads as null, which the card shows as "Update FluxIQ".
 
 const STATUSES: readonly string[] = ["ready", "no_key", "key_unopenable", "not_permitted", "provider_refused", "no_credit", "provider_unreachable"];
-const PROVIDERS: readonly string[] = ["anthropic", "deepseek"];
 const OUTCOMES: readonly string[] = ["answered", "provider_refused", "no_credit", "provider_unreachable"];
 const CODES: readonly string[] = ["legacy_recovery_required", "host_protection_unavailable", "ciphertext_invalid"];
 const NEEDS_KEY: readonly string[] = ["ready", "key_unopenable", "provider_refused", "no_credit", "provider_unreachable"];
@@ -19,7 +20,7 @@ function readKey(value: unknown): CoreModelAccess["key"] | undefined {
   if (!record) return undefined;
   const { id, name, provider, model } = record;
   if ((id !== undefined && (typeof id !== "string" || !id)) || typeof name !== "string" || typeof model !== "string" || !model) return undefined;
-  if (typeof provider !== "string" || !PROVIDERS.includes(provider)) return undefined;
+  if (typeof provider !== "string" || !isAutomationStudioLlmProviderId(provider)) return undefined;
   return { ...(id === undefined ? {} : { id }), name, provider, model };
 }
 

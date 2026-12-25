@@ -9,6 +9,10 @@ import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import type { Environment, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { FluxNodeActClass, FluxNodeOptions } from "@fluxiq/contracts/fluxnode";
 import type { CompiledKnowledgeBase } from "../knowledge-base/index.ts";
+import type {
+  KnowledgeGapResolution,
+  KnowledgeGapTeacherPort
+} from "../knowledge-gap/index.ts";
 import type { ResolveSymbolicStepInput, SymbolicDecision } from "../planner/index.ts";
 import type { WorkingMemoryNodeSnapshot } from "../working-memory/index.ts";
 
@@ -293,6 +297,9 @@ export type SymbolicFluxNodeRunInput = {
   readonly repeatGuard?: SymbolicRepeatGuard;
   readonly actScope?: SymbolicActScope;
   readonly decideStep?: SymbolicStepDecider;
+  readonly teacherPort?: KnowledgeGapTeacherPort;
+  readonly gapRecordings?: readonly SymbolicFluxNodeTraceRecording[];
+  readonly onGapResolution?: (resolution: KnowledgeGapResolution) => void | Promise<void>;
   readonly clock?: () => number;
 };
 
@@ -302,7 +309,9 @@ export type SymbolicFluxNodeRunOutcome = {
   readonly endingCode: SymbolicEndingCode;
   readonly path: SymbolicRunPath;
   readonly reasoningDecisions: number;
-  readonly llmCalls: 0;
+  readonly llmCalls: number;
+  readonly teacherCalls?: number;
+  readonly teacherResolutions?: number;
   readonly recordings: readonly SymbolicFluxNodeTraceRecording[];
   readonly proofTrees: readonly ContrastiveProofTree[];
   readonly dataReturned: readonly JsonValue[];

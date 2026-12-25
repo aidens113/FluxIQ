@@ -94,13 +94,54 @@ describe("the panel's key port, reading state from the snapshot", () => {
 });
 
 describe("the panel's key port, changing keys", () => {
-  it("saves in one create-key call with the provider named, with no password and never a PIN", async () => {
+  it("saves in one create-key call with canonical provider id and optional routerMeta, with no password and never a PIN", async () => {
     const { secretKeys, calls } = transport(() => ({ ok: true, payload: { id: "new-key" } }));
-    const result = await createPanelModelKeysPort(secretKeys).save({ provider: "anthropic", name: "Work", value: "sk-new" });
+    const result = await createPanelModelKeysPort(secretKeys).save({ provider: "anthropic", name: "Work", value: "sk-new", routerMeta: { billingClass: "paid", priority: 10 } });
     expect(result).toEqual({ ok: true, keyId: "new-key" });
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ method: "post", endpoint: "create-key", payload: { name: "Work", value: "sk-new", kind: "llm", provider: "Anthropic", enabled: true } });
+    expect(calls[0]).toMatchObject({
+      method: "post",
+      endpoint: "create-key",
+      payload: { name: "Work", value: "sk-new", kind: "llm", provider: "anthropic", enabled: true, routerMeta: { billingClass: "paid", priority: 10 } }
+    });
     expect(JSON.stringify(calls)).not.toMatch(/pin|password/iu);
+  });
+
+  it("saves keyless local providers with empty value", async () => {
+    const { secretKeys, calls } = transport(() => ({ ok: true, payload: { id: "local-1" } }));
+    const result = await createPanelModelKeysPort(secretKeys).save({ provider: "ollama", name: "Ollama local", value: "", routerMeta: { baseUrl: "http://127.0.0.1:11434/v1" } });
+    expect(result).toEqual({ ok: true, keyId: "local-1" });
+    expect(calls[0]).toMatchObject({ method: "post", endpoint: "create-key", payload: { provider: "ollama", value: "", routerMeta: { baseUrl: "http://127.0.0.1:11434/v1" } } });
+  });
+
+  it("wires the five MeritRouter secret-keys endpoints", async () => {
+    const { secretKeys, calls } = transport((call) => {
+      if (call.endpoint === "router-status" || call.endpoint === "update-router-settings") {
+        return { ok: true, payload: { settings: { enabled: true, paidPolicy: "never" }, keys: [], circuitBreakers: [], endpointHealth: [], discoveredModels: {}, updatedAtMs: 1 } };
+      }
+      if (call.endpoint === "probe-key") return { ok: true, payload: { provider: "openai", ok: true, outcome: "answered", latencyMs: 12 } };
+      if (call.endpoint === "probe-endpoints") return { ok: true, payload: { probedAtMs: 1, results: [] } };
+      if (call.endpoint === "discover-models") return { ok: true, payload: { provider: "openai", ok: true, models: [], excludedCount: 0, fetchedAtMs: 1 } };
+      return { ok: true, payload: {} };
+    });
+    const port = createPanelModelKeysPort(secretKeys);
+    const status = await port.routerStatus();
+    expect(status.ok && status.status.settings.paidPolicy).toBe("never");
+    const updated = await port.updateRouterSettings({ paidPolicy: "never" });
+    expect(updated.ok && updated.status.settings.enabled).toBe(true);
+    const probed = await port.probeKey({ keyId: "k1" });
+    expect(probed.ok && probed.probe.outcome).toBe("answered");
+    const endpoints = await port.probeEndpoints({ force: true });
+    expect(endpoints.ok && endpoints.response.probedAtMs).toBe(1);
+    const discovered = await port.discoverModels({ provider: "openai" });
+    expect(discovered.ok && discovered.discovery.provider).toBe("openai");
+    expect(calls.map((call) => [call.method, call.endpoint])).toEqual([
+      ["get", "router-status"],
+      ["post", "update-router-settings"],
+      ["post", "probe-key"],
+      ["post", "probe-endpoints"],
+      ["post", "discover-models"]
+    ]);
   });
 
   it("replaces in one rotate-key call", async () => {

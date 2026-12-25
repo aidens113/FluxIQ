@@ -24,13 +24,17 @@ import type { ResolvedSettings } from "@fluxiq/contracts/settings";
 import type { JsonObject, JsonValue } from "../../../../../core/index.ts";
 import type { AutomationStudioActionConsequence } from "../../../../../runtime/action-permission-requests/index.ts";
 import type { AutomationStudioRuntimeView } from "../../../../../runtime/automation-runtimes/index.ts";
+import type { AutomationStudioLlmModelCaller } from "../../../../../runtime/llm/index.ts";
 import {
   createCachedGoalCompiler,
   createSymbolicActScope,
   runSymbolicFluxNode,
   type CompiledKnowledgeBase,
+  type KnowledgeGapResolution,
+  type KnowledgeGapTeacherPort,
   type SymbolicActScope,
   type SymbolicActionDispatchPort,
+  type SymbolicFluxNodeRunInput,
   type SymbolicFluxNodeRunOutcome,
   type SymbolicFluxNodeTraceRecording,
   type SymbolicLastingPermissionPort,
@@ -41,6 +45,7 @@ import {
   type SymbolicReplayPort,
   type SymbolicStepDecider
 } from "../../../../../runtime/connections/index.ts";
+import type { SymbolicLlmCompleter } from "./teacher-adapter.ts";
 import { runWithAutomationStudioRunOverrides, type AutomationStudioRunOverrides } from "../../../../../runtime/run-overrides/index.ts";
 import { runWithAutomationStudioRunSecrets } from "../../../../../runtime/run-secrets/index.ts";
 import { runWithAutomationStudioRunSettings } from "../../../../../runtime/run-settings/index.ts";
@@ -106,7 +111,18 @@ export type FluxNodeSymbolicRuntimeRequest = {
   readonly permittedConsequences: readonly AutomationStudioActionConsequence[];
   readonly permittedActs: readonly FluxNodeActClass[];
   readonly confirmActsAtStart?: boolean | undefined;
+  readonly budgetUsd?: number | undefined;
+  readonly modelCaller?: AutomationStudioLlmModelCaller | undefined;
+  readonly llmCompleter?: SymbolicLlmCompleter | undefined;
   readonly runtime?: AutomationStudioRuntimeView | undefined;
+};
+
+/** Metadata returned when `prepare()` resolved an ambiguous goal via translation or cache. */
+export type FluxNodeSymbolicGoalTranslationInfo = {
+  readonly source: "translator" | "cache";
+  readonly cacheHit: boolean;
+  readonly goalHash: string;
+  readonly cost: FluxNodeCost;
 };
 
 /** Environment, knowledge base, goal, observation, dispatch, and offline ports for one symbolic run. */
@@ -115,6 +131,10 @@ export type FluxNodeSymbolicRuntimeBinding = {
   readonly kb: CompiledKnowledgeBase;
   /** Explicit compiled goal override; takes precedence over `spec.goalSpec`. */
   readonly goal?: GoalSpec | undefined;
+  /** Pre-resolved goal failure from `prepare()` so goal compilation is never invoked twice. */
+  readonly goalResolutionError?: string | undefined;
+  /** Translation provenance when `prepare()` resolved an ambiguous goal. */
+  readonly goalTranslation?: FluxNodeSymbolicGoalTranslationInfo | undefined;
   /** Optional goal compiler used when neither `goal` nor `spec.goalSpec` is present. */
   readonly compileGoal?: ((request: { readonly goalText: string; readonly inputs: JsonObject; readonly spec: FluxNodeSpec }) => Promise<GoalSpec> | GoalSpec) | undefined;
   readonly getView: () => Promise<EnvironmentView> | EnvironmentView;
@@ -123,6 +143,10 @@ export type FluxNodeSymbolicRuntimeBinding = {
   readonly verifyOffline?: SymbolicOfflineVerifierPort | undefined;
   readonly onSaveRecording?: ((recordings: readonly SymbolicFluxNodeTraceRecording[]) => Promise<void> | void) | undefined;
   readonly onLastingPermission?: SymbolicLastingPermissionPort | undefined;
+  readonly teacherPort?: KnowledgeGapTeacherPort | undefined;
+  readonly gapRecordings?: readonly SymbolicFluxNodeTraceRecording[] | undefined;
+  readonly onGapResolution?: ((resolution: KnowledgeGapResolution) => void | Promise<void>) | undefined;
+  readonly getLlmCost?: (() => FluxNodeCost) | undefined;
   readonly decideStep?: SymbolicStepDecider | undefined;
   readonly repeatGuardConfig?: SymbolicRepeatGuardConfig | undefined;
   readonly repeatGuard?: SymbolicRepeatGuard | undefined;
@@ -142,8 +166,10 @@ export type FluxNodeSymbolicRunInput = {
     readonly flows: Pick<FluxNodeHomes, "instruct">;
     readonly pins?: Pick<FluxNodePins, "begin" | "settleUnpinned"> | undefined;
     readonly symbolic?: FluxNodeSymbolicRuntimePort | undefined;
+    readonly llmCompleter?: SymbolicLlmCompleter | undefined;
     readonly now: () => number;
   };
+  readonly modelCaller?: AutomationStudioLlmModelCaller | undefined;
   readonly run: FluxNodeRun;
   readonly registered: FluxNodeRegisteredSpec;
   readonly on: FluxNodeRegisteredSpec;
@@ -235,12 +261,31 @@ export async function runFluxNodeSymbolic(
               actScope: input.actScope, goalText: input.goalText, inputs: structuredClone(input.strippedInputs),
               options: input.options, repeatPolicy: structuredClone(input.resolvedOverrides.repeatPolicy),
               permittedConsequences, permittedActs: [...spec.scope.acts],
+              budgetUsd: input.options.budgetUsd,
+              ...(input.modelCaller !== undefined ? { modelCaller: input.modelCaller } : {}),
+              ...(context.llmCompleter !== undefined ? { llmCompleter: context.llmCompleter } : {}),
               ...(confirmActsAtStart ? { confirmActsAtStart: true } : {}),
               ...(input.runtime !== undefined ? { runtime: input.runtime } : {})
             });
             activeBinding = binding;
+            if (binding.goalTranslation !== undefined) {
+              run.tell({
+                type: "step",
+                flowId: on.flowId,
+                stepId: "symbolic.goal_translated",
+                label: binding.goalTranslation.cacheHit
+                  ? "Loaded translated symbolic goal from cache with 0 model calls."
+                  : "Translated ambiguous goal into a validated symbolic GoalSpec.",
+                state: "succeeded"
+              });
+            }
             if (run.stopRequested) {
               stoppedDuringRun = true;
+              return undefined;
+            }
+
+            if (binding.goalResolutionError !== undefined) {
+              goalFailure = binding.goalResolutionError;
               return undefined;
             }
 
@@ -255,6 +300,35 @@ export async function runFluxNodeSymbolic(
             });
 
             let stepCounter = 0;
+            let teacherStepCounter = 0;
+            const onGapResolution: NonNullable<SymbolicFluxNodeRunInput["onGapResolution"]> = async (resolution) => {
+              if (resolution.status === "resolved" && resolution.source === "teacher") {
+                teacherStepCounter += 1;
+                run.tell({
+                  type: "step",
+                  flowId: on.flowId,
+                  stepId: safeStepId(`symbolic.teacher_escalation.${teacherStepCounter}`),
+                  label: safeShortText(`Teacher resolved knowledge gap with action: ${resolution.action}`),
+                  state: "succeeded"
+                });
+              } else if (resolution.status === "waiting_for_person" && resolution.teacherAttempted) {
+                teacherStepCounter += 1;
+                run.tell({
+                  type: "step",
+                  flowId: on.flowId,
+                  stepId: safeStepId(`symbolic.teacher_escalation.${teacherStepCounter}`),
+                  label: safeShortText(
+                    resolution.invalidProposalReason !== undefined
+                      ? "Teacher proposal rejected by symbolic validation."
+                      : "Teacher declined to resolve the knowledge gap."
+                  ),
+                  state: "failed"
+                });
+              }
+              if (binding.onGapResolution !== undefined) {
+                await binding.onGapResolution(resolution);
+              }
+            };
             const dispatch: SymbolicActionDispatchPort = async (request) => {
               if (run.stopRequested) {
                 stoppedDuringRun = true;
@@ -293,6 +367,9 @@ export async function runFluxNodeSymbolic(
               onLastingPermission,
               ...(binding.verifyOffline !== undefined ? { verifyOffline: binding.verifyOffline } : {}),
               ...(binding.onSaveRecording !== undefined ? { onSaveRecording: binding.onSaveRecording } : {}),
+              ...(binding.teacherPort !== undefined ? { teacherPort: binding.teacherPort } : {}),
+              ...(binding.gapRecordings !== undefined ? { gapRecordings: binding.gapRecordings } : {}),
+              onGapResolution,
               ...(binding.repeatGuard !== undefined ? { repeatGuard: binding.repeatGuard } : { repeatGuardConfig }),
               actScope: symbolicActScope,
               ...(binding.decideStep !== undefined ? { decideStep: binding.decideStep } : {}),
@@ -309,11 +386,17 @@ export async function runFluxNodeSymbolic(
     }
   }
 
+  const runCost = resolveRunCost(activeBinding, outcome);
+  if (runCost.calls > 0) {
+    run.tell({ type: "cost", cost: runCost, budgetUsd: run.budgetUsd ?? input.options.budgetUsd });
+  }
+
   if (goalFailure !== undefined) {
     run.tell({ type: "step", flowId: on.flowId, stepId: "symbolic.goal_unavailable", label: "Symbolic reasoner could not resolve a structured goal.", state: "failed" });
     return {
       result: buildBaseResult({
         run, status: "failed", path: "explored", verdict: { label: "unverified" }, endedAt: context.now(),
+        cost: runCost,
         offline: notStartedOffline(offlineSettings, "The run did not start because no structured symbolic goal could be resolved."),
         endingCode: "run_failed", endingCause: safePersonText(goalFailure)
       }),
@@ -325,6 +408,7 @@ export async function runFluxNodeSymbolic(
     return {
       result: buildBaseResult({
         run, status: "stopped", path: outcome?.path ?? "explored", verdict: { label: "unverified" }, endedAt: context.now(),
+        cost: runCost,
         offline: mapOfflineOutcome(outcome?.offline, offlineSettings, false),
         ...(run.stoppedByPerson ? { resumeHandle } : {})
       }),
@@ -334,7 +418,7 @@ export async function runFluxNodeSymbolic(
 
   emitOfflineEvent(run, outcome.offline);
   const offline = mapOfflineOutcome(outcome.offline, offlineSettings, true);
-  const mapped = await mapSymbolicOutcomeToResult({ run, on, spec, strippedInputs: input.strippedInputs, outcome, offline, resumeHandle, endedAt: context.now() });
+  const mapped = await mapSymbolicOutcomeToResult({ run, on, spec, strippedInputs: input.strippedInputs, outcome, cost: runCost, offline, resumeHandle, endedAt: context.now() });
   const pin = await fluxNodeRunPin({ run, registered: input.registered, pins: context.pins, pinned: input.pinned, path: mapped.path, mode: input.options.mode });
   return { result: pin ? { ...mapped, pinned: pin } : mapped, judgeDigest };
 }
@@ -447,16 +531,17 @@ async function mapSymbolicOutcomeToResult(given: {
   readonly spec: FluxNodeSpec;
   readonly strippedInputs: JsonObject;
   readonly outcome: SymbolicFluxNodeRunOutcome;
+  readonly cost: FluxNodeCost;
   readonly offline: FluxNodeRunOffline;
   readonly resumeHandle: string;
   readonly endedAt: number;
 }): Promise<FluxNodeRunResult> {
-  const { run, on, spec, outcome, offline, resumeHandle, endedAt } = given;
+  const { run, on, spec, outcome, cost, offline, resumeHandle, endedAt } = given;
 
   if (outcome.offline.status === "failed" || outcome.endingCode === "offline_engine_failed") {
     const cause = outcome.offline.status === "failed" ? outcome.offline.reason : outcome.reason ?? "The offline engine could not verify the symbolic recordings.";
     run.tell({ type: "step", flowId: on.flowId, stepId: FLUXNODE_OFFLINE_ENGINE_FAILED, label: "This run failed because the offline engine could not verify its symbolic recordings.", state: "failed" });
-    return buildBaseResult({ run, status: "failed", path: outcome.path, verdict: { label: "unverified" }, endedAt, offline, endingCode: "offline_engine_failed", endingCause: safePersonText(cause) });
+    return buildBaseResult({ run, status: "failed", path: outcome.path, verdict: { label: "unverified" }, endedAt, cost, offline, endingCode: "offline_engine_failed", endingCause: safePersonText(cause) });
   }
 
   if (outcome.status === "achieved") {
@@ -470,7 +555,7 @@ async function mapSymbolicOutcomeToResult(given: {
       if (answer?.type !== "check_answer") {
         run.tell({ type: "step", flowId: on.flowId, stepId: "symbolic.run", label: run.stopRequested ? "Symbolic run stopped before its check answered." : "Symbolic run check gave no answer.", state: "failed" });
         return buildBaseResult({
-          run, status: "stopped", path: outcome.path, verdict: { label: "unverified" }, endedAt, offline,
+          run, status: "stopped", path: outcome.path, verdict: { label: "unverified" }, endedAt, cost, offline,
           ...(outputs !== undefined ? { outputs } : {}), ...(outputsType !== undefined ? { outputsType } : {}),
           ...(run.stoppedByPerson ? { resumeHandle } : {})
         });
@@ -479,45 +564,48 @@ async function mapSymbolicOutcomeToResult(given: {
         const reason = safePersonText(answer.reason ?? "The program's check did not pass the symbolic result.");
         run.tell({ type: "step", flowId: on.flowId, stepId: "symbolic.run", label: "Symbolic run result was rejected by the check.", state: "failed" });
         return buildBaseResult({
-          run, status: "failed", path: outcome.path, verdict: { label: "refuted", by: "check", reason }, endedAt, offline,
+          run, status: "failed", path: outcome.path, verdict: { label: "refuted", by: "check", reason }, endedAt, cost, offline,
           ...(outputs !== undefined ? { outputs } : {}), ...(outputsType !== undefined ? { outputsType } : {}),
           endingCode: "run_failed", endingCause: reason
         });
       }
       run.tell({ type: "step", flowId: on.flowId, stepId: "symbolic.run", label: "Symbolic run achieved its goal and passed the check.", state: "succeeded" });
       return buildBaseResult({
-        run, status: "achieved", path: outcome.path, verdict: { label: "confirmed", by: "check" }, endedAt, offline,
+        run, status: "achieved", path: outcome.path, verdict: { label: "confirmed", by: "check" }, endedAt, cost, offline,
         ...(outputs !== undefined ? { outputs } : {}), ...(outputsType !== undefined ? { outputsType } : {})
       });
     }
 
     const verdict: FluxNodeVerdict = spec.outputs !== undefined && outputs !== undefined ? { label: "confirmed", by: "type" } : { label: "unverified" };
-    run.tell({ type: "step", flowId: on.flowId, stepId: "symbolic.run", label: "Symbolic run achieved its goal with zero model calls.", state: "succeeded" });
+    run.tell({
+      type: "step", flowId: on.flowId, stepId: "symbolic.run",
+      label: cost.calls === 0 ? "Symbolic run achieved its goal with zero model calls." : `Symbolic run achieved its goal (${cost.calls} hybrid model call${cost.calls === 1 ? "" : "s"}).`,
+      state: "succeeded"
+    });
     return buildBaseResult({
-      run, status: "achieved", path: outcome.path, verdict, endedAt, offline,
+      run, status: "achieved", path: outcome.path, verdict, endedAt, cost, offline,
       ...(outputs !== undefined ? { outputs } : {}), ...(outputsType !== undefined ? { outputsType } : {})
     });
   }
 
   if (outcome.status === "waiting_for_person" || outcome.status === "knowledge_gap") {
-    const waitText = outcome.status === "knowledge_gap"
-      ? outcome.gap?.summary ?? outcome.reason ?? "The symbolic engine reached a knowledge gap and needs guidance to continue."
-      : outcome.reason ?? "The symbolic engine needs your OK before continuing.";
+    const isGapPause = outcome.status === "knowledge_gap" || outcome.gap !== undefined;
+    const waitText = outcome.reason ?? outcome.gap?.summary ?? (isGapPause ? "The symbolic engine reached a knowledge gap and needs guidance to continue." : "The symbolic engine needs your OK before continuing.");
     run.tell({
       type: "step", flowId: on.flowId,
-      stepId: outcome.status === "knowledge_gap" ? "symbolic.knowledge_gap" : "symbolic.waiting",
-      label: safeShortText(outcome.status === "knowledge_gap" ? "Symbolic run paused at a knowledge gap." : "Symbolic run waiting for permission."),
+      stepId: isGapPause ? "symbolic.knowledge_gap" : "symbolic.waiting",
+      label: safeShortText(isGapPause ? "Symbolic run paused at a knowledge gap." : "Symbolic run waiting for permission."),
       state: "failed"
     });
     return buildBaseResult({
-      run, status: "waiting_for_person", path: outcome.path, verdict: { label: "unverified" }, endedAt, offline,
+      run, status: "waiting_for_person", path: outcome.path, verdict: { label: "unverified" }, endedAt, cost, offline,
       resumeHandle, waitingFor: safePersonText(waitText), waitingReason: "person"
     });
   }
 
   const failureDetail = safePersonText(`${outcome.endingCode}: ${outcome.reason ?? "Symbolic run could not complete."}`);
   run.tell({ type: "step", flowId: on.flowId, stepId: safeStepId(`symbolic.${outcome.endingCode}`), label: safeShortText(`Symbolic run failed: ${outcome.endingCode}`), state: "failed" });
-  return buildBaseResult({ run, status: "failed", path: outcome.path, verdict: { label: "unverified" }, endedAt, offline, endingCode: "run_failed", endingCause: failureDetail });
+  return buildBaseResult({ run, status: "failed", path: outcome.path, verdict: { label: "unverified" }, endedAt, cost, offline, endingCode: "run_failed", endingCause: failureDetail });
 }
 
 function shapeSymbolicOutputs(dataReturned: readonly JsonValue[]): JsonValue | undefined {
@@ -571,12 +659,31 @@ function mapOfflineOutcome(gate: SymbolicOfflineGateOutcome | undefined, setting
   return { ran: false, passed: 0, failed: 0, notCovered: 0, note: safePersonText(gate.reason), settings: clonedSettings };
 }
 
+function resolveRunCost(
+  binding: FluxNodeSymbolicRuntimeBinding | undefined,
+  outcome: SymbolicFluxNodeRunOutcome | undefined
+): FluxNodeCost {
+  if (binding?.getLlmCost !== undefined) {
+    const tracked = binding.getLlmCost();
+    return {
+      calls: Math.max(0, Math.trunc(tracked.calls)),
+      tokens: Math.max(0, Math.trunc(tracked.tokens)),
+      usd: Number.isFinite(tracked.usd) && tracked.usd >= 0 ? tracked.usd : 0
+    };
+  }
+  if (outcome !== undefined && outcome.llmCalls > 0) {
+    return { calls: outcome.llmCalls, tokens: 0, usd: 0 };
+  }
+  return { ...ZERO_COST };
+}
+
 function buildBaseResult(given: {
   readonly run: FluxNodeRun;
   readonly status: FluxNodeRunStatus;
   readonly path: FluxNodeRunResult["path"];
   readonly verdict: FluxNodeVerdict;
   readonly endedAt: number;
+  readonly cost?: FluxNodeCost | undefined;
   readonly offline: FluxNodeRunOffline;
   readonly outputs?: JsonValue | undefined;
   readonly outputsType?: FluxNodeRunResult["outputsType"];
@@ -588,12 +695,13 @@ function buildBaseResult(given: {
 }): FluxNodeRunResult {
   const { run } = given;
   const endedAt = Math.max(run.startedAt, given.endedAt);
+  const cost = given.cost ?? ZERO_COST;
   return {
     runId: run.runId, name: run.target.name, specHash: run.target.specHash, flowId: run.target.flowId, flowPath: run.target.flowPath,
     status: given.status,
     ...(given.outputs !== undefined ? { outputs: given.outputs } : {}),
     ...(given.outputsType !== undefined ? { outputsType: given.outputsType } : {}),
-    verdict: given.verdict, path: given.path, cost: { ...ZERO_COST },
+    verdict: given.verdict, path: given.path, cost: { calls: cost.calls, tokens: cost.tokens, usd: cost.usd },
     timings: { startedAt: run.startedAt, endedAt, durationMs: Math.max(0, endedAt - run.startedAt) },
     ...(given.resumeHandle !== undefined ? { resumeHandle: given.resumeHandle } : {}),
     ...(given.waitingFor !== undefined ? { waitingFor: given.waitingFor } : {}),

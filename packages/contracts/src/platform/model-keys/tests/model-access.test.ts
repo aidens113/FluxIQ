@@ -29,9 +29,10 @@ describe("model-access state", () => {
       { status: "provider_refused", message: "x", key, lastCall: { outcome: "answered", atMs: 1 } },
       { status: "key_unopenable", message: "x", key, lastCall: null },
       { status: "ready", message: "x", key, lastCall: null, unopenableCode: "ciphertext_invalid" },
-      { status: "ready", message: "x", key: { ...key, provider: "openai" }, lastCall: null },
+      { status: "ready", message: "x", key: { ...key, provider: "unknown_provider" }, lastCall: null },
       { status: "ready", message: "x", key, lastCall: { outcome: "answered", atMs: -1 } }
     ]) expect(readModelAccessState(value)).toBeNull();
+    expect(readModelAccessState({ status: "ready", message: "Ready.", key: { ...key, provider: "openai", model: "gpt-4o-mini" }, lastCall: null })?.key?.provider).toBe("openai");
   });
 
   it("leaves the key's id out for a paired client, and reads that back", () => {

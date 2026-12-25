@@ -76,10 +76,10 @@ describe("the key a person's chats use, written from a client with no password",
 
     const saved = await call("save-model-key", browser, { provider: "anthropic", value: VALUE });
     expect(saved.ok, saved.error).toBe(true);
-    expect(saved.payload.modelAccess).toMatchObject({ status: "ready", key: { name: "Anthropic key", provider: "anthropic" } });
+    expect(saved.payload.modelAccess).toMatchObject({ status: "ready", key: { name: "Anthropic (Claude) key", provider: "anthropic" } });
     expect(saved.payload.modelAccess.key).not.toHaveProperty("id");
     const [key] = (await service.snapshot()).keys;
-    expect(key).toMatchObject({ name: "Anthropic key", provider: "Anthropic", kind: "llm", createdBy: "alice" });
+    expect(key).toMatchObject({ name: "Anthropic (Claude) key", provider: "anthropic", kind: "llm", createdBy: "alice" });
     expect(checked).toEqual([{ id: key!.id, provider: "anthropic", value: VALUE, lastRotatedAtMs: key!.lastRotatedAtMs }]);
 
     const replaced = await call("replace-model-key", browser, { value: NEXT });
@@ -156,7 +156,8 @@ describe("the key a person's chats use, written from a client with no password",
 
   it("refuses a provider it cannot run and a missing value before anything is saved", async () => {
     const { service, call } = workspace();
-    expect(await call("save-model-key", browser, { provider: "openai", value: VALUE })).toEqual({ ok: false, error: 'provider must be "anthropic" or "deepseek"' });
+    expect(await call("save-model-key", browser, { provider: "unknown_vendor", value: VALUE })).toEqual({ ok: false, error: "provider must be a supported model provider id" });
+    expect(await call("save-model-key", browser, { provider: "cloudflare", value: VALUE })).toEqual({ ok: false, error: "Cloudflare Workers AI requires an accountId or custom baseUrl." });
     expect(await call("save-model-key", browser, { provider: "anthropic" })).toEqual({ ok: false, error: "value is required" });
     expect(await call("replace-model-key", browser, {})).toEqual({ ok: false, error: "value is required" });
     expect((await service.snapshot()).keys).toEqual([]);

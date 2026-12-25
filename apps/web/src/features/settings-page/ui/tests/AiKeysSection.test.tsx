@@ -139,4 +139,51 @@ describe("AiKeysSection", () => {
     expect(css).toContain("input:not([type=\"radio\"]):not([type=\"checkbox\"])");
     expect(css).toContain("input[type=\"radio\"]");
   });
+
+  it("shows health, billing class, RPM/RPD usage, inline Test key / Discover models / Routing actions, and all 27 providers", () => {
+    const routerStatus = {
+      settings: { enabled: true, paidPolicy: "on_free_exhaustion", prefer: "smallest_sufficient", stickyEndpoints: true, maxEndpointFallbacks: 3, maxPaidAttempts: 2, attemptTimeoutMs: 25_000, autoProbe: false, overrides: {}, endpoints: [], roleRoutes: {} },
+      keys: [{
+        keyId: "mine-1",
+        name: "My key",
+        provider: "anthropic",
+        enabled: true,
+        hasSecret: true,
+        billingClass: "paid",
+        priority: 10,
+        quotaGroup: "prod",
+        accountId: null,
+        baseUrl: null,
+        apiKind: null,
+        rpmLimit: 60,
+        rpdLimit: 1000,
+        freeOnly: false,
+        health: { status: "cooling", coolingUntilMs: 999999, outOfCreditsUntilMs: null, consecutiveFailures: 1, lastError: "Rate limited", lastUsedAtMs: null, rpmUsed: 5, rpdUsed: 42, notInPlanModels: [] },
+        createdAtMs: 1,
+        updatedAtMs: 1
+      }],
+      circuitBreakers: [],
+      endpointHealth: [],
+      discoveredModels: {},
+      updatedAtMs: 1
+    };
+    const fullData = {
+      ...data(MINE, choices({ mayChoose: true })),
+      routerStatus,
+      probeKey: async () => ({ ok: true, detail: "ok" }),
+      discoverModels: async () => ({ ok: true, detail: "ok" }),
+      updateKeyRouterMeta: async () => ""
+    } as unknown as SettingsData;
+    const html = renderToStaticMarkup(createElement(AiKeysSection, { data: fullData, port, sharing: false, selectedId: "", onSelect: () => undefined }));
+    expect(html).toContain("Cooling");
+    expect(html).toContain("Paid");
+    expect(html).toContain("P10");
+    expect(html).toContain("group: prod");
+    expect(html).toContain("RPM 5/60");
+    expect(html).toContain("RPD 42/1000");
+    expect(html).toContain("Test key");
+    expect(html).toContain("Discover models");
+    expect(html).toContain("Routing for My key");
+    expect(html).toContain("Supported providers (27)");
+  });
 });

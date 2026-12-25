@@ -1,4 +1,5 @@
-import { automationStudioLlmProviderLabel, type AutomationStudioLlmProviderId } from "../catalog/index.ts";
+import { normalizeModelProviderId } from "@fluxiq/contracts/platform";
+import { automationStudioLlmProviderLabel, getProviderCatalogEntry, type AutomationStudioLlmProviderId } from "../catalog/index.ts";
 
 /** One key as Secret Keys lists it: metadata only, never a value. */
 export type AutomationStudioSessionKeySummary = { id: string; name?: string | undefined; kind: string; provider?: string | undefined; enabled: boolean; updatedAtMs: number; lastRotatedAtMs?: number | undefined; createdBy?: string | undefined; metadata?: { model?: unknown } | undefined };
@@ -39,7 +40,10 @@ export async function releaseAutomationStudioSessionProviderKey(
   const { keys } = await ports.snapshot();
   const label = automationStudioLlmProviderLabel(options.provider);
   const candidates = options.flowKeyId ? [flowKey(keys, options.flowKeyId, options.keyOwnerUserId ?? caller.userId, options.provider)] : callerKeys(keys, caller.userId, options.provider, options.model);
-  if (!candidates.length) throw new Error(`There is no enabled ${label} key of yours in Secret Keys.`);
+  if (!candidates.length) {
+    if (getProviderCatalogEntry(options.provider).keyPolicy === "none") return "";
+    throw new Error(`There is no enabled ${label} key of yours in Secret Keys.`);
+  }
   let denied = 0;
   let refusal: unknown;
   for (const key of candidates) {
@@ -69,8 +73,7 @@ export async function releaseAutomationStudioSessionProviderKey(
 
 export function automationStudioSessionKeyProvider(key: AutomationStudioSessionKeySummary): AutomationStudioLlmProviderId | undefined {
   if (key.kind !== "llm") return undefined;
-  const provider = (key.provider ?? "deepseek").toLowerCase().replace(/[^a-z0-9]/g, "");
-  return provider === "anthropic" || provider === "anthropicclaude" ? "anthropic" : provider === "deepseek" ? "deepseek" : undefined;
+  return normalizeModelProviderId(key.provider);
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { ModelKeyAvailability } from "./availability.ts";
+import { MODEL_PROVIDER_IDS, type ModelProviderId } from "./providers.ts";
 
 /**
  * Whether a person's chats and Flows can reach a model now, and when they
@@ -18,8 +19,8 @@ import type { ModelKeyAvailability } from "./availability.ts";
 export const MODEL_ACCESS_STATUSES = ["ready", "no_key", "key_unopenable", "not_permitted", "provider_refused", "no_credit", "provider_unreachable"] as const;
 export type ModelAccessStatus = (typeof MODEL_ACCESS_STATUSES)[number];
 
-export const MODEL_ACCESS_PROVIDERS = ["anthropic", "deepseek"] as const;
-export type ModelAccessProvider = (typeof MODEL_ACCESS_PROVIDERS)[number];
+export const MODEL_ACCESS_PROVIDERS = MODEL_PROVIDER_IDS;
+export type ModelAccessProvider = ModelProviderId;
 
 /** Why a saved key could not be opened: the same causes key availability names. */
 export type ModelAccessUnopenableCode = Extract<ModelKeyAvailability, { state: "unavailable" }>["code"];

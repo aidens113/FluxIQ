@@ -87,10 +87,10 @@ import { fluxNodeCallerSettingsLayers, fluxNodeResolvedSettingsView, fluxNodeRun
 import { fluxNodeAttemptRequest, fluxNodeNoteConversation } from "./run-context/index.ts";
 import { fluxNodeSessionRuns } from "./run-control/index.ts";
 import { fluxNodeInputsWithoutSecrets, fluxNodeSecretGoalInputs } from "./secrets/index.ts";
-import { runFluxNodeSymbolic, type FluxNodeSymbolicRuntimeBinding, type FluxNodeSymbolicRuntimePort, type FluxNodeSymbolicRuntimeRequest } from "./symbolic/index.ts";
+import { runFluxNodeSymbolic, type FluxNodeSymbolicRuntimeBinding, type FluxNodeSymbolicRuntimePort, type FluxNodeSymbolicRuntimeRequest, type SymbolicLlmCompleter } from "./symbolic/index.ts";
 import type { FluxNodeHostPool } from "./hosts/index.ts";
 
-export type { FluxNodeSymbolicRuntimeBinding, FluxNodeSymbolicRuntimePort, FluxNodeSymbolicRuntimeRequest };
+export type { FluxNodeSymbolicRuntimeBinding, FluxNodeSymbolicRuntimePort, FluxNodeSymbolicRuntimeRequest, SymbolicLlmCompleter };
 
 /** Why a run Core closed under stopped, beside the words its result waits with. */
 const CORE_CLOSING = "FluxIQ is closing.";
@@ -118,6 +118,8 @@ export type FluxNodeRunContext = {
   runtimeOf?: ((spec: FluxNodeSpec) => AutomationStudioRuntimeView | undefined) | undefined;
   /** Optional symbolic Connections Engine host; required when `reasoner` resolves to `"symbolic"`. */
   symbolic?: FluxNodeSymbolicRuntimePort | undefined;
+  /** Optional structural LLM completer forwarded to symbolic hybrid adapters (`teacher` and `goal_compiler`). */
+  llmCompleter?: SymbolicLlmCompleter | undefined;
   /** Aborted when this FluxNode service closes, stopping attempts it started without closing the shared AutomationStudioService. */
   closing?: AbortSignal | undefined;
   now: () => number;
@@ -233,6 +235,7 @@ async function runAttempt(context: FluxNodeRunContext, run: FluxNodeRun, registe
   if (reasoner === "symbolic") {
     return await runFluxNodeSymbolic({
       context,
+      modelCaller: run.payer ?? context.modelCaller,
       run,
       registered,
       on,

@@ -480,7 +480,7 @@ export function projectPairedClientResponse(programId: string, endpoint: string,
           const summary = payloadRecord(key) ?? {};
           return {
             kind: typeof summary.kind === "string" ? summary.kind : null,
-            provider: typeof summary.provider === "string" ? summary.provider : summary.provider === undefined && summary.kind === "llm" ? "deepseek" : null,
+            provider: typeof summary.provider === "string" ? summary.provider : null,
             enabled: summary.enabled === true,
             ...(typeof summary.heldByYou === "boolean" ? { heldByYou: summary.heldByYou } : {}),
             ...(Object.hasOwn(summary, "availability") ? { availability: readModelKeyAvailability(summary.availability) } : {}),

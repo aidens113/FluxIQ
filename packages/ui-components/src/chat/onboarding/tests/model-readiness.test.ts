@@ -66,10 +66,10 @@ test("legacy metadata stays usable, but an explicit legacy lock requires an upda
 });
 
 test("only compatible enabled model keys count as ready", async () => {
-  for (const key of [{ ...enabled, kind: "custom" }, { ...enabled, provider: "OpenAI" }, { ...enabled, provider: "private-adapter" }]) {
+  for (const key of [{ ...enabled, kind: "custom" }, { ...enabled, provider: "private-adapter" }]) {
     assert.equal(await readModelReadiness(answering(keys([{ ...key, availability: { state: "available" } }])).models), "missing");
   }
-  for (const provider of [undefined, "DeepSeek", "Anthropic (Claude)"]) {
+  for (const provider of [undefined, "DeepSeek", "Anthropic (Claude)", "OpenAI", "nvidia", "Ollama", "custom"]) {
     assert.equal(await readModelReadiness(answering(keys([{ ...enabled, provider }])).models), "ready");
   }
 });

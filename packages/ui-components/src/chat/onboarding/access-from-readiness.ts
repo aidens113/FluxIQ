@@ -2,10 +2,9 @@
 // replaces it; until then a key the reader called unusable reads as "can't open", an old FluxIQ as "update",
 // and "unknown" (nothing claimed) as null, so no surface says anything about the key.
 
-import type { ModelAccessState } from "../../model-access/index.ts";
+import { findModelKeyProvider, type ModelAccessState } from "../../model-access/index.ts";
 import type { ModelReadiness } from "./model-readiness.ts";
 
-const PROVIDER_NAMES: Readonly<Record<string, string>> = { anthropic: "Anthropic", anthropicclaude: "Anthropic", deepseek: "DeepSeek" };
 const UNKNOWN_PROVIDER = "Your AI provider";
 const UNKNOWN_KEY = "your key";
 
@@ -37,8 +36,8 @@ function firstModelKey(keys: unknown): { provider: string; name: string } {
       if (value === null || typeof value !== "object") continue;
       const key = value as Record<string, unknown>;
       if (key.kind !== "llm" || key.enabled !== true || key.heldByYou === false) continue;
-      const id = typeof key.provider === "string" ? key.provider.toLowerCase().replace(/[^a-z0-9]/gu, "") : "deepseek";
-      const provider = PROVIDER_NAMES[id] ?? UNKNOWN_PROVIDER;
+      const match = findModelKeyProvider(key.provider);
+      const provider = match?.name ?? UNKNOWN_PROVIDER;
       const named = [key.name, key.label, key.keyName].find((item): item is string => typeof item === "string" && item.trim() !== "");
       return { provider, name: named?.trim() ?? (provider === UNKNOWN_PROVIDER ? UNKNOWN_KEY : `${provider} key`) };
     }

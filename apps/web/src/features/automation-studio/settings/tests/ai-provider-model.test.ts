@@ -1,7 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
-import { aiProviderAdaptationIsOn, applyAiProviderAdaptationSwitch, applyFlowAdaptationMode, deepSeekKeyAvailability, flowAdaptationErrors, flowSettingsDraftFromFlow, type AiProviderKeySummary } from "../index";
+import {
+  FLOW_AUTO_LLM_PROVIDER,
+  FLOW_LLM_PROVIDERS,
+  FLOW_LLM_PROVIDER_OPTIONS,
+  aiProviderAdaptationIsOn,
+  aiProviderKeyAvailability,
+  applyAiProviderAdaptationSwitch,
+  applyFlowAdaptationMode,
+  deepSeekKeyAvailability,
+  flowAdaptationErrors,
+  flowLlmSettingsErrors,
+  flowSettingsDraftFromFlow,
+  type AiProviderKeySummary
+} from "../index";
 
 const key = (overrides: Partial<AiProviderKeySummary> = {}): AiProviderKeySummary => ({ id: "key.deepseek", name: "My DeepSeek", kind: "llm", provider: "DeepSeek", scope: "global", enabled: true, ...overrides });
 
@@ -32,5 +45,18 @@ describe("AI provider model", () => {
     expect(deepSeekKeyAvailability({ keys: null, loading: true, error: "" }).status).toBe("loading");
     expect(deepSeekKeyAvailability({ keys: null, loading: false, error: "denied" })).toMatchObject({ status: "unknown", summary: expect.stringContaining("denied") });
     expect(deepSeekKeyAvailability({ keys: null, loading: false, error: "" }).status).toBe("unknown");
+  });
+
+  it("exposes all 27 catalog providers plus auto (router) default and treats any enabled key as ready for auto", () => {
+    expect(FLOW_LLM_PROVIDERS).toHaveLength(27);
+    expect(FLOW_LLM_PROVIDER_OPTIONS[0]).toEqual(FLOW_AUTO_LLM_PROVIDER);
+    expect(FLOW_LLM_PROVIDERS.map((entry) => entry.id)).toEqual(expect.arrayContaining(["deepseek", "anthropic", "openai", "google", "nvidia", "cloudflare", "ollama", "lmstudio", "llamacpp", "custom"]));
+    const draft = flowSettingsDraftFromFlow({ flowId: "flow.auto", name: "Auto", metadata: {} });
+    expect(draft.llmProvider).toBe("auto");
+    expect(draft.llmModel).toBe("");
+    expect(flowLlmSettingsErrors(draft, [], true)).toEqual([]);
+    expect(aiProviderKeyAvailability({ provider: "auto", keys: [key({ provider: "OpenAI" })], loading: false, error: "" }).status).toBe("ready");
+    expect(aiProviderKeyAvailability({ provider: "auto", keys: [], loading: false, error: "" }).status).toBe("missing");
+    expect(flowLlmSettingsErrors({ allowLlmIntervention: true, llmProvider: "ollama", llmModel: "llama3.1:8b", llmSecretKeyId: "" }, [], true)).toEqual([]);
   });
 });

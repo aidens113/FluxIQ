@@ -49,5 +49,6 @@ function defaultModelCostUsd(inputTokens: number, outputTokens: number, cacheHit
   const hit = Math.min(input, Math.max(0, Math.trunc(cacheHitInputTokens)));
   const model = resolveAutomationStudioLlmDefaultModel();
   if (isAutomationStudioAnthropicModel(model)) return estimateAutomationStudioAnthropicCostUsd(input, output, hit, model);
-  return estimateAutomationStudioDeepSeekCostUsd(input, output, hit, isAutomationStudioDeepSeekModel(model) ? model : (automationStudioLlmProviderDefaultModel("deepseek") as AutomationStudioDeepSeekModel));
+  if (isAutomationStudioDeepSeekModel(model)) return estimateAutomationStudioDeepSeekCostUsd(input, output, hit, model);
+  return estimateAutomationStudioDeepSeekCostUsd(input, output, hit, automationStudioLlmProviderDefaultModel("deepseek") as AutomationStudioDeepSeekModel);
 }

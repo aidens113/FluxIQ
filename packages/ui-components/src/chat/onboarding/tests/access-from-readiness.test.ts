@@ -8,7 +8,9 @@ const keys = [{ kind: "llm", provider: "anthropic", enabled: true, name: "Work k
 
 test("ready names the provider and key from the list, with plain fallbacks", () => {
   assert.deepEqual(modelAccessFromReadiness("ready", keys), { kind: "ready", provider: "Anthropic", keyName: "Work key" });
-  assert.deepEqual(modelAccessFromReadiness("ready", [{ kind: "llm", enabled: true }]), { kind: "ready", provider: "DeepSeek", keyName: "DeepSeek key" });
+  assert.deepEqual(modelAccessFromReadiness("ready", [{ kind: "llm", provider: "openai", enabled: true, name: "OpenAI work" }]), { kind: "ready", provider: "OpenAI", keyName: "OpenAI work" });
+  assert.deepEqual(modelAccessFromReadiness("ready", [{ kind: "llm", provider: "ollama", enabled: true }]), { kind: "ready", provider: "Ollama", keyName: "Ollama key" });
+  assert.deepEqual(modelAccessFromReadiness("ready", [{ kind: "llm", enabled: true }]), { kind: "ready", provider: "Your AI provider", keyName: "your key" });
   assert.deepEqual(modelAccessFromReadiness("ready"), { kind: "ready", provider: "Your AI provider", keyName: "your key" });
 });
 

@@ -716,11 +716,14 @@ describe("Symbolic FluxNode adapter", () => {
       verifyOffline: () => ({ ok: true })
     });
 
-    expect(gapOutcome.status).toBe("knowledge_gap");
-    expect(gapOutcome.endingCode).toBe("knowledge_gap");
+    expect(gapOutcome.status).toBe("waiting_for_person");
+    expect(gapOutcome.endingCode).toBe("waiting_for_person");
     expect(gapOutcome.gap).toBeDefined();
+    expect(gapOutcome.reason).toContain("How should this run proceed");
     expect(gapOutcome.proofTrees).toHaveLength(1);
     expect(gapOutcome.llmCalls).toBe(0);
+    expect(gapOutcome.teacherCalls).toBe(0);
+    expect(gapOutcome.teacherResolutions).toBe(0);
 
     // Repair path + secret stripping on Auth Detour Portal
     const authScenario = createAuthDetourPortalBenchmark();

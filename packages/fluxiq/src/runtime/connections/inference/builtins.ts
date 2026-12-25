@@ -5,7 +5,9 @@ import type {
   TruthValue
 } from "@fluxiq/contracts/connections";
 import { compareCodeUnits } from "../knowledge-base/index.ts";
+import { AGGREGATE_BUILTIN_PREDICATES, resolveAggregateBuiltin } from "./aggregate-builtins.ts";
 import { COMPUTE_BUILTIN_PREDICATES, resolveComputeBuiltin } from "./compute-builtins.ts";
+import { FUZZY_BUILTIN_PREDICATES, resolveFuzzyBuiltin } from "./fuzzy-builtins.ts";
 import { resolveDisjointExclusionForIsA, resolveRelationalBuiltin } from "./relational-builtins.ts";
 import { resolveMatchesQuery, resolveTextContains } from "./text-match.ts";
 import type { BuiltinAssertion } from "./text-match.ts";
@@ -172,6 +174,12 @@ export function resolveBuiltinAssertions(
   if (atom.predicate === "matches_query") return resolveMatchesQuery(atom, context);
   if (COMPUTE_BUILTIN_PREDICATES.has(atom.predicate)) {
     return resolveComputeBuiltin(atom, context);
+  }
+  if (AGGREGATE_BUILTIN_PREDICATES.has(atom.predicate)) {
+    return resolveAggregateBuiltin(atom, context);
+  }
+  if (FUZZY_BUILTIN_PREDICATES.has(atom.predicate)) {
+    return resolveFuzzyBuiltin(atom);
   }
   return resolveRelationalBuiltin(atom, context);
 }

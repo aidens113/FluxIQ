@@ -9,6 +9,7 @@ import type {
 import type { FluxIQClientSettings } from "@fluxiq/contracts/connection";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import type { Environment, EnvironmentRecordingEvent, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import type { ModelApiKind, ModelProviderId } from "@fluxiq/contracts/platform";
 import type { FluxIQ } from "./fluxiq.ts";
 
 /** Outcome returned by an embedded environment's `perform` callback. */
@@ -78,9 +79,13 @@ export type LocalLlmProvider = {
 /** Configuration for `FluxIQ.local()`. */
 export type LocalModelConfig =
   | {
-      provider: "anthropic" | "deepseek";
-      apiKey: LocalApiKeySource;
+      provider: ModelProviderId;
+      apiKey?: LocalApiKeySource;
       model?: string;
+      baseUrl?: string;
+      accountId?: string;
+      apiKind?: ModelApiKind;
+      customHeaders?: Readonly<Record<string, string>>;
       /** Optional custom `fetch` transport for in-process LLM routers/proxies (e.g. multi-key or multi-provider failover). */
       fetchImpl?: typeof fetch;
     }

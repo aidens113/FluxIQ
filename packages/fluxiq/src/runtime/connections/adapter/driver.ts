@@ -4,6 +4,7 @@ import { environmentViewWithoutSecrets } from "@fluxiq/contracts/environment-nod
 import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { groundAttributeText } from "../grounding/index.ts";
 import { runStratifiedInference } from "../inference/index.ts";
+import { resolveKnowledgeGap } from "../knowledge-gap/index.ts";
 import { decideNextSymbolicStep } from "../planner/index.ts";
 import type { ActionHistoryEntry } from "../planner/index.ts";
 import { computeViewStateDiff, ingestEnvironmentView } from "../working-memory/index.ts";
@@ -127,6 +128,8 @@ export async function runSymbolicFluxNode(
         path: "replayed",
         reasoningDecisions: 0,
         llmCalls: 0,
+        teacherCalls: 0,
+        teacherResolutions: 0,
         recordings: [],
         proofTrees: [],
         dataReturned: replayResult.dataReturned !== undefined ? [...replayResult.dataReturned] : [],
@@ -152,7 +155,11 @@ export async function runSymbolicFluxNode(
   const proofTrees: ContrastiveProofTree[] = [];
   const plannerHistory: ActionHistoryEntry[] = [];
   const dataReturned: JsonValue[] = [];
+  const triedProbeKeys = new Set<string>();
   let reasoningDecisions = 0;
+  let llmCalls = 0;
+  let teacherCalls = 0;
+  let teacherResolutions = 0;
 
   let currentView = environmentViewWithoutSecrets(await input.getView());
   let currentMemory = ingestSanitizedView({
@@ -198,7 +205,9 @@ export async function runSymbolicFluxNode(
           endingCode: "offline_engine_failed",
           path,
           reasoningDecisions,
-          llmCalls: 0,
+          llmCalls,
+          teacherCalls,
+          teacherResolutions,
           recordings,
           proofTrees,
           dataReturned,
@@ -217,7 +226,9 @@ export async function runSymbolicFluxNode(
         endingCode: "achieved",
         path,
         reasoningDecisions,
-        llmCalls: 0,
+        llmCalls,
+        teacherCalls,
+        teacherResolutions,
         recordings,
         proofTrees,
         dataReturned,
@@ -232,7 +243,9 @@ export async function runSymbolicFluxNode(
         endingCode: "goal_refuted",
         path,
         reasoningDecisions,
-        llmCalls: 0,
+        llmCalls,
+        teacherCalls,
+        teacherResolutions,
         recordings,
         proofTrees,
         dataReturned,
@@ -245,28 +258,95 @@ export async function runSymbolicFluxNode(
       };
     }
 
-    if (decision.status === "knowledge_gap" || decision.action === undefined) {
-      return {
-        status: "knowledge_gap",
-        endingCode: decision.cycleDetected === true ? "cycle_detected" : "knowledge_gap",
-        path,
-        reasoningDecisions,
-        llmCalls: 0,
-        recordings,
-        proofTrees,
-        dataReturned,
-        offline: {
-          status: "skipped_run_incomplete",
-          reason: "Run paused at KnowledgeGap before goal completion."
-        },
-        ...(decision.gap !== undefined ? { gap: decision.gap } : {}),
-        ...(decision.cycleDetected === true ? { cycleDetected: true } : {}),
-        ...(decision.gap !== undefined ? { reason: decision.gap.summary } : {}),
-        finalView: currentView
+    let chosen = decision.action;
+    if (decision.status === "knowledge_gap" || chosen === undefined) {
+      if (decision.gap === undefined) {
+        return {
+          status: "knowledge_gap",
+          endingCode: decision.cycleDetected === true ? "cycle_detected" : "knowledge_gap",
+          path,
+          reasoningDecisions,
+          llmCalls,
+          teacherCalls,
+          teacherResolutions,
+          recordings,
+          proofTrees,
+          dataReturned,
+          offline: {
+            status: "skipped_run_incomplete",
+            reason: "Run paused at KnowledgeGap before goal completion."
+          },
+          ...(decision.cycleDetected === true ? { cycleDetected: true } : {}),
+          finalView: currentView
+        };
+      }
+
+      const gapResolution = await resolveKnowledgeGap({
+        gap: decision.gap,
+        environment: input.environment,
+        workingMemory: currentMemory,
+        inferenceState,
+        goal: input.goal,
+        ...(input.gapRecordings !== undefined ? { recordings: input.gapRecordings } : {}),
+        triedProbeKeys,
+        teacherOnGap: input.options?.teacherOnGap ?? "auto",
+        ...(input.teacherPort !== undefined ? { teacherPort: input.teacherPort } : {}),
+        proofTree: decision.proofTree
+      });
+      if (input.onGapResolution !== undefined) {
+        await input.onGapResolution(gapResolution);
+      }
+
+      if (gapResolution.status === "waiting_for_person") {
+        if (gapResolution.teacherAttempted) {
+          llmCalls += 1;
+          teacherCalls += 1;
+        }
+        const pauseReason = gapResolution.question.prompt
+          ? `${gapResolution.question.prompt} (${gapResolution.question.reasonForPause})`
+          : gapResolution.question.reasonForPause;
+        return {
+          status: "waiting_for_person",
+          endingCode: decision.cycleDetected === true ? "cycle_detected" : "waiting_for_person",
+          path,
+          reasoningDecisions,
+          llmCalls,
+          teacherCalls,
+          teacherResolutions,
+          recordings,
+          proofTrees,
+          dataReturned,
+          offline: {
+            status: "skipped_run_incomplete",
+            reason: "Run paused at KnowledgeGap waiting for person guidance."
+          },
+          gap: decision.gap,
+          ...(decision.cycleDetected === true ? { cycleDetected: true } : {}),
+          reason: pauseReason,
+          finalView: currentView
+        };
+      }
+
+      if (gapResolution.source === "safe_probe") {
+        triedProbeKeys.add(gapResolution.probeKey);
+      } else if (gapResolution.source === "teacher") {
+        llmCalls += 1;
+        teacherCalls += 1;
+        teacherResolutions += 1;
+      }
+
+      chosen = {
+        action: gapResolution.action,
+        ...(gapResolution.targetNodeId !== undefined
+          ? { targetNodeId: gapResolution.targetNodeId }
+          : {}),
+        params: gapResolution.params,
+        safety: gapResolution.safety,
+        requiresPermission: gapResolution.safety === "lasting",
+        actionKey: gapResolution.actionKey
       };
     }
 
-    const chosen = decision.action;
     const repeatVerdict = repeatGuard.check({
       environment: input.environment,
       action: chosen.action,
@@ -280,7 +360,9 @@ export async function runSymbolicFluxNode(
         endingCode: repeatVerdict.code,
         path,
         reasoningDecisions,
-        llmCalls: 0,
+        llmCalls,
+        teacherCalls,
+        teacherResolutions,
         recordings,
         proofTrees,
         dataReturned,
@@ -315,7 +397,9 @@ export async function runSymbolicFluxNode(
         endingCode: permission.endingCode,
         path,
         reasoningDecisions,
-        llmCalls: 0,
+        llmCalls,
+        teacherCalls,
+        teacherResolutions,
         recordings,
         proofTrees,
         dataReturned,
@@ -339,7 +423,9 @@ export async function runSymbolicFluxNode(
           endingCode: "target_ref_unresolved",
           path,
           reasoningDecisions,
-          llmCalls: 0,
+          llmCalls,
+          teacherCalls,
+          teacherResolutions,
           recordings,
           proofTrees,
           dataReturned,
@@ -454,7 +540,9 @@ export async function runSymbolicFluxNode(
         endingCode: "action_dispatch_failed",
         path,
         reasoningDecisions,
-        llmCalls: 0,
+        llmCalls,
+        teacherCalls,
+        teacherResolutions,
         recordings,
         proofTrees,
         dataReturned,

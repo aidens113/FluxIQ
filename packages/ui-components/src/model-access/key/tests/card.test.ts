@@ -132,23 +132,93 @@ test("Change model and How to update go to the host; the other three open the fo
   });
 });
 
-test("the add form: Anthropic first and default, DeepSeek, a masked key with its link, an optional name, no password", async () => {
+test("the add form: all 27 providers grouped, Anthropic first and default, dynamic fields per provider, no password", async () => {
   await withFakeDocument(async () => {
     const { root } = mount(port({ kind: "no-key" }).value);
     await settle();
     one(root, "model-key-action").dispatch("click");
     const provider = field(root, "provider");
-    assert.deepEqual(provider.children.map((option) => option.textContent), ["Anthropic (Claude)", "DeepSeek"]);
+    assert.deepEqual(provider.children.map((group) => group.getAttribute("label")), ["Cloud", "Free-tier", "Local", "Custom"]);
+    const options = provider.descendants().filter((el) => el.tagName === "OPTION");
+    assert.equal(options.length, 27);
+    assert.equal(options[0]!.textContent, "Anthropic (Claude)");
     assert.equal(provider.value, "anthropic");
     assert.equal(field(root, "key").getAttribute("type"), "password", "the key is masked");
     assert.equal(one(root, "model-key-link").textContent, "Where do I get one?");
     assert.equal(one(root, "model-key-link").getAttribute("href"), "https://console.anthropic.com/settings/keys");
+    assert.equal(field(root, "accountId").parentNode!.hidden, true);
+    assert.equal(field(root, "baseUrl").parentNode!.hidden, true);
+    assert.equal(field(root, "apiKind").parentNode!.hidden, true);
     provider.value = "deepseek";
     provider.dispatch("change");
     assert.equal(one(root, "model-key-link").getAttribute("href"), "https://platform.deepseek.com/api_keys");
     assert.equal(field(root, "name").getAttribute("placeholder"), "DeepSeek key");
+    provider.value = "cloudflare";
+    provider.dispatch("change");
+    assert.equal(field(root, "accountId").parentNode!.hidden, false, "Cloudflare shows accountId");
+    provider.value = "ollama";
+    provider.dispatch("change");
+    assert.equal(field(root, "key").parentNode!.hidden, true, "Ollama hides key input");
+    assert.equal(field(root, "baseUrl").parentNode!.hidden, false, "Ollama shows baseUrl override");
+    assert.equal(one(root, "model-key-link").hidden, true, "Ollama hides key URL link");
+    provider.value = "custom";
+    provider.dispatch("change");
+    assert.equal(field(root, "key").parentNode!.hidden, false, "Custom allows optional key");
+    assert.equal(field(root, "baseUrl").parentNode!.hidden, false);
+    assert.equal(field(root, "apiKind").parentNode!.hidden, false);
     assert.equal(field(root, "password"), undefined, "no password field");
     assert.equal(one(root, "model-key-save").textContent, "Save and check");
+  });
+});
+
+test("keyless Ollama saves without an API key; Cloudflare requires accountId; Custom requires baseUrl and sends apiKind", async () => {
+  await withFakeDocument(async () => {
+    const { value, calls } = port({ kind: "no-key" }, { after: { kind: "ready", provider: "Ollama", keyName: "Ollama key" } });
+    const { root } = mount(value);
+    await settle();
+    one(root, "model-key-action").dispatch("click");
+    const provider = field(root, "provider");
+    provider.value = "ollama";
+    provider.dispatch("change");
+    one(root, "model-key-save").dispatch("click");
+    await settle();
+    await settle();
+    assert.deepEqual(calls.saved, [{ provider: "ollama", name: "Ollama key", value: "" }]);
+  });
+  await withFakeDocument(async () => {
+    const { value, calls } = port({ kind: "no-key" });
+    const { root } = mount(value);
+    await settle();
+    one(root, "model-key-action").dispatch("click");
+    const provider = field(root, "provider");
+    provider.value = "cloudflare";
+    provider.dispatch("change");
+    field(root, "key").value = "cf-token";
+    one(root, "model-key-save").dispatch("click");
+    await settle();
+    assert.equal(one(root, "model-key-problem").textContent, "Enter your account ID first.");
+    assert.deepEqual(calls.saved, []);
+    field(root, "accountId").value = "acct-123";
+    one(root, "model-key-save").dispatch("click");
+    await settle();
+    assert.deepEqual(calls.saved, [{ provider: "cloudflare", name: "Cloudflare Workers AI key", value: "cf-token", routerMeta: { accountId: "acct-123" } }]);
+  });
+  await withFakeDocument(async () => {
+    const { value, calls } = port({ kind: "no-key" });
+    const { root } = mount(value);
+    await settle();
+    one(root, "model-key-action").dispatch("click");
+    const provider = field(root, "provider");
+    provider.value = "custom";
+    provider.dispatch("change");
+    one(root, "model-key-save").dispatch("click");
+    await settle();
+    assert.equal(one(root, "model-key-problem").textContent, "Enter the endpoint base URL first.");
+    field(root, "baseUrl").value = "http://127.0.0.1:9000/v1";
+    field(root, "apiKind").value = "anthropic";
+    one(root, "model-key-save").dispatch("click");
+    await settle();
+    assert.deepEqual(calls.saved, [{ provider: "custom", name: "Custom Endpoint key", value: "", routerMeta: { baseUrl: "http://127.0.0.1:9000/v1", apiKind: "anthropic" } }]);
   });
 });
 

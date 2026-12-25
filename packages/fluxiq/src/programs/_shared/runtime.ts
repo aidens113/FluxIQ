@@ -45,6 +45,8 @@ import { GlobalProgramApiRegistry } from "./api.ts";
 import { registerPressGrantApi } from "./press-grant/index.ts";
 import { installModelAccessPush, modelAccessLedgerStore, type GlobalProgramModelAccessChanges } from "./model-access/index.ts";
 import { registerGlobalDocumentationGenerators } from "./docs-generators.ts";
+import { createModelRouterSymbolicCompleter, createProgramModelRouterBridge } from "./model-router-bridge.ts";
+import { createGlobalProgramSymbolicHost } from "./symbolic-host-bridge.ts";
 import type { ProgramApiIamOptions } from "./iam/index.ts";
 import { ProgramJsonStore, programDataFile } from "../../framework/persistence/program-state/storage.ts";
 import { AutomationStudioHostLeaseAuthority } from "../../runtime/project-agents/host-resources/index.ts";
@@ -410,7 +412,8 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
   }) }));
   const productionRunner = new ProductionRunnerService(undefined, storageOptions);
   const runtime = new RuntimeService(paths ? { store: new FileRuntimeStore({ rootDir: path.join(paths.artifacts ?? path.join(paths.fluxiq, "artifacts"), "runtime") }) } : {});
-  runtime.registerTransport(new ClientGatewayRuntimeTransport({ gateway: clientGateway }));
+  const clientGatewayTransport = new ClientGatewayRuntimeTransport({ gateway: clientGateway });
+  runtime.registerTransport(clientGatewayTransport);
   automationStudio.bindRuntimeService(runtime);
   // A run whose request carried no starting humanness starts from the person's own stored value (W2, t898).
   AutomationStudioPersonHumanness.bind(automationStudio, (userId) => identityAccess.preferences.startingHumanness(userId));
@@ -450,7 +453,9 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
   // environment scope is bound from the registered environments (T1). Nothing is read until the first call. The chat's
   // work runs through it too: bound last, below (I-10).
   // A server with managed hosts (`fluxiq dev --hosts`) gives this one service its pool; it never builds a second service.
+  const modelRouter = createProgramModelRouterBridge({ secretKeys, sessionKeyPorts, databasesDir: paths?.databases });
   const fluxNodeHosts = paths?.domainId ? options.fluxNodeHosts?.({ gateway: clientGateway, automationStudio, domainId: paths.domainId }) : undefined;
+  const symbolicHost = createGlobalProgramSymbolicHost({ paths, clientGateway, transport: clientGatewayTransport, runtimeBundles: options.runtimeBundles, fluxNodeEnvironments: options.fluxNodeEnvironments, llmCompleter: createModelRouterSymbolicCompleter(modelRouter.service) });
   const fluxNodes = createFluxNodeService({
     service: automationStudio,
     domainId: paths?.domainId ?? null,
@@ -458,6 +463,7 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     projectAccess: fluxNodeProjectAccess({ api, identity: options.secretKeyIdentityAuthority ?? (async () => identityAccess) }),
     clientGateway,
     clientGatewayBridge: automationStudioClientGateway,
+    ...(symbolicHost ? { symbolic: symbolicHost } : {}),
     ...(fluxNodeHosts ? { hosts: fluxNodeHosts } : {}),
     // A server several people share takes its place back from a run held past its allowance, and the run parks (t1131 H-3).
     // A local one keeps holding: the browser is the person's own, and nobody else waits for the place.
@@ -466,6 +472,8 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     ...(options.fluxNodeEnvironments ? { environmentScope: fluxNodeEnvironmentScopeOf<Environment>(options.fluxNodeEnvironments, environmentScopeAllows) } : {})
   });
   let fluxNodesClosed: Promise<void> | undefined;
+  let symbolicClosed: Promise<void> | undefined;
+  let modelRouterClosed: Promise<void> | undefined;
   // A local engine keeps a client's own recording in the FluxNodes project when the client names none, so a FluxNode run
   // with no home can take it as evidence. A host that serves people installs its own provider over this one.
   if (iamProfile === "local" && fluxNodes.recordingHome) automationStudioClientGateway.setClientRecordingContextProvider(ownerProjectRecordingContext(fluxNodes.recordingHome));
@@ -547,7 +555,7 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
     // outcome, under the value version the state reads, until a call says otherwise.
     probe: async ({ provider, value }) => await checkAutomationStudioModelKey({ provider, value }),
     record: ({ id, lastRotatedAtMs }, verdict) => { modelAccessLedger.noteCheck({ id, updatedAtMs: lastRotatedAtMs, lastRotatedAtMs }, verdict); }
-  } : undefined);
+  } : undefined, modelRouter.service);
   // A person's model access reaches their paired clients (`server.model_access_changed`) and the panel's change
   // stream (`modelAccessChanges`) when it may have changed, with no timer: a committed key or choice change, a
   // key's last-call or check outcome, an IAM decision change, or a change of people. A session's person is told
@@ -609,10 +617,14 @@ export function createGlobalProgramRuntime(paths?: FluxIQHostPaths, options: Glo
       void modelAccessLedger.close();
       // No FluxNode run starts from here; the ones going stop and keep their records, settled below.
       fluxNodesClosed ??= fluxNodes.close?.() ?? Promise.resolve();
+      symbolicClosed ??= fluxNodesClosed.finally(() => symbolicHost?.close());
+      modelRouterClosed ??= symbolicClosed.finally(() => modelRouter.close());
     },
     settled: async () => {
       await modelAccessLedger.close();
       await (fluxNodesClosed ??= fluxNodes.close?.() ?? Promise.resolve());
+      await (symbolicClosed ??= symbolicHost?.close() ?? Promise.resolve());
+      await (modelRouterClosed ??= modelRouter.close());
     },
     activity: () => ({
       openProjectDatabases: AutomationStudioGatewayTraceServicePools.of(automationStudio)?.stats().openProjects ?? 0,

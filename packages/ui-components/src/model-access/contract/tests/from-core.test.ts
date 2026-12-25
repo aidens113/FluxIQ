@@ -17,6 +17,12 @@ describe("modelAccessFromCore", () => {
   it("maps an empty provider balance to no credit", () => {
     expect(modelAccessFromCore(core("no_credit"))).toEqual({ kind: "no-credit", provider: "Anthropic", keyName: "Work key" });
   });
+  it("maps any of the 27 catalog providers to its display name", () => {
+    expect(modelAccessFromCore(core("ready", { key: { ...key, provider: "openai", model: "gpt-4o-mini" } }))).toEqual({ kind: "ready", provider: "OpenAI", keyName: "Work key" });
+    expect(modelAccessFromCore(core("ready", { key: { ...key, provider: "nvidia", model: "meta/llama-3.3-70b-instruct" } }))).toEqual({ kind: "ready", provider: "NVIDIA", keyName: "Work key" });
+    expect(modelAccessFromCore(core("ready", { key: { ...key, provider: "ollama", model: "llama3.1:8b" } }))).toEqual({ kind: "ready", provider: "Ollama", keyName: "Work key" });
+    expect(modelAccessFromCore(core("ready", { key: { ...key, provider: "custom", model: "my-model" } }))).toEqual({ kind: "ready", provider: "Custom Endpoint", keyName: "Work key" });
+  });
   it("shows a key this person may not use as no key, with Core's words and an own-key action", () => {
     const state = modelAccessFromCore(core("not_permitted"));
     expect(state).toEqual({ kind: "no-key", message: "Core says so.", actionLabel: "Add your own key" });

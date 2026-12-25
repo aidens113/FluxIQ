@@ -121,7 +121,10 @@ export function createModelKeyCard(options: ModelKeyCardOptions): ModelKeyCard {
     const current = form;
     if (current === null) return;
     const values = current.values();
-    if (values.value === "") return current.problem("Paste your key first.");
+    const keyPolicy = values.provider.keyPolicy ?? "required";
+    if ((mode === "replace" || keyPolicy === "required") && values.value === "") return current.problem("Paste your key first.");
+    if (mode === "add" && values.provider.requiresAccountId && !values.routerMeta?.accountId) return current.problem("Enter your account ID first.");
+    if (mode === "add" && values.provider.id === "custom" && !values.routerMeta?.baseUrl) return current.problem("Enter the endpoint base URL first.");
     current.problem("");
     current.offer(null);
     current.busy(true);
@@ -132,7 +135,12 @@ export function createModelKeyCard(options: ModelKeyCardOptions): ModelKeyCard {
     try {
       saved = mode === "replace" && keyId !== undefined
         ? await port.replace(keyId, values.value)
-        : await port.save({ provider: values.provider.id, name: values.name === "" ? `${values.provider.name} key` : values.name, value: values.value });
+        : await port.save({
+          provider: values.provider.id,
+          name: values.name === "" ? `${values.provider.name} key` : values.name,
+          value: values.value,
+          ...(values.routerMeta ? { routerMeta: values.routerMeta } : {})
+        });
     } catch {
       saved = { ok: false, message: FAILED };
     }

@@ -32,6 +32,7 @@
 // one model on one key (`./keyed-provider-resolution.ts`), which a host holding
 // a key itself uses as well; this resolver adds only whose key it is.
 
+import type { ModelProviderId } from "@fluxiq/contracts/platform";
 import { releaseAutomationStudioSessionProviderKey, type AutomationStudioSessionKeyPorts } from "../models/secrets/index.ts";
 import { resolveAutomationStudioLlmDefaultModel, automationStudioLlmModelProvider, automationStudioLlmProviderDefaultModel, assertAutomationStudioLlmModelBinding } from "./models/index.ts";
 import type { JsonObject } from "../../core/index.ts";
@@ -96,7 +97,7 @@ export function createAutomationStudioSessionKeyProviderResolver(options: {
     const metadataProvider = typeof input.metadata?.llmProvider === "string" && input.metadata.llmProvider !== "host" ? input.metadata.llmProvider : undefined;
     const selectedProvider = explicitProvider ?? metadataProvider;
     assertAutomationStudioLlmModelBinding(selectedProvider, selectedModel);
-    const providerId = selectedProvider as "anthropic" | "deepseek" | undefined ?? automationStudioLlmModelProvider(selectedModel ?? resolveAutomationStudioLlmDefaultModel())!;
+    const providerId = (selectedProvider as ModelProviderId | undefined) ?? automationStudioLlmModelProvider(selectedModel ?? resolveAutomationStudioLlmDefaultModel())!;
     const model = selectedModel ?? automationStudioLlmProviderDefaultModel(providerId);
     // The adapter reports any failed secret resolution as `llm.provider_secret_unavailable`;
     // an unavailable saved key is remembered per request so the call fails with its own error instead.
@@ -104,6 +105,7 @@ export function createAutomationStudioSessionKeyProviderResolver(options: {
     // Core's own setup for this model (`./keyed-provider-resolution.ts`), on the key released per call below.
     const resolution = automationStudioKeyedProviderResolution({
       model,
+      provider: providerId,
       ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
       ...(options.decisionTools === undefined ? {} : { decisionTools: options.decisionTools }),
       resolveSecret: async (request) => {

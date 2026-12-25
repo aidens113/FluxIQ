@@ -1,29 +1,73 @@
 import {
-  AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL,
-  AUTOMATION_STUDIO_DEEPSEEK_MODELS,
   AUTOMATION_STUDIO_ANTHROPIC_MODELS,
+  AUTOMATION_STUDIO_DEEPSEEK_MODELS,
+  assertAutomationStudioLlmModelBinding,
   automationStudioLlmModelProvider,
   automationStudioLlmProviderDefaultModel,
-  assertAutomationStudioLlmModelBinding
+  listProviderCatalogEntries,
+  type ProviderCatalogEntry
 } from "fluxiq/automation/llm-models";
 import { FLOW_RESULT_CHECK_DEFAULT_VALUES, flowResultCheckDraftFromSettings, flowResultCheckSchedule, type FlowResultCheckDraft } from "./flow-result-check-model";
 import { FLOW_SIZE_SETTING } from "./max-nodes-setting";
 import { humannessDraftValue, humannessFromStored, humannessSavePayload } from "./humanness";
 
-/** The models the form offers, taken from Core's registry rather than listed
- * again here: the panel offering a model Core will refuse, or refusing one Core
- * would take, is the drift this list exists to prevent. */
-export const FLOW_LLM_PROVIDERS = [
-  { id: "deepseek", label: "DeepSeek", models: AUTOMATION_STUDIO_DEEPSEEK_MODELS },
-  { id: "anthropic", label: "Anthropic (Claude)", models: AUTOMATION_STUDIO_ANTHROPIC_MODELS }
-] as const;
-export function flowLlmProvider(providerId: string) {
-  return FLOW_LLM_PROVIDERS.find((provider) => provider.id === providerId) ?? FLOW_LLM_PROVIDERS[0];
+export type FlowLlmProviderEntry = {
+  readonly id: ProviderCatalogEntry["id"];
+  readonly label: string;
+  readonly group: ProviderCatalogEntry["group"];
+  readonly keyPolicy: ProviderCatalogEntry["keyPolicy"];
+  readonly models: readonly [string, ...string[]];
+};
+
+const AUTO_PROVIDER_ID = "auto";
+const AUTO_PROVIDER_LABEL = "Auto (router)";
+
+function catalogModelsForEntry(entry: ProviderCatalogEntry): readonly [string, ...string[]] {
+  if (entry.id === "deepseek") return AUTOMATION_STUDIO_DEEPSEEK_MODELS;
+  if (entry.id === "anthropic") return AUTOMATION_STUDIO_ANTHROPIC_MODELS;
+  const suggested = entry.suggestedModels.map((item) => item.model);
+  if (suggested.length > 0) return [suggested[0]!, ...suggested.slice(1)];
+  return [automationStudioLlmProviderDefaultModel(entry.id)];
+}
+
+/** All 27 MeritRouter providers from Core's registry (`deepseek` first for existing defaults). */
+export const FLOW_LLM_PROVIDERS: readonly FlowLlmProviderEntry[] = (() => {
+  const entries = listProviderCatalogEntries();
+  const ordered = [
+    ...entries.filter((entry) => entry.id === "deepseek"),
+    ...entries.filter((entry) => entry.id === "anthropic"),
+    ...entries.filter((entry) => entry.id !== "deepseek" && entry.id !== "anthropic")
+  ];
+  return ordered.map((entry) => ({
+    id: entry.id,
+    label: entry.displayName,
+    group: entry.group,
+    keyPolicy: entry.keyPolicy,
+    models: catalogModelsForEntry(entry)
+  }));
+})();
+
+const NORMALIZED_PROVIDER_LOOKUP: ReadonlyMap<string, ProviderCatalogEntry["id"]> = (() => {
+  const map = new Map<string, ProviderCatalogEntry["id"]>();
+  for (const entry of FLOW_LLM_PROVIDERS) {
+    map.set(entry.id.replace(/[^a-z0-9]/g, ""), entry.id);
+    map.set(entry.label.toLowerCase().replace(/[^a-z0-9]/g, ""), entry.id);
+  }
+  map.set("anthropicclaude", "anthropic");
+  map.set("googleaistudio", "google");
+  map.set("googleaistudiogemini", "google");
+  map.set("googlegemini", "google");
+  map.set("gemini", "google");
+  return map;
+})();
+
+export function flowLlmProvider(providerId: string): FlowLlmProviderEntry {
+  return FLOW_LLM_PROVIDERS.find((provider) => provider.id === providerId) ?? FLOW_LLM_PROVIDERS[0]!;
 }
 
 export function normalizedProviderLabel(value: unknown): string {
   const normalized = String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  return normalized === "anthropicclaude" ? "anthropic" : normalized;
+  return NORMALIZED_PROVIDER_LOOKUP.get(normalized) ?? normalized;
 }
 export type FlowPortSettingsDraft = { id: string; name: string; valueKind: "string" | "number" | "boolean" | "json"; required: boolean; description: string; defaultValue: string };
 
@@ -110,7 +154,7 @@ export function flowLimitsInterfaceErrors(draft: Pick<FlowSettingsDraft, "maxInt
 type FlowEffectiveSetting = { key: keyof FlowSettingsDraft; group: string; label: string; value: string; source: "Flow override" | "Framework default" | "Flow contract"; resettable: boolean };
 
 export const FLOW_SETTINGS_DEFAULT_VALUES: Partial<FlowSettingsDraft> = {
-  timeoutSeconds: "30", maxConcurrency: "1", adaptationMode: "fully_adaptive", trainingMode: "continuous_adaptive", llmProvider: "deepseek", llmModel: AUTOMATION_STUDIO_DEEPSEEK_DEFAULT_MODEL,
+  timeoutSeconds: "30", maxConcurrency: "1", adaptationMode: "fully_adaptive", trainingMode: "continuous_adaptive", llmProvider: AUTO_PROVIDER_ID, llmModel: "",
   adaptationPreset: "adaptive", adaptationProposalMode: "auto", maxInterventionsPerRun: "2", maxTokensPerRun: "",
   maxCostUsdPerTrainingWindow: "5", maxRetriesPerAction: "1", maxRecoveryAttemptsPerSubflow: "2", maxReroutesPerRun: "2",
   maxNodesPerSubflow: String(FLOW_SIZE_SETTING.defaultValue),
@@ -127,11 +171,11 @@ export function flowEffectiveSettings(flow: any, draft: FlowSettingsDraft): Flow
     { key: "adaptationMode", group: "Runtime", label: "LLM intervention mode", value: draft.adaptationMode === "fully_adaptive" ? "Fully adaptive" : draft.adaptationMode === "manual_approval" ? "Manual approval" : "No LLM intervention", overridden: draft.adaptationMode !== "fully_adaptive" },
     { key: "timeoutSeconds", group: "Runtime", label: "Flow timeout", value: draft.timeoutSeconds + " seconds", overridden: Number(draft.timeoutSeconds) !== 30 },
     { key: "maxConcurrency", group: "Runtime", label: "Maximum concurrent runs", value: draft.maxConcurrency, overridden: Number(draft.maxConcurrency) !== 1 },
-    { key: "llmProvider", group: "LLM", label: "Provider", value: flowLlmProvider(draft.llmProvider).label, overridden: false },
+    { key: "llmProvider", group: "LLM", label: "Provider", value: draft.llmProvider === AUTO_PROVIDER_ID ? AUTO_PROVIDER_LABEL : flowLlmProvider(draft.llmProvider).label, overridden: draft.llmProvider !== AUTO_PROVIDER_ID },
     // Reported as an override when it is one, so the Effective Values list
     // stops calling a deliberately chosen model a framework default and offers
     // the reset every other overridden setting offers.
-    { key: "llmModel", group: "LLM", label: "Model", value: draft.llmModel || automationStudioLlmProviderDefaultModel(flowLlmProvider(draft.llmProvider).id), overridden: Boolean(draft.llmModel) && draft.llmModel !== automationStudioLlmProviderDefaultModel(flowLlmProvider(draft.llmProvider).id) },
+    { key: "llmModel", group: "LLM", label: "Model", value: draft.llmProvider === AUTO_PROVIDER_ID ? (draft.llmModel || AUTO_PROVIDER_LABEL) : (draft.llmModel || automationStudioLlmProviderDefaultModel(flowLlmProvider(draft.llmProvider).id)), overridden: draft.llmProvider !== AUTO_PROVIDER_ID && Boolean(draft.llmModel) && draft.llmModel !== automationStudioLlmProviderDefaultModel(flowLlmProvider(draft.llmProvider).id) },
     { key: "adaptationPreset", group: "Adaptation", label: "Behavior", value: draft.adaptationPreset === "adaptive" ? "Fully adaptive" : draft.adaptationPreset === "observe" ? "Observe only" : draft.adaptationPreset === "locked" ? "Locked" : "Broad autonomy", overridden: draft.adaptationPreset !== "adaptive" },
     { key: "adaptationProposalMode", group: "Adaptation", label: "Approval", value: describeApproval(draft.adaptationProposalMode), overridden: draft.adaptationProposalMode !== "auto" },
     { key: "maxInterventionsPerRun", group: "Limits", label: "LLM interventions per run", value: draft.maxInterventionsPerRun, overridden: Number(draft.maxInterventionsPerRun) !== 2 },
@@ -184,11 +228,15 @@ export function flowGeneralRuntimeErrors(draft: Pick<FlowSettingsDraft, "name" |
 }
 export function flowLlmSettingsErrors(draft: Pick<FlowSettingsDraft, "allowLlmIntervention" | "llmProvider" | "llmModel" | "llmSecretKeyId">, compatibleKeys: any[], keysReady: boolean): string[] {
   if (!draft.allowLlmIntervention) return [];
+  if (draft.llmProvider === AUTO_PROVIDER_ID) return [];
+  const provider = flowLlmProvider(draft.llmProvider);
   const errors: string[] = [];
   try { assertAutomationStudioLlmModelBinding(draft.llmProvider, draft.llmModel); }
   catch (error) { errors.push(error instanceof Error ? error.message : "Choose a supported provider and matching model."); }
-  if (keysReady && !draft.llmSecretKeyId) errors.push(`Choose an enabled encrypted key for ${flowLlmProvider(draft.llmProvider).label}.`);
-  if (draft.llmSecretKeyId && keysReady && !compatibleKeys.some((key) => key.id === draft.llmSecretKeyId)) errors.push("The selected encrypted key is unavailable, disabled, or belongs to another provider.");
+  if (provider.keyPolicy === "required") {
+    if (keysReady && !draft.llmSecretKeyId) errors.push(`Choose an enabled encrypted key for ${provider.label}.`);
+    if (draft.llmSecretKeyId && keysReady && !compatibleKeys.some((key) => key.id === draft.llmSecretKeyId)) errors.push("The selected encrypted key is unavailable, disabled, or belongs to another provider.");
+  }
   return errors;
 }
 
@@ -336,17 +384,25 @@ export function flowSettingsDraftFromFlow(flow: any): FlowSettingsDraft {
     maxAdaptationInterventionsPerRun: numberInputValue(adaptationSettings.maxInterventionsPerRun ?? FLOW_ADAPTATION_POLICY_DEFAULTS.maxInterventionsPerRun),
     maxAdaptationCostUsdPerRun: numberInputValue(adaptationSettings.maxEstimatedCostUsdPerRun ?? FLOW_ADAPTATION_POLICY_DEFAULTS.maxEstimatedCostUsdPerRun),
     budgetExhaustedBehavior: budgets.exhaustedBehavior === "stop" || metadata.budgetExhaustedBehavior === "stop" ? "stop" : "ask",
-    // Read back what is stored, not what the framework defaults to. These two
-    // were pinned to the default here while the save payload wrote the chosen
-    // value, so choosing the non-default model saved and then snapped straight
-    // back on the read -- the change appeared never to have happened.
-    llmProvider: flowLlmProvider(String(metadata.llmProvider ?? automationStudioLlmModelProvider(metadata.llmModel) ?? "")).id,
-    // An id Core no longer configures resolves to Core's default rather than
-    // being shown: a model DeepSeek has withdrawn must never appear in this
-    // form, and every id Core lists as retired is replaced by that same
-    // default. Both the membership test and the default are Core's, so a change
-    // to either reaches this form without being restated here.
-    llmModel: automationStudioLlmModelProvider(metadata.llmModel) === flowLlmProvider(String(metadata.llmProvider ?? automationStudioLlmModelProvider(metadata.llmModel) ?? "")).id ? String(metadata.llmModel) : automationStudioLlmProviderDefaultModel(flowLlmProvider(String(metadata.llmProvider ?? "")).id),
+    llmProvider: (() => {
+      const explicit = String(metadata.llmProvider ?? "");
+      const inferred = automationStudioLlmModelProvider(metadata.llmModel);
+      if (explicit === AUTO_PROVIDER_ID) return inferred ?? AUTO_PROVIDER_ID;
+      if (!explicit && !inferred) return AUTO_PROVIDER_ID;
+      return flowLlmProvider(explicit || String(inferred ?? "")).id;
+    })(),
+    llmModel: (() => {
+      const explicit = String(metadata.llmProvider ?? "");
+      const inferred = automationStudioLlmModelProvider(metadata.llmModel);
+      if (!explicit && !inferred) return "";
+      if (explicit === AUTO_PROVIDER_ID && !inferred) return "";
+      const providerId = flowLlmProvider((explicit && explicit !== AUTO_PROVIDER_ID ? explicit : "") || String(inferred ?? "")).id;
+      if (inferred === providerId) return String(metadata.llmModel);
+      if (typeof metadata.llmModel === "string" && metadata.llmModel.trim() && providerId !== "anthropic" && providerId !== "deepseek" && metadata.llmModel.includes("/")) {
+        return metadata.llmModel.trim();
+      }
+      return automationStudioLlmProviderDefaultModel(providerId);
+    })(),
     llmSecretKeyId: String(metadata.llmSecretKeyId ?? ""),
     adaptationPolicyId: String(metadata.adaptationPolicyId ?? "")
   };
@@ -507,8 +563,10 @@ export function flowSettingsMetadata(flow: any) {
     trainingMode: trainingModeSettings.mode,
     proposalMode: trainingModeSettings.proposalApprovalMode,
     proposalApprovalMode: trainingModeSettings.proposalApprovalMode,
-    llmProvider: automationStudioLlmModelProvider(existingMetadata.llmModel) ?? "deepseek",
-    llmModel: automationStudioLlmProviderDefaultModel(automationStudioLlmModelProvider(existingMetadata.llmModel) ?? "deepseek"),
+    llmProvider: automationStudioLlmModelProvider(existingMetadata.llmModel) ?? AUTO_PROVIDER_ID,
+    llmModel: automationStudioLlmModelProvider(existingMetadata.llmModel)
+      ? automationStudioLlmProviderDefaultModel(automationStudioLlmModelProvider(existingMetadata.llmModel)!)
+      : "",
     adaptationPolicyId: "policy.default",
     budgetExhaustedBehavior: "ask",
     frozenScopeCount: 0,

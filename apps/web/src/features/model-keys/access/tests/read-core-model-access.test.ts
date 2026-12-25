@@ -20,6 +20,13 @@ describe("reading Core's model-access state from the snapshot", () => {
     expect(readCoreModelAccess({ ...ready, lastCall: { outcome: "no_credit", atMs: 9 } })?.lastCall?.outcome).toBe("no_credit");
   });
 
+  it("accepts any of the 27 MeritRouter catalog providers", () => {
+    for (const provider of ["anthropic", "openai", "google", "deepseek", "nvidia", "cloudflare", "ollama", "lmstudio", "llamacpp", "custom"]) {
+      const state = { ...ready, key: { ...key, provider } };
+      expect(readCoreModelAccess(state)).toEqual(state);
+    }
+  });
+
   it.each([
     ["nothing", undefined],
     ["a string", "ready"],

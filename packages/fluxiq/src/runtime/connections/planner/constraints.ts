@@ -35,7 +35,9 @@ export type FieldProjectionSpec = {
 /** Default L1 projections preserved when no declarative `field_projection` overrides the field. */
 export const DEFAULT_FIELD_PROJECTIONS: ReadonlyMap<string, FieldProjectionSpec> = new Map([
   ["available", { fieldName: "available", derivedPredicate: "item_available", argIndex: 0, mode: "truth_or_phrase" }],
-  ["price", { fieldName: "price", derivedPredicate: "container_price", argIndex: 1, mode: "number" }]
+  ["price", { fieldName: "price", derivedPredicate: "container_price", argIndex: 1, mode: "number" }],
+  ["rating", { fieldName: "rating", derivedPredicate: "container_rating", argIndex: 1, mode: "number" }],
+  ["item", { fieldName: "item", derivedPredicate: "item_label", argIndex: 1, mode: "string" }]
 ]);
 
 const FIELD_PROJECTION_MODE_SET = new Set<string>(FIELD_PROJECTION_MODES);
@@ -117,16 +119,19 @@ export function resolveFieldProjections(
 
 function collectPredicateFacts(
   predicate: string,
-  inferenceState: InferenceState
+  inferenceState: InferenceState,
+  workingMemory: WorkingMemoryState
 ): readonly ProjectionCandidateFact[] {
   const derived = inferenceState.derivedFactsByPredicate.get(predicate) ?? [];
   const extras = inferenceState.extraFacts.filter((fact) => fact.predicate === predicate);
-  if (extras.length === 0) {
+  const observations = workingMemory.observationsByPredicate.get(predicate) ?? [];
+  if (extras.length === 0 && observations.length === 0) {
     return derived;
   }
   return [
     ...derived,
-    ...extras.map((fact) => ({ args: fact.args, truth: fact.truth ?? ("true" as const) }))
+    ...extras.map((fact) => ({ args: fact.args, truth: fact.truth ?? ("true" as const) })),
+    ...observations.map((obs) => ({ args: obs.args, truth: obs.truth }))
   ];
 }
 
@@ -154,7 +159,7 @@ function evaluateFieldProjection(
   inferenceState: InferenceState,
   workingMemory: WorkingMemoryState
 ): JsonValue | undefined {
-  const facts = collectPredicateFacts(spec.derivedPredicate, inferenceState);
+  const facts = collectPredicateFacts(spec.derivedPredicate, inferenceState, workingMemory);
 
   if (spec.mode === "truth" || spec.mode === "truth_or_phrase") {
     for (const fact of facts) {

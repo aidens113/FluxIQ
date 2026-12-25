@@ -1,5 +1,15 @@
 import type { JsonObject } from "../../../core/index.ts";
-import type { ModelAccessState } from "@fluxiq/contracts/platform";
+import type {
+  ModelAccessState,
+  ModelApiKind,
+  ModelDiscoveryResult,
+  ModelEndpointProbeResponse,
+  ModelKeyProbeResult,
+  ModelKeyRouterMeta,
+  ModelProviderId,
+  ModelRouterSettingsPatch,
+  ModelRouterStatus
+} from "@fluxiq/contracts/platform";
 import type { ModelKeySettingsView, SecretKeyKind, SecretKeyScope, SecretKeysSnapshot, SecretKeySummary } from "../types.ts";
 
 export const SECRET_KEYS_ENDPOINTS = {
@@ -15,7 +25,12 @@ export const SECRET_KEYS_ENDPOINTS = {
   offerKey: "offer-key",
   saveModelKey: "save-model-key",
   replaceModelKey: "replace-model-key",
-  removeModelKey: "remove-model-key"
+  removeModelKey: "remove-model-key",
+  routerStatus: "router-status",
+  updateRouterSettings: "update-router-settings",
+  probeKey: "probe-key",
+  probeEndpoints: "probe-endpoints",
+  discoverModels: "discover-models"
 } as const;
 
 /**
@@ -31,7 +46,7 @@ export type SecretKeyAuthorizationPayload = {
 
 export type CreateSecretKeyRequest = {
   name: string;
-  value: string;
+  value?: string;
   kind?: SecretKeyKind;
   provider?: string;
   scope?: SecretKeyScope;
@@ -39,6 +54,7 @@ export type CreateSecretKeyRequest = {
   description?: string;
   enabled?: boolean;
   metadata?: JsonObject;
+  routerMeta?: ModelKeyRouterMeta;
 };
 
 export type UpdateSecretKeyRequest = {
@@ -51,6 +67,7 @@ export type UpdateSecretKeyRequest = {
   description?: string;
   enabled?: boolean;
   metadata?: JsonObject;
+  routerMeta?: ModelKeyRouterMeta;
 };
 
 export type RotateSecretKeyRequest = {
@@ -83,10 +100,15 @@ export type SetAssistantModelRequest = { keyId?: string; model?: string };
 /** The reply of `set-default-key`, `get-assistant-model` and `set-assistant-model`. */
 export type ModelKeySettingsResponse = ModelKeySettingsView;
 
-/** A model provider a person saves a key for from a client. */
-export type SaveModelKeyProvider = "anthropic" | "deepseek";
-/** `save-model-key`: a new model key owned by the caller, which their chats then use. `name` defaults to "Anthropic key" or "DeepSeek key". */
-export type SaveModelKeyRequest = { provider: SaveModelKeyProvider; value: string; name?: string };
+/** A model provider a person saves a key for from a client (all 26 MeritRouter built-ins + `custom`). */
+export type SaveModelKeyProvider = ModelProviderId;
+/** `save-model-key`: a new model key owned by the caller, which their chats then use. */
+export type SaveModelKeyRequest = {
+  provider: SaveModelKeyProvider;
+  value?: string;
+  name?: string;
+  routerMeta?: ModelKeyRouterMeta;
+};
 /** `replace-model-key`: a new value for the key the caller's chats use, which must be the caller's own. */
 export type ReplaceModelKeyRequest = { value: string };
 /** `remove-model-key`: removes the key the caller's chats use, which must be the caller's own. */
@@ -97,3 +119,25 @@ export type RemoveModelKeyRequest = Record<string, never>;
  * key's id. Never a value.
  */
 export type ModelKeyWriteResponse = { modelAccess: ModelAccessState };
+
+export type RouterStatusResponse = ModelRouterStatus;
+export type UpdateRouterSettingsRequest = ModelRouterSettingsPatch;
+export type ProbeKeyRequest = {
+  keyId?: string;
+  provider?: ModelProviderId;
+  value?: string;
+  accountId?: string | null;
+  baseUrl?: string | null;
+  apiKind?: ModelApiKind | null;
+};
+export type ProbeKeyResponse = ModelKeyProbeResult;
+export type ProbeEndpointsRequest = { force?: boolean; timeoutMs?: number; concurrency?: number };
+export type ProbeEndpointsResponse = ModelEndpointProbeResponse;
+export type DiscoverModelsRequest = {
+  provider: ModelProviderId;
+  keyId?: string;
+  value?: string;
+  accountId?: string | null;
+  baseUrl?: string | null;
+};
+export type DiscoverModelsResponse = ModelDiscoveryResult;

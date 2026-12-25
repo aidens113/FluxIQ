@@ -1,3 +1,7 @@
+import { normalizeModelProviderId, readModelKeyRouterMeta } from "@fluxiq/contracts/platform";
+import type { JsonObject } from "../../../core/index.ts";
+import { getProviderCatalogEntry } from "../../../runtime/models/catalog/index.ts";
+import type { ModelRouterService } from "../../../runtime/models/router/index.ts";
 import type { GlobalProgramApiRegistry, ProgramApiActor } from "../../_shared/api.ts";
 import { endpointResource } from "../../_shared/iam/index.ts";
 import { getAssistantModelInput, secretKeysSnapshotInput, setAssistantModelInput, setDefaultKeyInput } from "@fluxiq/contracts/program-api-inputs";
@@ -21,6 +25,7 @@ import { callerModelAccess, type SecretKeyModelAccessOf, type SecretKeySessionOf
 import { checkModelKeyBeforeSaving } from "./check-before-saving.ts";
 import type { SecretKeySavedKeyCheck } from "./saved-key-check.ts";
 import { registerModelKeyWriteEndpoints } from "./model-key-endpoints.ts";
+import { registerSecretKeysRouterEndpoints } from "./router-endpoints.ts";
 
 /** Trusted host identity authority; tenant storage never becomes the account authority. */
 export type SecretKeyIdentityAuthority = Pick<IdentityAccessService, "validateSession" | "authorizeSessionCredentials">;
@@ -34,7 +39,7 @@ type IdentityAuthoritySource = SecretKeyIdentityAuthority | (() => Promise<Secre
 // `keySessionOf` names the session a caller acts under (a paired client's is its own) and the holder asking, for the readiness a snapshot carries.
 // `modelAccessOf` is the host's reading of the caller's model access, from the snapshot read for them; it rides on that snapshot as `modelAccess`, and on every answer that changes a key.
 // `checkSavedKey` is the host's free provider check of a model key's new value, run BEFORE create-key, rotate-key, save-model-key and replace-model-key store it (t950): a refused value is never stored.
-export function registerSecretKeysApi(registry: GlobalProgramApiRegistry, service: SecretKeysService, identityAccess?: IdentityAuthoritySource, keySessionOf?: SecretKeySessionOf, modelAccessOf?: SecretKeyModelAccessOf, checkSavedKey?: SecretKeySavedKeyCheck): void {
+export function registerSecretKeysApi(registry: GlobalProgramApiRegistry, service: SecretKeysService, identityAccess?: IdentityAuthoritySource, keySessionOf?: SecretKeySessionOf, modelAccessOf?: SecretKeyModelAccessOf, checkSavedKey?: SecretKeySavedKeyCheck, modelRouter?: ModelRouterService): void {
   // A key's owner is the user that created it (`createdBy`, stamped from the
   // acting user on create), so the service already records it and no separate
   // `recordOwner` is needed. An unknown key, or one with no creator, has no owner.
@@ -80,24 +85,32 @@ export function registerSecretKeysApi(registry: GlobalProgramApiRegistry, servic
     },
     handler: async (request) => {
       const payload = request.payload as CreateSecretKeyRequest | undefined;
-      if (!payload?.name || !payload.value) return { ok: false, error: "name and value are required" };
+      if (!payload?.name) return { ok: false, error: "name is required" };
+      const normalizedProvider = payload.provider ? normalizeModelProviderId(payload.provider) : undefined;
+      const keyPolicy = normalizedProvider && (payload.kind ?? "llm") === "llm" ? getProviderCatalogEntry(normalizedProvider).keyPolicy : "required";
+      const storedValue = typeof payload.value === "string" ? payload.value : "";
+      if (keyPolicy === "required" && !storedValue) return { ok: false, error: "name and value are required" };
       if (payload.metadata !== undefined && !isJsonObject(payload.metadata)) return { ok: false, error: "metadata must be a JSON object" };
+      const routerMeta = readModelKeyRouterMeta(payload.routerMeta ?? (payload.metadata as Record<string, unknown> | undefined)?.routerMeta);
+      const mergedMetadata: JsonObject | undefined = routerMeta
+        ? { ...(payload.metadata ?? {}), routerMeta: routerMeta as unknown as JsonObject }
+        : payload.metadata;
       return plainRefusal(async () => {
         // The free check runs before anything is stored: a key the provider refuses is never saved (t950).
-        const checked = await checkModelKeyBeforeSaving(checkSavedKey, { kind: payload.kind === "custom" ? "custom" : "llm", enabled: payload.enabled ?? true, provider: payload.provider }, payload.value, "save");
+        const checked = await checkModelKeyBeforeSaving(checkSavedKey, { kind: payload.kind === "custom" ? "custom" : "llm", enabled: payload.enabled ?? true, provider: normalizedProvider ?? payload.provider }, storedValue, "save", routerMeta);
         if (!checked.ok) return checked;
         // Clients are told of the change once the check is recorded, never while the new key reads ready unchecked.
         const created = await service.holdingModelKeysNotice(async () => {
           const key = await service.createKey({
             name: payload.name,
-            value: payload.value,
+            value: storedValue,
             ...(payload.kind !== undefined ? { kind: payload.kind } : {}),
             ...(payload.provider !== undefined ? { provider: payload.provider } : {}),
             ...(payload.scope !== undefined ? { scope: payload.scope } : {}),
             ...(payload.scopeRef !== undefined ? { scopeRef: payload.scopeRef } : {}),
             ...(payload.description !== undefined ? { description: payload.description } : {}),
             ...(payload.enabled !== undefined ? { enabled: payload.enabled } : {}),
-            ...(payload.metadata !== undefined ? { metadata: payload.metadata } : {}),
+            ...(mergedMetadata !== undefined ? { metadata: mergedMetadata } : {}),
             createdBy: request.actor?.userId
           });
           checked.record(key);
@@ -120,6 +133,10 @@ export function registerSecretKeysApi(registry: GlobalProgramApiRegistry, servic
       const payload = request.payload as UpdateSecretKeyRequest | undefined;
       if (!payload?.id) return { ok: false, error: "id is required" };
       if (payload.metadata !== undefined && !isJsonObject(payload.metadata)) return { ok: false, error: "metadata must be a JSON object" };
+      const routerMeta = readModelKeyRouterMeta(payload.routerMeta ?? (payload.metadata as Record<string, unknown> | undefined)?.routerMeta);
+      const mergedMetadata: JsonObject | undefined = routerMeta
+        ? { ...(payload.metadata ?? {}), routerMeta: routerMeta as unknown as JsonObject }
+        : payload.metadata;
       const actorSession = await actorSessionOf(identityAccess, request.actor);
       return plainRefusal(async () => ({
         ok: true,
@@ -132,7 +149,7 @@ export function registerSecretKeysApi(registry: GlobalProgramApiRegistry, servic
           ...(payload.scopeRef !== undefined ? { scopeRef: payload.scopeRef } : {}),
           ...(payload.description !== undefined ? { description: payload.description } : {}),
           ...(payload.enabled !== undefined ? { enabled: payload.enabled } : {}),
-          ...(payload.metadata !== undefined ? { metadata: payload.metadata } : {}),
+          ...(mergedMetadata !== undefined ? { metadata: mergedMetadata } : {}),
           actorSession
         })
       }));
@@ -276,6 +293,7 @@ export function registerSecretKeysApi(registry: GlobalProgramApiRegistry, servic
     }
   });
   registerModelKeyWriteEndpoints(registry, service, { modelAccessOf, keySessionOf, checkSavedKey });
+  if (modelRouter) registerSecretKeysRouterEndpoints(registry, modelRouter);
 }
 
 /** A refusal the service words for a person (a missing, disabled or wrong kind of key) becomes the reply's error. */

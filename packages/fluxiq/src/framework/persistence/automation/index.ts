@@ -15,3 +15,4 @@ export * from "./query-plan.ts";
 export * from "./catalog-index-migration.ts";
 export * from "./paging.ts";
 export * from "./connections/index.ts";
+export * from "./model-router/index.ts";

@@ -1,3 +1,4 @@
+import type { ModelApiKind } from "@fluxiq/contracts/platform";
 import type { SaveModelKeyProvider } from "./contracts.ts";
 
 /**
@@ -17,6 +18,6 @@ export type SecretKeyCheckVerdict = { outcome: "answered" | "provider_refused" |
  * `checkModelKeyBeforeSaving` (`./check-before-saving.ts`) runs both.
  */
 export type SecretKeySavedKeyCheck = {
-  probe(input: { provider: SaveModelKeyProvider; value: string }): Promise<SecretKeyCheckVerdict>;
+  probe(input: { provider: SaveModelKeyProvider; value: string; baseUrl?: string | null | undefined; accountId?: string | null | undefined; apiKind?: ModelApiKind | null | undefined }): Promise<SecretKeyCheckVerdict>;
   record(key: { id: string; lastRotatedAtMs: number }, verdict: SecretKeyCheckVerdict): void;
 };

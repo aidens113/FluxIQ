@@ -2,17 +2,17 @@
 // FluxIQ is older than the contract, so the person is told to update it. "Not permitted" has no state of its
 // own: it looks like "no key", with Core's sentence and an action to add one's own key.
 
+import { findModelKeyProvider } from "../key/index.ts";
 import type { ModelAccessState } from "../state.ts";
 import type { CoreModelAccess } from "./core-model-access.ts";
 
-const PROVIDER_NAMES: Readonly<Record<string, string>> = { anthropic: "Anthropic", deepseek: "DeepSeek" };
 const UNKNOWN_PROVIDER = "your AI provider";
 const UNKNOWN_KEY = "your key";
 
 /** The card state for Core's `access`; `null` (absent or unreadable) reads as an old FluxIQ. */
 export function modelAccessFromCore(access: CoreModelAccess | null | undefined): ModelAccessState {
   if (!access) return { kind: "update-fluxiq" };
-  const provider = access.key ? PROVIDER_NAMES[access.key.provider] ?? access.key.provider : UNKNOWN_PROVIDER;
+  const provider = access.key ? (findModelKeyProvider(access.key.provider)?.name ?? access.key.provider) : UNKNOWN_PROVIDER;
   const keyName = access.key?.name.trim() || UNKNOWN_KEY;
   const message = access.message.trim() || undefined;
   switch (access.status) {

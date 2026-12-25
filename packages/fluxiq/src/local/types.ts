@@ -9,6 +9,7 @@ import type {
   EnvironmentRecordingEvent,
   EnvironmentView
 } from "@fluxiq/contracts/environment-nodes";
+import type { ModelApiKind, ModelProviderId } from "@fluxiq/contracts/platform";
 import type { FluxIQ } from "@fluxiq/sdk";
 import type { ClientGatewayHostEnrolmentRequest, ClientGatewayHostEnrolmentTicket } from "../client-gateway/index.ts";
 import type { AutomationStudioLlmProvider } from "../runtime/llm/index.ts";
@@ -64,12 +65,16 @@ export type LocalApiKeySource =
   | string
   | (() => string | null | undefined | Promise<string | null | undefined>);
 
-/** Model configuration for `createLocalFluxIQ`: either a keyed catalog provider or a custom provider. */
+/** Model configuration for `createLocalFluxIQ`: either a keyed/local catalog provider or a custom provider. */
 export type LocalModelConfig =
   | {
-      provider: "anthropic" | "deepseek";
-      apiKey: LocalApiKeySource;
+      provider: ModelProviderId;
+      apiKey?: LocalApiKeySource;
       model?: string;
+      baseUrl?: string;
+      accountId?: string;
+      apiKind?: ModelApiKind;
+      customHeaders?: Readonly<Record<string, string>>;
       /** Optional custom `fetch` transport for in-process LLM routers/proxies (e.g. multi-key or multi-provider failover). */
       fetchImpl?: typeof fetch;
     }

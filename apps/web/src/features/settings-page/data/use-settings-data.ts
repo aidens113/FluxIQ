@@ -1,9 +1,28 @@
 "use client";
 
+import type {
+  DiscoverModelsResponse,
+  ProbeEndpointsResponse,
+  ProbeKeyResponse,
+  RouterStatusResponse,
+  UpdateRouterSettingsRequest
+} from "fluxiq/secret-keys";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { assistantModelPayload, removeKey, replaceKey, type RemoveOutcome, type SettingsKey, type SettingsModelChoices, type SettingsPort } from "../model";
+import {
+  assistantModelPayload,
+  removeKey,
+  replaceKey,
+  type RemoveOutcome,
+  type RouterKeyMeta,
+  type SettingsKey,
+  type SettingsModelChoices,
+  type SettingsPort
+} from "../model";
 
 export type SettingsAllowance = { allowanceUsd: number; chosen: boolean; defaultUsd: number };
+
+export type SettingsProbeSummary = { ok: boolean; detail: string; outcome?: string; latencyMs?: number };
+export type SettingsDiscoverySummary = { ok: boolean; detail: string; count?: number };
 
 export type SettingsData = {
   loading: boolean;
@@ -13,6 +32,10 @@ export type SettingsData = {
   /** The server's answer, with `mayChoose` set from the hook's options (never from the server). */
   choices: SettingsModelChoices;
   allowance: SettingsAllowance | null;
+  /** Live MeritRouter status, key health, endpoint health, breakers, and discovered models. */
+  routerStatus?: RouterStatusResponse | null | undefined;
+  /** Error text when `router-status` could not be loaded (never blocks key management). */
+  routerError?: string | undefined;
   /** Each action answers with an error sentence, or "" when it worked. */
   setDefault(keyId: string): Promise<string>;
   /** The person offers their own key to the workspace, or withdraws it. */
@@ -23,6 +46,16 @@ export type SettingsData = {
   replace(keyId: string, value: string): Promise<string>;
   /** Removes a key in one call; a key needs no password. */
   remove(keyId: string): Promise<RemoveOutcome>;
+  /** Saves per-key MeritRouter scheduling metadata (`update-key` with `routerMeta`). */
+  updateKeyRouterMeta?(keyId: string, routerMeta: RouterKeyMeta): Promise<string>;
+  /** Updates workspace MeritRouter policy and overrides (`update-router-settings`). */
+  updateRouterSettings?(patch: UpdateRouterSettingsRequest): Promise<string>;
+  /** Runs a zero-token provider key probe (`probe-key`). */
+  probeKey?(keyId: string): Promise<SettingsProbeSummary>;
+  /** Runs active endpoint latency probes (`probe-endpoints`). */
+  probeEndpoints?(force?: boolean): Promise<string>;
+  /** Lists provider models (`discover-models`). */
+  discoverModels?(provider: string, keyId?: string): Promise<SettingsDiscoverySummary>;
   /** Reads the keys and choices again, for a change made elsewhere on the page. */
   reload(): Promise<void>;
 };
@@ -44,8 +77,9 @@ export function useSettingsData(port: SettingsPort, options: SettingsDataOptions
   const [loadError, setLoadError] = useState("");
   const [keys, setKeys] = useState<SettingsKey[]>([]);
   const [answer, setAnswer] = useState<SettingsModelChoices>(NO_CHOICES);
+  const [routerStatus, setRouterStatus] = useState<RouterStatusResponse | null>(null);
+  const [routerError, setRouterError] = useState("");
   const mayChoose = options.mayChooseForWorkspace ?? true;
-  // The server's answer never carries `mayChoose`; the panel's own fact is laid over it.
   const choices = useMemo<SettingsModelChoices>(() => ({ ...answer, mayChoose }), [answer, mayChoose]);
   const [allowance, setAllowance] = useState<SettingsAllowance | null>(null);
   const mounted = useRef(true);
@@ -57,10 +91,11 @@ export function useSettingsData(port: SettingsPort, options: SettingsDataOptions
   }, []);
 
   const refresh = useCallback(async () => {
-    const [snapshot, model, spend] = await Promise.all([
+    const [snapshot, model, spend, router] = await Promise.all([
       port.call<{ keys?: SettingsKey[] }>("secret-keys", "snapshot"),
       port.call<SettingsModelChoices>("secret-keys", "get-assistant-model"),
-      port.call<SettingsAllowance>("automation-studio", "get-panel-assistant-allowance")
+      port.call<SettingsAllowance>("automation-studio", "get-panel-assistant-allowance"),
+      port.call<RouterStatusResponse>("secret-keys", "router-status")
     ]);
     if (!mounted.current) return;
     setLoading(false);
@@ -72,17 +107,34 @@ export function useSettingsData(port: SettingsPort, options: SettingsDataOptions
     setKeys(snapshot.payload.keys);
     if (model.ok && model.payload) setAnswer(model.payload);
     if (spend.ok && spend.payload) setAllowance(spend.payload);
+    if (router.ok && router.payload) {
+      setRouterStatus(router.payload);
+      setRouterError("");
+    } else {
+      setRouterError(router.error || "Routing status could not be loaded.");
+    }
   }, [port]);
-  useEffect(() => { void refresh(); }, [refresh]);
-
-  const change = useCallback(async (run: () => Promise<{ ok: boolean; error?: string }>): Promise<string> => {
-    const result = await run();
-    if (result.ok) await refresh();
-    return result.ok ? "" : result.error || COULD_NOT;
+  useEffect(() => {
+    void refresh();
   }, [refresh]);
 
+  const change = useCallback(
+    async (run: () => Promise<{ ok: boolean; error?: string }>): Promise<string> => {
+      const result = await run();
+      if (result.ok) await refresh();
+      return result.ok ? "" : result.error || COULD_NOT;
+    },
+    [refresh]
+  );
+
   return {
-    loading, loadError, keys, choices, allowance,
+    loading,
+    loadError,
+    keys,
+    choices,
+    allowance,
+    routerStatus,
+    routerError,
     setDefault: (keyId) => change(() => port.call("secret-keys", "set-default-key", { id: keyId })),
     offer: (keyId, offered) => change(() => port.call("secret-keys", "offer-key", { id: keyId, offered })),
     saveAssistant: (pick) => change(() => port.call("secret-keys", "set-assistant-model", assistantModelPayload(pick))),
@@ -96,6 +148,51 @@ export function useSettingsData(port: SettingsPort, options: SettingsDataOptions
       const outcome = await removeKey(port, keyId);
       if (outcome.kind === "removed") await refresh();
       return outcome;
+    },
+    updateKeyRouterMeta: (keyId, routerMeta) =>
+      change(() => port.call("secret-keys", "update-key", { id: keyId, routerMeta })),
+    updateRouterSettings: async (patch) => {
+      const result = await port.call<RouterStatusResponse>("secret-keys", "update-router-settings", patch);
+      if (result.ok && result.payload) {
+        if (mounted.current) {
+          setRouterStatus(result.payload);
+          setRouterError("");
+        }
+        return "";
+      }
+      return result.error || COULD_NOT;
+    },
+    probeKey: async (keyId) => {
+      const result = await port.call<ProbeKeyResponse>("secret-keys", "probe-key", { keyId });
+      await refresh();
+      if (!result.ok || !result.payload) return { ok: false, detail: result.error || COULD_NOT };
+      const p = result.payload;
+      return {
+        ok: p.ok,
+        outcome: p.outcome,
+        latencyMs: p.latencyMs,
+        detail: p.detail || (p.ok ? `Key answered in ${Math.round(p.latencyMs)} ms.` : `Probe outcome: ${p.outcome}.`)
+      };
+    },
+    probeEndpoints: async (force = true) => {
+      const result = await port.call<ProbeEndpointsResponse>("secret-keys", "probe-endpoints", { force });
+      await refresh();
+      if (!result.ok || !result.payload) return result.error || COULD_NOT;
+      return "";
+    },
+    discoverModels: async (provider, keyId) => {
+      const result = await port.call<DiscoverModelsResponse>("secret-keys", "discover-models", {
+        provider,
+        ...(keyId ? { keyId } : {})
+      });
+      await refresh();
+      if (!result.ok || !result.payload) return { ok: false, detail: result.error || COULD_NOT };
+      const d = result.payload;
+      return {
+        ok: d.ok,
+        count: d.models.length,
+        detail: d.ok ? `Found ${d.models.length} model${d.models.length === 1 ? "" : "s"}.` : d.error || COULD_NOT
+      };
     },
     reload: refresh
   };

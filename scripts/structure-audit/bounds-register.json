@@ -12,22 +12,6 @@
         "reason": "How many landmark nodes the viewer starts from when the full model database is mounted; it only sizes the first picture, and search or clicking any node loads more from the whole database."
       }
     },
-    "apps/web/src/app/AuthShell.tsx": {
-      "retryAfterMs": {
-        "class": "timing",
-        "reason": "The sign-in form counts down this many seconds before it lets the person try again when the server sent no wait of its own; it only paces the button and gives up nothing."
-      }
-    },
-    "apps/web/src/app/GlobalClientGatewayPairing.tsx": {
-      "dismissPairingPrompt:slice:-20": {
-        "class": "ui",
-        "reason": "The prompt remembers only the last 20 pairing codes the person dismissed or finished so it does not ask about them again; a code forgotten past that may ask once more, and nothing is lost because the pairing itself stays in the list."
-      },
-      "removePairing:slice:-20": {
-        "class": "ui",
-        "reason": "The prompt remembers only the last 20 pairing codes the person dismissed or finished so it does not ask about them again; a code forgotten past that may ask once more, and nothing is lost because the pairing itself stays in the list."
-      }
-    },
     "apps/web/src/app/api/accounts/server/read-accounts-body.ts": {
       "MAX_BODY_BYTES": {
         "class": "wire",
@@ -136,6 +120,22 @@
       "PAGE_SIZE": {
         "class": "ui",
         "reason": "How many activity entries one page of the security activity list returns; the page carries a cursor to the next, so every entry stays reachable."
+      }
+    },
+    "apps/web/src/app/AuthShell.tsx": {
+      "retryAfterMs": {
+        "class": "timing",
+        "reason": "The sign-in form counts down this many seconds before it lets the person try again when the server sent no wait of its own; it only paces the button and gives up nothing."
+      }
+    },
+    "apps/web/src/app/GlobalClientGatewayPairing.tsx": {
+      "dismissPairingPrompt:slice:-20": {
+        "class": "ui",
+        "reason": "The prompt remembers only the last 20 pairing codes the person dismissed or finished so it does not ask about them again; a code forgotten past that may ask once more, and nothing is lost because the pairing itself stays in the list."
+      },
+      "removePairing:slice:-20": {
+        "class": "ui",
+        "reason": "The prompt remembers only the last 20 pairing codes the person dismissed or finished so it does not ask about them again; a code forgotten past that may ask once more, and nothing is lost because the pairing itself stays in the list."
       }
     },
     "apps/web/src/app/reset/request/route.ts": {
@@ -272,20 +272,6 @@
         "reason": "The span over which requests to this form are counted for the abuse guard; when it passes the count starts again."
       }
     },
-    "apps/web/src/features/automation-studio/adaptations/AdaptationsView.tsx": {
-      "ADAPTATION_DETAIL_PAGE_SIZE": {
-        "class": "ui",
-        "reason": "How many changes, evidence rows or checks one page of an adaptation's detail shows; a footer with page controls reaches the rest."
-      },
-      "ADAPTATION_PAGE_SIZE": {
-        "class": "ui",
-        "reason": "How many adaptations one page of the inbox lists; previous and next page buttons and a total reach every one."
-      },
-      "WORKBENCH_PAGE_SIZE": {
-        "class": "ui",
-        "reason": "How many adaptations one page of the inbox lists; previous and next page buttons and a total reach every one."
-      }
-    },
     "apps/web/src/features/automation-studio/adaptations/adaptation-model.ts": {
       "limit": {
         "class": "ui",
@@ -314,6 +300,20 @@
         "reason": "Coordinates wide enough that the graph read covers the whole canvas; they select everything and cut nothing."
       }
     },
+    "apps/web/src/features/automation-studio/adaptations/AdaptationsView.tsx": {
+      "ADAPTATION_DETAIL_PAGE_SIZE": {
+        "class": "ui",
+        "reason": "How many changes, evidence rows or checks one page of an adaptation's detail shows; a footer with page controls reaches the rest."
+      },
+      "ADAPTATION_PAGE_SIZE": {
+        "class": "ui",
+        "reason": "How many adaptations one page of the inbox lists; previous and next page buttons and a total reach every one."
+      },
+      "WORKBENCH_PAGE_SIZE": {
+        "class": "ui",
+        "reason": "How many adaptations one page of the inbox lists; previous and next page buttons and a total reach every one."
+      }
+    },
     "apps/web/src/features/automation-studio/adaptations/functionality-contract.ts": {
       "modelBudgetMs": {
         "class": "threshold",
@@ -334,12 +334,6 @@
         "reason": "The longest instruction Core accepts for generating or improving a Flow (4000 characters, the same bound Core checks); the text box stops there instead of Core refusing the request."
       }
     },
-    "apps/web/src/features/automation-studio/authoring/TaskInstructionsPanel.tsx": {
-      "limit": {
-        "class": "ui",
-        "reason": "How many recordings the task panel lists per read; a More recordings button reads the next page until the total is reached."
-      }
-    },
     "apps/web/src/features/automation-studio/authoring/existing-flow-improvement.ts": {
       "IMPROVEMENT_INSTRUCTION_MAX_LENGTH": {
         "class": "wire",
@@ -348,6 +342,12 @@
       "improvementInstruction:slice:67": {
         "class": "ui",
         "reason": "Shortens the opening sentence of a request to 70 characters with an ellipsis for the title of the improvement; the whole instruction is the message that follows."
+      }
+    },
+    "apps/web/src/features/automation-studio/authoring/TaskInstructionsPanel.tsx": {
+      "limit": {
+        "class": "ui",
+        "reason": "How many recordings the task panel lists per read; a More recordings button reads the next page until the total is reached."
       }
     },
     "apps/web/src/features/automation-studio/cache/data-cache.ts": {
@@ -664,12 +664,6 @@
         "reason": "The documented page size of this view's list; the view pages through the whole list."
       }
     },
-    "apps/web/src/features/automation-studio/instructions/InstructionsView.tsx": {
-      "WORKBENCH_PAGE_SIZE": {
-        "class": "ui",
-        "reason": "How many instructions one page of the instruction list shows; paging controls reach the rest."
-      }
-    },
     "apps/web/src/features/automation-studio/instructions/functionality-contract.ts": {
       "modelBudgetMs": {
         "class": "threshold",
@@ -700,6 +694,12 @@
       "tokenBudget": {
         "class": "numeric",
         "reason": "The token total at which the diagnostics list warns that active instructions are getting long (a warning only); it removes no instruction."
+      }
+    },
+    "apps/web/src/features/automation-studio/instructions/InstructionsView.tsx": {
+      "WORKBENCH_PAGE_SIZE": {
+        "class": "ui",
+        "reason": "How many instructions one page of the instruction list shows; paging controls reach the rest."
       }
     },
     "apps/web/src/features/automation-studio/model/live-helpers.ts": {
@@ -770,12 +770,6 @@
         "reason": "How old the cached project may be (10 seconds) before it is read again from the server; a stale copy is refetched, nothing is lost."
       }
     },
-    "apps/web/src/features/automation-studio/recordings/RecordingProcessingOverlay.tsx": {
-      "RecordingProcessingOverlay:min:100": {
-        "class": "numeric",
-        "reason": "A percentage kept between 0 and 100 for a progress bar or slider; it is a clamp on a display value, not a limit on data."
-      }
-    },
     "apps/web/src/features/automation-studio/recordings/action-preview-model.ts": {
       "recordingActionPreviewWindowSize": {
         "class": "ui",
@@ -830,16 +824,10 @@
         "reason": "How many recording rows or timeline entries the view draws at once as it scrolls and pages; the full recording stays loaded and reachable by scrolling or paging."
       }
     },
-    "apps/web/src/features/automation-studio/router/RouterContentView.tsx": {
-      "ROUTER_ROUTE_PAGE_SIZE": {
-        "class": "ui",
-        "reason": "How many Router rules one page of the Router view shows; a cursor reaches the next page."
-      }
-    },
-    "apps/web/src/features/automation-studio/router/RouterView.tsx": {
-      "limit": {
-        "class": "ui",
-        "reason": "How many Subflows the Router's target picker lists per search; the total is counted and the search box finds any other one."
+    "apps/web/src/features/automation-studio/recordings/RecordingProcessingOverlay.tsx": {
+      "RecordingProcessingOverlay:min:100": {
+        "class": "numeric",
+        "reason": "A percentage kept between 0 and 100 for a progress bar or slider; it is a clamp on a display value, not a limit on data."
       }
     },
     "apps/web/src/features/automation-studio/router/functionality-contract.ts": {
@@ -854,6 +842,18 @@
       "pageSize": {
         "class": "ui",
         "reason": "The documented page size of this view's list; the view pages through the whole list."
+      }
+    },
+    "apps/web/src/features/automation-studio/router/RouterContentView.tsx": {
+      "ROUTER_ROUTE_PAGE_SIZE": {
+        "class": "ui",
+        "reason": "How many Router rules one page of the Router view shows; a cursor reaches the next page."
+      }
+    },
+    "apps/web/src/features/automation-studio/router/RouterView.tsx": {
+      "limit": {
+        "class": "ui",
+        "reason": "How many Subflows the Router's target picker lists per search; the total is counted and the search box finds any other one."
       }
     },
     "apps/web/src/features/automation-studio/runtime/FlowRunView.tsx": {
@@ -978,26 +978,6 @@
         "reason": "How many Router rules the Subflow settings list per target; the target's own Router view pages through all of them."
       }
     },
-    "apps/web/src/features/automation-studio/state/StateStructuredPanel.tsx": {
-      "stateStructuredPageSize": {
-        "class": "ui",
-        "reason": "How many structured state rows one page of the state panel shows; page controls reach the rest."
-      }
-    },
-    "apps/web/src/features/automation-studio/state/StateVisualCanvas.tsx": {
-      "bounds.x": {
-        "class": "numeric",
-        "reason": "The area a screenshot layer covers when it names none: the whole image from the top-left corner; it selects, it does not cut."
-      },
-      "bounds.y": {
-        "class": "numeric",
-        "reason": "The area a screenshot layer covers when it names none: the whole image from the top-left corner; it selects, it does not cut."
-      },
-      "stateVisualItemLimit": {
-        "class": "ui",
-        "reason": "How many boxes the screenshot overlay draws at once; the full state list beside it names every item."
-      }
-    },
     "apps/web/src/features/automation-studio/state/commands/open-state-view.ts": {
       "shortId:slice:-8": {
         "class": "ui",
@@ -1028,10 +1008,24 @@
         "reason": "A summary line of an object names its first three fields; the whole object is shown in the detail view."
       }
     },
-    "apps/web/src/features/automation-studio/subflows/SubflowsView.tsx": {
-      "perTargetLimit": {
+    "apps/web/src/features/automation-studio/state/StateStructuredPanel.tsx": {
+      "stateStructuredPageSize": {
         "class": "ui",
-        "reason": "How many Router rules the Subflows list shows per Subflow; the Router view pages through all of them."
+        "reason": "How many structured state rows one page of the state panel shows; page controls reach the rest."
+      }
+    },
+    "apps/web/src/features/automation-studio/state/StateVisualCanvas.tsx": {
+      "bounds.x": {
+        "class": "numeric",
+        "reason": "The area a screenshot layer covers when it names none: the whole image from the top-left corner; it selects, it does not cut."
+      },
+      "bounds.y": {
+        "class": "numeric",
+        "reason": "The area a screenshot layer covers when it names none: the whole image from the top-left corner; it selects, it does not cut."
+      },
+      "stateVisualItemLimit": {
+        "class": "ui",
+        "reason": "How many boxes the screenshot overlay draws at once; the full state list beside it names every item."
       }
     },
     "apps/web/src/features/automation-studio/subflows/functionality-contract.ts": {
@@ -1052,6 +1046,12 @@
       "SUBFLOW_PAGE_SIZE": {
         "class": "ui",
         "reason": "How many Subflows one page of the list shows; page controls reach the rest."
+      }
+    },
+    "apps/web/src/features/automation-studio/subflows/SubflowsView.tsx": {
+      "perTargetLimit": {
+        "class": "ui",
+        "reason": "How many Router rules the Subflows list shows per Subflow; the Router view pages through all of them."
       }
     },
     "apps/web/src/features/automation-studio/sync/project-sync.ts": {
@@ -1502,16 +1502,16 @@
         "reason": "The longest wait (a minute) between refresh tries after repeated failures; the refresh keeps trying and the screen says it is stale."
       }
     },
-    "apps/web/src/features/settings-page/tools/production-runner/ProductionRunnerLive.tsx": {
-      "LOG_ROWS_SHOWN": {
-        "class": "ui",
-        "reason": "How many newest log entries the console draws, and how many more each press of Show older entries adds (t1131 finding 16)."
-      }
-    },
     "apps/web/src/features/settings-page/tools/production-runner/parameters/prepareProductionParameters.ts": {
       "maximum": {
         "class": "numeric",
         "reason": "The largest value a numeric launch field accepts when its schema names none; a value outside the declared range is refused with a message."
+      }
+    },
+    "apps/web/src/features/settings-page/tools/production-runner/ProductionRunnerLive.tsx": {
+      "LOG_ROWS_SHOWN": {
+        "class": "ui",
+        "reason": "How many newest log entries the console draws, and how many more each press of Show older entries adds (t1131 finding 16)."
       }
     },
     "apps/web/src/features/settings-page/tools/runtime/RuntimeLive.tsx": {
@@ -1990,6 +1990,32 @@
       "MAX_MESSAGE_CHARS": {
         "class": "safety",
         "reason": "validation of a model-access state read from the wire: a message over 600 characters makes the whole state unreadable (refused, never trimmed); Core writes these short messages itself"
+      }
+    },
+    "packages/contracts/src/platform/model-keys/router.ts": {
+      "maxEndpointFallbacks": {
+        "class": "wire",
+        "reason": "Default upper bound on cross-endpoint router failover attempts per request before returning the failure to the caller."
+      },
+      "maxPaidAttempts": {
+        "class": "safety",
+        "reason": "Default upper bound on paid-provider attempts per routed request to prevent runaway paid API spend."
+      },
+      "attemptTimeoutMs": {
+        "class": "timing",
+        "reason": "Default per-attempt HTTP timeout in milliseconds for routed LLM provider calls."
+      },
+      "sanitizeModelRouterSettings:min:20": {
+        "class": "wire",
+        "reason": "Clamps user-configured maxEndpointFallbacks to at most 20 failover endpoints so router configuration stays valid."
+      },
+      "sanitizeModelRouterSettings:min:10": {
+        "class": "safety",
+        "reason": "Clamps user-configured maxPaidAttempts to at most 10 paid attempts per request as a spend safeguard."
+      },
+      "sanitizeModelRouterSettings:min:120000": {
+        "class": "timing",
+        "reason": "Clamps user-configured per-attempt HTTP timeout to at most 120 seconds."
       }
     },
     "packages/contracts/src/platform/url/public-url.ts": {
@@ -3434,6 +3460,18 @@
       "MOST_WORDS": {
         "class": "wire",
         "reason": "the contract's personText length (4000) for a wait's words; the secret-needed sentence is kept whole"
+      }
+    },
+    "packages/fluxiq/src/framework/automation-service/service/fluxnode/symbolic/goal-translator-adapter.ts": {
+      "DEFAULT_GOAL_COMPILER_MAX_TOKENS": {
+        "class": "wire",
+        "reason": "Output token budget passed to the LLM provider for a single structured JSON GoalSpec translation reply."
+      }
+    },
+    "packages/fluxiq/src/framework/automation-service/service/fluxnode/symbolic/teacher-adapter.ts": {
+      "DEFAULT_TEACHER_MAX_TOKENS": {
+        "class": "wire",
+        "reason": "Output token budget passed to the LLM provider for a single structured JSON teacher-on-gap proposal."
       }
     },
     "packages/fluxiq/src/framework/automation-service/service/fluxnode/target-of.ts": {
@@ -6504,6 +6542,16 @@
         "reason": "A context window or output ceiling the Anthropic catalog states for a model: the provider's own figure."
       }
     },
+    "packages/fluxiq/src/runtime/models/catalog/provider-catalog.ts": {
+      "contextWindow": {
+        "class": "wire",
+        "reason": "Advertised provider/model context-window token limit from vendor specifications."
+      },
+      "temperatureMax": {
+        "class": "wire",
+        "reason": "Provider-mandated maximum temperature parameter accepted by the vendor HTTP API."
+      }
+    },
     "packages/fluxiq/src/runtime/models/failures/contracts.ts": {
       "AUTOMATION_STUDIO_LLM_DEFAULT_TIMEOUT_MS": {
         "class": "timing",
@@ -6638,6 +6686,26 @@
         "reason": "Strips the five-character `data:` prefix from a server-sent line; parsing, not a bound."
       }
     },
+    "packages/fluxiq/src/runtime/models/providers/openai-compatible/completion.ts": {
+      "DEFAULT_MAX_RESPONSE_BYTES": {
+        "class": "wire",
+        "reason": "Maximum HTTP response body size read from an OpenAI-compatible provider before failing closed."
+      },
+      "executeOpenAiCompatibleCompletion:length:6": {
+        "class": "wire",
+        "reason": "Skips empty/trivial header prefixes when building OpenAI-compatible request headers."
+      },
+      "executeOpenAiCompatibleCompletion:min:262144": {
+        "class": "wire",
+        "reason": "Bounds error-body preview bytes read on failed provider HTTP responses so error diagnostics stay bounded."
+      }
+    },
+    "packages/fluxiq/src/runtime/models/providers/openai-compatible/stream.ts": {
+      "readOpenAiCompatibleStream:slice:from:5": {
+        "class": "wire",
+        "reason": "Strips the 5-character SSE 'data:' protocol prefix from streamed OpenAI-compatible events."
+      }
+    },
     "packages/fluxiq/src/runtime/models/retry/limits.ts": {
       "AUTOMATION_STUDIO_LLM_PROVIDER_RETRY_LIMITS.baseWaitMs": {
         "class": "timing",
@@ -6658,6 +6726,144 @@
       "AUTOMATION_STUDIO_LLM_PROVIDER_RETRY_LIMITS.timeoutsInARow": {
         "class": "threshold",
         "reason": "Asks of one kind that run out of time this many times in a row with no sign of a reply make the run wait for a person, resumable, instead of paying for the same thing again; an answer or any other failure starts it over, and it ends nothing (t1131 finding 5)."
+      }
+    },
+    "packages/fluxiq/src/runtime/models/router/breaker.ts": {
+      "maxOpenSeconds": {
+        "class": "timing",
+        "reason": "Maximum exponential-backoff open duration in seconds for a tripped provider circuit breaker."
+      },
+      "ProviderCircuitBreakers.openDurationMs:min:10": {
+        "class": "timing",
+        "reason": "Caps exponential backoff shift exponent to 10 so open-circuit duration never overflows."
+      }
+    },
+    "packages/fluxiq/src/runtime/models/router/discovery.ts": {
+      "DISCOVERY_TIMEOUT_MS": {
+        "class": "timing",
+        "reason": "Per-request HTTP timeout for live provider model-catalog discovery."
+      },
+      "DISCOVERY_MAX_PAGES": {
+        "class": "wire",
+        "reason": "Pagination guard preventing infinite cursor loops if a provider returns cyclic pagination tokens."
+      }
+    },
+    "packages/fluxiq/src/runtime/models/router/endpoint-health.ts": {
+      "DEFAULT_ATTEMPT_TIMEOUT_MS": {
+        "class": "timing",
+        "reason": "Fallback attempt timeout used when initializing endpoint latency health metrics."
+      },
+      "EndpointHealthTracker.recordPayloadTooLarge:slice:300": {
+        "class": "ui",
+        "reason": "Truncates provider 413 error message summary stored for Settings diagnostics without affecting routing."
+      },
+      "EndpointHealthTracker.recordFailure:slice:300": {
+        "class": "ui",
+        "reason": "Truncates provider failure summary stored for Settings diagnostics without affecting routing."
+      }
+    },
+    "packages/fluxiq/src/runtime/models/router/endpoint-probe.ts": {
+      "DEFAULT_ENDPOINT_PROBE_TIMEOUT_MS": {
+        "class": "timing",
+        "reason": "HTTP timeout for a single synthetic endpoint health probe."
+      },
+      "maxTokens": {
+        "class": "wire",
+        "reason": "Minimal 8-token output budget sent on synthetic 'Reply OK' endpoint probes to minimize cost."
+      },
+      "probeRouterEndpoints:slice:240": {
+        "class": "ui",
+        "reason": "Truncates diagnostic error message shown in the Settings endpoint health table."
+      }
+    },
+    "packages/fluxiq/src/runtime/models/router/errors.ts": {
+      "MAX_COOLDOWN_MS": {
+        "class": "timing",
+        "reason": "Upper bound on Retry-After cooldown waits honored by the router so a malformed header cannot stall indefinitely."
+      },
+      "parseCooldownMs:min:6": {
+        "class": "timing",
+        "reason": "Caps rate-limit backoff exponent at 6 when computing retry cooldowns."
+      },
+      "extractErrorBody:slice:300": {
+        "class": "ui",
+        "reason": "Bounds extracted raw HTTP error snippet for masked diagnostics."
+      },
+      "classifyProviderError:slice:320": {
+        "class": "ui",
+        "reason": "Bounds classified provider error snippet returned in health diagnostics."
+      },
+      "classifyProviderError:slice:1500": {
+        "class": "wire",
+        "reason": "Bounds error-body scan length for provider error-code classification."
+      },
+      "classifyProviderError:min:90000": {
+        "class": "timing",
+        "reason": "Caps transient rate-limit cooldown parsed from error messages to 90 seconds."
+      },
+      "classifyProviderError:min:30000": {
+        "class": "timing",
+        "reason": "Caps short transient server-error cooldown to 30 seconds."
+      }
+    },
+    "packages/fluxiq/src/runtime/models/router/executor.ts": {
+      "FINAL_ATTEMPT_MIN_TIMEOUT_MS": {
+        "class": "timing",
+        "reason": "Minimum HTTP timeout guaranteed to the final fallback attempt in a routed completion."
+      },
+      "MAX_COOLDOWN_WAIT_CYCLES": {
+        "class": "timing",
+        "reason": "Maximum short-cooldown wait cycles before returning rate-limit exhaustion to the caller."
+      },
+      "MAX_TOTAL_COOLDOWN_WAIT_MS": {
+        "class": "timing",
+        "reason": "Maximum cumulative milliseconds spent sleeping on short Retry-After cooldowns within one routed call."
+      },
+      "SHORT_RETRY_MAX_MS": {
+        "class": "timing",
+        "reason": "Threshold distinguishing short in-request Retry-After waits from long cooldowns that trigger endpoint failover."
+      },
+      "applyKeyFailureToState:slice:300": {
+        "class": "ui",
+        "reason": "Truncates masked key failure summary stored on KeyHealthStatus for Settings diagnostics."
+      },
+      "maxTokens": {
+        "class": "wire",
+        "reason": "Default Anthropic max_tokens wire parameter required by the Anthropic Messages API when caller omits maxTokens."
+      },
+      "invokeAnthropicEndpoint:length:6": {
+        "class": "wire",
+        "reason": "Skips short/empty content blocks when extracting Anthropic Messages reply text."
+      },
+      "timeoutMs": {
+        "class": "timing",
+        "reason": "Default per-attempt timeout passed to provider HTTP adapters."
+      },
+      "maxEndpoints": {
+        "class": "wire",
+        "reason": "Upper bound on candidate endpoints tried per routed request from ModelRouterSettings."
+      },
+      "executeRoutedCompletion:slice:240": {
+        "class": "ui",
+        "reason": "Truncates aggregated failure summary returned when every eligible endpoint fails."
+      },
+      "retryAfterMs": {
+        "class": "timing",
+        "reason": "Cooldown delay in milliseconds reported on rate-limited responses."
+      }
+    },
+    "packages/fluxiq/src/runtime/models/router/key-probe.ts": {
+      "KEY_PROBE_TIMEOUT_MS": {
+        "class": "timing",
+        "reason": "HTTP timeout for zero-token model-key validation probes."
+      },
+      "probeModelKey:slice:400": {
+        "class": "ui",
+        "reason": "Truncates provider probe diagnostic message returned to the Settings UI."
+      },
+      "probeModelKey:slice:50": {
+        "class": "ui",
+        "reason": "Caps the preview list of discovered models returned inside a single key-probe status badge."
       }
     },
     "packages/fluxiq/src/runtime/models/secrets/model-access/check-key.ts": {

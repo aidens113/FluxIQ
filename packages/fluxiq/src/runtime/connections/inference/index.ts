@@ -5,6 +5,8 @@ export * from "./relational-builtins.ts";
 export * from "./unit-convert.ts";
 export * from "./format-valid.ts";
 export * from "./compute-builtins.ts";
+export * from "./aggregate-builtins.ts";
+export * from "./fuzzy-builtins.ts";
 export * from "./builtins.ts";
 export * from "./assertions.ts";
 export * from "./unify.ts";

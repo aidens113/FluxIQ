@@ -23,8 +23,16 @@
 // asynchronous release. A turn's earlier choice never authorizes a
 // later call after that choice or the holder's offer has changed.
 
-import { createAutomationStudioAnthropicPanelCommandModel, createAutomationStudioDeepSeekPanelCommandModel, isAutomationStudioDeepSeekModel, releaseAutomationStudioSessionProviderKey, type AutomationStudioSessionKeyPorts } from "../../../llm/index.ts";
-import { isAutomationStudioAnthropicModel } from "../../../models/index.ts";
+import { normalizeModelProviderId, type ModelProviderId } from "@fluxiq/contracts/platform";
+import {
+  createAutomationStudioAnthropicPanelCommandModel,
+  createAutomationStudioDeepSeekPanelCommandModel,
+  createAutomationStudioOpenAiCompatiblePanelCommandModel,
+  isAutomationStudioDeepSeekModel,
+  releaseAutomationStudioSessionProviderKey,
+  type AutomationStudioSessionKeyPorts
+} from "../../../llm/index.ts";
+import { automationStudioLlmProviderDefaultModel, isAutomationStudioAnthropicModel } from "../../../models/index.ts";
 import type { PanelAssistantModel, PanelAssistantModelSource } from "../types.ts";
 import { panelAssistantModelOf } from "./conversation-model.ts";
 
@@ -73,7 +81,8 @@ export function panelAssistantKeyModelSource(input: { resolveAssistant(userId: s
       const refusal = lentTo(current, userId) ? notReleasable(current) : undefined;
       if (refusal) refuseRelease(refusal);
     };
-    const release = (wanted: "anthropic" | "deepseek") => async (caller: { userId: string; sessionId: string } | null): Promise<string> => {
+    const providerId = normalizeModelProviderId(choice.provider);
+    const release = (wanted: ModelProviderId) => async (caller: { userId: string; sessionId: string } | null): Promise<string> => {
       if (!caller) throw new Error("No signed-in person sent this message, so no model key can be released for it.");
       await checkCurrentChoice(caller.userId);
       const lent = lentTo(choice, caller.userId);
@@ -93,15 +102,19 @@ export function panelAssistantKeyModelSource(input: { resolveAssistant(userId: s
       }
     });
     const fetching = input.fetchImpl ? { fetchImpl: input.fetchImpl } : {};
-    if (provider === "anthropic") {
+    if (providerId === "anthropic") {
       if (choice.model !== undefined && !isAutomationStudioAnthropicModel(choice.model)) return { ok: false, reason: `The model chosen for “${choice.keyName}” is not one FluxIQ can use. Pick another in Settings.` };
       return { ok: true, model: typed(panelAssistantModelOf(createAutomationStudioAnthropicPanelCommandModel({ resolveKey: release("anthropic"), ...fetching, ...(choice.model ? { model: choice.model } : {}) }))) };
     }
-    if (provider === "deepseek") {
+    if (providerId === "deepseek") {
       if (choice.model !== undefined && !isAutomationStudioDeepSeekModel(choice.model)) return { ok: false, reason: `The model chosen for “${choice.keyName}” is not one FluxIQ can use. Pick another in Settings.` };
       return { ok: true, model: typed(panelAssistantModelOf(createAutomationStudioDeepSeekPanelCommandModel({ resolveKey: release("deepseek"), ...fetching, ...(choice.model ? { model: choice.model } : {}) }))) };
     }
-    return { ok: false, reason: `The assistant cannot use “${choice.keyName}” yet: FluxIQ's assistant works with Anthropic and DeepSeek keys. Choose another key in Settings.` };
+    if (providerId !== undefined) {
+      const selectedModel = choice.model ?? automationStudioLlmProviderDefaultModel(providerId);
+      return { ok: true, model: typed(panelAssistantModelOf(createAutomationStudioOpenAiCompatiblePanelCommandModel({ provider: providerId, model: selectedModel, resolveKey: release(providerId), ...fetching }))) };
+    }
+    return { ok: false, reason: `The assistant cannot use “${choice.keyName}”: its provider is not recognized. Choose another key in Settings.` };
   };
 }
 

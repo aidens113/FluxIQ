@@ -30,6 +30,8 @@ export type SettingsKey = {
   offeredToWorkspace?: boolean | undefined;
   /** When the key was added; the engine says it of every key. */
   createdAtMs?: number | undefined;
+  /** Optional non-secret metadata (e.g. `routerMeta`). */
+  metadata?: Record<string, unknown> | undefined;
 };
 
 /** What `snapshot` and `get-assistant-model` say about the default and the assistant's pick. */

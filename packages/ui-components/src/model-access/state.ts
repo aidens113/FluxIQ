@@ -1,5 +1,5 @@
 // What a person is told about FluxIQ's AI key: exactly seven states, each with fixed words and one action
-// (`words.ts`). `provider` is the provider's display name ("Anthropic"), `keyName` the name the person gave
+// (`words.ts`). `provider` is the provider's display name (for any of the 27 supported providers), `keyName` the name the person gave
 // the key. No state carries a key's value. `message` is Core's own sentence, shown instead of the fixed one
 // where Core knows more (a key this person may not use, a key this server cannot open).
 

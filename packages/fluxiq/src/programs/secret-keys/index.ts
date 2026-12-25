@@ -1,5 +1,6 @@
 export * from "./api/contracts.ts";
 export * from "./api/handlers.ts";
+export { registerSecretKeysRouterEndpoints } from "./api/router-endpoints.ts";
 export type { SecretKeySavedKeyCheck } from "./api/saved-key-check.ts";
 export type { SecretKeyModelAccessOf, SecretKeySessionOf } from "./api/caller-model-access.ts";
 export * from "./metadata.ts";

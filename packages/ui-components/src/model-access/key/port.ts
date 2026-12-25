@@ -3,10 +3,11 @@
 // sent, never returned, never logged and never kept: not in the DOM, not in storage, not in an answer.
 
 import type { ModelAccessState } from "../state.ts";
+import type { ModelKeyRouterMetaInput } from "./providers.ts";
 import type { ModelKeysResult } from "./result.ts";
 
-/** A new key: the provider's id, an optional name (the card defaults it) and the pasted value. A key needs no password. */
-export type ModelKeySave = { provider: string; name?: string; value: string };
+/** A new key: the provider's id, an optional name (the card defaults it), the pasted value (empty for keyless local providers), and optional router metadata. A key needs no password. */
+export type ModelKeySave = { provider: string; name?: string; value: string; routerMeta?: ModelKeyRouterMetaInput };
 
 /** The model-keys port; `ChatModelsPort` stays the read-only chat port beside it. */
 export type ModelKeysPort = {

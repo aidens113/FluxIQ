@@ -5,15 +5,18 @@
 // exploration recordings with zero stubs, and persists compiled Flows for native-speed
 // `replayCompiledSymbolicFlow` replay with 0 reasoning decisions and 0 model calls.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { computeKnowledgePackDigest, type ConceptLexiconEntry, type ConnectionRule, type ContrastiveProofTree, type ContrastiveRunnerUp, type GoalSpec, type KnowledgeFact, type KnowledgeGap, type KnowledgeLayer, type KnowledgePack, type KnowledgePackDigestInput, type RuleProvenance, type ScoreBreakdown, type ScoreContribution } from "@fluxiq/contracts/connections";
 import type { JsonValue } from "@fluxiq/contracts/core";
 import { environmentViewWithoutSecrets, type Environment, type EnvironmentActions, type EnvironmentNodeAttributeMap, type EnvironmentNodeAttributeValue, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { fluxNodeSecretInputs } from "@fluxiq/contracts/fluxnode";
 import type { FxkmDecodedBreakdown, NativeFxkmStore } from "@fluxiq/fxkm";
-import { analyzeText, compileKnowledgeBase, compilePlainEnglishGoal, compilePlainEnglishGoalAsync, compileSymbolicTraceToFlow, createSymbolicStepIdentityRecord, decideNextSymbolicStep, groundAttributeText, ingestEnvironmentView, replayCompiledSymbolicFlow, runStratifiedInference, verifyCompiledFlowOffline, type CompiledKnowledgeBase, type CompiledSymbolicFlow, type OfflineFlowRecording, type ResolveSymbolicStepInput, type SymbolicActScope, type SymbolicActionDispatchPort, type SymbolicActionDispatchRequest, type SymbolicDecision, type SymbolicFlowDispatchCall, type SymbolicFluxNodeTraceRecording, type SymbolicLastingClass, type SymbolicLastingPermissionPort, type SymbolicOfflineVerificationResult, type SymbolicRecordedStep, type SymbolicRepeatGuardConfig, type SymbolicReplayResult } from "../../../../../runtime/connections/index.ts";
+import { analyzeText, compileKnowledgeBase, compilePlainEnglishGoal, compilePlainEnglishGoalAsync, compileSymbolicTraceToFlow, createCachedGoalCompiler, createSymbolicStepIdentityRecord, decideNextSymbolicStep, groundAttributeText, ingestEnvironmentView, replayCompiledSymbolicFlow, runStratifiedInference, verifyCompiledFlowOffline, type CompiledKnowledgeBase, type CompiledSymbolicFlow, type GoalTranslator, type KnowledgeGapResolution, type KnowledgeGapTeacherPort, type OfflineFlowRecording, type ResolveSymbolicStepInput, type SymbolicActScope, type SymbolicActionDispatchPort, type SymbolicActionDispatchRequest, type SymbolicDecision, type SymbolicFlowDispatchCall, type SymbolicFluxNodeTraceRecording, type SymbolicLastingClass, type SymbolicLastingPermissionPort, type SymbolicOfflineVerificationResult, type SymbolicRecordedStep, type SymbolicRepeatGuardConfig, type SymbolicReplayResult } from "../../../../../runtime/connections/index.ts";
 import { createFxkmKbQueryProvider, createFxkmRuntimeSession, decodeFactFromFxkm, decodeLexiconFromFxkm, decodeRuleFromFxkm, openLayeredModelDatabase, type FxkmRuntimeDecision, type FxkmRuntimeSessionBridge, type LayeredModelDatabase, type OpenLayeredModelDatabaseInput } from "../../../../persistence/automation/connections/model-db/index.ts";
 import { FLUXNODE_ACT_CONSEQUENCES } from "../act-consequences.ts";
-import { resolveSymbolicGoal, type FluxNodeSymbolicRuntimeBinding, type FluxNodeSymbolicRuntimePort, type FluxNodeSymbolicRuntimeRequest } from "./symbolic-run.ts";
+import { createSymbolicGoalTranslatorAdapter } from "./goal-translator-adapter.ts";
+import { resolveSymbolicGoal, type FluxNodeSymbolicGoalTranslationInfo, type FluxNodeSymbolicRuntimeBinding, type FluxNodeSymbolicRuntimePort, type FluxNodeSymbolicRuntimeRequest } from "./symbolic-run.ts";
+import { createSymbolicLlmCostLedger, createSymbolicTeacherAdapter, type SymbolicLlmCompleter } from "./teacher-adapter.ts";
 
 const EMPTY_KB: CompiledKnowledgeBase = compileKnowledgeBase([]);
 const FX10K_SCALE = 10_000;
@@ -59,6 +62,11 @@ export type SymbolicHostSessionPorts = {
   readonly dispatch: SymbolicActionDispatchPort;
   readonly goal?: GoalSpec | undefined;
   readonly compileGoal?: FluxNodeSymbolicRuntimeBinding["compileGoal"];
+  readonly goalTranslator?: GoalTranslator | undefined;
+  readonly teacherPort?: KnowledgeGapTeacherPort | undefined;
+  readonly llmCompleter?: SymbolicLlmCompleter | undefined;
+  readonly gapRecordings?: readonly SymbolicFluxNodeTraceRecording[] | undefined;
+  readonly onGapResolution?: ((resolution: KnowledgeGapResolution) => void | Promise<void>) | undefined;
   readonly kb?: CompiledKnowledgeBase | undefined;
   readonly modelDb?: LayeredModelDatabase | undefined;
   readonly onLastingPermission?: SymbolicLastingPermissionPort | undefined;
@@ -81,6 +89,11 @@ export type CreateFluxNodeSymbolicHostOptions = {
   readonly onEncodedDelta?: ((bytes: Uint8Array) => void) | undefined;
   readonly onSaveRecording?: (request: FluxNodeSymbolicRuntimeRequest, recordings: readonly SymbolicFluxNodeTraceRecording[]) => Promise<void> | void;
   readonly onLastingPermission?: SymbolicLastingPermissionPort | undefined;
+  readonly llmCompleter?: SymbolicLlmCompleter | undefined;
+  readonly goalTranslator?: GoalTranslator | undefined;
+  readonly teacherPort?: KnowledgeGapTeacherPort | undefined;
+  readonly teacherMaxTokens?: number | undefined;
+  readonly goalMaxTokens?: number | undefined;
   readonly clock?: (() => number) | undefined;
 };
 
@@ -394,6 +407,16 @@ async function authorizeSavedReplayLastingSteps(given: {
 export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOptions): FluxNodeSymbolicHost {
   const flowStore = options.flowStore ?? createMemorySymbolicCompiledFlowStore();
   const log = options.onEngineLog ?? defaultEngineLogger;
+  const runTranslatorScope = new AsyncLocalStorage<GoalTranslator>();
+  const hostGoalCompiler = createCachedGoalCompiler({
+    translator: async (translationReq) => {
+      const activeTranslator = runTranslatorScope.getStore();
+      if (activeTranslator === undefined) {
+        throw new Error("symbolic_goal_translator_unavailable: No active goal translator in scope.");
+      }
+      return await activeTranslator(translationReq);
+    }
+  });
   let openedDb: LayeredModelDatabase | undefined;
   let openingDb: Promise<LayeredModelDatabase> | undefined;
 
@@ -440,6 +463,17 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
 
       const secretNames = fluxNodeSecretInputs(request.spec.inputs).names;
       const nonSecretInputNames = Object.keys(request.inputs);
+      const costLedger = createSymbolicLlmCostLedger(request.budgetUsd ?? request.options.budgetUsd);
+      const activeCompleter = ports.llmCompleter ?? request.llmCompleter ?? options.llmCompleter;
+      const goalTranslatorAdapter = ports.goalTranslator === undefined && options.goalTranslator === undefined && activeCompleter !== undefined
+        ? createSymbolicGoalTranslatorAdapter({ completer: activeCompleter, ledger: costLedger, ...(options.goalMaxTokens !== undefined ? { maxTokens: options.goalMaxTokens } : {}) })
+        : undefined;
+      const teacherAdapter = ports.teacherPort === undefined && options.teacherPort === undefined && activeCompleter !== undefined
+        ? createSymbolicTeacherAdapter({ completer: activeCompleter, ledger: costLedger, ...(options.teacherMaxTokens !== undefined ? { maxTokens: options.teacherMaxTokens } : {}) })
+        : undefined;
+      const activeGoalTranslator = ports.goalTranslator ?? options.goalTranslator ?? goalTranslatorAdapter?.translator;
+      const activeTeacherPort = ports.teacherPort ?? options.teacherPort ?? teacherAdapter?.port;
+      let goalTranslation: FluxNodeSymbolicGoalTranslationInfo | undefined;
       const effectiveCompileGoal: FluxNodeSymbolicRuntimeBinding["compileGoal"] = async (compileReq) => {
         const symbolicCompiled = activeDb !== undefined
           ? await compilePlainEnglishGoalAsync({
@@ -454,7 +488,26 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
               inputValues: compileReq.inputs
             });
         if (symbolicCompiled.ok) return symbolicCompiled.goal;
-        if (ports.compileGoal !== undefined) return await ports.compileGoal(compileReq);
+        const llmEligible = symbolicCompiled.code === "ambiguous" || symbolicCompiled.code === "unsupported_intent";
+        if (llmEligible && activeGoalTranslator !== undefined) {
+          const compiled = await runTranslatorScope.run(activeGoalTranslator, async () =>
+            await hostGoalCompiler.compile({
+              goal: compileReq.goalText,
+              ...(compileReq.spec.inputs !== undefined ? { inputs: compileReq.spec.inputs } : {}),
+              inputValues: compileReq.inputs
+            })
+          );
+          if (compiled.source === "translator" || compiled.source === "cache") {
+            goalTranslation = {
+              source: compiled.source,
+              cacheHit: compiled.cacheHit,
+              goalHash: compiled.goalHash,
+              cost: costLedger.totals()
+            };
+          }
+          return compiled.goalSpec;
+        }
+        if (llmEligible && ports.compileGoal !== undefined) return await ports.compileGoal(compileReq);
         throw new Error(`symbolic_goal_compile_failed (${symbolicCompiled.code}): ${symbolicCompiled.reason}`);
       };
       const goalResolution = await resolveSymbolicGoal({
@@ -634,12 +687,16 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
 
       return {
         environment, kb: callerKb ?? EMPTY_KB,
-        ...(resolvedGoal !== undefined ? { goal: resolvedGoal } : {}),
-        compileGoal: effectiveCompileGoal,
+        ...(resolvedGoal !== undefined ? { goal: resolvedGoal } : { goalResolutionError: goalResolution.ok ? "symbolic_goal_unavailable: Goal resolution produced no goal." : goalResolution.cause }),
+        ...(goalTranslation !== undefined ? { goalTranslation } : {}),
         getView: wrappedGetView, dispatch: wrappedDispatch,
         ...(savedReplay !== undefined ? { savedReplay } : {}),
         verifyOffline, onSaveRecording,
         ...(hostPermission !== undefined ? { onLastingPermission: hostPermission } : {}),
+        ...(activeTeacherPort !== undefined ? { teacherPort: activeTeacherPort } : {}),
+        ...(ports.gapRecordings !== undefined ? { gapRecordings: ports.gapRecordings } : {}),
+        ...(ports.onGapResolution !== undefined ? { onGapResolution: ports.onGapResolution } : {}),
+        getLlmCost: () => costLedger.totals(),
         decideStep,
         ...(ports.repeatGuardConfig !== undefined ? { repeatGuardConfig: ports.repeatGuardConfig } : {}),
         ...(ports.actScope !== undefined ? { actScope: ports.actScope } : {}),
