@@ -648,9 +648,6 @@ function getReadOnlySafetyBlockReason(
   if (candidate.action.safety === "lasting") {
     return `Lasting action "${candidate.action.action}" blocked during read-only goal.`;
   }
-  if (activeGoal.kind === "extract_data" && activeGoal.extraction?.sort?.applyInEnvironment !== true) {
-    return `Reversible action "${candidate.action.action}" blocked during read-only extract_data goal.`;
-  }
   if (
     WRITE_RULE_OR_ACTION_RE.test(candidate.ruleId) ||
     WRITE_RULE_OR_ACTION_RE.test(candidate.action.action) ||
