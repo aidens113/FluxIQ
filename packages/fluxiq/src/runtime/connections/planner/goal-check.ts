@@ -495,3 +495,51 @@ export function evaluateGoalSatisfaction(
     ...(activeSubgoal !== undefined ? { activeSubgoal } : {})
   };
 }
+
+function collectGoalInputBindingKeys(goal: GoalSpec, out: Set<string>): void {
+  for (const key of Object.keys(goal.inputBindings ?? {})) out.add(key);
+  if (goal.kind === "sequence") {
+    for (const step of goal.steps) collectGoalInputBindingKeys(step, out);
+  } else if (goal.kind === "any_of") {
+    for (const alt of goal.alternatives) collectGoalInputBindingKeys(alt, out);
+  } else if (goal.kind === "for_each") {
+    collectGoalInputBindingKeys(goal.source, out);
+    collectGoalInputBindingKeys(goal.itemGoal, out);
+  }
+}
+
+/**
+ * Merges active-step bindings over `inferenceBindings` while pruning bindings that belonged
+ * exclusively to newly latched earlier `sequence` steps so completed-step queries cannot leak.
+ */
+export function resolveActiveStepInputBindings(
+  goal: GoalSpec,
+  activeGoal: GoalSpec,
+  latchedStepIndices: ReadonlySet<number>,
+  inferenceBindings: Readonly<Record<string, JsonValue>>,
+  extraInputs: Readonly<Record<string, JsonValue>>
+): { readonly mergedInputs: Readonly<Record<string, JsonValue>>; readonly exactMatch: boolean } {
+  const baseBindings: Record<string, JsonValue> = { ...inferenceBindings };
+  let pruned = false;
+  if (goal.kind === "sequence" && goal.latchCompleted !== false && latchedStepIndices.size > 0) {
+    const retainedKeys = new Set<string>(Object.keys(extraInputs));
+    for (const key of Object.keys(goal.inputBindings ?? {})) retainedKeys.add(key);
+    collectGoalInputBindingKeys(activeGoal, retainedKeys);
+    for (const idx of latchedStepIndices) {
+      const latchedStep = goal.steps[idx];
+      if (latchedStep === undefined) continue;
+      const latchedKeys = new Set<string>();
+      collectGoalInputBindingKeys(latchedStep, latchedKeys);
+      for (const key of latchedKeys) {
+        if (!retainedKeys.has(key) && Object.hasOwn(baseBindings, key)) {
+          delete baseBindings[key];
+          pruned = true;
+        }
+      }
+    }
+  }
+  return {
+    mergedInputs: Object.freeze({ ...baseBindings, ...(activeGoal.inputBindings ?? {}), ...extraInputs }),
+    exactMatch: pruned
+  };
+}

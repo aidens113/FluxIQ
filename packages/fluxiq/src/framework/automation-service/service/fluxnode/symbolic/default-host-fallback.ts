@@ -602,7 +602,8 @@ export function buildTriggeredFallbackKb(
     addText(concept, querySeedTokens);
   }
   if (activeBindings !== undefined) {
-    for (const val of Object.values(activeBindings)) {
+    for (const [key, val] of Object.entries(activeBindings)) {
+      if (key.length > 0) concepts.add(key);
       if (typeof val === "string") addText(val, querySeedTokens);
     }
   }
@@ -619,7 +620,10 @@ export function buildTriggeredFallbackKb(
       }
     }
   }
-  for (const val of Object.values(stepInput.workingMemory.context)) addText(val, undefined, true);
+  for (const [key, val] of Object.entries(stepInput.workingMemory.context)) {
+    if (key.length > 0 && val.length > 0) concepts.add(key);
+    addText(val, undefined, true);
+  }
 
   const joinSorted = (set: ReadonlySet<string>): string => [...set].sort().join("\u0001");
   const triggerKey = `${storeIndex.epochKey}\0${goal.kind}\0${joinSorted(goalPreds)}\0${factPredsKey}\0${joinSorted(offeredActions)}\0${joinSorted(tokens)}\0${joinSorted(concepts)}`;

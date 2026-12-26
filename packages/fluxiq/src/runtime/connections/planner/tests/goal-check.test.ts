@@ -1,11 +1,12 @@
-import type { GoalSpec } from "@fluxiq/contracts/connections";
-import { defineEnvironment, z, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import type { GoalSpec, KnowledgePack, TransitionRule } from "@fluxiq/contracts/connections";
+import { computeKnowledgePackDigest } from "@fluxiq/contracts/connections";
+import { defineEnvironment, environmentNodeId, z, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { describe, expect, it } from "vitest";
 import { FLUXIQ_GLOBAL_MODEL_V0 } from "../../global-model/index.ts";
 import { runStratifiedInference } from "../../inference/index.ts";
 import { compileKnowledgeBase } from "../../knowledge-base/index.ts";
 import { ingestEnvironmentView } from "../../working-memory/index.ts";
-import { evaluateGoalSatisfaction } from "../index.ts";
+import { decideNextSymbolicStep, evaluateGoalSatisfaction, resolveActiveStepInputBindings } from "../index.ts";
 
 const TEST_ENV = defineEnvironment({
   id: "test-goal-check-env",
@@ -453,5 +454,172 @@ describe("planner/goal-check", () => {
       { batchesRead: 1 }
     );
     expect(zeroMatchDone.truth).toBe("true");
+  });
+
+  it("prunes bindings exclusive to newly latched sequence steps so stale targetQuery cannot fire in later steps", () => {
+    const seqEnv = defineEnvironment({
+      id: "test-seq-binding-prune-env",
+      title: "Sequence Binding Prune Env",
+      runtime: "neutral",
+      attributes: {
+        role: { weight: 3, compare: "exact" },
+        label: { weight: 3, compare: "text" }
+      },
+      identity: { idFrom: ["role", "label"], sameNodeAt: 0.7, ambiguousWithin: 0.1 },
+      actions: {
+        click_match: {
+          description: "Click matching item.",
+          params: z.object({ target: environmentNodeId() }),
+          returns: "view"
+        },
+        collect: {
+          description: "Collect results.",
+          params: z.object({ target: environmentNodeId() }),
+          returns: "data"
+        }
+      },
+      guidance: { instructions: "Operate controls." },
+      words: { view: "screen", node: "item" }
+    });
+    const staleOpenRule: TransitionRule = {
+      kind: "transition",
+      id: "test.trans.open_stale_target",
+      name: "Open item matching targetQuery",
+      layer: "l2_environment",
+      evidenceGrade: "validated",
+      provenance: {
+        supportCount: 20,
+        distinctContextCount: 10,
+        logicalCounterexampleCount: 0,
+        environmentFaultCount: 0,
+        specificity: 4,
+        recencyMs: 1000,
+        linguisticMatchStrength: 1,
+        supportIds: ["test"],
+        logicalCounterexampleIds: [],
+        source: "test"
+      },
+      when: [
+        {
+          atom: {
+            predicate: "input_binding",
+            args: [
+              { kind: "literal", value: "targetQuery" },
+              { kind: "variable", name: "q", valueType: "string" }
+            ]
+          }
+        },
+        {
+          atom: {
+            predicate: "offers_action",
+            args: [
+              { kind: "variable", name: "ctrl", valueType: "nodeId" },
+              { kind: "literal", value: "click_match" }
+            ]
+          }
+        }
+      ],
+      do: { action: "click_match", target: { kind: "variable", name: "ctrl", valueType: "nodeId" } },
+      expect: [],
+      safety: "read_only"
+    };
+    const collectRule: TransitionRule = {
+      kind: "transition",
+      id: "test.trans.collect_results",
+      name: "Collect list results",
+      layer: "l2_environment",
+      evidenceGrade: "validated",
+      provenance: {
+        supportCount: 10,
+        distinctContextCount: 10,
+        logicalCounterexampleCount: 0,
+        environmentFaultCount: 0,
+        specificity: 2,
+        recencyMs: 1000,
+        linguisticMatchStrength: 1,
+        supportIds: ["test"],
+        logicalCounterexampleIds: [],
+        source: "test"
+      },
+      when: [
+        {
+          atom: {
+            predicate: "offers_action",
+            args: [
+              { kind: "variable", name: "list", valueType: "nodeId" },
+              { kind: "literal", value: "collect" }
+            ]
+          }
+        }
+      ],
+      do: { action: "collect", target: { kind: "variable", name: "list", valueType: "nodeId" } },
+      expect: [],
+      safety: "read_only"
+    };
+    const basePack = {
+      schemaVersion: "1.0.0" as const,
+      id: "test.seq_prune",
+      version: "1.0.0",
+      name: "Seq prune test pack",
+      layer: "l2_environment" as const,
+      environmentId: seqEnv.id,
+      facts: [],
+      lexicon: [],
+      rules: [staleOpenRule, collectRule]
+    };
+    const pack: KnowledgePack = { ...basePack, digest: computeKnowledgePackDigest(basePack) };
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0, pack], seqEnv);
+    const view: EnvironmentView = {
+      settled: true,
+      context: { url: "https://example.org/search?q=clean+code" },
+      nodes: [
+        { ref: "btn-stale", attributes: { role: "button", label: "Want to Read: Clean Code" }, actions: ["click_match"] },
+        { ref: "list-1", attributes: { role: "list", label: "Results" }, actions: ["collect"] }
+      ]
+    };
+    const wm = ingestEnvironmentView({ environment: seqEnv, view, lexicon: kb.lexicon, viewSequence: 0, observedAtMs: 1_000 });
+    const goal: GoalSpec = {
+      id: "seq-search-extract",
+      kind: "sequence",
+      latchCompleted: true,
+      inputBindings: { siteHint: "Example" },
+      steps: [
+        {
+          id: "step-search",
+          kind: "achieve_facts",
+          inputBindings: { searchQuery: "Clean Code", targetQuery: "Clean Code", sharedKey: "from-step-0" },
+          facts: [{ atom: { predicate: "context_matches", args: [{ kind: "literal", value: "url" }, { kind: "literal", value: "search" }] } }]
+        },
+        {
+          id: "step-extract",
+          kind: "extract_data",
+          inputBindings: { sharedKey: "from-step-1" },
+          fields: ["title"]
+        }
+      ]
+    };
+
+    const pruned = resolveActiveStepInputBindings(
+      goal,
+      { id: "step-extract", kind: "extract_data", inputBindings: { siteHint: "Example", sharedKey: "from-step-1" }, fields: ["title"] },
+      new Set([0]),
+      { siteHint: "Example", searchQuery: "Clean Code", targetQuery: "Clean Code", sharedKey: "from-step-0" },
+      {}
+    );
+    expect(pruned.exactMatch).toBe(true);
+    expect(pruned.mergedInputs).toEqual({ siteHint: "Example", sharedKey: "from-step-1" });
+
+    // Inference starts with step 0's bindings (unlatched view transition); step 0 latches on this view,
+    // so step 1 MUST prune targetQuery/searchQuery and choose collect instead of stale click_match.
+    const inf = runStratifiedInference({
+      kb,
+      workingMemory: wm,
+      inputBindings: { siteHint: "Example", searchQuery: "Clean Code", targetQuery: "Clean Code", sharedKey: "from-step-0" }
+    });
+    const decision = decideNextSymbolicStep({ kb, workingMemory: wm, inferenceState: inf, goal, environment: seqEnv });
+    expect(decision.latchedStepIndices?.has(0)).toBe(true);
+    expect(decision.status).toBe("act");
+    expect(decision.action?.action).toBe("collect");
+    expect(decision.proofTree.winner?.ruleId).toBe("test.trans.collect_results");
   });
 });

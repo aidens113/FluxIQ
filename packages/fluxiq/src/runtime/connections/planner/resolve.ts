@@ -22,8 +22,7 @@ import type { ForEachSourceItem, ScoredCandidate } from "./candidate-eval.ts";
 import { scoreCandidateDataCollection, scoreCandidateTargetMatch } from "./candidate-ranking.ts";
 import { extractAndShapeRecords } from "./extraction-engine.ts";
 import { buildKnowledgeGap } from "./gap-builder.ts";
-import { evaluateGoalSatisfaction } from "./goal-check.ts";
-import type { GoalEvaluationRunState } from "./goal-check.ts";
+import { evaluateGoalSatisfaction, resolveActiveStepInputBindings, type GoalEvaluationRunState } from "./goal-check.ts";
 import { scoreCandidateRule } from "./scoring.ts";
 import type {
   GoalEvaluationResult, ResolveSymbolicStepInput, SymbolicDecision,
@@ -289,9 +288,9 @@ type ForEachStepPlan = {
 };
 
 function bindingsDiffer(
-  base: Readonly<Record<string, JsonValue>>,
-  override: Readonly<Record<string, JsonValue>>
+  base: Readonly<Record<string, JsonValue>>, override: Readonly<Record<string, JsonValue>>, exact = false
 ): boolean {
+  if (exact && Object.keys(base).length !== Object.keys(override).length) return true;
   for (const [key, value] of Object.entries(override)) {
     if (!Object.hasOwn(base, key)) return true;
     const baseValue = base[key];
@@ -303,9 +302,9 @@ function bindingsDiffer(
 
 function resolveInferenceStateForBindings(
   baseInference: InferenceState, kb: CompiledKnowledgeBase, workingMemory: WorkingMemoryState,
-  mergedInputs: Readonly<Record<string, JsonValue>>, isAtomComplete: ResolveSymbolicStepInput["isAtomComplete"]
+  mergedInputs: Readonly<Record<string, JsonValue>>, isAtomComplete: ResolveSymbolicStepInput["isAtomComplete"], exact = false
 ): InferenceState {
-  if (!bindingsDiffer(baseInference.inputBindings, mergedInputs)) return baseInference;
+  if (!bindingsDiffer(baseInference.inputBindings, mergedInputs, exact)) return baseInference;
   const next = runStratifiedInference({
     kb, workingMemory, extraFacts: baseInference.extraFacts, inputBindings: mergedInputs,
     ...(isAtomComplete !== undefined ? { isAtomComplete } : {})
@@ -520,10 +519,10 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
       : forEachPlan?.phase === "return_to_source"
         ? { returnToList: true }
         : {};
-  const mergedInputs: Readonly<Record<string, JsonValue>> = Object.freeze({
-    ...inferenceState.inputBindings, ...(activeGoal.inputBindings ?? {}), ...forEachExtraInputs
-  });
-  const activeInferenceState = resolveInferenceStateForBindings(inferenceState, kb, workingMemory, mergedInputs, isAtomComplete);
+  const { mergedInputs, exactMatch } = resolveActiveStepInputBindings(
+    goal, activeGoal, latchedStepIndices, inferenceState.inputBindings, forEachExtraInputs
+  );
+  const activeInferenceState = resolveInferenceStateForBindings(inferenceState, kb, workingMemory, mergedInputs, isAtomComplete, exactMatch);
   const activeInput: ResolveSymbolicStepInput =
     activeInferenceState === inferenceState ? hydratedInput : { ...hydratedInput, inferenceState: activeInferenceState };
   const baseContext = buildUnificationContext(activeInferenceState, workingMemory, mergedInputs, isAtomComplete);

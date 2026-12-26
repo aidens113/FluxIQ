@@ -625,4 +625,145 @@ describe("default-host-fallback lexicon pruning", () => {
     // Goal/binding seeds remain uncapped even past MAX_PROSE_GROUNDING_CHARS.
     expect(kb.rulesById.has("l1.rule.binding_tail")).toBe(true);
   });
+
+  it("retrieves rules triggered by activeBindings keys and context keys even when absent from DOM text", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "fxkm-fallback-keys-"));
+    const l1Path = path.join(dir, "l1.fxkm");
+    const builder = createFxkmBuilder({ layer: "l1_global" });
+    builder.pushRule(
+      encodeRuleForFxkm({
+        kind: "fact",
+        id: "l1.rule.target_active_url",
+        name: "Active target from context url",
+        stratum: 0,
+        layer: "l1_global",
+        evidenceGrade: "validated",
+        provenance: TEST_PROVENANCE,
+        when: [
+          {
+            atom: {
+              predicate: "input_binding",
+              args: [
+                { kind: "literal", value: "targetQuery" },
+                { kind: "variable", name: "q", valueType: "string" }
+              ]
+            }
+          },
+          {
+            atom: {
+              predicate: "context_matches",
+              args: [
+                { kind: "literal", value: "url" },
+                { kind: "variable", name: "q", valueType: "string" }
+              ]
+            }
+          }
+        ],
+        assert: { predicate: "target_active", args: [{ kind: "literal", value: true }] }
+      })
+    );
+    builder.pushRule(
+      encodeRuleForFxkm({
+        kind: "fact",
+        id: "l1.rule.search_entered",
+        name: "Search query entered in value attribute",
+        stratum: 0,
+        layer: "l1_global",
+        evidenceGrade: "validated",
+        provenance: TEST_PROVENANCE,
+        when: [
+          {
+            atom: {
+              predicate: "input_binding",
+              args: [
+                { kind: "literal", value: "searchQuery" },
+                { kind: "variable", name: "q", valueType: "string" }
+              ]
+            }
+          },
+          {
+            atom: {
+              predicate: "matches_query",
+              args: [
+                { kind: "variable", name: "f", valueType: "nodeId" },
+                { kind: "literal", value: "value" },
+                { kind: "variable", name: "q", valueType: "string" }
+              ]
+            }
+          }
+        ],
+        assert: { predicate: "search_entered", args: [{ kind: "literal", value: true }] }
+      })
+    );
+    builder.pushRule(
+      encodeRuleForFxkm({
+        kind: "fact",
+        id: "l1.rule.context_url_only",
+        name: "Sorted state detected from context url param",
+        stratum: 0,
+        layer: "l1_global",
+        evidenceGrade: "validated",
+        provenance: TEST_PROVENANCE,
+        when: [
+          {
+            atom: {
+              predicate: "context_matches",
+              args: [
+                { kind: "literal", value: "url" },
+                { kind: "literal", value: "order=" }
+              ]
+            }
+          }
+        ],
+        assert: { predicate: "view_state", args: [{ kind: "literal", value: "sorted_results" }] }
+      })
+    );
+    builder.finish(l1Path);
+    const store = openFxkmLayeredStore({ l1Path });
+    cleanups.push(async () => {
+      store.close();
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    const env = defineEnvironment({
+      id: "fallback-keys-env",
+      title: "Fallback Keys Env",
+      runtime: "neutral",
+      attributes: { label: { weight: 3, compare: "text" }, value: { weight: 3, compare: "text" } },
+      identity: { idFrom: ["label"] },
+      actions: { activate: { description: "Activate", params: z.object({ target: environmentNodeId() }) } },
+      guidance: { instructions: "Operate controls." }
+    });
+    // Neither "url", "value", "searchQuery", nor "targetQuery" appear in DOM text;
+    // context.url is a pure address skipped by addText().
+    const view: EnvironmentView = {
+      settled: true,
+      context: { url: "https://example.org/search?q=clean+code&order=desc" },
+      nodes: [{ ref: "n1", attributes: { label: "Results heading", value: "clean code" }, actions: ["activate"] }]
+    };
+    const goal: GoalSpec = {
+      kind: "achieve_facts",
+      facts: [{ atom: { predicate: "view_state", args: [{ kind: "literal", value: "search_results" }] } }]
+    };
+    const workingMemory = ingestEnvironmentView({ environment: env, view });
+    const emptyKb = compileKnowledgeBase([], env);
+    const emptyInf = runStratifiedInference({ kb: emptyKb, workingMemory });
+    const bindings = { searchQuery: "clean code", targetQuery: "clean code" };
+    const kb = buildTriggeredFallbackKb(
+      store,
+      env,
+      goal,
+      { kb: emptyKb, inferenceState: emptyInf, environment: env, workingMemory, goal },
+      bindings,
+      {}
+    );
+
+    expect(kb.rulesById.has("l1.rule.target_active_url")).toBe(true);
+    expect(kb.rulesById.has("l1.rule.search_entered")).toBe(true);
+    expect(kb.rulesById.has("l1.rule.context_url_only")).toBe(true);
+
+    const inf = runStratifiedInference({ kb, workingMemory, inputBindings: bindings });
+    expect(inf.derivedFactsByPredicate.get("target_active")?.length).toBeGreaterThan(0);
+    expect(inf.derivedFactsByPredicate.get("search_entered")?.length).toBeGreaterThan(0);
+  });
 });
