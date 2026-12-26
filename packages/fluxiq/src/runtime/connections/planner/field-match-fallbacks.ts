@@ -86,9 +86,19 @@ const DURATION_FIELD_TOKENS: ReadonlySet<string> = new Set([
 const IDENTIFIER_FIELD_TOKENS: ReadonlySet<string> = new Set(["id", "identifier", "code"]);
 const NUMBER_ID_SUFFIX_TOKENS: ReadonlySet<string> = new Set(["number", "num", "no"]);
 const VERSION_FIELD_TOKENS: ReadonlySet<string> = new Set(["version", "ver", "semver"]);
-const TITLE_FALLBACK_FIELD_TOKENS: ReadonlySet<string> = new Set([
-  "title", "name", "heading", "label", "subject", "path"
-]);
+const TITLE_FALLBACK_FIELD_TOKENS: ReadonlySet<string> = new Set(
+  "title name heading label subject path term dt option flag setting parameter param property prop directive command keyword symbol function method formula package module crate gem".split(" ")
+);
+const DATA_ATTR_KEY_RE = /^data[-_][a-z0-9]/i;
+const DATA_ATTR_HYPHEN_RE = /^data-[a-z0-9]/i;
+const NOISY_DATA_ATTR_EXACT: ReadonlySet<string> = new Set(
+  "id uid uuid index idx key pos position testid test qa track tracking analytics telemetry event action toggle target dismiss state active selected expanded hidden visible disabled enabled loaded".split(" ")
+);
+const NOISY_DATA_ATTR_PREFIX_RE =
+  /^(?:hidden|excluded|blocked|restricted|disabled|enabled|visible|track|analytics|telemetry|test|qa|is|has|can|show|hide|business)/;
+const NON_TITLE_WIDGET_TOKENS: ReadonlySet<string> = new Set(
+  "btn button rating star score vote price pricing cost stock cart wishlist favorite bookmark share compare icon svg avatar logo badge tooltip hint toggle checkbox radio input select close count counter".split(" ")
+);
 const NON_ID_PREFIX_WORDS: ReadonlySet<string> = new Set(
   "jan feb mar apr may jun jul aug sep sept oct nov dec mon tue tues wed thu thur thurs fri sat sun in on at by of to for no".split(" ")
 );
@@ -124,10 +134,51 @@ const STANDALONE_YEAR_RE = /^(?:19\d{2}|20\d{2})$/;
 const EMBEDDED_YEAR_RE = /\b(?:19\d{2}|20\d{2})\b/;
 const STRUCTURED_ID_RE = /^[a-zA-Z][a-zA-Z0-9._-]{1,20}[:#/-]\d[\w.-]{1,30}$/;
 
-export function tokenizeFieldKey(rawKey: string): readonly string[] {
+export function tokenizeFieldKey(rawKey: string, stripDataPrefix = false): readonly string[] {
   const normalized = normalizeFieldKey(rawKey);
   if (normalized.length === 0) return [];
-  return normalized.split("_").filter((token) => token.length > 0);
+  const tokens = normalized.split("_").filter((token) => token.length > 0);
+  if (
+    tokens.length > 1 &&
+    tokens[0] === "data" &&
+    (stripDataPrefix || DATA_ATTR_HYPHEN_RE.test(rawKey.trim()))
+  ) {
+    return tokens.slice(1);
+  }
+  return tokens;
+}
+
+function isDataAttributeKey(rawKey: string): boolean {
+  return DATA_ATTR_KEY_RE.test(rawKey.trim());
+}
+
+function isNoisyDataAttributeKey(rawKey: string): boolean {
+  if (!isDataAttributeKey(rawKey)) return false;
+  const rest = normalizeFieldKey(rawKey).replace(/^data_/, "");
+  if (rest.length === 0) return true;
+  const compact = rest.replace(/_/g, "");
+  return (
+    NOISY_DATA_ATTR_EXACT.has(rest) ||
+    NOISY_DATA_ATTR_EXACT.has(compact) ||
+    NOISY_DATA_ATTR_PREFIX_RE.test(compact)
+  );
+}
+
+function classifyTooltipTitleKey(
+  keyTokens: readonly string[],
+  value: JsonValue
+): "none" | "generic" | "widget" {
+  if (keyTokens.length < 2 || keyTokens[keyTokens.length - 1] !== "title") return "none";
+  const prefix = keyTokens.slice(0, -1);
+  if (
+    prefix.some(
+      (tok) => NON_TITLE_WIDGET_TOKENS.has(tok) || NON_TITLE_WIDGET_TOKENS.has(lemmatizeToken(tok))
+    )
+  ) {
+    return "widget";
+  }
+  if (typeof value === "string" && isPlainMetricOrDateOrDuration(value.trim())) return "widget";
+  return prefix[prefix.length - 1] === "a" ? "generic" : "none";
 }
 
 export function isNonActionAddress(value: JsonValue): value is string {
@@ -137,24 +188,17 @@ export function isNonActionAddress(value: JsonValue): value is string {
 }
 
 export function isActionAddress(value: JsonValue): boolean {
-  if (typeof value !== "string") return false;
-  return ACTION_ADDRESS_RE.test(value.trim());
+  return typeof value === "string" && ACTION_ADDRESS_RE.test(value.trim());
 }
 
 export function isAddressLikeValue(value: JsonValue): boolean {
   if (typeof value !== "string") return false;
   const trimmed = value.trim();
-  if (trimmed.length === 0) return false;
-  return (
-    HTTP_ADDRESS_RE.test(trimmed) ||
-    ACTION_ADDRESS_RE.test(trimmed) ||
-    RELATIVE_ADDRESS_RE.test(trimmed)
-  );
+  return trimmed.length > 0 && (HTTP_ADDRESS_RE.test(trimmed) || ACTION_ADDRESS_RE.test(trimmed) || RELATIVE_ADDRESS_RE.test(trimmed));
 }
 
 export function isNonAddressString(value: JsonValue): value is string {
-  if (typeof value !== "string") return false;
-  return value.trim().length > 0 && !isAddressLikeValue(value);
+  return typeof value === "string" && value.trim().length > 0 && !isAddressLikeValue(value);
 }
 
 export function normalizeComparisonText(text: string): string {
@@ -310,13 +354,10 @@ function resolveByCreatorProfileFallback(
 ): ResolvedRecordField {
   if (!isCreatorLikeField(equivKeys)) return { found: false };
   for (const [key, value] of indexed.presentEntries) {
-    if (!isNonAddressString(value)) continue;
+    if (isDataAttributeKey(key) || !isNonAddressString(value)) continue;
     const trimmed = value.trim();
-    if (trimmed.length > thresholds.creatorLabelMaxChars) continue;
-    if (isNumericLikeString(trimmed)) continue;
-    if (hasCompanionProfileAddress(key, indexed)) {
-      return { found: true, key, value };
-    }
+    if (trimmed.length > thresholds.creatorLabelMaxChars || isNumericLikeString(trimmed)) continue;
+    if (hasCompanionProfileAddress(key, indexed)) return { found: true, key, value };
   }
   return { found: false };
 }
@@ -327,37 +368,25 @@ function resolveByProseColumnFallback(
   getPrimaryTitle: () => PrimaryTitleMatch | undefined,
   thresholds: FallbackThresholds
 ): ResolvedRecordField {
-  if (!matchesFieldTokenSet(equivKeys, PROSE_FIELD_TOKENS, PROSE_FIELD_TOKENS)) {
-    return { found: false };
-  }
+  if (!matchesFieldTokenSet(equivKeys, PROSE_FIELD_TOKENS, PROSE_FIELD_TOKENS)) return { found: false };
 
   const primaryTitle = getPrimaryTitle();
   const candidates: Array<{
-    readonly key: string;
-    readonly value: string;
-    readonly normText: string;
-    readonly trimmedLength: number;
-    readonly tokenCount: number;
-    readonly allLines: boolean;
+    readonly key: string; readonly value: string; readonly normText: string;
+    readonly trimmedLength: number; readonly tokenCount: number; readonly allLines: boolean;
   }> = [];
 
   for (const [key, value] of indexed.presentEntries) {
-    if (!isNonAddressString(value)) continue;
+    if (isDataAttributeKey(key) || !isNonAddressString(value)) continue;
     const trimmed = value.trim();
     if (trimmed.length < thresholds.proseMinChars || isNumericLikeString(trimmed)) continue;
     const wordCount = trimmed.split(WORD_SPLIT_RE).filter((word) => HAS_ALNUM_RE.test(word)).length;
     if (wordCount < thresholds.proseMinWords) continue;
     const normText = normalizeComparisonText(trimmed);
-    if (primaryTitle !== undefined && (key === primaryTitle.key || normText === primaryTitle.normText)) {
-      continue;
-    }
+    if (primaryTitle !== undefined && (key === primaryTitle.key || normText === primaryTitle.normText)) continue;
     candidates.push({
-      key,
-      value,
-      normText,
-      trimmedLength: trimmed.length,
-      tokenCount: tokenizeFieldKey(key).length,
-      allLines: isAllLinesKey(normalizeFieldKey(key))
+      key, value, normText, trimmedLength: trimmed.length,
+      tokenCount: tokenizeFieldKey(key).length, allLines: isAllLinesKey(normalizeFieldKey(key))
     });
   }
   if (candidates.length === 0) return { found: false };
@@ -365,32 +394,18 @@ function resolveByProseColumnFallback(
   const hasBase = candidates.some((candidate) => !candidate.allLines);
   const preferKey = (a: (typeof candidates)[number], b: (typeof candidates)[number]): boolean =>
     (b.allLines && !a.allLines) ||
-    (b.allLines === a.allLines &&
-      (a.tokenCount < b.tokenCount || (a.tokenCount === b.tokenCount && a.key.length < b.key.length)));
+    (b.allLines === a.allLines && (a.tokenCount < b.tokenCount || (a.tokenCount === b.tokenCount && a.key.length < b.key.length)));
 
   const bestByText = new Map<string, (typeof candidates)[number]>();
   for (const candidate of candidates) {
-    if (
-      hasBase &&
-      candidate.allLines &&
-      primaryTitle !== undefined &&
-      candidate.normText.includes(primaryTitle.normText)
-    ) {
-      continue;
-    }
+    if (hasBase && candidate.allLines && primaryTitle !== undefined && candidate.normText.includes(primaryTitle.normText)) continue;
     const existing = bestByText.get(candidate.normText);
-    if (existing === undefined || preferKey(candidate, existing)) {
-      bestByText.set(candidate.normText, candidate);
-    }
+    if (existing === undefined || preferKey(candidate, existing)) bestByText.set(candidate.normText, candidate);
   }
 
   let best: (typeof candidates)[number] | undefined;
   for (const candidate of bestByText.values()) {
-    if (
-      best === undefined ||
-      candidate.trimmedLength > best.trimmedLength ||
-      (candidate.trimmedLength === best.trimmedLength && preferKey(candidate, best))
-    ) {
+    if (best === undefined || candidate.trimmedLength > best.trimmedLength || (candidate.trimmedLength === best.trimmedLength && preferKey(candidate, best))) {
       best = candidate;
     }
   }
@@ -449,38 +464,24 @@ function resolveByDateValueFallback(
     | undefined;
 
   for (const [key, value] of indexed.presentEntries) {
-    if (!isNonAddressString(value)) continue;
+    if (isDataAttributeKey(key) || !isNonAddressString(value)) continue;
     const trimmed = value.trim();
     const extracted = extractTypedValues(trimmed);
     let baseScore = 0;
-    if (extracted.dates.length > 0 || extracted.dateTimes.length > 0) {
-      baseScore = 110;
-    } else if (MONTH_NAME_DATE_RE.test(trimmed)) {
-      baseScore = 95;
-    } else if (allowYearFallback && STANDALONE_YEAR_RE.test(trimmed)) {
-      baseScore = 60;
-    } else if (allowYearFallback && EMBEDDED_YEAR_RE.test(trimmed)) {
-      baseScore = 30;
-    }
+    if (extracted.dates.length > 0 || extracted.dateTimes.length > 0) baseScore = 110;
+    else if (MONTH_NAME_DATE_RE.test(trimmed)) baseScore = 95;
+    else if (allowYearFallback && STANDALONE_YEAR_RE.test(trimmed)) baseScore = 60;
+    else if (allowYearFallback && EMBEDDED_YEAR_RE.test(trimmed)) baseScore = 30;
     if (baseScore === 0) continue;
 
     const normKey = normalizeFieldKey(key);
     const prefixHits = countDatePrefixHits(trimmed, prefixTokens, thresholds.datePrefixStemMinLength);
-    let score = baseScore + prefixHits * 200;
-    if (!isAllLinesKey(normKey)) score += 20;
-    if (
-      primaryTitle !== undefined &&
-      (key === primaryTitle.key || normalizeComparisonText(trimmed) === primaryTitle.normText)
-    ) {
+    let score = baseScore + prefixHits * 200 + (isAllLinesKey(normKey) ? 0 : 20);
+    if (primaryTitle !== undefined && (key === primaryTitle.key || normalizeComparisonText(trimmed) === primaryTitle.normText)) {
       score -= 50;
     }
     if (score <= 0) continue;
-
-    if (
-      best === undefined ||
-      score > best.score ||
-      (score === best.score && trimmed.length < best.length)
-    ) {
+    if (best === undefined || score > best.score || (score === best.score && trimmed.length < best.length)) {
       best = { key, value, score, length: trimmed.length };
     }
   }
@@ -493,33 +494,24 @@ function resolveByDurationValueFallback(
   equivKeys: readonly string[],
   getPrimaryTitle: () => PrimaryTitleMatch | undefined
 ): ResolvedRecordField {
-  if (!matchesFieldTokenSet(equivKeys, DURATION_FIELD_TOKENS, DURATION_FIELD_TOKENS)) {
-    return { found: false };
-  }
+  if (!matchesFieldTokenSet(equivKeys, DURATION_FIELD_TOKENS, DURATION_FIELD_TOKENS)) return { found: false };
 
   const primaryTitle = getPrimaryTitle();
   let fallbackMatch: { readonly key: string; readonly value: string } | undefined;
 
   for (const [key, value] of indexed.presentEntries) {
-    if (!isNonAddressString(value)) continue;
+    if (isDataAttributeKey(key) || !isNonAddressString(value)) continue;
     const firstDuration = extractTypedValues(value.trim()).durations[0];
     if (firstDuration === undefined) continue;
 
     const normKey = normalizeFieldKey(key);
     const isTitleEntry =
-      primaryTitle !== undefined &&
-      (key === primaryTitle.key || normalizeComparisonText(value) === primaryTitle.normText);
-    if (!isAllLinesKey(normKey) && !isTitleEntry) {
-      return { found: true, key, value: firstDuration.raw };
-    }
-    if (fallbackMatch === undefined) {
-      fallbackMatch = { key, value: firstDuration.raw };
-    }
+      primaryTitle !== undefined && (key === primaryTitle.key || normalizeComparisonText(value) === primaryTitle.normText);
+    if (!isAllLinesKey(normKey) && !isTitleEntry) return { found: true, key, value: firstDuration.raw };
+    if (fallbackMatch === undefined) fallbackMatch = { key, value: firstDuration.raw };
   }
 
-  return fallbackMatch !== undefined
-    ? { found: true, key: fallbackMatch.key, value: fallbackMatch.value }
-    : { found: false };
+  return fallbackMatch !== undefined ? { found: true, key: fallbackMatch.key, value: fallbackMatch.value } : { found: false };
 }
 
 function resolveByVersionFallback(
@@ -527,33 +519,21 @@ function resolveByVersionFallback(
   equivKeys: readonly string[],
   getPrimaryTitle: () => PrimaryTitleMatch | undefined
 ): ResolvedRecordField {
-  if (!matchesFieldTokenSet(equivKeys, VERSION_FIELD_TOKENS, VERSION_FIELD_TOKENS)) {
-    return { found: false };
-  }
+  if (!matchesFieldTokenSet(equivKeys, VERSION_FIELD_TOKENS, VERSION_FIELD_TOKENS)) return { found: false };
   const primaryTitle = getPrimaryTitle();
-  let best:
-    | { readonly key: string; readonly value: string; readonly score: number }
-    | undefined;
+  let best: { readonly key: string; readonly value: string; readonly score: number } | undefined;
   for (const [key, value] of indexed.presentEntries) {
-    if (!isNonAddressString(value)) continue;
+    if (isDataAttributeKey(key) || !isNonAddressString(value)) continue;
     const trimmed = value.trim();
     const match = SEMVER_RE.exec(trimmed);
     if (match === null || match[1] === undefined) continue;
     const candidate = match[1];
     if (!candidate.toLowerCase().startsWith("v") && DATE_DOTTED_RE.test(candidate)) continue;
-    const normKey = normalizeFieldKey(key);
-    let score = 100;
-    if (trimmed === candidate) score += 50;
-    if (!isAllLinesKey(normKey)) score += 20;
-    if (
-      primaryTitle !== undefined &&
-      (key === primaryTitle.key || normalizeComparisonText(trimmed) === primaryTitle.normText)
-    ) {
+    let score = 100 + (trimmed === candidate ? 50 : 0) + (isAllLinesKey(normalizeFieldKey(key)) ? 0 : 20);
+    if (primaryTitle !== undefined && (key === primaryTitle.key || normalizeComparisonText(trimmed) === primaryTitle.normText)) {
       score -= 15;
     }
-    if (best === undefined || score > best.score) {
-      best = { key, value: candidate, score };
-    }
+    if (best === undefined || score > best.score) best = { key, value: candidate, score };
   }
   return best !== undefined ? { found: true, key: best.key, value: best.value } : { found: false };
 }
@@ -598,7 +578,7 @@ function resolveByStructuredIdentifierFallback(
   let best: { readonly key: string; readonly value: string; readonly score: number } | undefined;
   for (const [key, value] of indexed.presentEntries) {
     // Allow numeric `#42`-style issue/record identifiers even though `#` also prefixes anchor links.
-    if (typeof value !== "string") continue;
+    if (isDataAttributeKey(key) || typeof value !== "string") continue;
     const trimmed = value.trim();
     if (!isNonAddressString(value) && !HASH_ID_VALUE_RE.test(trimmed)) continue;
     const extracted = extractPrefixedOrDottedId(trimmed, allowBareInt);
@@ -609,23 +589,26 @@ function resolveByStructuredIdentifierFallback(
   return best !== undefined ? { found: true, key: best.key, value: best.value } : { found: false };
 }
 
-/** Resolves a likely primary title/headline cell when opaque utility-CSS keys lack explicit labels. */
+/** Resolves a likely primary title/headline cell when opaque keys lack explicit labels. */
 export function resolveByTitleFallback(indexed: IndexedRecordEntries): ResolvedRecordField {
   let best: { readonly key: string; readonly value: string; readonly score: number } | undefined;
   for (const [key, value] of indexed.presentEntries) {
-    if (!isNonAddressString(value) || isAllLinesKey(normalizeFieldKey(key))) continue;
+    if (isDataAttributeKey(key) || !isNonAddressString(value) || isAllLinesKey(normalizeFieldKey(key))) continue;
     const trimmed = value.trim();
     if (trimmed.length === 0 || trimmed.length > TITLE_MAX_CHARS) continue;
     if (hasCompanionProfileAddress(key, indexed) || isPlainMetricOrDateOrDuration(trimmed)) continue;
     const tokens = tokenizeFieldKey(key);
+    const tooltipKind = classifyTooltipTitleKey(tokens, value);
+    if (tooltipKind === "widget") continue;
     const hasLinkedItemUrl = hasCompanionNonProfileAddress(key, indexed);
     let keyScore = 0;
     for (const token of tokens) {
       const headingMatch = HEADING_TOKEN_RE.exec(token);
       if (headingMatch !== null) keyScore = Math.max(keyScore, 70 - Number(headingMatch[1]) * 3);
-      else if (token === "heading" || token === "title") keyScore = Math.max(keyScore, 55);
+      else if (token === "heading" || token === "title" || token === "term" || token === "dt") keyScore = Math.max(keyScore, 55);
       else if (token === "a" || token === "link") keyScore = Math.max(keyScore, 40);
     }
+    if (tooltipKind === "generic") keyScore = Math.max(0, keyScore - 35);
     if (!hasLinkedItemUrl && keyScore === 0) continue;
     const score =
       (hasLinkedItemUrl ? 100 : 0) +
@@ -694,7 +677,7 @@ function resolveByValueLabelFallback(
   }
   if (targetSingleLemmas.size === 0 && multiTokenTargets.length === 0) return { found: false };
   for (const [key, value] of presentEntries) {
-    if (typeof value !== "string" || isAddressLikeValue(value)) continue;
+    if (isDataAttributeKey(key) || typeof value !== "string" || isAddressLikeValue(value)) continue;
     const matched = matchValueLabelInText(value, targetSingleLemmas, multiTokenTargets, true);
     if (matched !== undefined) return { found: true, key, value: matched };
   }
@@ -721,7 +704,7 @@ function resolveByAbbreviatedCountFallback(
   const primaryTitle = getPrimaryTitle();
   let best: { readonly key: string; readonly value: string; readonly rank: number } | undefined;
   for (const [key, value] of indexed.presentEntries) {
-    if (!isNonAddressString(value) || isAllLinesKey(normalizeFieldKey(key))) continue;
+    if (isDataAttributeKey(key) || !isNonAddressString(value) || isAllLinesKey(normalizeFieldKey(key))) continue;
     if (primaryTitle !== undefined && key === primaryTitle.key) continue;
     const keyTokens = tokenizeFieldKey(key);
     if (keyTokens.some((tok) => NON_COUNT_KEY_TOKENS.has(tok))) continue;
@@ -777,6 +760,9 @@ export const FALLBACK_MATCH_HELPERS = {
   isCompoundDateWithPrefix,
   isNonDateOrProseCompoundField,
   isDateLikeText,
+  isDataAttributeKey,
+  isNoisyDataAttributeKey,
+  classifyTooltipTitleKey,
   buildCompoundLabelExpr,
   resolveClaimedProseKey,
   matchValueLabelInText,

@@ -2,6 +2,12 @@ import type { DerivationStep, FactAtom, FactTerm, SymbolicObservation, TruthValu
 import { analyzeText } from "../grounding/index.ts";
 import { compareCodeUnits, type CompiledKnowledgeBase } from "../knowledge-base/index.ts";
 import { isPureAddressString, MAX_PROSE_GROUNDING_CHARS, type WorkingMemoryState } from "../working-memory/index.ts";
+import {
+  analyzeDirectedOption,
+  bucketMatchesDirection,
+  findCanonicalOptionBuckets,
+  hasDirectionConstraint
+} from "./option-match.ts";
 import type { UnificationContext } from "./types.ts";
 
 /** One concrete assertion candidate surfaced by a built-in read-only matcher. */
@@ -53,22 +59,6 @@ const SIMPLE_ALNUM_SPACE_RE = /^[a-z0-9]+(?: [a-z0-9]+)*$/;
 const ALNUM_TOKEN_RE = /[a-z0-9]+/g;
 const SIMPLE_STRUCTURAL_WORD_RE = /^[A-Za-z0-9]+$/;
 const STRUCTURAL_IDENTIFIER_ATTRS = new Set<string>(["kind", "layer"]);
-const OPTION_FILLER_TOKENS = new Set<string>(["first", "order", "by", "to", "the", "a", "an", "of"]);
-const CANONICAL_OPTION_GROUPS: readonly (readonly [string, readonly string[]])[] = [
-  ["low", ["lower", "lowest"]], ["high", ["higher", "highest"]], ["new", ["newer", "newest"]], ["old", ["older", "oldest"]],
-  ["popular", ["popularity", "popularly"]], ["recent", ["recently", "recency"]], ["relevant", ["relevance", "relevancy"]],
-  ["cheap", ["cheaper", "cheapest"]], ["expensive", ["expensively"]], ["asc", ["ascending"]], ["desc", ["descending"]],
-  ["fast", ["faster", "fastest"]], ["slow", ["slower", "slowest"]], ["small", ["smaller", "smallest"]],
-  ["large", ["larger", "largest"]], ["short", ["shorter", "shortest"]], ["long", ["longer", "longest"]],
-  ["close", ["closer", "closest"]], ["near", ["nearer", "nearest"]], ["az", []], ["za", []]
-];
-const CANONICAL_OPTION_TOKENS: Readonly<Record<string, string>> = Object.fromEntries(
-  CANONICAL_OPTION_GROUPS.flatMap(([canon, vars]): Array<readonly [string, string]> => [[canon, canon], ...vars.map((v): readonly [string, string] => [v, canon])])
-);
-const OPPOSING_POLARITY_PAIRS: readonly (readonly [string, string])[] = [
-  ["low", "high"], ["asc", "desc"], ["az", "za"], ["new", "old"], ["cheap", "expensive"], ["least", "most"],
-  ["min", "max"], ["small", "large"], ["short", "long"], ["fast", "slow"], ["up", "down"], ["first", "last"]
-];
 
 const nodeTextIndexCache = new WeakMap<WorkingMemoryState["nodes"], WeakMap<WorkingMemoryState["observationsByPredicate"], NodeTextIndex>>();
 const kbSubtypeCache = new WeakMap<CompiledKnowledgeBase, Map<string, boolean>>();
@@ -471,91 +461,11 @@ function getGroupedBucketIndex(index: NodeTextIndex, hasAttrArg: boolean): Group
   return built;
 }
 
-function canonicalizeTokens(tokens: readonly string[], lemmas: readonly string[]): { canon: string[]; isFiller: boolean[] } {
-  const canon: string[] = [];
-  const isFiller: boolean[] = [];
-  for (let i = 0; i < tokens.length; i += 1) {
-    const raw = tokens[i]!;
-    const skip = (raw === "a" || raw === "z") && tokens[i + 1] === "to" ? 2 : 1;
-    const partner = tokens[i + skip];
-    if ((raw === "a" && partner === "z") || (raw === "z" && partner === "a")) {
-      canon.push(raw + partner);
-      isFiller.push(false);
-      i += skip;
-      continue;
-    }
-    const lem = lemmas[i] ?? raw;
-    canon.push(CANONICAL_OPTION_TOKENS[raw] ?? CANONICAL_OPTION_TOKENS[lem] ?? lem);
-    isFiller.push(OPTION_FILLER_TOKENS.has(raw));
-  }
-  return { canon, isFiller };
-}
-
-function hasDirectionConstraint(querySeq: readonly string[]): boolean {
-  return querySeq.includes("az") || querySeq.includes("za") || OPPOSING_POLARITY_PAIRS.some(([a, b]) => querySeq.includes(a) && querySeq.includes(b));
-}
-
-function isDirectionCompatible(querySeq: readonly string[], candSeq: readonly string[], strict: boolean): boolean {
-  const qAz = querySeq.includes("az");
-  const qZa = querySeq.includes("za");
-  if ((qAz && !qZa && !candSeq.includes("az")) || (qZa && !qAz && !candSeq.includes("za"))) return false;
-  for (const [a, b] of OPPOSING_POLARITY_PAIRS) {
-    const qa = querySeq.indexOf(a);
-    const qb = querySeq.indexOf(b);
-    const ca = candSeq.indexOf(a);
-    const cb = candSeq.indexOf(b);
-    if (qa !== -1 && qb !== -1) {
-      if (ca === -1 || cb === -1 || (qa < qb) !== (ca < cb)) return false;
-    } else if (strict && a !== "first" && a !== "least") {
-      if (qa !== -1 && ((cb !== -1 && ca === -1) || (ca !== -1 && cb !== -1 && cb < ca))) return false;
-      if (qb !== -1 && ((ca !== -1 && cb === -1) || (ca !== -1 && cb !== -1 && ca < cb))) return false;
-    }
-  }
-  if (!strict) return true;
-  const qLeast = querySeq.indexOf("least");
-  const qMost = querySeq.indexOf("most");
-  const cLeast = candSeq.indexOf("least");
-  const cMost = candSeq.indexOf("most");
-  if (qLeast !== -1 && qMost === -1 && (cLeast === -1 || (cMost !== -1 && cMost < cLeast))) return false;
-  if (qMost !== -1 && qLeast === -1 && cLeast !== -1) return false;
-  if (qLeast === -1 && qMost === -1 && cLeast !== -1) {
-    const qSet = new Set(querySeq);
-    for (let i = 1; i < candSeq.length; i += 1) if (candSeq[i - 1] === "least" && qSet.has(candSeq[i]!)) return false;
-  }
-  return true;
-}
-
 function intersectSets(a: Set<GroupedNodeText>, b: Set<GroupedNodeText>): Set<GroupedNodeText> {
   const next = new Set<GroupedNodeText>();
   const [small, large] = a.size <= b.size ? [a, b] : [b, a];
   for (const item of small) if (large.has(item)) next.add(item);
   return next;
-}
-
-function bucketMatchesDirection(bucket: GroupedNodeText, querySeq: readonly string[], strict: boolean): boolean {
-  for (const parsed of bucket.parsedList) {
-    if (isDirectionCompatible(querySeq, canonicalizeTokens(parsed.tokens, parsed.lemmas).canon, strict)) return true;
-  }
-  return false;
-}
-
-function getCanonicalToBuckets(grouped: GroupedBucketIndex): ReadonlyMap<string, readonly GroupedNodeText[]> {
-  if (grouped.canonicalToBuckets !== undefined) return grouped.canonicalToBuckets;
-  const map = new Map<string, GroupedNodeText[]>();
-  for (const bucket of grouped.buckets) {
-    const seen = new Set<string>();
-    for (const parsed of bucket.parsedList) {
-      for (const tok of canonicalizeTokens(parsed.tokens, parsed.lemmas).canon) {
-        if (seen.has(tok)) continue;
-        seen.add(tok);
-        const list = map.get(tok);
-        if (list !== undefined) list.push(bucket);
-        else map.set(tok, [bucket]);
-      }
-    }
-  }
-  grouped.canonicalToBuckets = map;
-  return map;
 }
 
 function collectMatchingBucketsForToken(
@@ -599,43 +509,18 @@ function bucketMatchesQueryToken(
   return false;
 }
 
-function intersectCanonicalOptionSet(
-  reqTokens: readonly string[], queryCanon: readonly string[], grouped: GroupedBucketIndex,
+function canonicalTokensMatchQueryToken(
+  candCanon: readonly string[], candCanonSet: ReadonlySet<string>, queryToken: string,
   equivMap: ReadonlyMap<string, ReadonlySet<string>>, kb: CompiledKnowledgeBase, subtypeMemo: Map<string, boolean>
-): Set<GroupedNodeText> {
-  if (reqTokens.length === 0) return new Set();
-  const canonIndex = getCanonicalToBuckets(grouped);
-  const ordered = [...new Set(reqTokens)].sort((a, b) => (canonIndex.get(a)?.length ?? 0) - (canonIndex.get(b)?.length ?? 0));
-  let matched: Set<GroupedNodeText> | undefined;
-  for (const tok of ordered) {
-    const tokenHits = collectMatchingBucketsForToken(tok, tok, canonIndex, equivMap, kb, subtypeMemo);
-    matched = matched === undefined ? tokenHits : intersectSets(matched, tokenHits);
-    if (matched.size === 0) return matched;
+): boolean {
+  if (candCanonSet.has(queryToken)) return true;
+  const equiv = equivMap.get(queryToken);
+  if (equiv !== undefined) for (const c of equiv) if (candCanonSet.has(c)) return true;
+  const desc = kb.descendantsOf(queryToken);
+  if (desc.size > 0) {
+    for (const ct of candCanon) if (desc.has(ct) && isSubtypeCached(kb, subtypeMemo, ct, queryToken)) return true;
   }
-  const filtered = new Set<GroupedNodeText>();
-  if (matched !== undefined) for (const b of matched) if (bucketMatchesDirection(b, queryCanon, true)) filtered.add(b);
-  return filtered;
-}
-
-function findCanonicalOptionBuckets(
-  queryTokens: readonly string[], queryLemmas: readonly string[], grouped: GroupedBucketIndex,
-  equivMap: ReadonlyMap<string, ReadonlySet<string>>, kb: CompiledKnowledgeBase, subtypeMemo: Map<string, boolean>
-): Set<GroupedNodeText> {
-  const { canon, isFiller } = canonicalizeTokens(queryTokens, queryLemmas);
-  const exactHits = intersectCanonicalOptionSet(canon, canon, grouped, equivMap, kb, subtypeMemo);
-  if (exactHits.size > 0) return exactHits;
-  const content = canon.filter((_, i) => !isFiller[i]);
-  if (content.length >= 2 && content.length < canon.length) {
-    const strippedHits = intersectCanonicalOptionSet(content, canon, grouped, equivMap, kb, subtypeMemo);
-    if (strippedHits.size > 0) return strippedHits;
-  }
-  if (canon.includes("most") && !canon.includes("least")) {
-    const withoutMost = content.filter((t) => t !== "most");
-    if (withoutMost.length >= 1 && withoutMost.length < canon.length) {
-      return intersectCanonicalOptionSet(withoutMost, canon, grouped, equivMap, kb, subtypeMemo);
-    }
-  }
-  return new Set();
+  return false;
 }
 
 function parseTextQueryArgs(atom: FactAtom): {
@@ -724,16 +609,22 @@ export function resolveMatchesQuery(atom: FactAtom, context: UnificationContext)
     if (matchedSet.size === 0) break;
   }
   if (matchedSet !== undefined && matchedSet.size > 0) {
-    const queryCanon = canonicalizeTokens(analyzedQuery.tokens, analyzedQuery.lemmas).canon;
-    if (hasDirectionConstraint(queryCanon)) {
+    const queryAnalysis = analyzeDirectedOption(analyzedQuery.tokens, analyzedQuery.lemmas);
+    if (hasDirectionConstraint(queryAnalysis)) {
       const directed = new Set<GroupedNodeText>();
-      for (const bucket of matchedSet) if (bucketMatchesDirection(bucket, queryCanon, false)) directed.add(bucket);
+      for (const bucket of matchedSet) if (bucketMatchesDirection(bucket, queryAnalysis, false)) directed.add(bucket);
       matchedSet = directed;
     }
   }
   let matchStrength = 1;
   if (matchedSet === undefined || matchedSet.size === 0) {
-    matchedSet = findCanonicalOptionBuckets(analyzedQuery.tokens, analyzedQuery.lemmas, grouped, equivMap, context.kb, subtypeMemo);
+    matchedSet = findCanonicalOptionBuckets(
+      analyzedQuery.tokens,
+      analyzedQuery.lemmas,
+      grouped,
+      (tok, canonIndex) => collectMatchingBucketsForToken(tok, tok, canonIndex, equivMap, context.kb, subtypeMemo),
+      (candCanon, candCanonSet, tok) => canonicalTokensMatchQueryToken(candCanon, candCanonSet, tok, equivMap, context.kb, subtypeMemo)
+    );
     matchStrength = 0.9;
   }
   if (matchedSet.size === 0) {

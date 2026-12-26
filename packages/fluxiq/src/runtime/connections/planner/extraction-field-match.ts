@@ -33,9 +33,12 @@ const {
   IDENTIFIER_FIELD_TOKENS,
   NUMBER_ID_SUFFIX_TOKENS,
   buildCompoundLabelExpr,
+  classifyTooltipTitleKey,
   isCompoundDateWithPrefix,
   isCreatorLikeField,
+  isDataAttributeKey,
   isDateLikeText,
+  isNoisyDataAttributeKey,
   isNonDateOrProseCompoundField,
   matchValueLabelInText,
   resolveByDateValueFallback,
@@ -55,13 +58,26 @@ const LABELED_SEP_NUMBER_RE =
 const TITLE_FIELD_TOKENS: ReadonlySet<string> = new Set([
   "title", "name", "heading", "label", "subject"
 ]);
+const RATING_FIELD_TOKENS: ReadonlySet<string> = new Set([
+  "rating", "ratings", "star", "stars", "star_rating"
+]);
+const PLAIN_RATING_NUM_RE = /^\d(?:\.\d{1,2})?$|^10(?:\.0{1,2})?$/;
+const HAS_DIGIT_RE = /\d/;
+const COMPOUND_QUALIFIER_PREFIXES: ReadonlySet<string> = new Set(
+  "base unit list sale net gross min max avg average final total retail regular original current offer member promo display item product star overall customer stock available primary main".split(" ")
+);
 const HEADING_LEVEL_TOKEN_RE = /^h([1-6])$/;
 const PERSON_NAME_RE = /^[A-Z][a-z]+(?:\s+[A-Z]\.?)?(?:\s+[A-Z][a-z'-]+){1,2}$/;
 const WORD_SPLIT_RE = /\s+/;
 const BY_VALUE_CAPTURE_RE_TAIL =
   "\\s+by\\s+([^\\n|,;·•()]+?)(?=\\s+(?:on|at|in|from|ago|via)\\b|\\s+-\\s|$|[\\n|,;·•()])";
 
-const TITLE_FAMILY_KEYS = ["title", "name", "heading", "label", "subject", "path"] as const;
+const TITLE_FAMILY_KEYS = [
+  "title", "name", "heading", "label", "subject", "path", "term", "dt", "code_a"
+] as const;
+const REFERENCE_ENTRY_FAMILY_KEYS = [
+  "name", "title", "heading", "term", "dt", "code_a", "label", "subject", "code"
+] as const;
 const DATE_FAMILY_KEYS = [
   "date", "published_at", "published", "updated_at", "created_at", "release_date", "launch_date", "submitted_date"
 ] as const;
@@ -79,6 +95,15 @@ const RATIONALE_FAMILY_KEYS = [
 const SEMANTIC_HEAD_NOUN_EXPANSIONS: Readonly<Record<string, readonly string[]>> = {
   name: TITLE_FAMILY_KEYS, title: TITLE_FAMILY_KEYS, heading: TITLE_FAMILY_KEYS,
   label: TITLE_FAMILY_KEYS, subject: TITLE_FAMILY_KEYS, path: TITLE_FAMILY_KEYS,
+  option: REFERENCE_ENTRY_FAMILY_KEYS, flag: REFERENCE_ENTRY_FAMILY_KEYS,
+  setting: REFERENCE_ENTRY_FAMILY_KEYS, parameter: REFERENCE_ENTRY_FAMILY_KEYS,
+  param: REFERENCE_ENTRY_FAMILY_KEYS, property: REFERENCE_ENTRY_FAMILY_KEYS,
+  prop: REFERENCE_ENTRY_FAMILY_KEYS, directive: REFERENCE_ENTRY_FAMILY_KEYS,
+  command: REFERENCE_ENTRY_FAMILY_KEYS, keyword: REFERENCE_ENTRY_FAMILY_KEYS,
+  symbol: REFERENCE_ENTRY_FAMILY_KEYS, function: REFERENCE_ENTRY_FAMILY_KEYS,
+  method: REFERENCE_ENTRY_FAMILY_KEYS, formula: REFERENCE_ENTRY_FAMILY_KEYS,
+  package: REFERENCE_ENTRY_FAMILY_KEYS, module: REFERENCE_ENTRY_FAMILY_KEYS,
+  crate: REFERENCE_ENTRY_FAMILY_KEYS, gem: REFERENCE_ENTRY_FAMILY_KEYS,
   date: DATE_FAMILY_KEYS, published: DATE_FAMILY_KEYS, released: DATE_FAMILY_KEYS,
   number: ID_FAMILY_KEYS, num: ID_FAMILY_KEYS, no: ID_FAMILY_KEYS,
   id: ID_FAMILY_KEYS, identifier: ID_FAMILY_KEYS, code: ID_FAMILY_KEYS,
@@ -178,11 +203,16 @@ function scoreTokenizedEntry(
   keyLemmas: readonly string[],
   value: JsonValue,
   equivKeys: readonly string[],
-  requestedIsAddress: boolean
+  requestedIsAddress: boolean,
+  isDataAttr: boolean
 ): number {
   const keyEndsWithAddress = hasAddressSuffix(keyTokens);
   const valueIsAddress = isAddressLikeValue(value);
   if (keyEndsWithAddress && !requestedIsAddress && valueIsAddress) return -1;
+  const requestedIsTitleLike =
+    !requestedIsAddress && matchesFieldTokenSet(equivKeys, TITLE_FIELD_TOKENS, TITLE_FIELD_TOKENS);
+  const tooltipKind = requestedIsTitleLike ? classifyTooltipTitleKey(keyTokens, value) : "none";
+  if (tooltipKind === "widget") return -1;
 
   let bestScore = -1;
   for (let equivIndex = 0; equivIndex < equivKeys.length; equivIndex += 1) {
@@ -201,8 +231,7 @@ function scoreTokenizedEntry(
         let allMatch = true;
         for (let offset = 0; offset < reqTokens.length; offset += 1) {
           const keyToken = keyTokens[start + offset];
-          const reqToken = reqTokens[offset];
-          if (keyToken === reqToken) continue;
+          if (keyToken === reqTokens[offset]) continue;
           allExact = false;
           if (keyLemmas[start + offset] !== reqLemmas[offset]) {
             allMatch = false;
@@ -211,22 +240,29 @@ function scoreTokenizedEntry(
         }
         if (!allMatch) continue;
         const base = isPrimary ? (allExact ? 440 : 400) : allExact ? 320 : 290;
-        const multiTokenBonus = (reqTokens.length - 1) * 40;
         const candidateScore =
-          base + multiTokenBonus + positionScore(start + reqTokens.length, keyTokens) - aliasPenalty;
+          base + (reqTokens.length - 1) * 40 + positionScore(start + reqTokens.length, keyTokens) - aliasPenalty;
         if (candidateScore > bestScore) bestScore = candidateScore;
       }
     }
 
-    // Prefix-of-token match for compound tokens (e.g. `titleline` matching `title`).
+    // Prefix-of-token (`titleline` -> `title`) or clean-qualifier suffix-of-token (`baseprice` -> `price`) match.
     if (reqTokens.length === 1) {
       const reqToken = reqTokens[0];
       if (reqToken !== undefined && reqToken.length >= 4) {
         for (let idx = 0; idx < keyTokens.length; idx += 1) {
           const keyToken = keyTokens[idx];
           if (keyToken === undefined || keyToken.length <= reqToken.length) continue;
-          if (!keyToken.startsWith(reqToken)) continue;
-          const base = isPrimary ? 340 : 200;
+          let base = -1;
+          if (keyToken.startsWith(reqToken)) {
+            base = isPrimary ? 340 : 200;
+          } else if (
+            keyToken.endsWith(reqToken) &&
+            COMPOUND_QUALIFIER_PREFIXES.has(keyToken.slice(0, keyToken.length - reqToken.length))
+          ) {
+            base = isPrimary ? 300 : 180;
+          }
+          if (base < 0) continue;
           const candidateScore = base + positionScore(idx + 1, keyTokens) - aliasPenalty;
           if (candidateScore > bestScore) bestScore = candidateScore;
         }
@@ -235,31 +271,45 @@ function scoreTokenizedEntry(
   }
 
   // Generic address-suffix match when an address/link field was requested without explicit alias match.
-  if (bestScore < 0 && requestedIsAddress && keyEndsWithAddress) {
-    bestScore = 150;
-  }
+  if (bestScore < 0 && requestedIsAddress && keyEndsWithAddress) bestScore = 150;
 
-  // Heading-level token fallback (e.g. `h1`..`h6`) when a title/heading field is requested.
-  if (
-    bestScore < 0 &&
-    !requestedIsAddress &&
-    typeof value === "string" &&
-    !valueIsAddress &&
-    matchesFieldTokenSet(equivKeys, TITLE_FIELD_TOKENS, TITLE_FIELD_TOKENS)
-  ) {
+  // Heading-level (`h1`..`h6`) or reference-term (`term`/`dt`) fallback when a title/heading field is requested.
+  if (bestScore < 0 && requestedIsTitleLike && !isDataAttr && typeof value === "string" && !valueIsAddress) {
     const allLinesPenalty = isAllLinesKey(keyTokens.join("_")) ? 40 : 0;
     for (let idx = 0; idx < keyTokens.length; idx += 1) {
       const keyToken = keyTokens[idx];
       if (keyToken === undefined) continue;
       const headingMatch = HEADING_LEVEL_TOKEN_RE.exec(keyToken);
-      if (headingMatch === null) continue;
-      const level = Number(headingMatch[1]);
-      const candidateScore = 150 - level * 5 + positionScore(idx + 1, keyTokens) - allLinesPenalty;
-      if (candidateScore > bestScore) bestScore = candidateScore;
+      if (headingMatch !== null) {
+        const candidateScore = 290 - Number(headingMatch[1]) * 5 + positionScore(idx + 1, keyTokens) - allLinesPenalty;
+        if (candidateScore > bestScore) bestScore = candidateScore;
+      }
+    }
+    if (bestScore < 0 && keyTokens.length === 1 && (keyTokens[0] === "term" || keyTokens[0] === "dt")) {
+      bestScore = 310;
     }
   }
 
   if (bestScore < 0) return -1;
+
+  if (requestedIsTitleLike) {
+    if (tooltipKind === "generic") bestScore -= 300;
+    else if (!isDataAttr) {
+      const hm = keyTokens.map((tok) => HEADING_LEVEL_TOKEN_RE.exec(tok)).find((m) => m !== null);
+      if (hm !== undefined && hm !== null) bestScore += Number(hm[1]) <= 3 ? 40 : 20;
+    }
+  } else if (!requestedIsAddress && matchesFieldTokenSet(equivKeys, RATING_FIELD_TOKENS, RATING_FIELD_TOKENS)) {
+    if (typeof value === "string" && !valueIsAddress) {
+      const trimmed = value.trim();
+      if (extractTypedValues(trimmed).ratings.length > 0) bestScore += 100;
+      else if (PLAIN_RATING_NUM_RE.test(trimmed)) bestScore += 30;
+      else if (!HAS_DIGIT_RE.test(trimmed)) bestScore -= 60;
+    } else if (typeof value === "number" && value >= 0 && value <= 10) {
+      bestScore += 30;
+    }
+  }
+
+  if (isDataAttr) bestScore -= 210;
 
   if (requestedIsAddress) {
     if (isNonActionAddress(value)) bestScore += 60;
@@ -279,14 +329,14 @@ function indexPresentRecordEntries(record: JsonObject): IndexedRecordEntries {
   const normalizedValuesByKey = new Map<string, JsonValue[]>();
   const compactEntries = new Map<string, { readonly key: string; readonly value: JsonValue }>();
 
-  const pushNormalizedValue = (normKey: string, value: JsonValue): void => {
+  const registerKey = (normKey: string, key: string, value: JsonValue): void => {
     if (normKey.length === 0) return;
-    let bucket = normalizedValuesByKey.get(normKey);
-    if (bucket === undefined) {
-      bucket = [];
-      normalizedValuesByKey.set(normKey, bucket);
-    }
+    if (!normalizedEntries.has(normKey)) normalizedEntries.set(normKey, { key, value });
+    const bucket = normalizedValuesByKey.get(normKey) ?? [];
+    if (!normalizedValuesByKey.has(normKey)) normalizedValuesByKey.set(normKey, bucket);
     bucket.push(value);
+    const compact = compactIdentifier(normKey);
+    if (compact.length > 0 && !compactEntries.has(compact)) compactEntries.set(compact, { key, value });
   };
 
   const pendingPluralAliases: Array<{ readonly alias: string; readonly key: string; readonly value: JsonValue }> = [];
@@ -296,41 +346,16 @@ function indexPresentRecordEntries(record: JsonObject): IndexedRecordEntries {
     presentEntries.push([key, value]);
     rawEntries.set(key, value);
     const norm = normalizeFieldKey(key);
-    if (norm.length > 0 && !normalizedEntries.has(norm)) {
-      normalizedEntries.set(norm, { key, value });
-    }
-    pushNormalizedValue(norm, value);
-    const compact = compactIdentifier(norm);
-    if (compact.length > 0 && !compactEntries.has(compact)) {
-      compactEntries.set(compact, { key, value });
-    }
+    registerKey(norm, key, value);
     const stripped = normalizeFieldKey(key.replace(TRAILING_PAREN_RE, ""));
-    if (stripped.length > 0 && stripped !== norm) {
-      if (!normalizedEntries.has(stripped)) {
-        normalizedEntries.set(stripped, { key, value });
-      }
-      pushNormalizedValue(stripped, value);
-    }
-    const strippedCompact = compactIdentifier(stripped);
-    if (strippedCompact.length > 0 && !compactEntries.has(strippedCompact)) {
-      compactEntries.set(strippedCompact, { key, value });
-    }
+    if (stripped.length > 0 && stripped !== norm) registerKey(stripped, key, value);
     const pluralBase = stripTrailingPluralSuffix(stripped.length > 0 ? stripped : norm);
     if (pluralBase.length > 0 && pluralBase !== norm && pluralBase !== stripped) {
       pendingPluralAliases.push({ alias: pluralBase, key, value });
     }
   }
 
-  for (const { alias, key, value } of pendingPluralAliases) {
-    if (!normalizedEntries.has(alias)) {
-      normalizedEntries.set(alias, { key, value });
-    }
-    pushNormalizedValue(alias, value);
-    const aliasCompact = compactIdentifier(alias);
-    if (aliasCompact.length > 0 && !compactEntries.has(aliasCompact)) {
-      compactEntries.set(aliasCompact, { key, value });
-    }
-  }
+  for (const { alias, key, value } of pendingPluralAliases) registerKey(alias, key, value);
 
   return { presentEntries, rawEntries, normalizedEntries, normalizedValuesByKey, compactEntries };
 }
@@ -351,20 +376,27 @@ function resolveTiers2And3(
   }
 
   // Tier 3: Tokenized raw-key match with suffix preference and address-suffix guard.
+  const requestedExplicitDataAttr = equivKeys.some((eq) => eq.startsWith("data_"));
   let bestEntry: { readonly key: string; readonly value: JsonValue; readonly score: number } | undefined;
   for (const [key, value] of indexed.presentEntries) {
-    const keyTokens = tokenizeFieldKey(key);
+    const isDataAttr = isDataAttributeKey(key);
+    if (isDataAttr && !requestedExplicitDataAttr && isNoisyDataAttributeKey(key)) continue;
+    const keyTokens = tokenizeFieldKey(key, isDataAttr);
     if (keyTokens.length === 0) continue;
     const keyLemmas = keyTokens.map(lemmatizeToken);
-    const score = scoreTokenizedEntry(keyTokens, keyLemmas, value, equivKeys, requestedIsAddress);
+    const score = scoreTokenizedEntry(
+      keyTokens,
+      keyLemmas,
+      value,
+      equivKeys,
+      requestedIsAddress,
+      isDataAttr && !requestedExplicitDataAttr
+    );
     if (score > 0 && (bestEntry === undefined || score > bestEntry.score)) {
       bestEntry = { key, value, score };
     }
   }
-  if (bestEntry !== undefined) {
-    return { found: true, key: bestEntry.key, value: bestEntry.value };
-  }
-  return { found: false };
+  return bestEntry !== undefined ? { found: true, key: bestEntry.key, value: bestEntry.value } : { found: false };
 }
 
 function resolvePrimaryTitle(
@@ -406,7 +438,7 @@ function resolveCompoundValuePhraseFallback(
     const prefixExpr = buildCompoundLabelExpr(prefixTokens);
     const numericByRe = new RegExp(`\\b${prefixExpr}\\s+by\\s*[:=#-]?\\s*${FORMATTED_NUM_SOURCE}(?![\\w.])`, "i");
     for (const [key, value] of indexed.presentEntries) {
-      if (!isNonAddressString(value)) continue;
+      if (isDataAttributeKey(key) || !isNonAddressString(value)) continue;
       const match = numericByRe.exec(value.trim());
       if (match !== null) return { found: true, key, value: match[0] };
     }
@@ -414,7 +446,7 @@ function resolveCompoundValuePhraseFallback(
     if (firstPrefix === undefined || !NUMERIC_BY_PREFIX_TOKENS.has(firstPrefix)) {
       const valueByRe = new RegExp(`\\b${prefixExpr}${BY_VALUE_CAPTURE_RE_TAIL}`, "i");
       for (const [key, value] of indexed.presentEntries) {
-        if (!isNonAddressString(value)) continue;
+        if (isDataAttributeKey(key) || !isNonAddressString(value)) continue;
         const match = valueByRe.exec(value.trim());
         const captured = match?.[1]?.trim();
         if (captured !== undefined && captured.length > 0 && captured.length <= CREATOR_LABEL_MAX_CHARS) {
@@ -431,7 +463,7 @@ function resolveCompoundValuePhraseFallback(
     if (prefixTokens.length > 0) {
       const idPhraseRe = new RegExp(`\\b(${buildCompoundLabelExpr(prefixTokens)}[\\s:#/-]+\\d[\\w.-]*)(?![\\w.-])`, "i");
       for (const [key, value] of indexed.presentEntries) {
-        if (!isNonAddressString(value)) continue;
+        if (isDataAttributeKey(key) || !isNonAddressString(value)) continue;
         const match = idPhraseRe.exec(value.trim());
         if (match?.[1] !== undefined) return { found: true, key, value: match[1] };
       }
@@ -440,10 +472,10 @@ function resolveCompoundValuePhraseFallback(
 
   // 3. Multi-token value-label phrases (e.g. `"123 stars today"` / `"stars today: 123"`).
   if (!isNonDateOrProseCompoundField(field, equivKeys)) return { found: false };
-  const multiTargets = equivKeys.map(tokenizeFieldKey).filter((parts) => parts.length > 1);
+  const multiTargets = equivKeys.map((eq) => tokenizeFieldKey(eq)).filter((parts) => parts.length > 1);
   if (multiTargets.length === 0) return { found: false };
   for (const [key, value] of indexed.presentEntries) {
-    if (typeof value !== "string" || isAddressLikeValue(value)) continue;
+    if (isDataAttributeKey(key) || typeof value !== "string" || isAddressLikeValue(value)) continue;
     const matched = matchValueLabelInText(value, new Set(), multiTargets, true);
     if (matched !== undefined) return { found: true, key, value: matched };
   }
@@ -457,7 +489,8 @@ function resolveSemanticHeadNounKeyMatch(
   const tokens = tokenizeFieldKey(field);
   const head = tokens[tokens.length - 1];
   if (head === undefined) return { found: false };
-  let expanded: readonly string[] | undefined = SEMANTIC_HEAD_NOUN_EXPANSIONS[head];
+  let expanded: readonly string[] | undefined =
+    SEMANTIC_HEAD_NOUN_EXPANSIONS[head] ?? SEMANTIC_HEAD_NOUN_EXPANSIONS[lemmatizeToken(head)];
   if (expanded === undefined && head === "by" && tokens.length === 2 && tokens[0] !== undefined) {
     if (AGENTIVE_BY_PREFIX_TOKENS.has(tokens[0])) expanded = AUTHOR_FAMILY_KEYS;
   }
@@ -485,7 +518,7 @@ function resolveByAuthorPersonNameFallback(
   const claimedProseKey = resolveClaimedProseKey(indexed, getPrimaryTitle, TIER4_THRESHOLDS);
   let best: { readonly key: string; readonly value: string; readonly score: number } | undefined;
   for (const [key, value] of indexed.presentEntries) {
-    if (!isNonAddressString(value) || isAllLinesKey(normalizeFieldKey(key))) continue;
+    if (isDataAttributeKey(key) || !isNonAddressString(value) || isAllLinesKey(normalizeFieldKey(key))) continue;
     if (primaryTitle !== undefined && key === primaryTitle.key) continue;
     if (claimedProseKey !== undefined && key === claimedProseKey) continue;
     const keyTokens = tokenizeFieldKey(key);
@@ -622,16 +655,11 @@ export function normalizeNumericValueForPredicate(
 
   const extracted = extractTypedValues(trimmed);
   if (
-    extracted.dates.length > 0 ||
-    extracted.dateTimes.length > 0 ||
-    extracted.relativeTimes.length > 0 ||
-    extracted.durations.length > 0 ||
-    extracted.currencies.length > 0 ||
-    extracted.ratings.length > 0 ||
-    extracted.percents.length > 0 ||
-    extracted.metrics.length > 0 ||
-    extracted.counts.length > 0 ||
-    extracted.abbreviatedNumbers.length > 0
+    extracted.dates.length > 0 || extracted.dateTimes.length > 0 ||
+    extracted.relativeTimes.length > 0 || extracted.durations.length > 0 ||
+    extracted.currencies.length > 0 || extracted.ratings.length > 0 ||
+    extracted.percents.length > 0 || extracted.metrics.length > 0 ||
+    extracted.counts.length > 0 || extracted.abbreviatedNumbers.length > 0
   ) {
     return value;
   }
