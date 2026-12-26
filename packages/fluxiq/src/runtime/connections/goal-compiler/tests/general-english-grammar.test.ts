@@ -418,6 +418,68 @@ describe("general domain-neutral English goal grammar", () => {
       }
     });
 
+    it("ignores output column schema declarations when scanning for write/submit intents", () => {
+      const writeIntents = new Set([
+        "submit_form",
+        "purchase_item",
+        "publish_content",
+        "delete_resource",
+        "confirm_order"
+      ]);
+
+      const bareFinishOrder = compilePlainEnglishGoal({
+        text: "return a table with columns title, finish, order, price, url",
+        kb
+      });
+      expect(bareFinishOrder.ok, bareFinishOrder.ok ? "ok" : bareFinishOrder.reason).toBe(true);
+      if (bareFinishOrder.ok) {
+        expect(bareFinishOrder.goal.kind).toBe("extract_data");
+        if (bareFinishOrder.goal.kind === "extract_data") {
+          expect(bareFinishOrder.goal.fields).toEqual(["title", "finish", "order", "price", "url"]);
+        }
+        expect(bareFinishOrder.detectedIntents.some((intent) => writeIntents.has(intent))).toBe(false);
+        expect(bareFinishOrder.goal.inputBindings?.lastingIntent).toBeUndefined();
+      }
+
+      const catalogFinishOrder = compilePlainEnglishGoal({
+        text: "On the Hardware Catalog, extract the items from page 1 and return a table with columns title, finish, order, post, save, apply, price, url.",
+        kb
+      });
+      expect(catalogFinishOrder.ok, catalogFinishOrder.ok ? "ok" : catalogFinishOrder.reason).toBe(true);
+      if (catalogFinishOrder.ok) {
+        expect(catalogFinishOrder.goal.kind).toBe("extract_data");
+        if (catalogFinishOrder.goal.kind === "extract_data") {
+          expect(catalogFinishOrder.goal.fields).toEqual([
+            "title", "finish", "order", "post", "save", "apply", "price", "url"
+          ]);
+        }
+        expect(catalogFinishOrder.detectedIntents.some((intent) => writeIntents.has(intent))).toBe(false);
+        expect(catalogFinishOrder.goal.inputBindings?.lastingIntent).toBeUndefined();
+      }
+
+      const colonColumns = compilePlainEnglishGoal({
+        text: "On the Hardware Catalog, read the product cards from page 1 and return a table with columns: title, finish, order, price, url",
+        kb
+      });
+      expect(colonColumns.ok, colonColumns.ok ? "ok" : colonColumns.reason).toBe(true);
+      if (colonColumns.ok) {
+        expect(colonColumns.goal.kind).toBe("extract_data");
+        expect(colonColumns.detectedIntents.some((intent) => writeIntents.has(intent))).toBe(false);
+        expect(colonColumns.goal.inputBindings?.lastingIntent).toBeUndefined();
+      }
+
+      // Real write clauses following a column schema declaration still trigger write intent.
+      const realDeleteAfterColumns = compilePlainEnglishGoal({
+        text: "Extract items with columns title, finish, price and then delete the account",
+        kb
+      });
+      expect(realDeleteAfterColumns.ok).toBe(true);
+      if (realDeleteAfterColumns.ok) {
+        expect(realDeleteAfterColumns.goal.id).toBe("english.delete_resource");
+        expect(realDeleteAfterColumns.goal.inputBindings?.lastingIntent).toBe(true);
+      }
+    });
+
     it("still rejects vague, unsupported, and unhandled compound prompts", () => {
       const rejected = [
         "do something useful",

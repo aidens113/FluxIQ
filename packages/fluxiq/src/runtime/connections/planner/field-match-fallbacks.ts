@@ -1,6 +1,7 @@
 import type { JsonValue } from "@fluxiq/contracts/core";
 import { extractTypedValues, lemmatizeToken } from "../grounding/index.ts";
 import { normalizeFieldKey } from "./constraints.ts";
+import { resolveByAvailabilityValueFallback, scoreStandaloneCountValue } from "./field-match-extras.ts";
 
 /** Result returned by `resolveRecordFieldValue`. */
 export type ResolvedRecordField = {
@@ -69,9 +70,6 @@ const COUNT_FALLBACK_FIELD_TOKENS: ReadonlySet<string> = new Set(
 const NON_COUNT_KEY_TOKENS: ReadonlySet<string> = new Set(
   "price cost salary budget revenue size weight width height length duration time date year age id code version ver semver rank rating title heading h1 h2 h3 h4 h5 h6".split(" ")
 );
-const STANDALONE_ABBREV_COUNT_RE =
-  /^[~≈]?\s*(?:\d{1,3}(?:,\d{3})*|\d+)(?:(?:\.\d+)\s*[kKmMbBtT]|\s*(?:[kKbBtT]|M))\+?$/;
-const STANDALONE_COMMA_COUNT_RE = /^[~≈]?\s*\d{1,3}(?:,\d{3})+\+?$/;
 const DATE_FIELD_TOKENS: ReadonlySet<string> = new Set([
   "date", "published", "publish", "published_at", "submitted", "submitted_date",
   "released", "release", "release_date", "launch_date", "first_published",
@@ -697,22 +695,30 @@ function isCountFallbackField(equivKeys: readonly string[]): boolean {
 function resolveByAbbreviatedCountFallback(
   indexed: IndexedRecordEntries,
   equivKeys: readonly string[],
-  getPrimaryTitle: () => PrimaryTitleMatch | undefined
+  getPrimaryTitle: () => PrimaryTitleMatch | undefined,
+  excludeKeys?: ReadonlySet<string>
 ): ResolvedRecordField {
   if (!isCountFallbackField(equivKeys)) return { found: false };
   const requestedTokens = new Set<string>(equivKeys.flatMap((eq) => tokenizeFieldKey(eq).flatMap((t) => [t, lemmatizeToken(t)])));
   const primaryTitle = getPrimaryTitle();
-  let best: { readonly key: string; readonly value: string; readonly rank: number } | undefined;
+  let best: { readonly key: string; readonly value: JsonValue; readonly rank: number } | undefined;
   for (const [key, value] of indexed.presentEntries) {
-    if (isDataAttributeKey(key) || !isNonAddressString(value) || isAllLinesKey(normalizeFieldKey(key))) continue;
+    if (excludeKeys?.has(key)) continue;
+    if (isDataAttributeKey(key) || isAllLinesKey(normalizeFieldKey(key))) continue;
+    if (typeof value === "string") {
+      if (!isNonAddressString(value)) continue;
+    } else if (typeof value !== "number") {
+      continue;
+    }
     if (primaryTitle !== undefined && key === primaryTitle.key) continue;
     const keyTokens = tokenizeFieldKey(key);
     if (keyTokens.some((tok) => NON_COUNT_KEY_TOKENS.has(tok))) continue;
     if (keyTokens.some((tok) => COUNT_FALLBACK_FIELD_TOKENS.has(tok) && !requestedTokens.has(tok) && !requestedTokens.has(lemmatizeToken(tok)))) continue;
-    const trimmed = value.trim();
-    if (primaryTitle !== undefined && normalizeComparisonText(trimmed) === primaryTitle.normText) continue;
-    const rank = STANDALONE_ABBREV_COUNT_RE.test(trimmed) ? 2 : STANDALONE_COMMA_COUNT_RE.test(trimmed) ? 1 : 0;
-    if (rank > 0 && (best === undefined || rank > best.rank)) best = { key, value: trimmed, rank };
+    if (typeof value === "string" && primaryTitle !== undefined && normalizeComparisonText(value) === primaryTitle.normText) continue;
+    const rank = scoreStandaloneCountValue(value);
+    if (rank > 0 && (best === undefined || rank > best.rank)) {
+      best = { key, value: typeof value === "string" ? value.trim() : value, rank };
+    }
   }
   return best !== undefined ? { found: true, key: best.key, value: best.value } : { found: false };
 }
@@ -720,14 +726,18 @@ function resolveByAbbreviatedCountFallback(
 /**
  * Runs Tier-4 domain-neutral value/companion fallbacks in deterministic priority order:
  * creator profile, prose summary, date/year, duration, version, structured/prefixed/dotted
- * identifier, opaque title, metric value-label, and standalone abbreviated count.
+ * identifier, opaque title, availability status, metric value-label, and standalone numeric count.
  */
 export function resolveTier4FieldFallback(
   indexed: IndexedRecordEntries,
   field: string,
   equivKeys: readonly string[],
   getPrimaryTitle: () => PrimaryTitleMatch | undefined,
-  thresholds: FallbackThresholds
+  thresholds: FallbackThresholds,
+  options?: {
+    readonly excludeKeys?: ReadonlySet<string> | undefined;
+    readonly skipUnlabeledCountFallback?: boolean | undefined;
+  }
 ): ResolvedRecordField {
   const creatorMatch = resolveByCreatorProfileFallback(indexed, equivKeys, thresholds);
   if (creatorMatch.found) return creatorMatch;
@@ -745,9 +755,23 @@ export function resolveTier4FieldFallback(
     const titleMatch = resolveByTitleFallback(indexed);
     if (titleMatch.found) return titleMatch;
   }
+  const availabilityMatch = resolveByAvailabilityValueFallback({
+    indexed,
+    equivKeys,
+    primaryTitle: getPrimaryTitle(),
+    claimedProseKey: resolveClaimedProseKey(indexed, getPrimaryTitle, thresholds),
+    excludeKeys: options?.excludeKeys,
+    tokenize: tokenizeFieldKey,
+    isDataAttr: isDataAttributeKey,
+    isNonAddrString: isNonAddressString,
+    isAllLines: isAllLinesKey,
+    normalizeText: normalizeComparisonText
+  });
+  if (availabilityMatch.found) return availabilityMatch;
   const valueLabelMatch = resolveByValueLabelFallback(indexed.presentEntries, equivKeys);
   if (valueLabelMatch.found) return valueLabelMatch;
-  return resolveByAbbreviatedCountFallback(indexed, equivKeys, getPrimaryTitle);
+  if (options?.skipUnlabeledCountFallback === true) return { found: false };
+  return resolveByAbbreviatedCountFallback(indexed, equivKeys, getPrimaryTitle, options?.excludeKeys);
 }
 
 /** Shared compound/heuristic helper bundle consumed by `extraction-field-match.ts`. */

@@ -34,6 +34,7 @@ import {
   runSymbolicFluxNode,
   shapeSymbolicRunOutputs,
   type CompiledKnowledgeBase,
+  type ExploratoryProgressSample,
   type KnowledgeGapResolution,
   type KnowledgeGapTeacherPort,
   type SymbolicActScope,
@@ -146,6 +147,7 @@ export type FluxNodeSymbolicRuntimeBinding = {
   readonly savedReplay?: SymbolicReplayPort | undefined;
   readonly verifyOffline?: SymbolicOfflineVerifierPort | undefined;
   readonly onSaveRecording?: ((recordings: readonly SymbolicFluxNodeTraceRecording[]) => Promise<void> | void) | undefined;
+  readonly onExploratoryProgress?: ((sample: ExploratoryProgressSample) => Promise<void> | void) | undefined;
   readonly onLastingPermission?: SymbolicLastingPermissionPort | undefined;
   readonly teacherPort?: KnowledgeGapTeacherPort | undefined;
   readonly gapRecordings?: readonly SymbolicFluxNodeTraceRecording[] | undefined;
@@ -383,6 +385,7 @@ export async function runFluxNodeSymbolic(
               ...(binding.repeatGuard !== undefined ? { repeatGuard: binding.repeatGuard } : { repeatGuardConfig }),
               actScope: symbolicActScope,
               ...(binding.decideStep !== undefined ? { decideStep: binding.decideStep } : {}),
+              ...(binding.onExploratoryProgress !== undefined ? { onExploratoryProgress: binding.onExploratoryProgress } : {}),
               ...(binding.clock !== undefined ? { clock: binding.clock } : {})
             });
           })

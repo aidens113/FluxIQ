@@ -23,6 +23,7 @@ export type GoalEvaluationRunState = {
   readonly forEachResults?: readonly JsonObject[] | undefined;
   readonly sourceDataEndIndex?: number | undefined;
   readonly activeItemId?: string | undefined;
+  readonly isForEachItemGoal?: boolean | undefined;
 };
 
 function stripSequenceLatches(runState: GoalEvaluationRunState | undefined): GoalEvaluationRunState | undefined {
@@ -38,7 +39,8 @@ function stripSequenceLatches(runState: GoalEvaluationRunState | undefined): Goa
     ...(runState.visitedItemIds !== undefined ? { visitedItemIds: runState.visitedItemIds } : {}),
     ...(runState.forEachResults !== undefined ? { forEachResults: runState.forEachResults } : {}),
     ...(runState.sourceDataEndIndex !== undefined ? { sourceDataEndIndex: runState.sourceDataEndIndex } : {}),
-    ...(runState.activeItemId !== undefined ? { activeItemId: runState.activeItemId } : {})
+    ...(runState.activeItemId !== undefined ? { activeItemId: runState.activeItemId } : {}),
+    ...(runState.isForEachItemGoal !== undefined ? { isForEachItemGoal: runState.isForEachItemGoal } : {})
   };
 }
 
@@ -75,7 +77,15 @@ function evaluateExtractDataGoal(
     };
   }
 
+  const isSingleItemSummaryEligible =
+    runState?.isForEachItemGoal === true &&
+    goal.extraction?.batchLimit === undefined &&
+    goal.extraction?.rowLimit === undefined &&
+    (goal.select?.limit === undefined || goal.select.limit <= 1) &&
+    goal.fromPattern === undefined;
+
   if (
+    !isSingleItemSummaryEligible &&
     payloads.length === 0 &&
     (runState?.batchesRead ?? 0) === 0 &&
     runState?.hasDataExtractionAction === true &&
@@ -92,12 +102,21 @@ function evaluateExtractDataGoal(
     payloads,
     inferenceState,
     workingMemory,
-    inputBindings: goalInputs
+    inputBindings: goalInputs,
+    ...(isSingleItemSummaryEligible ? { allowViewSummaryFallback: true } : {})
   });
+
+  const wmSummarySatisfied =
+    isSingleItemSummaryEligible &&
+    shaped.usedWorkingMemoryFallback &&
+    shaped.dedupedRecordCount > 0 &&
+    shaped.filteredRows.length > 0 &&
+    shaped.missingRequiredFields.length === 0;
 
   const effectiveBatchesRead = Math.max(runState?.batchesRead ?? 0, shaped.batchesObserved);
   if (
     shaped.usedWorkingMemoryFallback &&
+    !wmSummarySatisfied &&
     effectiveBatchesRead === 0 &&
     runState?.hasDataExtractionAction === true
   ) {
@@ -115,7 +134,7 @@ function evaluateExtractDataGoal(
   const reachedBatchLimit = batchLimit !== undefined && effectivePagesRead >= batchLimit;
   const reachedRowLimit = rowLimit !== undefined && shaped.filteredRows.length >= rowLimit;
   const noMoreBatches =
-    shaped.explicitCoverageMore === false
+    wmSummarySatisfied || shaped.explicitCoverageMore === false
       ? true
       : !shaped.hasPendingCoverageMore && runState?.hasNextBatchControl !== true;
   const hasRecords = shaped.dedupedRecordCount > 0;
@@ -142,13 +161,15 @@ function evaluateExtractDataGoal(
 
   if (hasRecords && fieldsSatisfied && (shouldStop || (viewExhausted && !canTryUnreadSameViewList))) {
     const combinedTruth = k3And("true", verifyTruth);
-    const stopReason = reachedBatchLimit
-      ? `reached batchLimit (${String(batchLimit)})`
-      : reachedRowLimit
-        ? `reached rowLimit (${String(rowLimit)})`
-        : noMoreBatches
-          ? "no further batches remain"
-          : "no next-batch control or unread list remains";
+    const stopReason = wmSummarySatisfied
+      ? "satisfied from detail view summary"
+      : reachedBatchLimit
+        ? `reached batchLimit (${String(batchLimit)})`
+        : reachedRowLimit
+          ? `reached rowLimit (${String(rowLimit)})`
+          : noMoreBatches
+            ? "no further batches remain"
+            : "no next-batch control or unread list remains";
     const dedupeNote =
       shaped.dedupedRemoved > 0
         ? `, deduplicated ${String(shaped.dedupedRemoved)} duplicate(s)`
@@ -281,12 +302,16 @@ function evaluateForEachGoal(
     };
   }
 
+  const sourceRunState =
+    childRunState?.isForEachItemGoal !== undefined
+      ? { ...childRunState, isForEachItemGoal: undefined }
+      : childRunState;
   const sourceEval = evaluateGoalSatisfaction(
     sourceGoal,
     inferenceState,
     workingMemory,
     sourcePayloads,
-    childRunState
+    sourceRunState
   );
   if (sourceEval.truth === "false") {
     return {

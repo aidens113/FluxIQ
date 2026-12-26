@@ -8,6 +8,14 @@ import {
   type FieldAliasIndex
 } from "./constraints.ts";
 import {
+  AUTHOR_FAMILY_KEYS,
+  AVAILABILITY_STATUS_FALLBACK_KEYS,
+  SEMANTIC_HEAD_NOUN_EXPANSIONS,
+  isAvailabilityRequestedField,
+  resolveByAuthorPersonNameFallback,
+  scoreAvailabilityValue
+} from "./field-match-extras.ts";
+import {
   ADDRESS_SUFFIX_TOKENS,
   FALLBACK_MATCH_HELPERS,
   TRAILING_PAREN_RE,
@@ -47,6 +55,12 @@ const {
 
 export type { ResolvedRecordField };
 
+/** Optional matching controls for multi-field record resolution. */
+export type ResolveRecordFieldOptions = {
+  readonly excludeKeys?: ReadonlySet<string> | undefined;
+  readonly skipUnlabeledCountFallback?: boolean | undefined;
+};
+
 const ADDRESS_FIELD_TOKENS: ReadonlySet<string> = new Set([
   "url", "href", "link", "src", "uri", "address", "resource_ref", "source", "permalink"
 ]);
@@ -67,70 +81,14 @@ const COMPOUND_QUALIFIER_PREFIXES: ReadonlySet<string> = new Set(
   "base unit list sale net gross min max avg average final total retail regular original current offer member promo display item product star overall customer stock available primary main".split(" ")
 );
 const HEADING_LEVEL_TOKEN_RE = /^h([1-6])$/;
-const PERSON_NAME_RE = /^[A-Z][a-z]+(?:\s+[A-Z]\.?)?(?:\s+[A-Z][a-z'-]+){1,2}$/;
-const WORD_SPLIT_RE = /\s+/;
 const BY_VALUE_CAPTURE_RE_TAIL =
   "\\s+by\\s+([^\\n|,;·•()]+?)(?=\\s+(?:on|at|in|from|ago|via)\\b|\\s+-\\s|$|[\\n|,;·•()])";
 
-const TITLE_FAMILY_KEYS = [
-  "title", "name", "heading", "label", "subject", "path", "term", "dt", "code_a"
-] as const;
-const REFERENCE_ENTRY_FAMILY_KEYS = [
-  "name", "title", "heading", "term", "dt", "code_a", "label", "subject", "code"
-] as const;
-const DATE_FAMILY_KEYS = [
-  "date", "published_at", "published", "updated_at", "created_at", "release_date", "launch_date", "submitted_date"
-] as const;
-const ID_FAMILY_KEYS = ["id", "identifier", "code", "number", "num"] as const;
-const AUTHOR_FAMILY_KEYS = ["author", "publisher", "maintainer", "creator", "owner", "username", "user"] as const;
-const PROSE_FAMILY_KEYS = [
-  "description", "summary", "synopsis", "excerpt", "overview", "abstract",
-  "rationale", "citation", "reason", "motivation"
-] as const;
-const RATIONALE_FAMILY_KEYS = [
-  "rationale", "citation", "reason", "motivation",
-  "description", "summary", "synopsis", "excerpt", "overview", "abstract"
-] as const;
-
-const SEMANTIC_HEAD_NOUN_EXPANSIONS: Readonly<Record<string, readonly string[]>> = {
-  name: TITLE_FAMILY_KEYS, title: TITLE_FAMILY_KEYS, heading: TITLE_FAMILY_KEYS,
-  label: TITLE_FAMILY_KEYS, subject: TITLE_FAMILY_KEYS, path: TITLE_FAMILY_KEYS,
-  option: REFERENCE_ENTRY_FAMILY_KEYS, flag: REFERENCE_ENTRY_FAMILY_KEYS,
-  setting: REFERENCE_ENTRY_FAMILY_KEYS, parameter: REFERENCE_ENTRY_FAMILY_KEYS,
-  param: REFERENCE_ENTRY_FAMILY_KEYS, property: REFERENCE_ENTRY_FAMILY_KEYS,
-  prop: REFERENCE_ENTRY_FAMILY_KEYS, directive: REFERENCE_ENTRY_FAMILY_KEYS,
-  command: REFERENCE_ENTRY_FAMILY_KEYS, keyword: REFERENCE_ENTRY_FAMILY_KEYS,
-  symbol: REFERENCE_ENTRY_FAMILY_KEYS, function: REFERENCE_ENTRY_FAMILY_KEYS,
-  method: REFERENCE_ENTRY_FAMILY_KEYS, formula: REFERENCE_ENTRY_FAMILY_KEYS,
-  package: REFERENCE_ENTRY_FAMILY_KEYS, module: REFERENCE_ENTRY_FAMILY_KEYS,
-  crate: REFERENCE_ENTRY_FAMILY_KEYS, gem: REFERENCE_ENTRY_FAMILY_KEYS,
-  date: DATE_FAMILY_KEYS, published: DATE_FAMILY_KEYS, released: DATE_FAMILY_KEYS,
-  number: ID_FAMILY_KEYS, num: ID_FAMILY_KEYS, no: ID_FAMILY_KEYS,
-  id: ID_FAMILY_KEYS, identifier: ID_FAMILY_KEYS, code: ID_FAMILY_KEYS,
-  author: AUTHOR_FAMILY_KEYS, publisher: AUTHOR_FAMILY_KEYS, maintainer: AUTHOR_FAMILY_KEYS,
-  creator: AUTHOR_FAMILY_KEYS, owner: AUTHOR_FAMILY_KEYS,
-  synopsis: PROSE_FAMILY_KEYS, excerpt: PROSE_FAMILY_KEYS, overview: PROSE_FAMILY_KEYS,
-  summary: PROSE_FAMILY_KEYS, description: PROSE_FAMILY_KEYS, abstract: PROSE_FAMILY_KEYS,
-  rationale: RATIONALE_FAMILY_KEYS, citation: RATIONALE_FAMILY_KEYS,
-  reason: RATIONALE_FAMILY_KEYS, motivation: RATIONALE_FAMILY_KEYS
-};
 const NUMERIC_BY_PREFIX_TOKENS: ReadonlySet<string> = new Set(
   "imported import used use referenced reference required require depended depend cited cite called call backed back powered sorted sort grouped group ordered order filtered filter ranked rank downloaded download viewed view liked like starred star forked fork followed follow subscribed subscribe watched watch".split(" ")
 );
 const GENERIC_ID_PREFIX_TOKENS: ReadonlySet<string> = new Set(
   "item row entry list record the my current primary main".split(" ")
-);
-const NON_PERSON_KEY_TOKENS: ReadonlySet<string> = new Set(
-  "title heading h1 h2 h3 h4 h5 h6 time date desc description summary synopsis excerpt overview abstract rationale citation reason motivation body content url href link src price score count tag tags category status badge version".split(" ")
-);
-const PERSON_KEY_HINT_TOKENS: ReadonlySet<string> = new Set(
-  "author byline writer creator user username publisher owner maintainer reporter editor contributor span".split(" ")
-);
-const NON_PERSON_NAME_WORDS: ReadonlySet<string> = new Set(
-  ("jan january feb february mar march apr april may jun june jul july aug august sep sept september oct october nov november dec december " +
-    "mon monday tue tuesday wed wednesday thu thursday fri friday sat saturday sun sunday " +
-    "today yesterday tomorrow ago last next past recent latest new old early late daily weekly monthly yearly annual updated published posted released created modified edited submitted announced morning afternoon evening night hour hours minute minutes day days week weeks month months year years " +
-    "read more less view all see show hide open close sign login logout join get started learn try buy shop save share reply edit delete remove add create update submit search find filter sort back home menu prev previous continue follow subscribe download install upgrade report abuse flag help support contact about privacy policy terms service services cookie cookies settings account profile dashboard overview summary synopsis introduction getting guide guides docs documentation reference tutorial tutorials manual notes note news story stories article articles post posts comment comments thread threads topic topics category categories section sections chapter part version release stable beta alpha deprecated experimental featured popular trending top best free pro enterprise pricing plans plan status error warning info notice alert breaking exclusive sponsored source license security performance system systems data code api sdk cli app mobile desktop cloud server client network database storage memory module package library framework project projects repository file files folder table list index archive archives feed rss newsletter podcast video audio image photo gallery map event events product products company team careers blog press legal copyright rights reserved official community forum wiki changelog roadmap faq here now watch listen explore discover browse check build run start stop use make work works live online offline public private local global general other related similar recommended suggested pinned saved liked bookmarked archived draft pending active inactive enabled disabled required optional default custom advanced basic simple full quick fast easy how what why when where who which the and for with from into onto over under after before between through during without within against toward towards").split(" ")
 );
 
 const CREATOR_LABEL_MAX_CHARS = 60;
@@ -308,6 +266,11 @@ function scoreTokenizedEntry(
     } else if (typeof value === "number" && value >= 0 && value <= 10) {
       bestScore += 30;
     }
+  } else if (!requestedIsAddress && isAvailabilityRequestedField(equivKeys, tokenizeFieldKey)) {
+    const availRank = scoreAvailabilityValue(value);
+    if (availRank === 3) bestScore += 120;
+    else if (availRank === 2) bestScore += 80;
+    else if (availRank === 1) bestScore += 40;
   }
 
   if (isDataAttr) bestScore -= 210;
@@ -499,41 +462,6 @@ function resolveSemanticHeadNounKeyMatch(
   return resolveTiers2And3(indexed, expanded, false);
 }
 
-function isLikelyPersonName(trimmed: string): boolean {
-  if (!PERSON_NAME_RE.test(trimmed)) return false;
-  const words = trimmed.split(WORD_SPLIT_RE);
-  if (words.length < 2 || words.length > 4) return false;
-  return words.every((word) => {
-    const clean = word.toLowerCase().replace(/\.$/, "");
-    return clean.length <= 1 || !NON_PERSON_NAME_WORDS.has(clean);
-  });
-}
-
-function resolveByAuthorPersonNameFallback(
-  indexed: IndexedRecordEntries,
-  equivKeys: readonly string[],
-  getPrimaryTitle: () => PrimaryTitleMatch | undefined
-): ResolvedRecordField {
-  if (!isCreatorLikeField(equivKeys)) return { found: false };
-  const primaryTitle = getPrimaryTitle();
-  const claimedProseKey = resolveClaimedProseKey(indexed, getPrimaryTitle, TIER4_THRESHOLDS);
-  let best: { readonly key: string; readonly value: string; readonly score: number } | undefined;
-  for (const [key, value] of indexed.presentEntries) {
-    if (isDataAttributeKey(key) || !isNonAddressString(value) || isAllLinesKey(normalizeFieldKey(key))) continue;
-    if (primaryTitle !== undefined && key === primaryTitle.key) continue;
-    if (claimedProseKey !== undefined && key === claimedProseKey) continue;
-    const keyTokens = tokenizeFieldKey(key);
-    if (keyTokens.some((tok) => NON_PERSON_KEY_TOKENS.has(tok))) continue;
-    const trimmed = value.trim();
-    if (trimmed.length > CREATOR_LABEL_MAX_CHARS) continue;
-    if (primaryTitle !== undefined && normalizeComparisonText(trimmed) === primaryTitle.normText) continue;
-    if (isDateLikeText(trimmed) || !isLikelyPersonName(trimmed)) continue;
-    const hintBonus = keyTokens.some((tok) => PERSON_KEY_HINT_TOKENS.has(tok)) ? 10 : 0;
-    if (best === undefined || hintBonus > best.score) best = { key, value: trimmed, score: hintBonus };
-  }
-  return best !== undefined ? { found: true, key: best.key, value: best.value } : { found: false };
-}
-
 /**
  * Resolves a field value on a record using a deterministic 4-tier domain-neutral matcher:
  * 1. Exact record key match.
@@ -545,7 +473,8 @@ function resolveByAuthorPersonNameFallback(
 export function resolveRecordFieldValue(
   record: JsonObject,
   field: string,
-  aliasIndex?: FieldAliasIndex
+  aliasIndex?: FieldAliasIndex,
+  options?: ResolveRecordFieldOptions
 ): ResolvedRecordField {
   // Tier 1: Exact key match.
   if (Object.hasOwn(record, field)) {
@@ -622,11 +551,73 @@ export function resolveRecordFieldValue(
   if (headNounMatch.found) return headNounMatch;
 
   // Tier 4e: Domain-neutral type/companion fallbacks.
-  const fallbackMatch = resolveTier4FieldFallback(indexed, field, equivKeys, getPrimaryTitle, TIER4_THRESHOLDS);
+  const fallbackMatch = resolveTier4FieldFallback(
+    indexed,
+    field,
+    equivKeys,
+    getPrimaryTitle,
+    TIER4_THRESHOLDS,
+    options
+  );
   if (fallbackMatch.found) return fallbackMatch;
 
-  // Tier 4f: Utility-CSS-resilient 2-4 word Title-Cased person name fallback for creator fields.
-  return resolveByAuthorPersonNameFallback(indexed, equivKeys, getPrimaryTitle);
+  // Tier 4e.2: Generic `status` fallback for availability requests when no stock key/value matched.
+  if (isAvailabilityRequestedField(equivKeys, tokenizeFieldKey)) {
+    const statusMatch = resolveTiers2And3(indexed, AVAILABILITY_STATUS_FALLBACK_KEYS, false);
+    if (statusMatch.found) return statusMatch;
+  }
+
+  // Tier 4f: Utility-key-resilient 2-4 word Title-Cased person name fallback for creator fields.
+  if (!isCreatorLikeField(equivKeys)) return { found: false };
+  return resolveByAuthorPersonNameFallback({
+    indexed,
+    primaryTitle: getPrimaryTitle(),
+    claimedProseKey: resolveClaimedProseKey(indexed, getPrimaryTitle, TIER4_THRESHOLDS),
+    maxChars: CREATOR_LABEL_MAX_CHARS,
+    tokenize: tokenizeFieldKey,
+    isDataAttr: isDataAttributeKey,
+    isNonAddrString: isNonAddressString,
+    isAllLines: isAllLinesKey,
+    isDateText: isDateLikeText,
+    normalizeText: normalizeComparisonText
+  });
+}
+
+/**
+ * Resolves a requested column list on one record in two deterministic passes so explicit/labeled
+ * columns bind first and multiple unlabeled Tier-4 numeric count columns claim distinct unused keys.
+ */
+export function resolveRecordFields(
+  record: JsonObject,
+  fields: readonly string[],
+  aliasIndex?: FieldAliasIndex
+): ReadonlyMap<string, ResolvedRecordField> {
+  const results = new Map<string, ResolvedRecordField>();
+  const usedKeys = new Set<string>();
+  const pending: string[] = [];
+
+  for (const field of fields) {
+    if (results.has(field)) continue;
+    const resolved = resolveRecordFieldValue(record, field, aliasIndex, {
+      skipUnlabeledCountFallback: true
+    });
+    if (resolved.found) {
+      results.set(field, resolved);
+      if (resolved.key !== undefined) usedKeys.add(resolved.key);
+    } else {
+      pending.push(field);
+    }
+  }
+
+  for (const field of pending) {
+    const resolved = resolveRecordFieldValue(record, field, aliasIndex, {
+      excludeKeys: usedKeys
+    });
+    results.set(field, resolved);
+    if (resolved.found && resolved.key !== undefined) usedKeys.add(resolved.key);
+  }
+
+  return results;
 }
 
 /**

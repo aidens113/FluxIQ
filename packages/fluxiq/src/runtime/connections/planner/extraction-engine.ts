@@ -16,6 +16,7 @@ import {
   collectRecordTextValues,
   evaluateConceptMatchAcrossTexts,
   normalizeNumericValueForPredicate,
+  resolveRecordFields,
   resolveRecordFieldValue
 } from "./extraction-field-match.ts";
 import { collectExtractGoals, findForEachGoal, tryShapeForEachOutputs } from "./for-each-shaping.ts";
@@ -25,7 +26,12 @@ import {
 } from "./record-synthesis.ts";
 import { extractViewSummaryRecord } from "./view-summary-record.ts";
 
-export { extractRecordsFromWorkingMemory, extractViewSummaryRecord, resolveRecordFieldValue };
+export {
+  extractRecordsFromWorkingMemory,
+  extractViewSummaryRecord,
+  resolveRecordFields,
+  resolveRecordFieldValue
+};
 export type { ExtractFromWorkingMemoryOptions };
 export type { ResolvedRecordField } from "./extraction-field-match.ts";
 
@@ -288,15 +294,18 @@ function deduplicateRecords(
   aliasIndex: FieldAliasIndex
 ): { readonly records: readonly JsonObject[]; readonly removed: number } {
   const serialize = (fields: readonly string[]): string | undefined => {
+    const resolvedByField = resolveRecordFields(currentRecord, fields, aliasIndex);
     let hasValue = false;
-    const entries = fields.map((field) => {
-      const resolved = resolveRecordFieldValue(currentRecord, field, aliasIndex);
-      if (resolved.found && resolved.value !== undefined) {
-        hasValue = true;
-        return [normalizeFieldKey(field), normalizeDedupeValue(resolved.value)] as const;
-      }
-      return [normalizeFieldKey(field), null] as const;
-    });
+    const entries = fields
+      .map((field) => {
+        const resolved = resolvedByField.get(field);
+        if (resolved?.found && resolved.value !== undefined) {
+          hasValue = true;
+          return [normalizeFieldKey(field), normalizeDedupeValue(resolved.value)] as const;
+        }
+        return [normalizeFieldKey(field), null] as const;
+      })
+      .sort(([left], [right]) => compareCodeUnits(left, right));
     return hasValue ? JSON.stringify(entries) : undefined;
   };
   let currentRecord: JsonObject = {};
@@ -304,12 +313,11 @@ function deduplicateRecords(
   const out: JsonObject[] = [];
   let removed = 0;
   const dedupeBy = goal.extraction?.dedupeBy;
-  const sortedGoalFields = [...goal.fields].sort(compareCodeUnits);
   for (const record of records) {
     currentRecord = record;
     const key =
       (Array.isArray(dedupeBy) && dedupeBy.length > 0 ? serialize(dedupeBy) : undefined) ??
-      (dedupeBy !== "all" ? serialize(sortedGoalFields) : undefined) ??
+      (dedupeBy !== "all" ? serialize(goal.fields) : undefined) ??
       JSON.stringify(Object.keys(record).sort(compareCodeUnits).map((k) => [normalizeFieldKey(k), normalizeDedupeValue(record[k])] as const));
     if (seen.has(key)) removed += 1;
     else {
@@ -353,12 +361,15 @@ function computeFieldCoverage(
     for (const equiv of getEquivalentFieldKeys(opt, aliasIndex)) optionalSet.add(equiv);
   }
   const minCoverage = goal.extraction?.minFieldCoverage ?? DEFAULT_REQUIRED_COVERAGE;
+  const resolvedRecords = records.map((record) => resolveRecordFields(record, goal.fields, aliasIndex));
   const fieldCoverage: FieldCoverageReport[] = [];
   const missingRequiredFields: string[] = [];
   for (const field of goal.fields) {
     const optional = getEquivalentFieldKeys(field, aliasIndex).some((key) => optionalSet.has(key));
     let presentCount = 0;
-    for (const record of records) if (resolveRecordFieldValue(record, field, aliasIndex).found) presentCount += 1;
+    for (const resolvedByField of resolvedRecords) {
+      if (resolvedByField.get(field)?.found === true) presentCount += 1;
+    }
     const totalCount = records.length;
     const coverage = totalCount > 0 ? presentCount / totalCount : 0;
     fieldCoverage.push({ field, presentCount, totalCount, coverage, optional });
@@ -370,10 +381,11 @@ function computeFieldCoverage(
 }
 
 function projectRecord(record: JsonObject, fields: readonly string[], aliasIndex: FieldAliasIndex): JsonObject {
+  const resolvedByField = resolveRecordFields(record, fields, aliasIndex);
   const projected: Record<string, JsonValue> = {};
   for (const field of fields) {
-    const resolved = resolveRecordFieldValue(record, field, aliasIndex);
-    projected[field] = resolved.found && resolved.value !== undefined ? resolved.value : null;
+    const resolved = resolvedByField.get(field);
+    projected[field] = resolved?.found && resolved.value !== undefined ? resolved.value : null;
   }
   return projected;
 }

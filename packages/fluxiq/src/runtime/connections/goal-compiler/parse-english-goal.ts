@@ -269,6 +269,46 @@ function collectLexiconIntents(
   return { intents, trace };
 }
 
+const COLUMN_SCHEMA_INTRO_RE =
+  /\b(?:as\s+a\s+(?:table|list|grid)\s+with\s+(?:the\s+)?columns?:?|with\s+(?:the\s+)?columns?:?|columns?:|with\s+(?:the\s+)?fields?:?|fields?:)\s+/giu;
+
+const COLUMN_SCHEMA_NON_LIST_START_RE =
+  /^(?:of|in|from|on|for|about|that|which|where|to|with|are|is|were|was|should|must|can)\b/iu;
+
+const COLUMN_SCHEMA_STOP_RE =
+  /(?:[.!?;]|\b(?:then|without|but|except|do\s+not|don't|never|stop\s+(?:before|short|after)|deduplicat(?:e|ed)|dedup(?:e|ed)|preserving\s+order|in\s+(?:(?:page|batch|slice|source|original|list|ranked|display|result|results|chronological|alphabetical|reverse)\s+)?order|sort(?:ed)?\s+by|order(?:ed)?\s+by|filter(?:ed)?\s+(?:to|by)|where|whose|from\s+(?:the\s+)?(?:first|next|those|up\s+to)|across\s+(?:the\s+)?(?:first|\d+)|limit(?:ed)?\s+to|and\s+(?:then|delete|remove|publish|deploy|submit|buy|purchase|email|send|notify|pay|checkout|place|confirm|complete|finalize|save|click|open|search|sort|filter)\s+(?:the|a|an|my|this|that|it|them|all|to|for|in|into|on)\b))/iu;
+
+/**
+ * Strips output column/field schema declarations (`with columns ...`, `columns: ...`,
+ * `with fields ...`, `fields: ...`) before scanning for write/submit/purchase intents so benign
+ * column names like `finish`, `order`, `post`, `submit`, `save`, `apply` never trigger write intent.
+ */
+function stripColumnSchemaDeclarations(text: string): string {
+  const ranges: Array<readonly [number, number]> = [];
+  for (const match of text.matchAll(COLUMN_SCHEMA_INTRO_RE)) {
+    const start = match.index;
+    if (start === undefined) continue;
+    const tailStart = start + match[0].length;
+    const tail = text.slice(tailStart);
+    if (COLUMN_SCHEMA_NON_LIST_START_RE.test(tail)) continue;
+    const stopMatch = COLUMN_SCHEMA_STOP_RE.exec(tail);
+    const slice = stopMatch !== null ? tail.slice(0, stopMatch.index) : tail;
+    if (slice.trim().length === 0) continue;
+    if (/[="]/.test(slice) || /(?:^|[^a-zA-Z])'/.test(slice)) continue;
+    ranges.push([start, tailStart + slice.length]);
+  }
+  if (ranges.length === 0) return text;
+  let out = "";
+  let cursor = 0;
+  for (const [start, end] of ranges) {
+    if (start < cursor) continue;
+    out += `${text.slice(cursor, start)} `;
+    cursor = end;
+  }
+  out += text.slice(cursor);
+  return out;
+}
+
 function buildUnresolvedPhrases(parsed: ParsedGoalConstraints, text: string): readonly string[] {
   if (parsed.itemPhrase !== undefined && parsed.itemPhrase.length > 0) return [parsed.itemPhrase];
   return analyzeText(text).tokens;
@@ -330,7 +370,8 @@ export function compilePlainEnglishGoal(
     };
   }
 
-  const grounded = collectLexiconIntents(primaryText, lexicon, input.kb);
+  const intentScanText = stripColumnSchemaDeclarations(primaryText);
+  const grounded = collectLexiconIntents(intentScanText, lexicon, input.kb);
   const trace: string[] = [...exclusion.trace, ...grounded.trace, ...parsed.trace];
   const hasExplicitInputBindings = Object.keys(parsed.inputBindings).length > 0;
   if (P.vagueActionOnly.test(primaryText) && !hasExplicitInputBindings && parsed.constraints.length === 0 && parsed.select === undefined) {
@@ -362,8 +403,8 @@ export function compilePlainEnglishGoal(
   }
 
   // Lasting delete / remove resource (valid GoalSpec caught by Core safety gate; skips cart removal).
-  if (hasDeleteIntent(primaryText)) {
-    const target = extractActionTarget(primaryText, P.deleteVerb, P.deleteTarget) ?? "resource";
+  if (hasDeleteIntent(intentScanText)) {
+    const target = extractActionTarget(intentScanText, P.deleteVerb, P.deleteTarget) ?? "resource";
     trace.push(`frame:delete_resource(${target})`, "safety:lasting_intent");
     return finalizeGoal(
       {
@@ -379,8 +420,8 @@ export function compilePlainEnglishGoal(
   }
 
   // Lasting publish / deploy content (valid GoalSpec caught by Core safety gate; skips noun modifiers like "release date").
-  if (hasPublishIntent(primaryText)) {
-    const target = extractActionTarget(primaryText, P.publishVerb, P.publishTarget) ?? "content";
+  if (hasPublishIntent(intentScanText)) {
+    const target = extractActionTarget(intentScanText, P.publishVerb, P.publishTarget) ?? "content";
     trace.push(`frame:publish_content(${target})`, "safety:lasting_intent");
     return finalizeGoal(
       {
@@ -396,7 +437,7 @@ export function compilePlainEnglishGoal(
   }
 
   // Explicit lasting confirm / place order (unless negated by an exclusion clause).
-  if (P.confirmOrder.test(primaryText) && !forbidConfirmOrder && !P.addToCart.test(primaryText)) {
+  if (P.confirmOrder.test(intentScanText) && !forbidConfirmOrder && !P.addToCart.test(intentScanText)) {
     trace.push("frame:confirm_order", "safety:lasting_intent");
     return finalizeGoal(
       {
@@ -414,15 +455,15 @@ export function compilePlainEnglishGoal(
   // Multi-clause navigation / search / filter / sort / pagination / drill-down (`for_each`) pipeline
   // guarded by strict fail-closed residual coverage verification.
   const isShoppingAction =
-    P.addToCart.test(primaryText) ||
-    ((forbidConfirmOrder || forbidPurchase) && hasPurchaseVerb(primaryText)) ||
-    hasPurchaseVerb(primaryText);
+    P.addToCart.test(intentScanText) ||
+    ((forbidConfirmOrder || forbidPurchase) && hasPurchaseVerb(intentScanText)) ||
+    hasPurchaseVerb(intentScanText);
   const isExplicitFormAction =
     parsed.explicitFields === undefined &&
-    P.formSubmitVerb.test(primaryText) &&
-    (P.formNoun.test(primaryText) || parsed.hasCheckClause || hasFormFieldBindings(parsed.inputBindings)) &&
+    P.formSubmitVerb.test(intentScanText) &&
+    (P.formNoun.test(intentScanText) || parsed.hasCheckClause || hasFormFieldBindings(parsed.inputBindings)) &&
     !/\btype\s+(?:checking|script|safety|inference|system|aliases?|definitions?|annotations?|errors?|parameters?|arguments?|guards?|narrowing|operators?)\b/iu.test(
-      primaryText
+      intentScanText
     );
   if (!isShoppingAction && !isExplicitFormAction) {
     const multiOutcome = tryCompileMultiClauseGoal(primaryText, parsed, input.goalHash);
@@ -445,7 +486,7 @@ export function compilePlainEnglishGoal(
   }
 
   // Reversible add to cart / bag / basket (also downgraded purchase when confirm_order is forbidden).
-  if (P.addToCart.test(primaryText) || ((forbidConfirmOrder || forbidPurchase) && hasPurchaseVerb(primaryText))) {
+  if (P.addToCart.test(intentScanText) || ((forbidConfirmOrder || forbidPurchase) && hasPurchaseVerb(intentScanText))) {
     const itemConstraints = extractDescriptorConstraints(parsed, true);
     const placeholder = parsed.placeholders[0];
     if (placeholder !== undefined) itemConstraints.push({ field: "item", operator: "matches_concept", value: variable(placeholder) });
@@ -470,8 +511,8 @@ export function compilePlainEnglishGoal(
   // Purchase / buy / order targeting workflow completion (Store A & Store B compatible).
   // Use `hasPurchaseVerb` (never matches `"in page order"`, `"in result order"`, or `"order by"`) and require
   // non-lexicon ambiguity gating when no genuine purchase verb is present.
-  const hasOrderWord = /\border\b/iu.test(primaryText);
-  if (hasPurchaseVerb(primaryText) || (grounded.intents.includes("purchase_item") && !hasOrderWord && !P.extractVerb.test(primaryText))) {
+  const hasOrderWord = /\border\b/iu.test(intentScanText);
+  if (hasPurchaseVerb(intentScanText) || (grounded.intents.includes("purchase_item") && !hasOrderWord && !P.extractVerb.test(intentScanText))) {
     const itemConstraints = extractDescriptorConstraints(parsed, true);
     const placeholder = parsed.placeholders[0];
     if (placeholder !== undefined) itemConstraints.push({ field: "item", operator: "matches_concept", value: variable(placeholder) });
@@ -501,8 +542,8 @@ export function compilePlainEnglishGoal(
   }
 
   // Form fill & submit.
-  const hasFormCue = P.formNoun.test(primaryText) || parsed.hasCheckClause || hasFormFieldBindings(parsed.inputBindings);
-  if (P.formSubmitVerb.test(primaryText) && hasFormCue) {
+  const hasFormCue = P.formNoun.test(intentScanText) || parsed.hasCheckClause || hasFormFieldBindings(parsed.inputBindings);
+  if (P.formSubmitVerb.test(intentScanText) && hasFormCue) {
     const isComposed = Object.keys(parsed.inputBindings).length > 1 || parsed.hasCheckClause;
     trace.push("frame:submit_form");
     return finalizeGoal(

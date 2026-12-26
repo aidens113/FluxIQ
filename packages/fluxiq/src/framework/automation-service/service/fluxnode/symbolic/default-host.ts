@@ -11,11 +11,11 @@ import type { JsonValue } from "@fluxiq/contracts/core";
 import { environmentActionNodeParams, environmentViewWithoutSecrets, type Environment, type EnvironmentActions, type EnvironmentNodeAttributeMap, type EnvironmentNodeAttributeValue, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { fluxNodeSecretInputs } from "@fluxiq/contracts/fluxnode";
 import type { FxkmDecodedBreakdown } from "@fluxiq/fxkm";
-import { compileKnowledgeBase, compilePlainEnglishGoal, compilePlainEnglishGoalAsync, compileSymbolicTraceToFlow, computeViewStateDiff, createCachedGoalCompiler, createSymbolicStepIdentityRecord, createWorkingMemoryGroundingCache, decideNextSymbolicStep, groundAttributeText, ingestEnvironmentView, replayCompiledSymbolicFlow, runStratifiedInference, verifyCompiledFlowOffline, type CompiledKnowledgeBase, type CompiledSymbolicFlow, type GoalTranslator, type InferenceState, type KnowledgeGapResolution, type KnowledgeGapTeacherPort, type OfflineFlowRecording, type ResolveSymbolicStepInput, type SymbolicActScope, type SymbolicActionDispatchPort, type SymbolicActionDispatchRequest, type SymbolicDecision, type SymbolicFlowDispatchCall, type SymbolicFluxNodeTraceRecording, type SymbolicLastingClass, type SymbolicLastingPermissionPort, type SymbolicOfflineVerificationResult, type SymbolicRecordedStep, type SymbolicRepeatGuardConfig, type SymbolicReplayResult, type WorkingMemoryGroundingCache, type WorkingMemoryState } from "../../../../../runtime/connections/index.ts";
+import { compileKnowledgeBase, compilePlainEnglishGoal, compilePlainEnglishGoalAsync, compileSymbolicTraceToFlow, computeViewStateDiff, createCachedGoalCompiler, createSymbolicStepIdentityRecord, createWorkingMemoryGroundingCache, decideNextSymbolicStep, groundAttributeText, ingestEnvironmentView, replayCompiledSymbolicFlow, runStratifiedInference, verifyCompiledFlowOffline, type CompiledKnowledgeBase, type CompiledSymbolicFlow, type ExploratoryProgressSample, type GoalTranslator, type InferenceState, type KnowledgeGapResolution, type KnowledgeGapTeacherPort, type OfflineFlowRecording, type ResolveSymbolicStepInput, type SymbolicActScope, type SymbolicActionDispatchPort, type SymbolicActionDispatchRequest, type SymbolicDecision, type SymbolicFlowDispatchCall, type SymbolicFluxNodeTraceRecording, type SymbolicLastingClass, type SymbolicLastingPermissionPort, type SymbolicOfflineVerificationResult, type SymbolicRecordedStep, type SymbolicRepeatGuardConfig, type SymbolicReplayResult, type WorkingMemoryGroundingCache, type WorkingMemoryState } from "../../../../../runtime/connections/index.ts";
 import { createFxkmKbQueryProvider, createFxkmRuntimeSession, openLayeredModelDatabase, type FxkmRuntimeDecision, type FxkmRuntimeSessionBridge, type LayeredModelDatabase, type OpenLayeredModelDatabaseInput } from "../../../../persistence/automation/connections/model-db/index.ts";
 import { FLUXNODE_ACT_CONSEQUENCES } from "../act-consequences.ts";
 import { buildFieldAliasKb, buildTriggeredFallbackKb, clearFallbackKbCache, collectActiveInputBindings, type FallbackKbCache } from "./default-host-fallback.ts";
-import { learnToL25FromRecordings } from "./default-host-learning.ts";
+import { createExploratoryProgressHandler, learnToL25FromRecordings } from "./default-host-learning.ts";
 import { createSymbolicGoalTranslatorAdapter } from "./goal-translator-adapter.ts";
 import { resolveSymbolicGoal, type FluxNodeSymbolicGoalTranslationInfo, type FluxNodeSymbolicRuntimeBinding, type FluxNodeSymbolicRuntimePort, type FluxNodeSymbolicRuntimeRequest } from "./symbolic-run.ts";
 import { createSymbolicLlmCostLedger, createSymbolicTeacherAdapter, type SymbolicLlmCompleter } from "./teacher-adapter.ts";
@@ -736,19 +736,18 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
         return { ok: true, checkedSteps: verified.stepsVerified, summary: `Verified ${String(verified.stepsVerified)} compiled symbolic steps offline (${compiled.digest.slice(0, 12)}).` };
       };
 
+      const l25LearningEnabled = (ports.enableL25Learning ?? options.enableL25Learning) !== false;
+      const learningInputBindings = resolvedGoal !== undefined ? collectActiveInputBindings(resolvedGoal, request.inputs) : request.inputs;
+      const onExploratoryProgress = l25LearningEnabled
+        ? createExploratoryProgressHandler({ activeDb, environment, kb: callerKb ?? baseKb, flowId: request.flowId, goalId, secretInputNames: secretNames, inputBindings: learningInputBindings, onLog: log, onLearned: clearFallbackCaches, ...(clock !== undefined ? { nowMs: clock } : {}) })
+        : undefined;
+
       const onSaveRecording = async (recordings: readonly SymbolicFluxNodeTraceRecording[]): Promise<void> => {
         if (lastVerifiedFlow !== undefined && flowKey !== undefined) await flowStore.set(flowKey, lastVerifiedFlow);
-        if (lastVerifiedFlow !== undefined && (ports.enableL25Learning ?? options.enableL25Learning) !== false) {
+        if (lastVerifiedFlow !== undefined && l25LearningEnabled) {
           await learnToL25FromRecordings({
-            activeDb,
-            environment,
-            kb: callerKb ?? baseKb,
-            recordings,
-            flowId: request.flowId,
-            goalId,
-            secretInputNames: secretNames,
-            onLog: log,
-            onLearned: clearFallbackCaches,
+            activeDb, environment, kb: callerKb ?? baseKb, recordings, flowId: request.flowId, goalId,
+            secretInputNames: secretNames, inputBindings: learningInputBindings, onLog: log, onLearned: clearFallbackCaches,
             ...(clock !== undefined ? { nowMs: clock() } : {})
           });
         }
@@ -766,13 +765,14 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
         clearGroundingCaches();
       };
 
-      return {
+      const binding: FluxNodeSymbolicRuntimeBinding & { readonly onExploratoryProgress?: (sample: ExploratoryProgressSample) => Promise<void> } = {
         environment, kb: baseKb,
         ...(resolvedGoal !== undefined ? { goal: resolvedGoal } : { goalResolutionError: goalResolution.ok ? "symbolic_goal_unavailable: Goal resolution produced no goal." : goalResolution.cause }),
         ...(goalTranslation !== undefined ? { goalTranslation } : {}),
         getView: wrappedGetView, dispatch: wrappedDispatch,
         ...(savedReplay !== undefined ? { savedReplay } : {}),
         verifyOffline, onSaveRecording,
+        ...(onExploratoryProgress !== undefined ? { onExploratoryProgress } : {}),
         ...(hostPermission !== undefined ? { onLastingPermission: hostPermission } : {}),
         ...(wrappedTeacherPort !== undefined ? { teacherPort: wrappedTeacherPort } : {}),
         ...(ports.gapRecordings !== undefined ? { gapRecordings: ports.gapRecordings } : {}),
@@ -784,6 +784,7 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
         ...(clock !== undefined ? { clock } : {}),
         close
       };
+      return binding;
     }
   };
 }

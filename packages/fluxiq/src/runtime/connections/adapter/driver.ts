@@ -5,19 +5,26 @@ import {
   environmentViewWithoutSecrets
 } from "@fluxiq/contracts/environment-nodes";
 import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
-import { groundAttributeText } from "../grounding/index.ts";
-import type { LexiconMatchContext } from "../grounding/index.ts";
+import { groundAttributeText, type LexiconMatchContext } from "../grounding/index.ts";
 import { runStratifiedInference } from "../inference/index.ts";
 import { buildSafeProbeKey } from "../knowledge-gap/index.ts";
-import { mergeActiveSubgoalForProbe, resolveGapWithDisclosureProbe } from "./disclosure-probe.ts";
+import {
+  buildExploratoryProgressSample,
+  evaluateAndMaybeRollbackProbe,
+  mergeActiveSubgoalForProbe,
+  resolveGapWithDisclosureProbe,
+  type ExploratoryProgressAssessment,
+  type ExploratoryProgressSample,
+  type SymbolicFluxNodeRunInputWithProgress
+} from "./disclosure-probe.ts";
 import {
   advanceSymbolicTrackingState,
   buildNodeWsdContextMap,
-  decideNextSymbolicStep
+  decideNextSymbolicStep,
+  type ActionHistoryEntry,
+  type SymbolicRunTrackingState
 } from "../planner/index.ts";
-import type { ActionHistoryEntry, SymbolicRunTrackingState } from "../planner/index.ts";
-import { computeViewStateDiff, ingestEnvironmentView } from "../working-memory/index.ts";
-import type { WorkingMemoryState } from "../working-memory/index.ts";
+import { computeViewStateDiff, ingestEnvironmentView, type WorkingMemoryState } from "../working-memory/index.ts";
 import {
   buildActionDispatchFailedOutcome,
   createEmptyInferenceState,
@@ -25,16 +32,13 @@ import {
   runOfflineEngineGate
 } from "./dispatch-recovery.ts";
 import { authorizeSymbolicAction, createSymbolicActScope } from "./permission-gate.ts";
-import { createSymbolicRepeatGuard } from "./repeat-guard.ts";
-import type { ProgressAwareSymbolicRepeatGuard } from "./repeat-guard.ts";
+import { createSymbolicRepeatGuard, type ProgressAwareSymbolicRepeatGuard } from "./repeat-guard.ts";
 import type {
-  SymbolicFluxNodeDriver,
-  SymbolicFluxNodeDriverDefaults,
-  SymbolicFluxNodeRunInput,
-  SymbolicFluxNodeRunOutcome,
-  SymbolicFluxNodeTraceRecording,
-  SymbolicRunPath
+  SymbolicFluxNodeDriver, SymbolicFluxNodeDriverDefaults, SymbolicFluxNodeRunInput,
+  SymbolicFluxNodeRunOutcome, SymbolicFluxNodeTraceRecording, SymbolicRunPath
 } from "./types.ts";
+
+export type { ExploratoryProgressAssessment, ExploratoryProgressSample, SymbolicFluxNodeRunInputWithProgress };
 
 const DETERMINISTIC_CLOCK_TICK_MS = 1000;
 
@@ -108,7 +112,7 @@ function ingestSanitizedView(params: {
  * 3. Mandatory Offline Engine gate whenever exploration/repair ran and `offlineEngine !== false`.
  */
 export async function runSymbolicFluxNode(
-  input: SymbolicFluxNodeRunInput
+  input: SymbolicFluxNodeRunInputWithProgress
 ): Promise<SymbolicFluxNodeRunOutcome> {
   let path: SymbolicRunPath = "explored";
 
@@ -116,23 +120,12 @@ export async function runSymbolicFluxNode(
     const replayResult = await input.savedReplay.replay();
     if (replayResult.ok && replayResult.needsRepair !== true) {
       return {
-        status: "achieved",
-        endingCode: "achieved",
-        path: "replayed",
-        reasoningDecisions: 0,
-        llmCalls: 0,
-        teacherCalls: 0,
-        teacherResolutions: 0,
-        recordings: [],
-        proofTrees: [],
+        status: "achieved", endingCode: "achieved", path: "replayed",
+        reasoningDecisions: 0, llmCalls: 0, teacherCalls: 0, teacherResolutions: 0,
+        recordings: [], proofTrees: [],
         dataReturned: replayResult.dataReturned !== undefined ? [...replayResult.dataReturned] : [],
-        offline: {
-          status: "skipped_clean_replay",
-          reason: "Saved replay succeeded cleanly with nothing to repair."
-        },
-        ...(replayResult.finalView !== undefined
-          ? { finalView: environmentViewWithoutSecrets(replayResult.finalView) }
-          : {})
+        offline: { status: "skipped_clean_replay", reason: "Saved replay succeeded cleanly with nothing to repair." },
+        ...(replayResult.finalView !== undefined ? { finalView: environmentViewWithoutSecrets(replayResult.finalView) } : {})
       };
     }
     path = "repaired";
@@ -184,29 +177,15 @@ export async function runSymbolicFluxNode(
           });
 
     const decision = decideStep({
-      kb: input.kb,
-      workingMemory: currentMemory,
-      inferenceState,
-      goal: input.goal,
-      history: plannerHistory,
-      dataReturned,
-      trackingState,
+      kb: input.kb, workingMemory: currentMemory, inferenceState, goal: input.goal,
+      history: plannerHistory, dataReturned, trackingState,
       runState: {
-        ...(trackingState.latchedStepIndices !== undefined
-          ? { latchedStepIndices: trackingState.latchedStepIndices }
-          : {}),
-        ...(trackingState.batchesRead !== undefined
-          ? { batchesRead: trackingState.batchesRead }
-          : {}),
-        ...(trackingState.visitedItemIds !== undefined
-          ? { visitedItemIds: trackingState.visitedItemIds }
-          : {}),
-        ...(trackingState.forEachResults !== undefined
-          ? { forEachResults: trackingState.forEachResults }
-          : {})
+        ...(trackingState.latchedStepIndices !== undefined ? { latchedStepIndices: trackingState.latchedStepIndices } : {}),
+        ...(trackingState.batchesRead !== undefined ? { batchesRead: trackingState.batchesRead } : {}),
+        ...(trackingState.visitedItemIds !== undefined ? { visitedItemIds: trackingState.visitedItemIds } : {}),
+        ...(trackingState.forEachResults !== undefined ? { forEachResults: trackingState.forEachResults } : {})
       },
-      nowMs: currentMemory.observedAtMs,
-      environment: input.environment
+      nowMs: currentMemory.observedAtMs, environment: input.environment
     });
     reasoningDecisions += 1;
     proofTrees.push(decision.proofTree);
@@ -222,19 +201,9 @@ export async function runSymbolicFluxNode(
       );
       if (offline.status === "failed") {
         return {
-          status: "failed",
-          endingCode: "offline_engine_failed",
-          path,
-          reasoningDecisions,
-          llmCalls,
-          teacherCalls,
-          teacherResolutions,
-          recordings,
-          proofTrees,
-          dataReturned,
-          offline,
-          reason: offline.reason,
-          finalView: currentView
+          status: "failed", endingCode: "offline_engine_failed", path,
+          reasoningDecisions, llmCalls, teacherCalls, teacherResolutions,
+          recordings, proofTrees, dataReturned, offline, reason: offline.reason, finalView: currentView
         };
       }
 
@@ -292,6 +261,8 @@ export async function runSymbolicFluxNode(
     let chosen = decision.action;
     let isSafeProbe = false;
     let isDisclosureProbe = false;
+    let probeKind: "disclosure" | "keyboard" | "passive" = "passive";
+    let activeProbeGoal = input.goal;
     if (decision.status === "knowledge_gap" || chosen === undefined) {
       if (pendingRecoverableDispatchFailureReason !== undefined) {
         return buildActionDispatchFailedOutcome({
@@ -329,11 +300,11 @@ export async function runSymbolicFluxNode(
         };
       }
 
-      const activeProbeGoal = mergeActiveSubgoalForProbe(
+      activeProbeGoal = mergeActiveSubgoalForProbe(
         input.goal,
         decision.goalEvaluation.activeSubgoal
       );
-      const { resolution: gapResolution, isDisclosureProbe: pickedDisclosureProbe } =
+      const { resolution: gapResolution, isDisclosureProbe: pickedDisclosureProbe, probeKind: pickedProbeKind } =
         await resolveGapWithDisclosureProbe({
           gap: decision.gap,
           environment: input.environment,
@@ -349,6 +320,7 @@ export async function runSymbolicFluxNode(
           consecutiveNoProgressProbes
         });
       isDisclosureProbe = pickedDisclosureProbe;
+      if (pickedProbeKind !== undefined) probeKind = pickedProbeKind;
       if (input.onGapResolution !== undefined) {
         await input.onGapResolution(gapResolution);
       }
@@ -586,6 +558,31 @@ export async function runSymbolicFluxNode(
     });
 
     const stateChanged = nextMemory.stateSignature !== currentMemory.stateSignature;
+    let probeProgress: ExploratoryProgressAssessment | undefined;
+    if (isSafeProbe && dispatchResult.ok && !isRecoverableReadOnlyFailure) {
+      const evaluated = await evaluateAndMaybeRollbackProbe({
+        environment: input.environment, kb: input.kb,
+        skipInference: input.decideStep !== undefined && input.kb.rulesById.size === 0,
+        beforeMemory: currentMemory, afterMemory: nextMemory, afterView: nextView, afterObservedAtMs: recordedAtMs,
+        beforeInference: inferenceState, goal: activeProbeGoal,
+        ...(input.goal.inputBindings !== undefined ? { rootInputBindings: input.goal.inputBindings } : {}),
+        probeAction: chosen.action, probeParams: chosen.params, isDisclosureProbe,
+        dispatch: input.dispatch, getView: input.getView,
+        ingestView: (view, previous, observedAtMs) => ingestSanitizedView({ input, view, previous, viewSequence: previous.stepIndex + 1, observedAtMs }),
+        nextObservedAtMs: () => readObservedTimestamp(input.clock, stepIndex + 2)
+      });
+      probeProgress = evaluated.progress;
+      if (evaluated.rolledBack) {
+        const activeGoalId = decision.proofTree.goalId ?? input.goal.id ?? input.goal.kind;
+        repeatGuard.record({ stepIndex, action: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}), params: chosen.params, beforeStateSignature: currentMemory.stateSignature, afterStateSignature: currentMemory.stateSignature, ...(effectiveVisitedIds !== undefined ? { visitedItemIds: effectiveVisitedIds } : {}) });
+        plannerHistory.push({ stepIndex, stateSignature: currentMemory.stateSignature, goalId: activeGoalId, actionKey: chosen.actionKey, action: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}) });
+        currentView = evaluated.effectiveView;
+        currentMemory = evaluated.effectiveMemory;
+        lastStepWasSafeProbe = true;
+        lastProbeChangedState = false;
+        continue;
+      }
+    }
     if (isRecoverableReadOnlyFailure) {
       recoverableDispatchFailures += 1;
       pendingRecoverableDispatchFailureReason =
@@ -723,66 +720,56 @@ export async function runSymbolicFluxNode(
       dataReturned.push(dispatchResult.data);
     }
 
+    if (isSafeProbe && dispatchResult.ok) {
+      const semanticProgressed = probeProgress?.progressed ?? stateChanged;
+      if (semanticProgressed && input.onExploratoryProgress !== undefined && chosen.safety !== "lasting") {
+        await input.onExploratoryProgress(buildExploratoryProgressSample({
+          stepIndex: recordings.length > 0 ? recordings.length - 1 : 0,
+          beforeView: currentView, afterView: nextView, beforeStateSignature: currentMemory.stateSignature,
+          afterStateSignature: nextMemory.stateSignature, diff,
+          action: { action: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}), ...(targetNode !== undefined ? { targetNodeAttributes: targetNode.attributes } : {}), params: chosen.params, safety: chosen.safety, actionKey: chosen.actionKey },
+          ...(dispatchResult.data !== undefined ? { dispatchData: dispatchResult.data } : {}),
+          proofTree: decision.proofTree, recordedAtMs, progressReasons: probeProgress?.reasons ?? [], probeKind,
+          ...(activeProbeGoal.inputBindings !== undefined ? { inputBindings: activeProbeGoal.inputBindings } : {})
+        }));
+      }
+      lastStepWasSafeProbe = true;
+      lastProbeChangedState = semanticProgressed;
+      if (isDisclosureProbe && semanticProgressed) lastDisclosureNodeId = chosen.targetNodeId;
+    }
+
     currentView = nextView;
     currentMemory = nextMemory;
 
     if (!dispatchResult.ok) {
       if (isSafeProbe) {
-        // Non-fatal exploratory probe failure: already recorded in triedProbeKeys,
-        // repeatGuard, and plannerHistory so it is never repeated; continue solving.
         consecutiveNoProgressProbes += 1;
         lastStepWasSafeProbe = false;
         lastProbeChangedState = false;
         continue;
       }
       return buildActionDispatchFailedOutcome({
-        path,
-        reasoningDecisions,
-        llmCalls,
-        teacherCalls,
-        teacherResolutions,
-        recordings,
-        proofTrees,
-        dataReturned,
-        reason: dispatchResult.error ?? `Dispatch of "${chosen.action}" failed.`,
-        finalView: currentView
+        path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions,
+        recordings, proofTrees, dataReturned,
+        reason: dispatchResult.error ?? `Dispatch of "${chosen.action}" failed.`, finalView: currentView
       });
-    }
-
-    if (isSafeProbe) {
-      lastStepWasSafeProbe = true;
-      lastProbeChangedState = stateChanged;
-      if (isDisclosureProbe && stateChanged) {
-        lastDisclosureNodeId = chosen.targetNodeId;
-      }
     }
   }
 }
 
 /** Creates a reusable symbolic FluxNode driver bound to shared default ports and options. */
-export function createSymbolicFluxNodeDriver(
-  defaults: SymbolicFluxNodeDriverDefaults = {}
-): SymbolicFluxNodeDriver {
+export function createSymbolicFluxNodeDriver(defaults: SymbolicFluxNodeDriverDefaults = {}): SymbolicFluxNodeDriver {
   return {
     run: (input: SymbolicFluxNodeRunInput) => {
-      const mergedOptions =
-        defaults.options !== undefined || input.options !== undefined
-          ? { ...defaults.options, ...input.options }
-          : undefined;
-      const mergedRepeatGuardConfig =
-        defaults.repeatGuardConfig !== undefined || input.repeatGuardConfig !== undefined
-          ? { ...defaults.repeatGuardConfig, ...input.repeatGuardConfig }
-          : undefined;
+      const mergedOptions = defaults.options !== undefined || input.options !== undefined ? { ...defaults.options, ...input.options } : undefined;
+      const mergedRepeatGuardConfig = defaults.repeatGuardConfig !== undefined || input.repeatGuardConfig !== undefined ? { ...defaults.repeatGuardConfig, ...input.repeatGuardConfig } : undefined;
       const onLastingPermission = input.onLastingPermission ?? defaults.onLastingPermission;
       const verifyOffline = input.verifyOffline ?? defaults.verifyOffline;
       const clock = input.clock ?? defaults.clock;
-
       return runSymbolicFluxNode({
         ...input,
         ...(mergedOptions !== undefined ? { options: mergedOptions } : {}),
-        ...(mergedRepeatGuardConfig !== undefined
-          ? { repeatGuardConfig: mergedRepeatGuardConfig }
-          : {}),
+        ...(mergedRepeatGuardConfig !== undefined ? { repeatGuardConfig: mergedRepeatGuardConfig } : {}),
         ...(onLastingPermission !== undefined ? { onLastingPermission } : {}),
         ...(verifyOffline !== undefined ? { verifyOffline } : {}),
         ...(clock !== undefined ? { clock } : {})

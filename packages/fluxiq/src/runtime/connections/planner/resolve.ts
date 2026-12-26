@@ -357,33 +357,26 @@ function resolveForEachStepPlan(
   if (activeItemId !== undefined) {
     const itemPayloads = payloads.slice(tracking?.activeItemDataStartIndex ?? payloads.length);
     const itemGoal = mergeActiveGoal(goal, goal.itemGoal);
-    const itemRunState: GoalEvaluationRunState = {
-      ...childRunState, batchesRead: undefined, distinctPagesRead: undefined, sameViewListsRead: undefined, hasUnreadListOnCurrentView: undefined
-    };
     const isAtDetailView =
       hasOrigin && !isAtOrigin && (originSig === undefined || input.workingMemory.stateSignature !== originSig);
+    const itemRunState: GoalEvaluationRunState = {
+      ...childRunState, batchesRead: undefined, distinctPagesRead: undefined, sameViewListsRead: undefined,
+      hasUnreadListOnCurrentView: undefined, isForEachItemGoal: isAtDetailView ? true : undefined
+    };
     const shapeItem = (extractGoal: ExtractDataGoalSpec, allowViewSummaryFallback: boolean) =>
       extractAndShapeRecords({
         goal: extractGoal, payloads: itemPayloads, inferenceState: input.inferenceState, workingMemory: input.workingMemory,
         inputBindings: { ...input.inferenceState.inputBindings, ...(extractGoal.inputBindings ?? {}) },
         ...(allowViewSummaryFallback ? { allowViewSummaryFallback: true } : {})
       });
-    let itemEval: GoalEvaluationResult | undefined;
-    let extractedRows: readonly JsonObject[] = [];
-    if (isAtDetailView && itemPayloads.length === 0 && itemGoal.kind === "extract_data") {
-      const detailShaped = shapeItem(itemGoal, true);
-      if (detailShaped.rows.length > 0 && detailShaped.missingRequiredFields.length === 0 && evalVerify(itemGoal.verify, itemGoal.inputBindings) === "true") {
-        itemEval = { truth: "true", details: `Extracted ${String(detailShaped.rows.length)} row(s) from detail view.` };
-        extractedRows = detailShaped.rows;
-      }
-    }
-    itemEval ??= evaluateGoalSatisfaction(itemGoal, input.inferenceState, input.workingMemory, itemPayloads, itemRunState);
+    const itemEval = evaluateGoalSatisfaction(itemGoal, input.inferenceState, input.workingMemory, itemPayloads, itemRunState);
     if (itemEval.truth !== "true") {
       return { phase: "run_item_goal", activeGoal: mergeActiveGoal(itemGoal, itemEval.activeSubgoal) };
     }
-    if (itemPayloads.length === 0 && extractedRows.length === 0 && itemGoal.kind === "extract_data") {
-      extractedRows = shapeItem(itemGoal, isAtDetailView).rows;
-    }
+    const extractedRows: readonly JsonObject[] =
+      itemPayloads.length === 0 && itemGoal.kind === "extract_data"
+        ? shapeItem(itemGoal, isAtDetailView).rows
+        : [];
     const nextVisited = new Set<string>(visited);
     nextVisited.add(activeItemId);
     const resultEntry = buildForEachDetailResultEntry(activeItemId, itemPayloads, extractedRows);

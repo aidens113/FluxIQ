@@ -622,4 +622,173 @@ describe("planner/goal-check", () => {
     expect(decision.action?.action).toBe("collect");
     expect(decision.proofTree.winner?.ruleId).toBe("test.trans.collect_results");
   });
+
+  it("satisfies for_each.itemGoal immediately from view-summary-record despite unread secondary lists", () => {
+    const detailEnv = defineEnvironment({
+      id: "test-detail-env", title: "Detail Env", runtime: "neutral",
+      attributes: { role: { weight: 3, compare: "exact" }, kind: { weight: 2, compare: "exact" }, label: { weight: 4, compare: "text" }, text: { weight: 2, compare: "text" }, href: { weight: 2, compare: "exact" } },
+      identity: { idFrom: ["role", "label"], sameNodeAt: 0.7, ambiguousWithin: 0.1 },
+      actions: {
+        activate: { description: "Activate.", params: z.object({ target: environmentNodeId() }), returns: "view", explorable: true },
+        read_list: { description: "Read list.", params: z.object({ target: environmentNodeId() }), returns: "data", reads: ["label", "text", "href"], explorable: true, repeatable: true }
+      },
+      guidance: { instructions: "Inspect detail view." }, words: { view: "screen", node: "item" }
+    });
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0], detailEnv);
+    const wm = ingestEnvironmentView({
+      environment: detailEnv, lexicon: kb.lexicon, viewSequence: 0, observedAtMs: 1_000,
+      view: {
+        settled: true, context: { url: "https://example.org/items/alpha-unit" },
+        nodes: [
+          { ref: "h1", attributes: { role: "heading", kind: "h1", text: "Alpha Reference Unit" } },
+          { ref: "mfr", attributes: { role: "text", kind: "li", text: "Brand: Northstar Audio" } },
+          { ref: "pr", attributes: { role: "text", kind: "text", text: "1 290,00 €" } },
+          { ref: "sp", attributes: { role: "text", kind: "paragraph", text: "Balanced discrete converter with dual reference clocks and linear supply." } },
+          { ref: "related", attributes: { role: "list", label: "Related items" }, actions: ["read_list"] }
+        ]
+      }
+    });
+    const inf = runStratifiedInference({ kb, workingMemory: wm });
+    const itemGoal: GoalSpec = { id: "extract-item-detail", kind: "extract_data", fields: ["model", "brand", "price", "specs", "url"] };
+
+    // Regular extract_data still defers while a data-returning action is unread.
+    const deferred = evaluateGoalSatisfaction(itemGoal, inf, wm, [], { batchesRead: 0, hasDataExtractionAction: true, hasUnreadListOnCurrentView: true });
+    expect(deferred.truth).toBe("unknown");
+    expect(deferred.details).toContain("deferred");
+
+    // Inside for_each.itemGoal, satisfies immediately in 0 read_list calls despite unread list and pager.
+    const satisfied = evaluateGoalSatisfaction(itemGoal, inf, wm, [], { isForEachItemGoal: true, batchesRead: 0, hasDataExtractionAction: true, hasUnreadListOnCurrentView: true, hasNextBatchControl: true });
+    expect(satisfied.truth).toBe("true");
+    expect(satisfied.details).toContain("detail view summary");
+
+    // batchLimit, rowLimit, unmet filter, and missing required field all preserve deferral.
+    expect(evaluateGoalSatisfaction({ ...itemGoal, extraction: { batchLimit: 2 } }, inf, wm, [], { isForEachItemGoal: true, batchesRead: 0, hasDataExtractionAction: true }).truth).toBe("unknown");
+    expect(evaluateGoalSatisfaction({ ...itemGoal, extraction: { rowLimit: 3 } }, inf, wm, [], { isForEachItemGoal: true, batchesRead: 0, hasDataExtractionAction: true }).truth).toBe("unknown");
+    expect(evaluateGoalSatisfaction({ ...itemGoal, filter: { kind: "predicate", field: "brand", operator: "eq", value: { kind: "literal", value: "Other Maker" } } }, inf, wm, [], { isForEachItemGoal: true, batchesRead: 0, hasDataExtractionAction: true }).truth).toBe("unknown");
+    const missingPlatform = evaluateGoalSatisfaction({ id: "missing-p", kind: "extract_data", fields: ["title", "price", "platform", "url"] }, inf, wm, [], { isForEachItemGoal: true, batchesRead: 0, hasDataExtractionAction: true });
+    expect(missingPlatform.truth).toBe("unknown");
+    expect(missingPlatform.details).toContain("deferred");
+
+    // Nested for_each.source strips isForEachItemGoal so list views never shortcut as a single detail item.
+    const nested = evaluateGoalSatisfaction({ id: "nested-fe", kind: "for_each", source: { id: "nested-src", kind: "extract_data", fields: itemGoal.fields }, itemGoal: { id: "ni", kind: "extract_data", fields: ["model"] } }, inf, wm, [], { isForEachItemGoal: true, batchesRead: 0, hasDataExtractionAction: true });
+    expect(nested.truth).toBe("unknown");
+    expect(nested.activeSubgoal?.id).toBe("nested-src");
+  });
+
+  it("completes multi-item sequence -> for_each via immediate detail summary extraction and return-to-source", () => {
+    const drillEnv = defineEnvironment({
+      id: "test-foreach-detail-drill-env", title: "For-Each Drill Env", runtime: "neutral",
+      attributes: { role: { weight: 3, compare: "exact" }, kind: { weight: 2, compare: "exact" }, label: { weight: 4, compare: "text" }, text: { weight: 2, compare: "text" }, href: { weight: 2, compare: "exact" } },
+      identity: { idFrom: ["role", "label"], sameNodeAt: 0.7, ambiguousWithin: 0.1 },
+      actions: {
+        activate: { description: "Activate.", params: z.object({ target: environmentNodeId() }), returns: "view", explorable: true },
+        read_list: { description: "Read list.", params: z.object({ target: environmentNodeId() }), returns: "data", reads: ["label", "text", "href"], explorable: true, repeatable: true }
+      },
+      guidance: { instructions: "Drill into items." }, words: { view: "screen", node: "item" }
+    });
+    const prov = { supportCount: 10, distinctContextCount: 5, logicalCounterexampleCount: 0, environmentFaultCount: 0, specificity: 3, recencyMs: 1_000, linguisticMatchStrength: 1, supportIds: ["test"], logicalCounterexampleIds: [], source: "test" };
+    const mkRule = (id: string, when: TransitionRule["when"], action: string, target: string, supportCount = 10): TransitionRule => ({
+      kind: "transition", id, name: id, layer: "l2_environment", evidenceGrade: "validated", provenance: { ...prov, supportCount },
+      when, do: { action, target: { kind: "variable", name: target, valueType: "nodeId" } }, expect: [], safety: "read_only"
+    });
+    const basePack = {
+      schemaVersion: "1.0.0" as const, id: "test.foreach_detail_drill", version: "1.0.0", name: "Drill pack",
+      layer: "l2_environment" as const, environmentId: drillEnv.id, facts: [], lexicon: [],
+      rules: [
+        mkRule("test.open_item", [
+          { atom: { predicate: "node_attr", args: [{ kind: "variable", name: "ctrl", valueType: "nodeId" }, { kind: "literal", value: "role" }, { kind: "literal", value: "link" }] } },
+          { atom: { predicate: "offers_action", args: [{ kind: "variable", name: "ctrl", valueType: "nodeId" }, { kind: "literal", value: "activate" }] } }
+        ], "activate", "ctrl", 10),
+        mkRule("test.return_back", [
+          { atom: { predicate: "input_binding", args: [{ kind: "literal", value: "returnToList" }, { kind: "literal", value: true }] } },
+          { atom: { predicate: "node_attr", args: [{ kind: "variable", name: "ctrl", valueType: "nodeId" }, { kind: "literal", value: "role" }, { kind: "literal", value: "back_control" }] } },
+          { atom: { predicate: "offers_action", args: [{ kind: "variable", name: "ctrl", valueType: "nodeId" }, { kind: "literal", value: "activate" }] } }
+        ], "activate", "ctrl", 20),
+        mkRule("test.read_list", [
+          { atom: { predicate: "offers_action", args: [{ kind: "variable", name: "list", valueType: "nodeId" }, { kind: "literal", value: "read_list" }] } }
+        ], "read_list", "list", 50)
+      ]
+    };
+    const pack: KnowledgePack = { ...basePack, digest: computeKnowledgePackDigest(basePack) };
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0, pack], drillEnv);
+    const goal: GoalSpec = {
+      id: "seq-drill-products", kind: "sequence",
+      steps: [
+        { id: "step-search", kind: "achieve_facts", facts: [{ atom: { predicate: "context_matches", args: [{ kind: "literal", value: "url" }, { kind: "literal", value: "search" }] } }] },
+        { id: "step-drill", kind: "for_each", limit: 2, returnToSource: true, source: { id: "src-items", kind: "extract_data", fields: ["title", "url"] }, itemGoal: { id: "item-detail", kind: "extract_data", fields: ["model", "brand", "price", "specs", "url"] } }
+      ]
+    };
+    const ingest = (view: EnvironmentView, stepIndex: number) => {
+      const workingMemory = ingestEnvironmentView({ environment: drillEnv, view, lexicon: kb.lexicon, viewSequence: stepIndex, observedAtMs: (stepIndex + 1) * 1_000 });
+      return { workingMemory, inferenceState: runStratifiedInference({ kb, workingMemory }) };
+    };
+    const listView: EnvironmentView = {
+      settled: true, context: { url: "https://example.org/search?q=converter" },
+      nodes: [
+        { ref: "item-1", attributes: { role: "link", label: "Alpha Unit", href: "/items/alpha" }, actions: ["activate"] },
+        { ref: "item-2", attributes: { role: "link", label: "Beta Unit", href: "/items/beta" }, actions: ["activate"] },
+        { ref: "results", attributes: { role: "list", label: "Results" }, actions: ["read_list"] }
+      ]
+    };
+    const detailView = (url: string, model: string, brand: string, price: string, specs: string): EnvironmentView => ({
+      settled: true, context: { url },
+      nodes: [
+        { ref: "back", attributes: { role: "back_control", label: "Back" }, actions: ["activate"] },
+        { ref: "h1", attributes: { role: "heading", kind: "h1", text: model } },
+        { ref: "mfr", attributes: { role: "text", kind: "li", text: `Brand: ${brand}` } },
+        { ref: "pr", attributes: { role: "text", kind: "text", text: price } },
+        { ref: "sp", attributes: { role: "text", kind: "paragraph", text: specs } },
+        { ref: "related", attributes: { role: "list", label: "Related items" }, actions: ["read_list"] }
+      ]
+    });
+    const sourcePayload = { rows: [{ title: "Alpha Unit", url: "/items/alpha" }, { title: "Beta Unit", url: "/items/beta" }] };
+
+    // 1. Results view latches step 0 and opens Item 1.
+    const s1 = ingest(listView, 0);
+    const d1 = decideNextSymbolicStep({ kb, environment: drillEnv, ...s1, goal, dataReturned: [sourcePayload], nowMs: 1_000 });
+    expect(d1.latchedStepIndices?.has(0)).toBe(true);
+    expect(d1.forEachAction).toBe("open_next_item");
+    expect(s1.workingMemory.resolveRef(d1.action!.targetNodeId!)).toBe("item-1");
+
+    // 2. Guard: still on origin list view with activeItemId set -> must NOT shortcut from list page noise.
+    const sGuard = ingest({ ...listView, nodes: [...listView.nodes, { ref: "h1", attributes: { role: "heading", kind: "h1", text: "Results" } }, { ref: "b", attributes: { role: "text", kind: "li", text: "Brand: Wrong" } }, { ref: "p", attributes: { role: "text", kind: "text", text: "$1.00" } }, { ref: "s", attributes: { role: "text", kind: "paragraph", text: "Listing page description that must not satisfy detail item goal." } }] }, 1);
+    const originTracking = (u: NonNullable<typeof d1.forEachUpdate>) => ({
+      ...(u.activeItemId !== undefined ? { activeItemId: u.activeItemId } : {}),
+      ...(u.activeItemOriginSignature !== undefined ? { activeItemOriginSignature: u.activeItemOriginSignature } : {}),
+      ...(u.activeItemOriginContextKey !== undefined ? { activeItemOriginContextKey: u.activeItemOriginContextKey } : {}),
+      activeItemDataStartIndex: 1, sourceDataEndIndex: 1
+    });
+    const dGuard = decideNextSymbolicStep({ kb, environment: drillEnv, ...sGuard, goal, dataReturned: [sourcePayload], runState: { latchedStepIndices: d1.latchedStepIndices }, trackingState: originTracking(d1.forEachUpdate!), nowMs: 1_500 });
+    expect(dGuard.forEachAction).toBe("run_item_goal");
+
+    // 3. Item 1 detail view (with unrelated read_list): extracts immediately and clicks back.
+    const s2 = ingest(detailView("https://example.org/items/alpha", "Alpha Unit", "Northstar Audio", "$999.00", "Dual balanced outputs with reference clock and low-noise power rail."), 2);
+    const d2 = decideNextSymbolicStep({ kb, environment: drillEnv, ...s2, goal, dataReturned: [sourcePayload], runState: { latchedStepIndices: d1.latchedStepIndices }, trackingState: originTracking(d1.forEachUpdate!), nowMs: 2_000 });
+    expect(d2.status).toBe("act");
+    expect(d2.forEachAction).toBe("return_to_source");
+    expect(s2.workingMemory.resolveRef(d2.action!.targetNodeId!)).toBe("back");
+    expect(d2.forEachUpdate?.appendResult).toMatchObject({ itemId: "Alpha Unit", data: [{ model: "Alpha Unit", brand: "Northstar Audio", price: "$999.00", specs: "Dual balanced outputs with reference clock and low-noise power rail.", url: "https://example.org/items/alpha" }] });
+
+    // 4. Back on results view: opens Item 2.
+    const visited1 = new Set(["Alpha Unit"]);
+    const results1 = [d2.forEachUpdate!.appendResult!];
+    const s3 = ingest(listView, 3);
+    const d3 = decideNextSymbolicStep({ kb, environment: drillEnv, ...s3, goal, dataReturned: [sourcePayload], runState: { latchedStepIndices: d1.latchedStepIndices, visitedItemIds: visited1, forEachResults: results1 }, trackingState: { visitedItemIds: visited1, forEachResults: results1, sourceDataEndIndex: 1 }, nowMs: 3_000 });
+    expect(d3.forEachAction).toBe("open_next_item");
+    expect(s3.workingMemory.resolveRef(d3.action!.targetNodeId!)).toBe("item-2");
+
+    // 5. Item 2 detail view (with unrelated read_list): extracts immediately and clicks back.
+    const s4 = ingest(detailView("https://example.org/items/beta", "Beta Unit", "Meridian Labs", "1 450,00 €", "Discrete ladder architecture with optical, coaxial, and balanced inputs."), 4);
+    const d4 = decideNextSymbolicStep({ kb, environment: drillEnv, ...s4, goal, dataReturned: [sourcePayload], runState: { latchedStepIndices: d1.latchedStepIndices, visitedItemIds: visited1, forEachResults: results1 }, trackingState: { ...originTracking(d3.forEachUpdate!), visitedItemIds: visited1, forEachResults: results1 }, nowMs: 4_000 });
+    expect(d4.status).toBe("act");
+    expect(d4.forEachAction).toBe("return_to_source");
+    expect(d4.forEachUpdate?.appendResult).toMatchObject({ itemId: "Beta Unit", data: [{ model: "Beta Unit", brand: "Meridian Labs", price: "1 450,00 €", specs: "Discrete ladder architecture with optical, coaxial, and balanced inputs.", url: "https://example.org/items/beta" }] });
+
+    // 6. Back on results view after Item 2: entire sequence -> for_each achieves.
+    const visited2 = new Set(["Alpha Unit", "Beta Unit"]);
+    const results2 = [...results1, d4.forEachUpdate!.appendResult!];
+    const s5 = ingest(listView, 5);
+    const d5 = decideNextSymbolicStep({ kb, environment: drillEnv, ...s5, goal, dataReturned: [sourcePayload], runState: { latchedStepIndices: d1.latchedStepIndices, visitedItemIds: visited2, forEachResults: results2 }, trackingState: { visitedItemIds: visited2, forEachResults: results2, sourceDataEndIndex: 1 }, nowMs: 5_000 });
+    expect(d5.status).toBe("achieved");
+  });
 });

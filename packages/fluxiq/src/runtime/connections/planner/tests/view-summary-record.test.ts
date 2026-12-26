@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkingMemoryNodeSnapshot, WorkingMemoryState } from "../../working-memory/index.ts";
+import { resolveRecordFieldValue } from "../extraction-field-match.ts";
 import { extractViewSummaryRecord, selectWorkingMemoryWithViewSummary } from "../view-summary-record.ts";
 
 interface TestNodeSpec {
@@ -415,6 +416,175 @@ describe("extractViewSummaryRecord", () => {
       license: "MPL-2.0",
       description: "Mozilla CA certificate store bundle distributed for TLS validation.",
       url: "https://formulae.example.org/formula/ca-certificates"
+    });
+  });
+
+  it("extracts detail-view model, brand, trailing-currency price, multi-line specs, and url via family fallbacks", () => {
+    const wm = makeWorkingMemory(
+      [
+        { id: "h1", kind: "h1", children: [{ id: "h1-txt", kind: "span", text: "Alpha Reference DAC-8" }] },
+        { id: "brand", kind: "span", text: "By Northstar Audio" },
+        { id: "price", kind: "span", text: "1 290,00 €" },
+        { id: "sh", kind: "h2", text: "Specifications" },
+        {
+          id: "spec-list",
+          kind: "ul",
+          children: [
+            { id: "s1", kind: "li", text: "Architecture: Discrete R2R" },
+            { id: "s2", kind: "li", text: "Output: Balanced XLR" }
+          ]
+        },
+        { id: "rel-h", kind: "h2", text: "Related Items" },
+        { id: "rel-1", kind: "li", text: "Beta Cable" }
+      ],
+      { url: "https://example.org/items/alpha-dac-8" }
+    );
+
+    const rows = selectWorkingMemoryWithViewSummary(
+      [{ title: "Beta Cable", price: "49,00 €", url: "https://example.org/items/beta-cable" }],
+      wm,
+      ["model", "brand", "price", "specs", "url"],
+      undefined
+    );
+
+    expect(rows).toHaveLength(1);
+    const row = rows[0]!;
+    expect(resolveRecordFieldValue(row, "model").value).toBe("Alpha Reference DAC-8");
+    expect(resolveRecordFieldValue(row, "brand").value).toBe("Northstar Audio");
+    expect(resolveRecordFieldValue(row, "price").value).toBe("1 290,00 €");
+    expect(resolveRecordFieldValue(row, "specs").value).toBe("Architecture: Discrete R2R; Output: Balanced XLR");
+    expect(resolveRecordFieldValue(row, "url").value).toBe("https://example.org/items/alpha-dac-8");
+  });
+
+  it("extracts title, price, platform, rating, and url without fabricating missing platform", () => {
+    const withPlatform = makeWorkingMemory(
+      [
+        { id: "h1", kind: "h1", text: "Chronicle VII" },
+        { id: "p-val", kind: "text", text: "$59.99" },
+        { id: "r-val", kind: "text", text: "4.7 out of 5" },
+        { id: "plat-lbl", kind: "span", text: "Platform" },
+        { id: "plat-val", kind: "span", text: "Generation 5" },
+        { id: "desc", kind: "p", text: "A single-player narrative adventure with turn-based strategy combat." }
+      ],
+      { url: "https://example.org/items/chronicle-vii" }
+    );
+
+    const [row] = selectWorkingMemoryWithViewSummary(
+      [],
+      withPlatform,
+      ["title", "price", "platform", "rating", "url"],
+      undefined
+    );
+    expect(row).toMatchObject({
+      title: "Chronicle VII",
+      price: "$59.99",
+      platform: "Generation 5",
+      rating: "4.7 out of 5",
+      url: "https://example.org/items/chronicle-vii"
+    });
+
+    const withoutPlatform = makeWorkingMemory(
+      [
+        { id: "h1", kind: "h1", text: "Chronicle VII" },
+        { id: "p-val", kind: "text", text: "$59.99" },
+        { id: "desc", kind: "p", text: "A single-player narrative adventure with turn-based strategy combat." }
+      ],
+      { url: "https://example.org/items/chronicle-vii" }
+    );
+    const [incomplete] = selectWorkingMemoryWithViewSummary(
+      [],
+      withoutPlatform,
+      ["title", "price", "platform", "url"],
+      undefined
+    );
+    expect(incomplete?.platform).toBeUndefined();
+  });
+
+  it("maps product/formula/module, maker, cost, score, address, and specs KV or prose fallbacks", () => {
+    const kvWm = makeWorkingMemory(
+      [
+        { id: "h1", kind: "h1", text: "Compact Controller X" },
+        { id: "mfr", kind: "li", text: "Manufacturer: Meridian Devices" },
+        { id: "cost", kind: "li", text: "Sale Price: $79.95" },
+        { id: "rt", kind: "text", text: "4.9 stars" },
+        { id: "wt", kind: "li", text: "Weight: 62g" },
+        { id: "conn", kind: "li", text: "Connectivity: Wireless" }
+      ],
+      { url: "https://example.org/items/compact-x" }
+    );
+
+    const [kvRow] = selectWorkingMemoryWithViewSummary(
+      [],
+      kvWm,
+      ["product", "formula", "module", "brand", "vendor", "publisher", "cost", "score", "specs", "address"],
+      undefined
+    );
+    expect(kvRow).toBeDefined();
+    expect(resolveRecordFieldValue(kvRow!, "product").value).toBe("Compact Controller X");
+    expect(resolveRecordFieldValue(kvRow!, "formula").value).toBe("Compact Controller X");
+    expect(resolveRecordFieldValue(kvRow!, "module").value).toBe("Compact Controller X");
+    expect(resolveRecordFieldValue(kvRow!, "brand").value).toBe("Meridian Devices");
+    expect(resolveRecordFieldValue(kvRow!, "vendor").value).toBe("Meridian Devices");
+    expect(resolveRecordFieldValue(kvRow!, "publisher").value).toBe("Meridian Devices");
+    expect(resolveRecordFieldValue(kvRow!, "cost").value).toBe("$79.95");
+    expect(resolveRecordFieldValue(kvRow!, "score").value).toBe("4.9 stars");
+    expect(resolveRecordFieldValue(kvRow!, "address").value).toBe("https://example.org/items/compact-x");
+    const kvSpecs = String(resolveRecordFieldValue(kvRow!, "specs").value);
+    expect(kvSpecs).toContain("weight: 62g");
+    expect(kvSpecs).toContain("connectivity: Wireless");
+    expect(kvSpecs).not.toContain("sale Price");
+
+    const proseWm = makeWorkingMemory(
+      [
+        { id: "h1", kind: "h1", text: "Studio Headset Pro" },
+        { id: "b", kind: "li", text: "Brand: Horizon Labs" },
+        { id: "pr", kind: "text", text: "$149.00" },
+        { id: "p1", kind: "p", text: "Closed-back acoustic headset tuned for neutral monitoring sessions." }
+      ],
+      { url: "https://example.org/items/studio-headset" }
+    );
+    const [proseRow] = selectWorkingMemoryWithViewSummary(
+      [],
+      proseWm,
+      ["model", "brand", "price", "specs", "url"],
+      undefined
+    );
+    expect(proseRow).toMatchObject({
+      model: "Studio Headset Pro",
+      brand: "Horizon Labs",
+      price: "$149.00",
+      specs: "Closed-back acoustic headset tuned for neutral monitoring sessions.",
+      url: "https://example.org/items/studio-headset"
+    });
+  });
+
+  it("ignores heading and summary inside nav/footer subtrees and handles nested p text", () => {
+    const wm = makeWorkingMemory([
+      {
+        id: "nav",
+        kind: "nav",
+        children: [
+          { id: "nav-h1", kind: "h1", text: "Wrong Site Banner" },
+          { id: "nav-p", kind: "p", text: "Navigation banner text that should never become summary." }
+        ]
+      },
+      { id: "main-h1", kind: "h1", text: "Actual Subject" },
+      {
+        id: "main-p",
+        kind: "p",
+        children: [
+          { id: "mp-1", kind: "span", text: "Primary body description explaining the" },
+          { id: "mp-2", kind: "span", text: "actual item in full detail." }
+        ]
+      },
+      { id: "ft", kind: "footer", children: [{ id: "ft-p", kind: "p", text: "Footer legal text that must be ignored completely." }] }
+    ]);
+
+    expect(extractViewSummaryRecord(wm)).toEqual({
+      title: "Actual Subject",
+      heading: "Actual Subject",
+      summary: "Primary body description explaining the actual item in full detail.",
+      description: "Primary body description explaining the actual item in full detail."
     });
   });
 });

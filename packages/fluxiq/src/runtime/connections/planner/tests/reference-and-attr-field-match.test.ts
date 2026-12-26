@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { FLUXIQ_GLOBAL_MODEL_V0 } from "../../global-model/index.ts";
 import { compileKnowledgeBase } from "../../knowledge-base/index.ts";
 import { buildFieldAliasIndex } from "../constraints.ts";
-import { extractAndShapeRecords, resolveRecordFieldValue } from "../extraction-engine.ts";
+import { extractAndShapeRecords, resolveRecordFields, resolveRecordFieldValue } from "../extraction-engine.ts";
 import { tokenizeFieldKey } from "../field-match-fallbacks.ts";
 import { extractForEachSourceItems } from "../for-each-items.ts";
 
@@ -459,5 +459,254 @@ describe("reference-entry identifier aliases, data-* normalization, and tooltip 
     ]);
     expect(mixedUrlCol[0]?.label).toBe("Real Item 1");
     expect(mixedUrlCol[1]?.label).toBe("Real Item 2");
+  });
+
+  it("matches availability via stock/inventory aliases and value shapes even under opaque utility or control keys", () => {
+    const outOfStockCard = {
+      h2_card_title_a: "Strategy Board Game",
+      h2_card_title_a_url: "https://example.org/catalog/board-game",
+      span_price: "$39.99",
+      "div_stock-notify-wrapper_btn_btn-light_disabled": "Out of Stock",
+      badge_status: "Featured"
+    };
+    expect(resolveRecordFieldValue(outOfStockCard, "availability", ALIAS_INDEX)).toEqual({
+      found: true,
+      key: "div_stock-notify-wrapper_btn_btn-light_disabled",
+      value: "Out of Stock"
+    });
+
+    // Notify and action values under stock-named keys still resolve to availability.
+    expect(
+      resolveRecordFieldValue(
+        { title: "Expansion Pack", "div_stock-notify-wrapper_btn_btn-light_disabled": "Notify me" },
+        "availability",
+        ALIAS_INDEX
+      )
+    ).toEqual({
+      found: true,
+      key: "div_stock-notify-wrapper_btn_btn-light_disabled",
+      value: "Notify me"
+    });
+    expect(
+      resolveRecordFieldValue(
+        { title: "Core Set", "div_stock-wrapper_btn": "Add to Cart" },
+        "availability",
+        ALIAS_INDEX
+      )
+    ).toEqual({
+      found: true,
+      key: "div_stock-wrapper_btn",
+      value: "Add to Cart"
+    });
+
+    // Explicit stock status beats generic notify label when both carry stock in key name.
+    expect(
+      resolveRecordFieldValue(
+        {
+          title: "Dice Set",
+          "div_stock-notify_btn": "Notify me",
+          "div_stock_label": "Out of Stock"
+        },
+        "availability",
+        ALIAS_INDEX
+      )
+    ).toEqual({
+      found: true,
+      key: "div_stock_label",
+      value: "Out of Stock"
+    });
+
+    // Neutral alias keys: stock, in_stock, out_of_stock, inventory, stock_status, status.
+    for (const [key, val] of [
+      ["stock", "In Stock"],
+      ["in_stock", "Yes"],
+      ["out_of_stock", "True"],
+      ["inventory", "12 units"],
+      ["stock_status", "Backorder"],
+      ["status", "Discontinued"]
+    ] as const) {
+      expect(resolveRecordFieldValue({ title: "Item", [key]: val }, "availability", ALIAS_INDEX)).toEqual({
+        found: true,
+        key,
+        value: val
+      });
+    }
+
+    // Value-shape fallback recognizes availability labels under opaque utility or control keys.
+    const opaqueAvailabilityValues = [
+      "In Stock",
+      "Out of Stock",
+      "Sold Out",
+      "Available",
+      "Unavailable",
+      "Backorder",
+      "Pre-Order",
+      "Notify me",
+      "Ships in 2-3 business days",
+      "Limited Stock"
+    ] as const;
+    for (const val of opaqueAvailabilityValues) {
+      expect(
+        resolveRecordFieldValue(
+          {
+            h2_a: "Precision Tool",
+            h2_a_url: "https://example.org/p/tool",
+            "div_mt-2_btn_btn-light_disabled": val
+          },
+          "availability",
+          ALIAS_INDEX
+        )
+      ).toEqual({
+        found: true,
+        key: "div_mt-2_btn_btn-light_disabled",
+        value: val
+      });
+    }
+
+    // Availability value under an opaque key beats unrelated generic status badge.
+    expect(
+      resolveRecordFieldValue(
+        {
+          h2_a: "Precision Tool",
+          badge_status: "Featured",
+          "span_text-emerald-600": "In Stock"
+        },
+        "availability",
+        ALIAS_INDEX
+      )
+    ).toEqual({
+      found: true,
+      key: "span_text-emerald-600",
+      value: "In Stock"
+    });
+
+    // Title text or long variant prose never falsely spoofs availability.
+    expect(
+      resolveRecordFieldValue(
+        {
+          h2_a: "Out of Stock Survival Manual",
+          p_desc: "Available in 3 sizes and 5 finishes for studio and workshop projects."
+        },
+        "availability",
+        ALIAS_INDEX
+      ).found
+    ).toBe(false);
+
+    // End-to-end projection on catalog cards with stock-notify keys.
+    const shaped = extractAndShapeRecords({
+      goal: { kind: "extract_data", fields: ["title", "price", "availability", "url"] },
+      payloads: [[outOfStockCard]],
+      kb: KB
+    });
+    expect(shaped.missingRequiredFields).toEqual([]);
+    expect(shaped.rows).toEqual([
+      {
+        title: "Strategy Board Game",
+        price: "$39.99",
+        availability: "Out of Stock",
+        url: "https://example.org/catalog/board-game"
+      }
+    ]);
+  });
+
+  it("assigns distinct unused unlabeled numeric count columns across multiple metric fields without collision", () => {
+    const dualMetricCard = {
+      a_h2: "Fast Renderer",
+      a_h2_url: "https://example.org/pkg/fast-renderer",
+      "div_items-center_1_font-medium": "266.7K",
+      "div_items-center_2_font-medium": "10"
+    };
+
+    // Direct excludeKeys support on resolveRecordFieldValue and two-pass resolveRecordFields.
+    expect(resolveRecordFieldValue(dualMetricCard, "downloads", ALIAS_INDEX)).toEqual({
+      found: true,
+      key: "div_items-center_1_font-medium",
+      value: "266.7K"
+    });
+    expect(
+      resolveRecordFieldValue(dualMetricCard, "followers", ALIAS_INDEX, {
+        excludeKeys: new Set(["div_items-center_1_font-medium"])
+      })
+    ).toEqual({
+      found: true,
+      key: "div_items-center_2_font-medium",
+      value: "10"
+    });
+
+    const mapped = resolveRecordFields(dualMetricCard, ["title", "downloads", "followers", "url"], ALIAS_INDEX);
+    expect(mapped.get("downloads")?.value).toBe("266.7K");
+    expect(mapped.get("followers")?.value).toBe("10");
+
+    // End-to-end shaping binds downloads and followers cleanly to distinct unlabeled columns.
+    const shaped = extractAndShapeRecords({
+      goal: { kind: "extract_data", fields: ["title", "downloads", "followers", "url"] },
+      payloads: [[dualMetricCard]],
+      kb: KB
+    });
+    expect(shaped.missingRequiredFields).toEqual([]);
+    expect(shaped.rows).toEqual([
+      {
+        title: "Fast Renderer",
+        downloads: "266.7K",
+        followers: "10",
+        url: "https://example.org/pkg/fast-renderer"
+      }
+    ]);
+
+    // Also works for stars + forks and views + likes across two abbreviated counts.
+    const starsForksCard = {
+      h3_a: "Compact Parser",
+      span_flex_1: "12.4K",
+      span_flex_2: "1.8K"
+    };
+    const starsShaped = extractAndShapeRecords({
+      goal: { kind: "extract_data", fields: ["title", "stars", "forks"] },
+      payloads: [[starsForksCard]],
+      kb: KB
+    });
+    expect(starsShaped.missingRequiredFields).toEqual([]);
+    expect(starsShaped.rows).toEqual([
+      { title: "Compact Parser", stars: "12.4K", forks: "1.8K" }
+    ]);
+
+    // Single unlabeled numeric column never collides into both count fields.
+    const singleMetricCard = {
+      a_h2: "Solo Metric",
+      "div_items-center_1_font-medium": "266.7K"
+    };
+    const singleShaped = extractAndShapeRecords({
+      goal: { kind: "extract_data", fields: ["title", "downloads", "followers"] },
+      payloads: [[singleMetricCard]],
+      kb: KB
+    });
+    expect(singleShaped.rows).toEqual([
+      { title: "Solo Metric", downloads: "266.7K", followers: null }
+    ]);
+    expect(singleShaped.missingRequiredFields).toEqual(["followers"]);
+
+    // Explicitly keyed count column claims its own key first so unlabeled fallback uses the other.
+    const mixedExplicitCard = {
+      a_h2: "Mixed Card",
+      "div_items-center_1_font-medium": "266.7K",
+      span_followers: "420"
+    };
+    const mixedShaped = extractAndShapeRecords({
+      goal: { kind: "extract_data", fields: ["title", "downloads", "followers"] },
+      payloads: [[mixedExplicitCard]],
+      kb: KB
+    });
+    expect(mixedShaped.missingRequiredFields).toEqual([]);
+    expect(mixedShaped.rows).toEqual([
+      { title: "Mixed Card", downloads: "266.7K", followers: "420" }
+    ]);
+
+    // Years, prices, and ratings never spoof unlabeled count columns.
+    const nonCountCard = {
+      a_h2: "Classic Album",
+      span_meta_1: "2024",
+      span_meta_2: "$19.99",
+      span_meta_3: "4.8"
+    };
+    expect(resolveRecordFieldValue(nonCountCard, "downloads", ALIAS_INDEX).found).toBe(false);
   });
 });

@@ -22,12 +22,18 @@ import { parseFluxNodeSpec } from "@fluxiq/contracts/fluxnode";
 import {
   FLUXIQ_GLOBAL_MODEL_V0,
   compileKnowledgeBase,
+  ingestEnvironmentView,
   runSymbolicFluxNode
 } from "../../../../../../runtime/connections/index.ts";
 import {
   openLayeredModelDatabase,
   writeKnowledgePackToModelDb
 } from "../../../../../persistence/automation/connections/model-db/index.ts";
+import {
+  createExploratoryProgressHandler,
+  extractSanitizedOriginKey,
+  learnToL25FromRecordings
+} from "../default-host-learning.ts";
 import {
   createFluxNodeSymbolicHost,
   type FluxNodeSymbolicEngineLog,
@@ -455,5 +461,233 @@ describe("default-host L2.5 self-learning hook", () => {
     await offBinding.close?.();
     await offHost.close();
     await offDb.close();
+  });
+
+  it("groups by (action, kind, phrase_concepts, overlayActive) when role/label are hidden from the model", async () => {
+    const hiddenRoleEnv = defineEnvironment({
+      id: "l25-hidden-role-env",
+      title: "Hidden Role Env",
+      runtime: "neutral",
+      attributes: {
+        role: { weight: 3, compare: "exact", showToModel: false },
+        label: { weight: 4, compare: "text", showToModel: false },
+        kind: { weight: 2, compare: "exact" },
+        view_state: { state: true }
+      },
+      identity: { idFrom: ["role", "kind", "label"], sameNodeAt: 0.7, ambiguousWithin: 0.1 },
+      actions: {
+        activate: {
+          description: "Activate a control.",
+          params: z.object({ target: environmentNodeId() }),
+          returns: "view"
+        }
+      },
+      guidance: { instructions: "Operate controls." },
+      words: { view: "screen", node: "item" }
+    });
+    const payload: KnowledgePackDigestInput = {
+      schemaVersion: "1.0.0",
+      id: "test.l25-hidden-role.l2",
+      version: "0.1.0",
+      name: "Hidden Role Pack",
+      layer: "l2_environment",
+      dependsOn: [FLUXIQ_GLOBAL_MODEL_V0.id],
+      facts: [],
+      lexicon: [
+        { id: "lex.sort", concept: "sort_control", surfaceForms: ["sort by"], polarity: "positive", partOfSpeech: "phrase", layer: "l2_environment", evidenceGrade: "linguistic_hypothesis", matchWeight: 1, source: "test" },
+        { id: "lex.next", concept: "next_batch", surfaceForms: ["next page"], polarity: "positive", partOfSpeech: "phrase", layer: "l2_environment", evidenceGrade: "linguistic_hypothesis", matchWeight: 1, source: "test" }
+      ],
+      rules: []
+    };
+    const l2Pack: KnowledgePack = { ...payload, digest: computeKnowledgePackDigest(payload) };
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0, l2Pack], hiddenRoleEnv);
+    const { l1Path, l2Path, wsDir } = await createTempFxkmPaths(l2Pack);
+    const db = await openLayeredModelDatabase({ globalPath: l1Path, envPaths: [l2Path], workspacePath: wsDir });
+    const logs: FluxNodeSymbolicEngineLog[] = [];
+
+    const makeRec = (stepIndex: number, ref: string, label: string, viewStateBefore: string, viewStateAfter: string, overlay: boolean) => {
+      const beforeView: EnvironmentView = {
+        settled: true,
+        context: { ...(overlay ? { dialog: "promo" } : {}), url: "https://shop-a.example/items?token=secret123" },
+        nodes: [{ ref, attributes: { role: "button", kind: "button", label, view_state: viewStateBefore }, actions: ["activate"] }]
+      };
+      const beforeWm = ingestEnvironmentView({ environment: hiddenRoleEnv, view: beforeView, lexicon: kb.lexicon, viewSequence: stepIndex });
+      const targetNodeId = beforeWm.rootNodeIds[0]!;
+      return {
+        stepIndex,
+        beforeView,
+        afterView: {
+          settled: true,
+          context: { ...(overlay ? { dialog: "promo" } : {}), url: "https://shop-a.example/items?token=secret123" },
+          nodes: [{ ref, attributes: { role: "button", kind: "button", label, view_state: viewStateAfter }, actions: ["activate"] }]
+        },
+        beforeStateSignature: `sig_b_${String(stepIndex)}`,
+        afterStateSignature: `sig_a_${String(stepIndex)}`,
+        diff: { afterSnapshotId: `snap_${String(stepIndex)}`, nodesAdded: [], nodesRemoved: [], attrsChanged: [], contextChanged: [], recordedAtMs: 1_000 + stepIndex },
+        action: { action: "activate", targetNodeId, targetNodeAttributes: { role: "button", kind: "button", label }, params: {}, safety: "read_only" as const, actionKey: `activate:${ref}` },
+        dispatchResult: { ok: true },
+        proofTree: { id: `pt_${String(stepIndex)}`, snapshotId: `snap_${String(stepIndex)}`, modelDigest: kb.modelDigest, stepIndex, decidedAtMs: 1_000, goalId: "g", derivation: [], runnerUps: [] },
+        recordedAtMs: 1_000 + stepIndex
+      };
+    };
+
+    try {
+      await learnToL25FromRecordings({
+        activeDb: db,
+        environment: hiddenRoleEnv,
+        kb,
+        recordings: [
+          makeRec(0, "ref_sort", "Sort by", "list", "sorted_results", false),
+          makeRec(1, "ref_next", "Next page", "list", "page_2", false),
+          makeRec(2, "ref_sort_ov", "Sort by", "list", "sorted_results", true)
+        ],
+        flowId: "flow-group",
+        goalId: "g",
+        secretInputNames: ["apiToken"],
+        onLog: (entry) => logs.push(entry)
+      });
+      const learned = (await db.getAllRules()).filter((r) => r.layer === "l2_5_workspace" && r.kind === "transition");
+      expect(learned.length).toBe(3);
+      for (const rule of learned) {
+        const text = JSON.stringify(rule);
+        expect(text).not.toContain('"role"');
+        expect(text).not.toContain('"label"');
+        expect(text).not.toContain("secret123");
+      }
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("extracts sanitized URL origins for distinctContextCount quorum, generalizes $var inputBindings, and clamps exploratory rules to hypothesis until 2 origins", async () => {
+    expect(extractSanitizedOriginKey("https://User:Pass@Alpha.Example.COM:443/path/a?token=tok#frag")).toBe("https://alpha.example.com");
+    expect(extractSanitizedOriginKey("http://Beta.Example.ORG:80/x?q=1")).toBe("http://beta.example.org");
+    expect(extractSanitizedOriginKey("https://[::1]:8443/api?k=v")).toBe("https://[::1]:8443");
+    expect(extractSanitizedOriginKey("javascript:alert(1)")).toBeUndefined();
+
+    const searchEnv = defineEnvironment({
+      id: "l25-search-env",
+      title: "L2.5 Search Env",
+      runtime: "neutral",
+      attributes: {
+        kind: { weight: 2, compare: "exact" },
+        view_state: { state: true }
+      },
+      identity: { idFrom: ["kind"], sameNodeAt: 0.7, ambiguousWithin: 0.1 },
+      actions: {
+        type_text: {
+          description: "Enter text.",
+          params: z.object({ target: environmentNodeId(), text: z.string() }),
+          returns: "view"
+        },
+        risky_commit: {
+          description: "Lasting commit.",
+          params: z.object({ target: environmentNodeId() }),
+          returns: "view",
+          lasting: "change"
+        }
+      },
+      guidance: { instructions: "Enter search queries safely." },
+      words: { view: "screen", node: "item" }
+    });
+    const payload: KnowledgePackDigestInput = {
+      schemaVersion: "1.0.0", id: "test.l25-search.l2", version: "0.1.0", name: "Search Pack",
+      layer: "l2_environment", dependsOn: [FLUXIQ_GLOBAL_MODEL_V0.id], facts: [], lexicon: [], rules: []
+    };
+    const l2Pack: KnowledgePack = { ...payload, digest: computeKnowledgePackDigest(payload) };
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0, l2Pack], searchEnv);
+    const { l1Path, l2Path, wsDir } = await createTempFxkmPaths(l2Pack);
+    const db = await openLayeredModelDatabase({ globalPath: l1Path, envPaths: [l2Path], workspacePath: wsDir });
+    const logs: FluxNodeSymbolicEngineLog[] = [];
+
+    const makeSearchSample = (stepIndex: number, url: string, query: string, targetRef: string) => {
+      const beforeView: EnvironmentView = {
+        settled: true,
+        context: { url },
+        nodes: [{ ref: targetRef, attributes: { kind: "textbox", view_state: "idle" }, actions: ["type_text"] }]
+      };
+      const beforeWm = ingestEnvironmentView({ environment: searchEnv, view: beforeView, lexicon: kb.lexicon, viewSequence: stepIndex });
+      const targetNodeId = beforeWm.rootNodeIds[0]!;
+      return {
+        stepIndex,
+        beforeView,
+        afterView: {
+          settled: true,
+          context: { url: `${url}/results?q=${query}` },
+          nodes: [{ ref: targetRef, attributes: { kind: "textbox", view_state: "search_results" }, actions: ["type_text"] }]
+        },
+        beforeStateSignature: `sb_${String(stepIndex)}`,
+        afterStateSignature: `sa_${String(stepIndex)}`,
+        diff: { afterSnapshotId: `sn_${String(stepIndex)}`, nodesAdded: [], nodesRemoved: [], attrsChanged: [], contextChanged: [], recordedAtMs: 2_000 + stepIndex },
+        action: { action: "type_text", targetNodeId, targetNodeAttributes: { kind: "textbox" }, params: { text: query }, safety: "read_only" as const, actionKey: `type_text:${query}` },
+        dispatchResult: { ok: true as const },
+        proofTree: { id: `pts_${String(stepIndex)}`, snapshotId: `sn_${String(stepIndex)}`, modelDigest: kb.modelDigest, stepIndex, decidedAtMs: 2_000, goalId: "g", derivation: [], runnerUps: [] },
+        recordedAtMs: 2_000 + stepIndex,
+        progressReasons: ["goal_view_state_advanced"],
+        probeKind: "keyboard" as const,
+        inputBindings: { searchQuery: query, apiToken: RAW_SECRET, leakedRef: targetRef }
+      };
+    };
+
+    try {
+      const handler = createExploratoryProgressHandler({
+        activeDb: db,
+        environment: searchEnv,
+        kb,
+        flowId: "flow-exp",
+        goalId: "search-goal",
+        secretInputNames: ["apiToken"],
+        onLog: (entry) => logs.push(entry)
+      });
+
+      // Two probes on the SAME origin (different path/query/token) -> distinctContextCount stays 1 and grade stays hypothesis!
+      await handler(makeSearchSample(0, "https://alpha.example/home?token=t1", "widgets", "ref_box_1"));
+      await handler(makeSearchSample(1, "https://alpha.example/other?token=t2", "gadgets", "ref_box_2"));
+      const afterSameOrigin = (await db.getAllRules()).filter((r) => r.layer === "l2_5_workspace" && r.kind === "transition");
+      expect(afterSameOrigin).toHaveLength(1);
+      expect(afterSameOrigin[0]?.provenance.distinctContextCount).toBe(1);
+      expect(afterSameOrigin[0]?.evidenceGrade).toBe("hypothesis");
+
+      // Third probe on a SECOND distinct origin -> distinctContextCount hits 2 and rule promotes!
+      await handler(makeSearchSample(2, "https://beta.example/catalog?token=t3", "lamps", "ref_box_3"));
+      const afterSecondOrigin = (await db.getAllRules()).filter((r) => r.layer === "l2_5_workspace" && r.kind === "transition");
+      expect(afterSecondOrigin).toHaveLength(1);
+      expect(afterSecondOrigin[0]?.provenance.distinctContextCount).toBe(2);
+      expect(afterSecondOrigin[0]?.evidenceGrade).toBe("promoted");
+
+      // Reject lasting action in exploratory handler.
+      await handler({
+        ...makeSearchSample(3, "https://gamma.example/", "x", "ref_last"),
+        action: { action: "risky_commit", targetNodeAttributes: { kind: "textbox" }, params: {}, safety: "lasting", actionKey: "risky_commit" }
+      });
+      expect((await db.getAllRules()).filter((r) => r.layer === "l2_5_workspace" && r.kind === "transition")).toHaveLength(1);
+
+      // Batch learning with 2 differing searchQuery bindings induces $searchQuery variable parameter without leaking secrets/refs.
+      await learnToL25FromRecordings({
+        activeDb: db,
+        environment: searchEnv,
+        kb,
+        recordings: [
+          makeSearchSample(10, "https://delta.example/a", "chairs", "ref_d1"),
+          makeSearchSample(11, "https://epsilon.example/b", "tables", "ref_d2")
+        ],
+        flowId: "flow-var",
+        goalId: "search-goal",
+        secretInputNames: ["apiToken"],
+        onLog: (entry) => logs.push(entry)
+      });
+      const generalized = (await db.getAllRules()).find((r) => r.layer === "l2_5_workspace" && r.kind === "transition" && r.provenance.source === "default_host.l25_learning");
+      expect(generalized?.kind).toBe("transition");
+      if (generalized?.kind === "transition") {
+        expect(generalized.do.params?.text).toEqual({ kind: "variable", name: "$searchQuery", valueType: "string" });
+        const serialized = JSON.stringify(generalized);
+        expect(serialized).not.toContain(RAW_SECRET);
+        expect(serialized).not.toContain("apiToken");
+        expect(serialized).not.toContain("ref_d1");
+        expect(serialized).not.toContain("ref_d2");
+      }
+    } finally {
+      await db.close();
+    }
   });
 });

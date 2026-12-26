@@ -1,14 +1,14 @@
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import { extractCurrencies, extractDates, extractRatings } from "../grounding/index.ts";
 import type { WorkingMemoryNodeSnapshot, WorkingMemoryState } from "../working-memory/index.ts";
-import type { FieldAliasIndex } from "./constraints.ts";
+import { normalizeFieldKey, type FieldAliasIndex } from "./constraints.ts";
 import { resolveRecordFieldValue } from "./extraction-field-match.ts";
 
 const wordsSet = (text: string): ReadonlySet<string> => new Set(text.split(" "));
 
 const HEADING_TEXT_ATTRS = ["text", "label", "title"] as const;
 const PROSE_TEXT_ATTRS = ["text", "label"] as const;
-const PROSE_NODE_KINDS = wordsSet("text paragraph section");
+const PROSE_NODE_KINDS = wordsSet("text paragraph p section");
 const EXCLUDED_PROSE_ROLES = wordsSet(
   "link button nav nav_item navigation control menuitem menuitemcheckbox menuitemradio option checkbox radio switch textbox combobox searchbox listbox grid table row columnheader rowheader heading"
 );
@@ -45,24 +45,38 @@ const CONTENT_LEAF_CONTAINER_KINDS = wordsSet("li listitem list_item dd definiti
 const LABEL_NODE_KINDS = wordsSet("label th rowheader columnheader strong b");
 const LABEL_NODE_ROLES = wordsSet("rowheader columnheader label");
 const PART_OF_SPEECH_WORDS = wordsSet("noun verb adjective adverb pronoun preposition conjunction interjection");
-const PROSE_VALUE_KEYS = wordsSet("description summary overview abstract definition specifications specs authors");
+const PROSE_VALUE_KEYS = wordsSet("description summary overview abstract definition specifications specs technicalSpecs technicalSpecifications details features productDetails itemDetails highlights properties attributes authors");
+const SPEC_SECTION_KEYS = wordsSet("specs specifications technicalSpecs technicalSpecifications details features productDetails itemDetails highlights properties attributes");
 const FORBIDDEN_KEYS = wordsSet("__proto__ constructor prototype");
 const IGNORED_METADATA_KEYS = wordsSet(
   "http https ftp mailto tel note warning tip example seeAlso readMore learnMore share menu home search skipTo copyright back next previous prev close open signIn logIn signUp logOut help support contact privacy terms about aboutUs followUs navigation contents tableOfContents edit view download print reply comment comments follow subscribe newsletter related relatedArticles relatedStories moreStories references externalLinks furtherReading footnotes acknowledgements explore discover trending popular recommended sponsored advertisement ads footer"
 );
 const METADATA_LABEL_KEYS = wordsSet(
-  "license licenses status author authors byline publisher editor creator maintainer maintainers owner version currentVersion latestVersion stableVersion release released releaseDate published publishedDate updated updatedDate created createdDate date price cost msrp rating score reviews brand manufacturer model sku upc ean isbn doi issn asin id identifier code category categories type kind format language edition series volume issue pages duration runtime weight dimensions color material style origin location address region department agency organization affiliation availability stock quantity condition warranty shipping homepage repository source documentation docs platform platforms architecture os dependencies dependsOn conflictsWith requirements install command usage formula cask tap topic topics tag tags keywords subject subjects genre specs specifications overview summary description abstract definition pronunciation etymology partOfSpeech synonyms antonyms mission target objective phase stage tier plan email phone"
+  "license licenses status author authors byline publisher editor creator maintainer maintainers owner version currentVersion latestVersion stableVersion release released releaseDate published publishedDate updated updatedDate created createdDate date price cost msrp rating score reviews brand manufacturer vendor model modelNumber partNumber product sku upc ean isbn doi issn asin id identifier code category categories type kind format language edition series volume issue pages duration runtime weight dimensions capacity size length width height depth color material style origin location address region department agency organization affiliation availability stock quantity condition warranty shipping homepage repository source documentation docs platform platforms architecture os compatibility interface connectivity developer studio dependencies dependsOn conflictsWith requirements install command usage formula cask tap topic topics tag tags keywords subject subjects genre specs specifications details features highlights properties attributes overview summary description abstract definition pronunciation etymology partOfSpeech synonyms antonyms mission target objective phase stage tier plan email phone"
 );
 const NON_AUTHOR_FIRST_WORDS = wordsSet(
   "default date name price rating newest oldest relevance popularity most best low high ascending descending title status category type version author authors all any your our this that the monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec"
 );
-const PRICE_FAMILY_KEYS = wordsSet("price cost msrp amount total fee rate");
+const PRICE_FAMILY_KEYS = wordsSet("price cost msrp amount total fee rate sale salePrice regularPrice listPrice unitPrice retailPrice currentPrice ourPrice specialPrice offerPrice discountPrice subtotal");
 const VERSION_FAMILY_KEYS = wordsSet("version currentVersion latestVersion stableVersion release");
 const RATING_FAMILY_KEYS = wordsSet("rating score stars review reviews");
 const DATE_FAMILY_KEYS = wordsSet(
   "date published publishedAt publishedDate updated updatedAt updatedDate released releaseDate created createdAt createdDate posted postedAt modified lastUpdated launchDate"
 );
 const NON_ACTION_VALUE_PHRASES = new Set<string>(["learn more", "read more", "view all", "see all", "show more", "show less"]);
+const DETAIL_HEADING_FIELDS = wordsSet("model title name product formula module");
+const DETAIL_MAKER_FIELDS = ["brand", "manufacturer", "vendor", "publisher", "author"] as const;
+const DETAIL_PRICE_FIELDS = ["price", "cost", "msrp", "salePrice", "regularPrice", "listPrice", "currentPrice", "unitPrice", "retailPrice", "ourPrice", "specialPrice", "offerPrice", "discountPrice"] as const;
+const DETAIL_RATING_FIELDS = ["rating", "score"] as const;
+const DETAIL_PLATFORM_FIELDS = ["platform", "platforms", "os", "system", "compatibility"] as const;
+const DETAIL_SPEC_FIELDS = ["specs", "specifications", "technicalSpecs", "technicalSpecifications", "details", "features", "productDetails", "itemDetails", "highlights", "properties", "attributes"] as const;
+const DETAIL_PROSE_FIELDS = ["summary", "description", "overview", "abstract", "definition", "primaryDefinition"] as const;
+const DETAIL_ADDRESS_FIELDS = ["url", "address"] as const;
+const SPEC_META_EXCLUDED_KEYS = new Set<string>([
+  ...wordsSet("title heading summary description byline url address screen rating score author brand manufacturer vendor publisher date published publishedDate updated updatedDate sku upc ean isbn id identifier"),
+  ...DETAIL_PRICE_FIELDS
+]);
+const TRAILING_CURRENCY_RE = /(?<![\w])(\d{1,3}(?:[ \u00a0.,]\d{3})*(?:[.,]\d{2})?|\d+)\s*([$€£¥])(?![\w])/;
 
 const ALLOWED_NAME_SUFFIX_RE = /\b(?:jr|sr|ph\.d|m\.d|inc|corp|ltd|llc)\.$/i;
 const WHITESPACE_RUN_RE = /\s+/g;
@@ -467,19 +481,39 @@ function extractHeadingBodyPairs(
     if (headingWords.length === 0 || headingWords.length > SECTION_HEADING_WORDS) continue;
     const key = normalizeMetadataKey(headingText);
     if (key === undefined) continue;
+    const collectMultiple = SPEC_SECTION_KEYS.has(key);
+    const parts: string[] = [];
+    const seenParts = new Set<string>();
+    const claimedIds = new Set<string>();
+    let joinedLength = 0;
     for (let cursor = index + 1; cursor < orderedNodes.length; cursor += 1) {
       const follower = orderedNodes[cursor];
       if (follower === undefined) continue;
       if (getHeadingLevel(follower) !== undefined) break;
-      if (isInteractiveOrExcludedNode(follower, excludedSubtreeIds, false)) continue;
-      const followerText = readSectionFollowerText(workingMemory, follower, excludedSubtreeIds);
+      if (claimedIds.has(follower.nodeId) || isInteractiveOrExcludedNode(follower, excludedSubtreeIds, false)) continue;
+      const ownText = readNodeStringAttr(follower.attributes, PROSE_TEXT_ATTRS);
+      const followerText = ownText ?? readSectionFollowerText(workingMemory, follower, excludedSubtreeIds);
       if (followerText === undefined || isBoilerplate(followerText, normHeading)) continue;
-      if (followerText.toLowerCase() === headingLower) continue;
-      if (followerText.length > SECTION_BODY_CHARS) break;
+      const followerLower = followerText.toLowerCase();
+      if (followerLower === headingLower || seenParts.has(followerLower)) continue;
+      if (ownText === undefined && collectMultiple) {
+        for (const descId of collectSubtreeNodeIds(workingMemory, follower.nodeId)) claimedIds.add(descId);
+      }
+      if (!collectMultiple) {
+        if (followerText.length > SECTION_BODY_CHARS) break;
+        recordNodeLabel(nodeLabels, follower.nodeId, key);
+        setIfUnset(key, followerText);
+        break;
+      }
+      const nextLength = joinedLength + (parts.length > 0 ? 2 : 0) + followerText.length;
+      if (parts.length > 0 && nextLength > SECTION_BODY_CHARS) break;
+      if (parts.length === 0 && followerText.length > SECTION_BODY_CHARS) break;
+      seenParts.add(followerLower);
+      parts.push(followerText);
+      joinedLength = nextLength;
       recordNodeLabel(nodeLabels, follower.nodeId, key);
-      setIfUnset(key, followerText);
-      break;
     }
+    if (collectMultiple && parts.length > 0) setIfUnset(key, parts.join("; "));
   }
 }
 
@@ -522,8 +556,8 @@ function extractTypedMetadataFallbacks(
     }
     if (headingLevel !== undefined) continue;
     if (!Object.hasOwn(record, "price") && isTokenAllowedForNodeLabels(labels, PRICE_FAMILY_KEYS)) {
-      const firstPrice = extractCurrencies(rawText)[0];
-      if (firstPrice !== undefined) setIfUnset("price", firstPrice.raw);
+      const firstPrice = extractCurrencies(rawText)[0]?.raw ?? TRAILING_CURRENCY_RE.exec(rawText)?.[0];
+      if (firstPrice !== undefined) setIfUnset("price", firstPrice);
     }
     if (!Object.hasOwn(record, "rating") && isTokenAllowedForNodeLabels(labels, RATING_FAMILY_KEYS)) {
       const firstRating = extractRatings(rawText)[0];
@@ -545,17 +579,25 @@ function extractTypedMetadataFallbacks(
 export function extractViewSummaryRecord(
   workingMemory: WorkingMemoryState
 ): JsonObject | undefined {
+  const orderedNodes = getOrderedNodes(workingMemory);
+  const excludedSubtreeIds = collectExcludedSubtreeNodeIds(workingMemory);
+
   let primaryH1: string | undefined;
   let fallbackHeading: string | undefined;
-  for (const node of workingMemory.nodes.values()) {
+  for (const node of orderedNodes) {
+    if (excludedSubtreeIds.has(node.nodeId)) continue;
     const kind = normalizeToken(node.attributes.kind);
     const role = normalizeToken(node.attributes.role);
     if (primaryH1 === undefined && kind === "h1") {
-      const candidate = readNodeStringAttr(node.attributes, HEADING_TEXT_ATTRS);
+      const candidate =
+        readNodeStringAttr(node.attributes, HEADING_TEXT_ATTRS) ??
+        readNodeOrDescendantText(workingMemory, node, excludedSubtreeIds);
       if (candidate !== undefined) primaryH1 = candidate;
     }
     if (fallbackHeading === undefined && (kind === "heading" || role === "heading")) {
-      const candidate = readNodeStringAttr(node.attributes, HEADING_TEXT_ATTRS);
+      const candidate =
+        readNodeStringAttr(node.attributes, HEADING_TEXT_ATTRS) ??
+        readNodeOrDescendantText(workingMemory, node, excludedSubtreeIds);
       if (candidate !== undefined) fallbackHeading = candidate;
     }
     if (primaryH1 !== undefined) break;
@@ -569,17 +611,29 @@ export function extractViewSummaryRecord(
   const normHeading = heading?.toLowerCase();
 
   let summary: string | undefined;
-  for (const node of workingMemory.nodes.values()) {
+  let bulletSummary: string | undefined;
+  for (const node of orderedNodes) {
+    if (excludedSubtreeIds.has(node.nodeId)) continue;
     const kind = normalizeToken(node.attributes.kind);
-    if (!PROSE_NODE_KINDS.has(kind)) continue;
     const role = normalizeToken(node.attributes.role);
     if (role.length > 0 && EXCLUDED_PROSE_ROLES.has(role)) continue;
     if (node.actions.some((action) => EXCLUDED_PROSE_ACTIONS.has(action))) continue;
-    const candidate = readNodeStringAttr(node.attributes, PROSE_TEXT_ATTRS);
-    if (candidate === undefined || isBoilerplate(candidate, normHeading) || !hasSubstantiveText(candidate, SUMMARY_PROSE_CHARS, SUMMARY_PROSE_WORDS)) continue;
-    summary = candidate;
-    break;
+    if (PROSE_NODE_KINDS.has(kind)) {
+      const candidate =
+        readNodeStringAttr(node.attributes, PROSE_TEXT_ATTRS) ??
+        (kind !== "section" ? readNodeOrDescendantText(workingMemory, node, excludedSubtreeIds) : undefined);
+      if (candidate === undefined || isBoilerplate(candidate, normHeading) || !hasSubstantiveText(candidate, SUMMARY_PROSE_CHARS, SUMMARY_PROSE_WORDS)) continue;
+      summary = candidate;
+      break;
+    }
+    if (bulletSummary === undefined && DEFINITION_LIST_KINDS.has(kind) && !isInteractiveOrExcludedNode(node, excludedSubtreeIds, true)) {
+      const candidate = readNodeStringAttr(node.attributes, PROSE_TEXT_ATTRS);
+      if (candidate !== undefined && !isBoilerplate(candidate, normHeading) && hasSubstantiveText(candidate, SUMMARY_PROSE_CHARS, SUMMARY_PROSE_WORDS)) {
+        bulletSummary = candidate;
+      }
+    }
   }
+  summary ??= bulletSummary;
 
   const record: Record<string, JsonValue> = {};
   if (heading !== undefined) {
@@ -604,8 +658,6 @@ export function extractViewSummaryRecord(
     hasStructuredField = true;
   };
 
-  const orderedNodes = getOrderedNodes(workingMemory);
-  const excludedSubtreeIds = collectExcludedSubtreeNodeIds(workingMemory);
   const nodeLabels = new Map<string, Set<string>>();
   extractInlineKeyValuePairs(orderedNodes, excludedSubtreeIds, normHeading, nodeLabels, setIfUnset);
   extractAdjacentLabelValuePairs(workingMemory, orderedNodes, excludedSubtreeIds, normHeading, nodeLabels, setIfUnset);
@@ -615,6 +667,74 @@ export function extractViewSummaryRecord(
 
   if (heading === undefined && summary === undefined && !hasStructuredField) return undefined;
   return record;
+}
+
+function pickFirstStringField(record: JsonObject, keys: readonly string[]): string | undefined {
+  for (const key of keys) {
+    const val = record[key];
+    if (typeof val === "string" && val.trim().length > 0) return val;
+  }
+  return undefined;
+}
+
+function buildJoinedSpecFallback(record: JsonObject): string | undefined {
+  const parts: string[] = [];
+  let length = 0;
+  for (const [key, value] of Object.entries(record)) {
+    if (SPEC_META_EXCLUDED_KEYS.has(key) || typeof value !== "string") continue;
+    const trimmed = value.trim();
+    if (trimmed.length === 0) continue;
+    const label = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+    const entry = `${label}: ${trimmed}`;
+    const nextLength = length + (parts.length > 0 ? 2 : 0) + entry.length;
+    if (parts.length > 0 && nextLength > SECTION_BODY_CHARS) break;
+    parts.push(entry);
+    length = nextLength;
+  }
+  return parts.length > 0 ? parts.join("; ") : undefined;
+}
+
+function enrichSummaryForRequestedFields(
+  summary: JsonObject,
+  requestedFields: readonly string[] | undefined,
+  aliasIndex: FieldAliasIndex | undefined
+): JsonObject {
+  if (requestedFields === undefined || requestedFields.length === 0) return summary;
+  let enriched: Record<string, JsonValue> | undefined;
+  const target = () => (enriched ??= { ...summary });
+  const headingVal = pickFirstStringField(summary, ["title", "heading"]);
+  const makerSet = new Set<string>(DETAIL_MAKER_FIELDS);
+  const specSet = new Set<string>(DETAIL_SPEC_FIELDS.map((key) => normalizeFieldKey(key)));
+  const addressSet = new Set<string>(DETAIL_ADDRESS_FIELDS);
+  const proseSet = new Set<string>(["summary", "description"]);
+
+  for (const field of requestedFields) {
+    if (FORBIDDEN_KEYS.has(field) || resolveRecordFieldValue(enriched ?? summary, field, aliasIndex).found) continue;
+    const norm = normalizeFieldKey(field);
+    let candidate: string | undefined;
+    if (DETAIL_HEADING_FIELDS.has(norm)) {
+      candidate = headingVal;
+    } else if (makerSet.has(norm)) {
+      candidate = pickFirstStringField(summary, DETAIL_MAKER_FIELDS);
+    } else if (norm === "price" || norm === "cost") {
+      candidate = pickFirstStringField(summary, DETAIL_PRICE_FIELDS);
+    } else if (norm === "rating" || norm === "score") {
+      candidate = pickFirstStringField(summary, DETAIL_RATING_FIELDS);
+    } else if (norm === "platform") {
+      candidate = pickFirstStringField(summary, DETAIL_PLATFORM_FIELDS);
+    } else if (specSet.has(norm)) {
+      candidate =
+        pickFirstStringField(summary, DETAIL_SPEC_FIELDS) ??
+        buildJoinedSpecFallback(summary) ??
+        pickFirstStringField(summary, DETAIL_PROSE_FIELDS);
+    } else if (proseSet.has(norm)) {
+      candidate = pickFirstStringField(summary, [...DETAIL_PROSE_FIELDS, ...DETAIL_SPEC_FIELDS]);
+    } else if (addressSet.has(norm)) {
+      candidate = pickFirstStringField(summary, DETAIL_ADDRESS_FIELDS);
+    }
+    if (candidate !== undefined) target()[field] = candidate;
+  }
+  return enriched ?? summary;
 }
 
 function countMissingRequestedFields(
@@ -652,8 +772,9 @@ export function selectWorkingMemoryWithViewSummary(
   ) {
     return regularRecords;
   }
-  const summary = extractViewSummaryRecord(workingMemory);
-  if (summary === undefined) return regularRecords;
+  const rawSummary = extractViewSummaryRecord(workingMemory);
+  if (rawSummary === undefined) return regularRecords;
+  const summary = enrichSummaryForRequestedFields(rawSummary, requestedFields, aliasIndex);
   if (regularRecords.length === 0) return [summary];
   if (requestedFields === undefined || requestedFields.length === 0) return regularRecords;
   const regularMissing = countMissingRequestedFields(regularRecords, requestedFields, aliasIndex);
