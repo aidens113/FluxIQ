@@ -202,6 +202,7 @@ export function computeStepTargetDisambiguator<A extends EnvironmentActions>(par
     let eliminatedAny = false;
     for (const key of sortedKeys) {
       const expected = targetAttrs[key];
+      if (expected === undefined) continue;
       const separatesSome = rivals.some((_rival, idx) => {
         const rivalAnc = rivalAncestors[idx];
         return rivalAnc === undefined || !attrValuesEqual(rivalAnc.attributes?.[key], expected);
