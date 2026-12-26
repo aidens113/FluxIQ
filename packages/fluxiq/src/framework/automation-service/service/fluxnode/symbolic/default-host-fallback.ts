@@ -35,6 +35,7 @@ const CURRENCY_TRIGGER_NAMES: ReadonlySet<string> = new Set([
   "currency"
 ]);
 const MAX_ISA_EXPAND_HOPS = 3;
+const MAX_TRIGGER_CLOSURE_PASSES = 8;
 const MAX_FALLBACK_FIELD_ALIAS_FACTS = 4096;
 const MAX_FALLBACK_ACTION_POLICY_FACTS = 1024;
 const NON_TRIGGER_STRUCTURAL_ATTRIBUTES = new Set<string>(["kind", "layer"]);
@@ -726,9 +727,19 @@ export function buildTriggeredFallbackKb(
   }
 
   const ruleMap = new Map<string, ConnectionRule>();
-  for (const raw of store.lookupRulesByTriggers([...goalPreds], [...factPreds], [...offeredActions], [...concepts])) {
-    const rule = decodeRuleFromFxkm(raw);
-    ruleMap.set(rule.id, rule);
+  factPreds.add("ancestor_of");
+  for (let pass = 0; pass < MAX_TRIGGER_CLOSURE_PASSES; pass += 1) {
+    let addedPred = false;
+    for (const raw of store.lookupRulesByTriggers([...goalPreds], [...factPreds], [...offeredActions], [...concepts])) {
+      if (ruleMap.has(raw.id)) continue;
+      const rule = decodeRuleFromFxkm(raw);
+      ruleMap.set(rule.id, rule);
+      if (rule.kind === "fact" && !factPreds.has(rule.assert.predicate)) {
+        factPreds.add(rule.assert.predicate);
+        addedPred = true;
+      }
+    }
+    if (!addedPred) break;
   }
   const extraRuleConcepts = new Set<string>();
   for (const rule of ruleMap.values()) collectRuleLiteralConcepts(rule, extraRuleConcepts);
@@ -740,14 +751,7 @@ export function buildTriggeredFallbackKb(
     }
   }
 
-  pruneUnreferencedLexicon(
-    lexiconMap,
-    ruleMap,
-    goal,
-    activeBindings,
-    factMap,
-    storeIndex.currencyLexiconIds
-  );
+  pruneUnreferencedLexicon(lexiconMap, ruleMap, goal, activeBindings, factMap, storeIndex.currencyLexiconIds);
 
   const byLayer = new Map<
     KnowledgeLayer,

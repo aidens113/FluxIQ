@@ -3474,6 +3474,10 @@
       "MAX_ISA_EXPAND_HOPS": {
         "class": "safety",
         "reason": "Hop depth limit (3) when expanding L1 taxonomy supertypes/subtypes from rule-referenced concepts for the TS fallback slice so lexicon filtering stays bounded."
+      },
+      "MAX_TRIGGER_CLOSURE_PASSES": {
+        "class": "threshold",
+        "reason": "Upper bound (8) on fixed-point trigger closure passes expanding derived FactRule predicates when materializing triggered FXKM fallback rules."
       }
     },
     "packages/fluxiq/src/framework/automation-service/service/fluxnode/symbolic/default-host.ts": {
