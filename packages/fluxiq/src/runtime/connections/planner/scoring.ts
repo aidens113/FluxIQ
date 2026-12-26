@@ -251,3 +251,38 @@ export function applySourceHintScoreAdjustment(
     contributions
   };
 }
+
+const SOFT_TARGET_SCALE = 0.25;
+const SOFT_TARGET_CAP = 20;
+const SOFT_COLLECTION_SCALE = 0.1;
+const SOFT_COLLECTION_CAP = 10;
+
+/** Bounded non-negative soft preference bonus derived from `scoreCandidateTargetMatch` (max +20, strictly below evidenceGrade=25 and logicalCounterexample=-30). */
+export function computeSoftTargetBonus(rawTargetScore: number): number {
+  if (rawTargetScore <= 0) return 0;
+  return roundScore(Math.min(SOFT_TARGET_CAP, rawTargetScore * SOFT_TARGET_SCALE));
+}
+
+/** Bounded symmetric soft preference bonus derived from `scoreCandidateDataCollection` (span [-10, +10], strictly below evidenceGrade=25 and logicalCounterexample=-30). */
+export function computeSoftCollectionBonus(rawCollectionScore: number): number {
+  return roundScore(Math.max(-SOFT_COLLECTION_CAP, Math.min(SOFT_COLLECTION_CAP, rawCollectionScore * SOFT_COLLECTION_SCALE)));
+}
+
+/**
+ * Deterministic comparator combining each candidate's `totalScore` with a bounded soft
+ * bonus; breaks exact effective-score ties with the raw target/collection score.
+ */
+export function compareCandidatesWithSoftBonus(
+  leftTotal: number,
+  leftRawBonus: number,
+  leftSoftBonus: number,
+  rightTotal: number,
+  rightRawBonus: number,
+  rightSoftBonus: number
+): number {
+  if (leftRawBonus === rightRawBonus) return 0;
+  const effectiveLeft = roundScore(leftTotal + leftSoftBonus);
+  const effectiveRight = roundScore(rightTotal + rightSoftBonus);
+  if (effectiveLeft !== effectiveRight) return effectiveRight - effectiveLeft;
+  return rightRawBonus - leftRawBonus;
+}

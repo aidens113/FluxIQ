@@ -1,4 +1,9 @@
-import type { ExtractDataGoalSpec, GoalFilterExpr, GoalSpec } from "@fluxiq/contracts/connections";
+import {
+  serializeCanonicalJson,
+  type ExtractDataGoalSpec,
+  type GoalFilterExpr,
+  type GoalSpec
+} from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import type { InferenceState } from "../inference/index.ts";
 import type { CompiledKnowledgeBase } from "../knowledge-base/index.ts";
@@ -17,7 +22,8 @@ import {
   evaluateConceptMatchAcrossTexts,
   normalizeNumericValueForPredicate,
   resolveRecordFields,
-  resolveRecordFieldValue
+  resolveRecordFieldValue,
+  type ResolvedRecordField
 } from "./extraction-field-match.ts";
 import { collectExtractGoals, findForEachGoal, tryShapeForEachOutputs } from "./for-each-shaping.ts";
 import {
@@ -73,6 +79,144 @@ export type ExtractAndShapeInput = {
 
 const ENRICH_KEY_FIELDS = ["identifier", "resource_ref", "title"] as const;
 const DEFAULT_REQUIRED_COVERAGE = 0.5;
+const MAX_MEMO_ENTRIES_PER_GOAL = 8;
+
+type RowResolutionCache = {
+  readonly getField: (record: JsonObject, field: string) => ResolvedRecordField;
+  readonly getFields: (record: JsonObject, fields: readonly string[]) => ReadonlyMap<string, ResolvedRecordField>;
+  readonly getProjected: (record: JsonObject) => JsonObject;
+};
+
+function createRowResolutionCache(
+  aliasIndex: FieldAliasIndex,
+  goalFields: readonly string[]
+): RowResolutionCache {
+  const singleFieldByRow = new Map<JsonObject, Map<string, ResolvedRecordField>>();
+  const multiFieldsByRow = new Map<JsonObject, Map<readonly string[], ReadonlyMap<string, ResolvedRecordField>>>();
+  const projectedByRow = new Map<JsonObject, JsonObject>();
+
+  const getField = (record: JsonObject, field: string): ResolvedRecordField => {
+    let rowMap = singleFieldByRow.get(record);
+    if (rowMap === undefined) {
+      rowMap = new Map<string, ResolvedRecordField>();
+      singleFieldByRow.set(record, rowMap);
+    }
+    let resolved = rowMap.get(field);
+    if (resolved === undefined) {
+      resolved = resolveRecordFieldValue(record, field, aliasIndex);
+      rowMap.set(field, resolved);
+    }
+    return resolved;
+  };
+
+  const getFields = (record: JsonObject, fields: readonly string[]): ReadonlyMap<string, ResolvedRecordField> => {
+    let rowMap = multiFieldsByRow.get(record);
+    if (rowMap === undefined) {
+      rowMap = new Map<readonly string[], ReadonlyMap<string, ResolvedRecordField>>();
+      multiFieldsByRow.set(record, rowMap);
+    }
+    let resolved = rowMap.get(fields);
+    if (resolved === undefined) {
+      resolved = resolveRecordFields(record, fields, aliasIndex);
+      rowMap.set(fields, resolved);
+    }
+    return resolved;
+  };
+
+  const getProjected = (record: JsonObject): JsonObject => {
+    let projected = projectedByRow.get(record);
+    if (projected !== undefined) return projected;
+    const resolvedByField = getFields(record, goalFields);
+    const out: Record<string, JsonValue> = {};
+    for (const field of goalFields) {
+      const resolved = resolvedByField.get(field);
+      out[field] = resolved?.found && resolved.value !== undefined ? resolved.value : null;
+    }
+    projected = Object.freeze(out);
+    projectedByRow.set(record, projected);
+    return projected;
+  };
+
+  return { getField, getFields, getProjected };
+}
+
+type CachedExtractionEntry = {
+  readonly payloadsSnapshot: readonly JsonValue[];
+  readonly inferenceState: InferenceState | undefined;
+  readonly workingMemory: WorkingMemoryState | undefined;
+  readonly kb: CompiledKnowledgeBase | undefined;
+  readonly inputBindingsKey: string;
+  readonly allowViewSummaryFallback: boolean;
+  readonly result: ShapedExtractionResult;
+};
+
+const extractionResultMemo = new WeakMap<ExtractDataGoalSpec, CachedExtractionEntry[]>();
+
+function computeInputBindingsKey(bindings: Readonly<Record<string, JsonValue>> | undefined): string {
+  if (bindings === undefined) return "";
+  const keys = Object.keys(bindings);
+  if (keys.length === 0) return "";
+  return serializeCanonicalJson(bindings);
+}
+
+function payloadsMatchSnapshot(
+  payloads: readonly JsonValue[],
+  snapshot: readonly JsonValue[]
+): boolean {
+  if (payloads.length !== snapshot.length) return false;
+  for (let i = 0; i < payloads.length; i += 1) {
+    if (payloads[i] !== snapshot[i]) return false;
+  }
+  return true;
+}
+
+function lookupMemoizedExtraction(
+  goal: ExtractDataGoalSpec,
+  payloads: readonly JsonValue[],
+  input: ExtractAndShapeInput,
+  inputBindingsKey: string
+): ShapedExtractionResult | undefined {
+  const entries = extractionResultMemo.get(goal);
+  if (entries === undefined) return undefined;
+  const allowSummary = input.allowViewSummaryFallback === true;
+  for (const entry of entries) {
+    if (
+      entry.workingMemory === input.workingMemory &&
+      entry.inferenceState === input.inferenceState &&
+      entry.kb === input.kb &&
+      entry.allowViewSummaryFallback === allowSummary &&
+      entry.inputBindingsKey === inputBindingsKey &&
+      payloadsMatchSnapshot(payloads, entry.payloadsSnapshot)
+    ) {
+      return entry.result;
+    }
+  }
+  return undefined;
+}
+
+function storeMemoizedExtraction(
+  goal: ExtractDataGoalSpec,
+  payloads: readonly JsonValue[],
+  input: ExtractAndShapeInput,
+  inputBindingsKey: string,
+  result: ShapedExtractionResult
+): void {
+  let entries = extractionResultMemo.get(goal);
+  if (entries === undefined) {
+    entries = [];
+    extractionResultMemo.set(goal, entries);
+  }
+  if (entries.length >= MAX_MEMO_ENTRIES_PER_GOAL) entries.shift();
+  entries.push({
+    payloadsSnapshot: [...payloads],
+    inferenceState: input.inferenceState,
+    workingMemory: input.workingMemory,
+    kb: input.kb,
+    inputBindingsKey,
+    allowViewSummaryFallback: input.allowViewSummaryFallback === true,
+    result
+  });
+}
 
 const isJsonObject = (value: JsonValue | undefined): value is JsonObject =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -115,14 +259,15 @@ function remapRowColumns(row: JsonObject, columns: JsonValue | undefined): JsonO
   return out;
 }
 
-/** Flattens raw batch payloads (`JsonObject[]`, `{ rows, coverage, columns }`, or objects) and tracks batch count & `coverage.more`. */
-export function collectPayloadRecords(payloads: readonly JsonValue[]): {
+function collectPayloadData(payloads: readonly JsonValue[]): {
   readonly records: readonly JsonObject[];
+  readonly batches: readonly (readonly JsonObject[])[];
   readonly batchesObserved: number;
   readonly hasPendingCoverageMore: boolean;
   readonly explicitCoverageMore?: boolean | undefined;
 } {
   const records: JsonObject[] = [];
+  const batches: JsonObject[][] = [];
   let batchesObserved = 0;
   let hasPendingCoverageMore = false;
   let explicitCoverageMore: boolean | undefined;
@@ -137,16 +282,49 @@ export function collectPayloadRecords(payloads: readonly JsonValue[]): {
   for (const payload of payloads) {
     if (Array.isArray(payload)) {
       batchesObserved += 1;
-      for (const entry of payload) if (isJsonObject(entry)) records.push(entry);
+      const rows: JsonObject[] = [];
+      for (const entry of payload) {
+        if (isJsonObject(entry)) {
+          records.push(entry);
+          rows.push(entry);
+        }
+      }
+      if (rows.length > 0) batches.push(rows);
     } else if (isJsonObject(payload)) {
       batchesObserved += 1;
       if (Array.isArray(payload.rows)) {
-        for (const row of payload.rows) if (isJsonObject(row)) records.push(remapRowColumns(row, payload.columns));
+        const rows: JsonObject[] = [];
+        for (const row of payload.rows) {
+          if (isJsonObject(row)) {
+            const remapped = remapRowColumns(row, payload.columns);
+            records.push(remapped);
+            rows.push(remapped);
+          }
+        }
+        if (rows.length > 0) batches.push(rows);
       } else {
         records.push(payload);
+        batches.push([payload]);
       }
     }
   }
+  return {
+    records,
+    batches,
+    batchesObserved,
+    hasPendingCoverageMore,
+    ...(explicitCoverageMore !== undefined ? { explicitCoverageMore } : {})
+  };
+}
+
+/** Flattens raw batch payloads (`JsonObject[]`, `{ rows, coverage, columns }`, or objects) and tracks batch count & `coverage.more`. */
+export function collectPayloadRecords(payloads: readonly JsonValue[]): {
+  readonly records: readonly JsonObject[];
+  readonly batchesObserved: number;
+  readonly hasPendingCoverageMore: boolean;
+  readonly explicitCoverageMore?: boolean | undefined;
+} {
+  const { records, batchesObserved, hasPendingCoverageMore, explicitCoverageMore } = collectPayloadData(payloads);
   return {
     records,
     batchesObserved,
@@ -155,19 +333,21 @@ export function collectPayloadRecords(payloads: readonly JsonValue[]): {
   };
 }
 
-/** Evaluates a recursive `GoalFilterExpr` (`and`, `or`, `not`, `predicate`) over one record. */
-export function evaluateGoalFilterExpr(
+type FilterEvalOptions = {
+  readonly aliasIndex?: FieldAliasIndex | undefined;
+  readonly inputBindings?: Readonly<Record<string, JsonValue>> | undefined;
+  readonly isSubtypeOf?: ((child: string, ancestor: string) => boolean) | undefined;
+};
+
+function evaluateFilterWithResolver(
   expr: GoalFilterExpr,
   record: JsonObject,
-  options: {
-    readonly aliasIndex?: FieldAliasIndex | undefined;
-    readonly inputBindings?: Readonly<Record<string, JsonValue>> | undefined;
-    readonly isSubtypeOf?: ((child: string, ancestor: string) => boolean) | undefined;
-  } = {}
+  options: FilterEvalOptions,
+  resolveField: (row: JsonObject, field: string) => ResolvedRecordField
 ): boolean {
-  if (expr.kind === "and") return expr.exprs.every((child) => evaluateGoalFilterExpr(child, record, options));
-  if (expr.kind === "or") return expr.exprs.some((child) => evaluateGoalFilterExpr(child, record, options));
-  if (expr.kind === "not") return !evaluateGoalFilterExpr(expr.expr, record, options);
+  if (expr.kind === "and") return expr.exprs.every((child) => evaluateFilterWithResolver(child, record, options, resolveField));
+  if (expr.kind === "or") return expr.exprs.some((child) => evaluateFilterWithResolver(child, record, options, resolveField));
+  if (expr.kind === "not") return !evaluateFilterWithResolver(expr.expr, record, options, resolveField);
   const bindings = options.inputBindings ?? {};
   const expected =
     expr.value.kind === "literal"
@@ -183,7 +363,7 @@ export function evaluateGoalFilterExpr(
       : [expr.field];
   const presentValues: JsonValue[] = [];
   for (const field of fields) {
-    const resolved = resolveRecordFieldValue(record, field, options.aliasIndex);
+    const resolved = resolveField(record, field);
     if (resolved.found && resolved.value !== undefined) {
       presentValues.push(normalizeNumericValueForPredicate(resolved.value, expr, expected));
     }
@@ -209,6 +389,20 @@ export function evaluateGoalFilterExpr(
     return evaluateConceptMatchAcrossTexts(stringValues, expected, options.isSubtypeOf);
   }
   return false;
+}
+
+/** Evaluates a recursive `GoalFilterExpr` (`and`, `or`, `not`, `predicate`) over one record. */
+export function evaluateGoalFilterExpr(
+  expr: GoalFilterExpr,
+  record: JsonObject,
+  options: FilterEvalOptions = {}
+): boolean {
+  return evaluateFilterWithResolver(
+    expr,
+    record,
+    options,
+    (row, field) => resolveRecordFieldValue(row, field, options.aliasIndex)
+  );
 }
 
 function collectFilterExprFields(expr: GoalFilterExpr, out: Set<string>): void {
@@ -246,12 +440,12 @@ function enrichPartialRecords(
   payloadRecords: readonly JsonObject[],
   wmRecords: readonly JsonObject[],
   requestedFields: readonly string[],
-  aliasIndex: FieldAliasIndex
+  rowCache: RowResolutionCache
 ): { readonly records: readonly JsonObject[]; readonly changed: boolean } {
   if (wmRecords.length === 0) return { records: payloadRecords, changed: false };
   const findKey = (row: JsonObject): string | undefined => {
     for (const keyField of ENRICH_KEY_FIELDS) {
-      const resolved = resolveRecordFieldValue(row, keyField, aliasIndex);
+      const resolved = rowCache.getField(row, keyField);
       if (resolved.found && typeof resolved.value === "string") {
         return `${keyField}\u0000${String(normalizeDedupeValue(resolved.value))}`;
       }
@@ -261,7 +455,7 @@ function enrichPartialRecords(
   const wmByKey = new Map<string, JsonObject>();
   for (const wmRow of wmRecords) {
     for (const keyField of ENRICH_KEY_FIELDS) {
-      const resolved = resolveRecordFieldValue(wmRow, keyField, aliasIndex);
+      const resolved = rowCache.getField(wmRow, keyField);
       if (resolved.found && typeof resolved.value === "string") {
         const lookup = `${keyField}\u0000${String(normalizeDedupeValue(resolved.value))}`;
         if (!wmByKey.has(lookup)) wmByKey.set(lookup, wmRow);
@@ -275,8 +469,8 @@ function enrichPartialRecords(
     if (matchedWm === undefined) return row;
     let merged: Record<string, JsonValue> | undefined;
     for (const field of requestedFields) {
-      if (resolveRecordFieldValue(row, field, aliasIndex).found) continue;
-      const wmField = resolveRecordFieldValue(matchedWm, field, aliasIndex);
+      if (rowCache.getField(row, field).found) continue;
+      const wmField = rowCache.getField(matchedWm, field);
       if (wmField.found && wmField.value !== undefined) {
         merged ??= { ...row };
         merged[field] = wmField.value;
@@ -291,10 +485,10 @@ function enrichPartialRecords(
 function deduplicateRecords(
   records: readonly JsonObject[],
   goal: ExtractDataGoalSpec,
-  aliasIndex: FieldAliasIndex
+  rowCache: RowResolutionCache
 ): { readonly records: readonly JsonObject[]; readonly removed: number } {
-  const serialize = (fields: readonly string[]): string | undefined => {
-    const resolvedByField = resolveRecordFields(currentRecord, fields, aliasIndex);
+  const serialize = (record: JsonObject, fields: readonly string[]): string | undefined => {
+    const resolvedByField = rowCache.getFields(record, fields);
     let hasValue = false;
     const entries = fields
       .map((field) => {
@@ -308,16 +502,14 @@ function deduplicateRecords(
       .sort(([left], [right]) => compareCodeUnits(left, right));
     return hasValue ? JSON.stringify(entries) : undefined;
   };
-  let currentRecord: JsonObject = {};
   const seen = new Set<string>();
   const out: JsonObject[] = [];
   let removed = 0;
   const dedupeBy = goal.extraction?.dedupeBy;
   for (const record of records) {
-    currentRecord = record;
     const key =
-      (Array.isArray(dedupeBy) && dedupeBy.length > 0 ? serialize(dedupeBy) : undefined) ??
-      (dedupeBy !== "all" ? serialize(goal.fields) : undefined) ??
+      (Array.isArray(dedupeBy) && dedupeBy.length > 0 ? serialize(record, dedupeBy) : undefined) ??
+      (dedupeBy !== "all" ? serialize(record, goal.fields) : undefined) ??
       JSON.stringify(Object.keys(record).sort(compareCodeUnits).map((k) => [normalizeFieldKey(k), normalizeDedupeValue(record[k])] as const));
     if (seen.has(key)) removed += 1;
     else {
@@ -331,14 +523,14 @@ function deduplicateRecords(
 function sortRecords(
   records: readonly JsonObject[],
   goal: ExtractDataGoalSpec,
-  aliasIndex: FieldAliasIndex
+  rowCache: RowResolutionCache
 ): readonly JsonObject[] {
   const sortConfig =
     goal.extraction?.sort ??
     (goal.select?.orderBy !== undefined ? { field: goal.select.orderBy, direction: goal.select.direction ?? ("asc" as const) } : undefined);
   if (sortConfig === undefined) return records;
   return records
-    .map((record, originalIndex) => ({ record, originalIndex, resolved: resolveRecordFieldValue(record, sortConfig.field, aliasIndex) }))
+    .map((record, originalIndex) => ({ record, originalIndex, resolved: rowCache.getField(record, sortConfig.field) }))
     .sort((left, right) => {
       const lp = left.resolved.found && left.resolved.value !== undefined;
       const rp = right.resolved.found && right.resolved.value !== undefined;
@@ -354,66 +546,51 @@ function sortRecords(
 function computeFieldCoverage(
   records: readonly JsonObject[],
   goal: ExtractDataGoalSpec,
-  aliasIndex: FieldAliasIndex
+  optionalByField: readonly boolean[],
+  rowCache: RowResolutionCache
 ): { readonly fieldCoverage: readonly FieldCoverageReport[]; readonly missingRequiredFields: readonly string[] } {
-  const optionalSet = new Set<string>();
-  for (const opt of goal.extraction?.optionalFields ?? []) {
-    for (const equiv of getEquivalentFieldKeys(opt, aliasIndex)) optionalSet.add(equiv);
-  }
   const minCoverage = goal.extraction?.minFieldCoverage ?? DEFAULT_REQUIRED_COVERAGE;
-  const resolvedRecords = records.map((record) => resolveRecordFields(record, goal.fields, aliasIndex));
+  const resolvedRecords = records.map((record) => rowCache.getFields(record, goal.fields));
   const fieldCoverage: FieldCoverageReport[] = [];
   const missingRequiredFields: string[] = [];
-  for (const field of goal.fields) {
-    const optional = getEquivalentFieldKeys(field, aliasIndex).some((key) => optionalSet.has(key));
+  for (let i = 0; i < goal.fields.length; i += 1) {
+    const field = goal.fields[i]!;
+    const optional = optionalByField[i] ?? false;
     let presentCount = 0;
     for (const resolvedByField of resolvedRecords) {
       if (resolvedByField.get(field)?.found === true) presentCount += 1;
     }
     const totalCount = records.length;
     const coverage = totalCount > 0 ? presentCount / totalCount : 0;
-    fieldCoverage.push({ field, presentCount, totalCount, coverage, optional });
+    fieldCoverage.push(Object.freeze({ field, presentCount, totalCount, coverage, optional }));
     if (!optional && !(totalCount > 0 && (minCoverage === 0 || (presentCount > 0 && coverage >= minCoverage)))) {
       missingRequiredFields.push(field);
     }
   }
-  return { fieldCoverage, missingRequiredFields };
-}
-
-function projectRecord(record: JsonObject, fields: readonly string[], aliasIndex: FieldAliasIndex): JsonObject {
-  const resolvedByField = resolveRecordFields(record, fields, aliasIndex);
-  const projected: Record<string, JsonValue> = {};
-  for (const field of fields) {
-    const resolved = resolvedByField.get(field);
-    projected[field] = resolved?.found && resolved.value !== undefined ? resolved.value : null;
-  }
-  return projected;
-}
-
-function collectPayloadBatches(payloads: readonly JsonValue[]): readonly (readonly JsonObject[])[] {
-  const batches: JsonObject[][] = [];
-  for (const payload of payloads) {
-    if (Array.isArray(payload)) {
-      const rows: JsonObject[] = [];
-      for (const entry of payload) if (isJsonObject(entry)) rows.push(entry);
-      if (rows.length > 0) batches.push(rows);
-    } else if (isJsonObject(payload)) {
-      if (Array.isArray(payload.rows)) {
-        const rows: JsonObject[] = [];
-        for (const row of payload.rows) if (isJsonObject(row)) rows.push(remapRowColumns(row, payload.columns));
-        if (rows.length > 0) batches.push(rows);
-      } else {
-        batches.push([payload]);
-      }
-    }
-  }
-  return batches;
+  return {
+    fieldCoverage: Object.freeze(fieldCoverage),
+    missingRequiredFields: Object.freeze(missingRequiredFields)
+  };
 }
 
 /** Runs the full deterministic extraction pipeline: collect/fallback, dedupe, filter, sort, slice, coverage, and projection. */
 export function extractAndShapeRecords(input: ExtractAndShapeInput): ShapedExtractionResult {
   const { goal, inferenceState, workingMemory } = input;
+  const payloads = input.payloads ?? [];
+  const inputBindingsKey = computeInputBindingsKey(input.inputBindings);
+  const memoized = lookupMemoizedExtraction(goal, payloads, input, inputBindingsKey);
+  if (memoized !== undefined) return memoized;
+
   const aliasIndex = buildFieldAliasIndex(inferenceState ?? (input.kb !== undefined ? { kb: input.kb } : undefined));
+  const rowCache = createRowResolutionCache(aliasIndex, goal.fields);
+  const optionalSet = new Set<string>();
+  for (const opt of goal.extraction?.optionalFields ?? []) {
+    for (const equiv of getEquivalentFieldKeys(opt, aliasIndex)) optionalSet.add(equiv);
+  }
+  const optionalByField = goal.fields.map((field) =>
+    getEquivalentFieldKeys(field, aliasIndex).some((key) => optionalSet.has(key))
+  );
+  const requiredFields = goal.fields.filter((_, index) => !optionalByField[index]);
   const filterOptions = {
     aliasIndex,
     inputBindings: { ...(inferenceState?.inputBindings ?? {}), ...(goal.inputBindings ?? {}), ...(input.inputBindings ?? {}) },
@@ -421,7 +598,7 @@ export function extractAndShapeRecords(input: ExtractAndShapeInput): ShapedExtra
   };
   const rowLimit = goal.extraction?.rowLimit ?? goal.select?.limit;
   const shapeRecords = (records: readonly JsonObject[]) => {
-    const deduped = deduplicateRecords(records, goal, aliasIndex);
+    const deduped = deduplicateRecords(records, goal, rowCache);
     const matchedRecords = deduped.records.filter((record) => {
       for (const c of goal.constraints ?? []) {
         const expr: GoalFilterExpr = {
@@ -430,17 +607,24 @@ export function extractAndShapeRecords(input: ExtractAndShapeInput): ShapedExtra
           ...(c.unit !== undefined ? { unit: c.unit } : {}),
           ...(c.valueKind !== undefined ? { valueKind: c.valueKind } : {})
         };
-        if (!evaluateGoalFilterExpr(expr, record, filterOptions)) return false;
+        if (!evaluateFilterWithResolver(expr, record, filterOptions, rowCache.getField)) return false;
       }
-      return goal.filter !== undefined ? evaluateGoalFilterExpr(goal.filter, record, filterOptions) : true;
+      return goal.filter !== undefined
+        ? evaluateFilterWithResolver(goal.filter, record, filterOptions, rowCache.getField)
+        : true;
     });
-    const sortedRecords = sortRecords(matchedRecords, goal, aliasIndex);
-    const coverage = computeFieldCoverage(matchedRecords.length > 0 ? matchedRecords : deduped.records, goal, aliasIndex);
+    const sortedRecords = sortRecords(matchedRecords, goal, rowCache);
+    const coverage = computeFieldCoverage(
+      matchedRecords.length > 0 ? matchedRecords : deduped.records,
+      goal,
+      optionalByField,
+      rowCache
+    );
     const slicedRecords = rowLimit !== undefined ? sortedRecords.slice(0, rowLimit) : sortedRecords;
     return { deduped, matchedRecords, sortedRecords, coverage, slicedRecords };
   };
 
-  const payloadSummary = collectPayloadRecords(input.payloads ?? []);
+  const payloadSummary = collectPayloadData(payloads);
   let workingRecords: readonly JsonObject[] = payloadSummary.records;
   let usedWorkingMemoryFallback = false;
   const wmOptions: ExtractFromWorkingMemoryOptions = {
@@ -461,40 +645,29 @@ export function extractAndShapeRecords(input: ExtractAndShapeInput): ShapedExtra
 
   let shaped = shapeRecords(workingRecords);
 
-  if (!usedWorkingMemoryFallback && (input.payloads?.length ?? 0) > 1) {
+  if (!usedWorkingMemoryFallback && payloadSummary.batches.length > 1 && requiredFields.length > 0) {
     // Heterogeneous multi-list reads on one view (e.g. sidebar TOC + main content) can dilute
     // coverage or prepend schema-mismatched rows; drop batches with 0 coverage on any required
     // field whenever the remaining batches satisfy all required fields.
-    const batches = collectPayloadBatches(input.payloads ?? []);
-    if (batches.length > 1) {
-      const optionalSet = new Set<string>();
-      for (const opt of goal.extraction?.optionalFields ?? []) {
-        for (const equiv of getEquivalentFieldKeys(opt, aliasIndex)) optionalSet.add(equiv);
-      }
-      const requiredFields = goal.fields.filter(
-        (field) => !getEquivalentFieldKeys(field, aliasIndex).some((key) => optionalSet.has(key))
-      );
-      if (requiredFields.length > 0) {
-        const nonZeroBatches = batches.filter((batch) => {
-          const batchCoverage = computeFieldCoverage(batch, goal, aliasIndex);
-          return requiredFields.every((reqField) => {
-            const report = batchCoverage.fieldCoverage.find((entry) => entry.field === reqField);
-            return report !== undefined && report.presentCount > 0;
-          });
-        });
-        if (nonZeroBatches.length > 0 && nonZeroBatches.length < batches.length) {
-          const candidateRecords = nonZeroBatches.flat();
-          const candidateShaped = shapeRecords(candidateRecords);
-          const improved =
-            candidateShaped.coverage.missingRequiredFields.length < shaped.coverage.missingRequiredFields.length ||
-            (shaped.coverage.missingRequiredFields.length === 0 &&
-              candidateShaped.coverage.missingRequiredFields.length === 0 &&
-              candidateShaped.matchedRecords.length > 0);
-          if (improved) {
-            workingRecords = candidateRecords;
-            shaped = candidateShaped;
-          }
-        }
+    const batches = payloadSummary.batches;
+    const nonZeroBatches = batches.filter((batch) => {
+      const batchCoverage = computeFieldCoverage(batch, goal, optionalByField, rowCache);
+      return requiredFields.every((reqField) => {
+        const report = batchCoverage.fieldCoverage.find((entry) => entry.field === reqField);
+        return report !== undefined && report.presentCount > 0;
+      });
+    });
+    if (nonZeroBatches.length > 0 && nonZeroBatches.length < batches.length) {
+      const candidateRecords = nonZeroBatches.flat();
+      const candidateShaped = shapeRecords(candidateRecords);
+      const improved =
+        candidateShaped.coverage.missingRequiredFields.length < shaped.coverage.missingRequiredFields.length ||
+        (shaped.coverage.missingRequiredFields.length === 0 &&
+          candidateShaped.coverage.missingRequiredFields.length === 0 &&
+          candidateShaped.matchedRecords.length > 0);
+      if (improved) {
+        workingRecords = candidateRecords;
+        shaped = candidateShaped;
       }
     }
   }
@@ -503,7 +676,7 @@ export function extractAndShapeRecords(input: ExtractAndShapeInput): ShapedExtra
     const hasMissingRequired = shaped.coverage.missingRequiredFields.length > 0;
     const filterFields = shaped.matchedRecords.length === 0 ? collectFilterReferencedFields(goal) : [];
     const missingFilterFields = filterFields.filter((field) =>
-      workingRecords.some((row) => !resolveRecordFieldValue(row, field, aliasIndex).found)
+      workingRecords.some((row) => !rowCache.getField(row, field).found)
     );
     if (hasMissingRequired || missingFilterFields.length > 0) {
       const enrichFields =
@@ -511,7 +684,7 @@ export function extractAndShapeRecords(input: ExtractAndShapeInput): ShapedExtra
           ? [...new Set([...goal.fields, ...missingFilterFields])]
           : goal.fields;
       const wmRecords = extractRecordsFromWorkingMemory(workingMemory, inferenceState, wmOptions);
-      const enriched = enrichPartialRecords(workingRecords, wmRecords, enrichFields, aliasIndex);
+      const enriched = enrichPartialRecords(workingRecords, wmRecords, enrichFields, rowCache);
       if (enriched.changed) {
         workingRecords = enriched.records;
         usedWorkingMemoryFallback = true;
@@ -520,10 +693,16 @@ export function extractAndShapeRecords(input: ExtractAndShapeInput): ShapedExtra
     }
   }
 
-  return {
-    columns: [...goal.fields],
-    rows: shaped.slicedRecords.map((record) => projectRecord(record, goal.fields, aliasIndex)),
-    filteredRows: shaped.sortedRecords.map((record) => projectRecord(record, goal.fields, aliasIndex)),
+  const projectedRows = Object.freeze(shaped.slicedRecords.map((record) => rowCache.getProjected(record)));
+  const projectedFilteredRows =
+    shaped.slicedRecords.length === shaped.sortedRecords.length
+      ? projectedRows
+      : Object.freeze(shaped.sortedRecords.map((record) => rowCache.getProjected(record)));
+
+  const result: ShapedExtractionResult = Object.freeze({
+    columns: Object.freeze([...goal.fields]),
+    rows: projectedRows,
+    filteredRows: projectedFilteredRows,
     rawRecordCount: workingRecords.length,
     dedupedRecordCount: shaped.deduped.records.length,
     dedupedRemoved: shaped.deduped.removed,
@@ -533,7 +712,9 @@ export function extractAndShapeRecords(input: ExtractAndShapeInput): ShapedExtra
     hasPendingCoverageMore: payloadSummary.hasPendingCoverageMore,
     ...(payloadSummary.explicitCoverageMore !== undefined ? { explicitCoverageMore: payloadSummary.explicitCoverageMore } : {}),
     usedWorkingMemoryFallback
-  };
+  });
+  storeMemoizedExtraction(goal, payloads, input, inputBindingsKey, result);
+  return result;
 }
 
 /** Shapes symbolic FluxNode outputs into a deduplicated, filtered, sorted, column-projected grid when extracting records. */

@@ -44,11 +44,12 @@ function makePack(facts: readonly KnowledgeFact[]): KnowledgePack {
 }
 
 describe("RelationClosureIndex", () => {
-  it("exposes all 14 canonical binary relations and 16 handled predicate names", () => {
+  it("exposes all 14 canonical binary relations and 17 handled predicate names", () => {
     expect(CLOSED_BINARY_RELATION_NAMES.size).toBe(14);
-    expect(RELATIONAL_PREDICATE_NAMES.size).toBe(16);
+    expect(RELATIONAL_PREDICATE_NAMES.size).toBe(17);
     expect(RELATIONAL_PREDICATE_NAMES.has("contains")).toBe(true);
     expect(RELATIONAL_PREDICATE_NAMES.has("follows")).toBe(true);
+    expect(RELATIONAL_PREDICATE_NAMES.has("ancestor_of")).toBe(true);
   });
 
   it("canonicalizes inverse and sub-relation folds and ignores non-true facts", () => {

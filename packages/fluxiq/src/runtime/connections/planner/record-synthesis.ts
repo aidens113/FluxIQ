@@ -31,6 +31,10 @@ const DERIVED_SCALAR_FIELD: Readonly<Record<string, string>> = {
   container_price: "price", container_rating: "rating", record_date: "date",
   record_duration: "duration", record_relative_time: "relative_time", record_title: "title", item_label: "title"
 };
+const DERIVED_SCALAR_FIELD_ENTRIES = Object.entries(DERIVED_SCALAR_FIELD);
+
+type IndexedDerivedField = { readonly key: string; readonly value: JsonValue };
+type DerivedFieldsByNode = ReadonlyMap<string, readonly IndexedDerivedField[]>;
 
 const NO_INFERENCE_CACHE_KEY = {} as InferenceState;
 const workingMemoryRecordCache = new WeakMap<
@@ -81,11 +85,35 @@ function extractNodeSubtreeText(workingMemory: WorkingMemoryState, rootNodeId: s
   return parts.length > 0 ? parts.join(" ") : undefined;
 }
 
+function buildDerivedFieldIndex(inferenceState: InferenceState | undefined): DerivedFieldsByNode | undefined {
+  if (inferenceState === undefined) return undefined;
+  const byNode = new Map<string, IndexedDerivedField[]>();
+  for (const fact of inferenceState.derivedFactsByPredicate.get("record_metric") ?? []) {
+    if (fact.truth !== "true") continue;
+    const nodeId = termString(fact.args[0]);
+    const val = termNumber(fact.args[1]);
+    const unit = termString(fact.args[2]);
+    if (nodeId !== undefined && val !== undefined && unit !== undefined) {
+      pushToMapList(byNode, nodeId, { key: unit, value: val });
+    }
+  }
+  for (const [predicate, field] of DERIVED_SCALAR_FIELD_ENTRIES) {
+    for (const fact of inferenceState.derivedFactsByPredicate.get(predicate) ?? []) {
+      if (fact.truth !== "true") continue;
+      const nodeId = termString(fact.args[0]);
+      if (nodeId !== undefined && fact.args[1]?.kind === "literal") {
+        pushToMapList(byNode, nodeId, { key: field, value: fact.args[1].value });
+      }
+    }
+  }
+  return byNode.size > 0 ? byNode : undefined;
+}
+
 function collectGroundedValues(
   target: Record<string, JsonValue>,
   nodeId: string,
   workingMemory: WorkingMemoryState,
-  inferenceState: InferenceState | undefined
+  derivedByNode: DerivedFieldsByNode | undefined
 ): void {
   const setIfAbsent = (key: string, value: JsonValue | undefined): void => {
     const norm = normalizeFieldKey(key);
@@ -101,19 +129,9 @@ function collectGroundedValues(
       setIfAbsent(SCALAR_OBS_FIELD[obs.predicate]!, obs.args[1].value);
     }
   }
-  if (inferenceState === undefined) return;
-  for (const fact of inferenceState.derivedFactsByPredicate.get("record_metric") ?? []) {
-    if (fact.truth !== "true" || termString(fact.args[0]) !== nodeId) continue;
-    const val = termNumber(fact.args[1]);
-    const unit = termString(fact.args[2]);
-    if (val !== undefined && unit !== undefined) setIfAbsent(unit, val);
-  }
-  for (const [predicate, field] of Object.entries(DERIVED_SCALAR_FIELD)) {
-    for (const fact of inferenceState.derivedFactsByPredicate.get(predicate) ?? []) {
-      if (fact.truth === "true" && termString(fact.args[0]) === nodeId && fact.args[1]?.kind === "literal") {
-        setIfAbsent(field, fact.args[1].value);
-      }
-    }
+  const derivedEntries = derivedByNode?.get(nodeId);
+  if (derivedEntries !== undefined) {
+    for (const entry of derivedEntries) setIfAbsent(entry.key, entry.value);
   }
 }
 
@@ -130,7 +148,7 @@ function scoreSourceHint(textParts: readonly string[], sourceHint: string | unde
 
 function extractGridRecords(
   workingMemory: WorkingMemoryState,
-  inferenceState: InferenceState | undefined,
+  derivedByNode: DerivedFieldsByNode | undefined,
   options: ExtractFromWorkingMemoryOptions
 ): { readonly records: readonly JsonObject[]; readonly rowIds: ReadonlySet<string>; readonly gridIds: ReadonlySet<string> } {
   const cellObs = workingMemory.observationsByPredicate.get("grid_cell") ?? [];
@@ -245,7 +263,7 @@ function extractGridRecords(
         for (const descId of collectSubtreeNodeIds(workingMemory, cellId)) {
           const refAttr = workingMemory.nodes.get(descId)?.attributes.resource_ref;
           if (isPresentValue(refAttr) && !Object.hasOwn(record, "resource_ref")) record.resource_ref = refAttr as JsonValue;
-          collectGroundedValues(record, descId, workingMemory, inferenceState);
+          collectGroundedValues(record, descId, workingMemory, derivedByNode);
         }
       }
       if (Object.keys(record).length > 0) records.push(record);
@@ -256,7 +274,7 @@ function extractGridRecords(
 
 function extractRepeatingGroupRecords(
   workingMemory: WorkingMemoryState,
-  inferenceState: InferenceState | undefined,
+  derivedByNode: DerivedFieldsByNode | undefined,
   excludedRowIds: ReadonlySet<string>,
   excludedGridIds: ReadonlySet<string>,
   options: ExtractFromWorkingMemoryOptions
@@ -274,15 +292,23 @@ function extractRepeatingGroupRecords(
   }
 
   const ownersByNode = new Map<string, Set<string>>();
-  const nodesByGroup = new Map<string, string[]>();
+  const nodesByGroup = new Map<string, Set<string>>();
   for (const obs of workingMemory.observationsByPredicate.get("record_owner") ?? []) {
     const nodeId = termString(obs.args[0]);
     const groupId = termString(obs.args[1]);
     if (nodeId === undefined || groupId === undefined) continue;
-    const ownerSet = ownersByNode.get(nodeId) ?? new Set<string>();
+    let ownerSet = ownersByNode.get(nodeId);
+    if (ownerSet === undefined) {
+      ownerSet = new Set<string>();
+      ownersByNode.set(nodeId, ownerSet);
+    }
     ownerSet.add(groupId);
-    ownersByNode.set(nodeId, ownerSet);
-    if (!(nodesByGroup.get(groupId) ?? []).includes(nodeId)) pushToMapList(nodesByGroup, groupId, nodeId);
+    let groupNodes = nodesByGroup.get(groupId);
+    if (groupNodes === undefined) {
+      groupNodes = new Set<string>();
+      nodesByGroup.set(groupId, groupNodes);
+    }
+    groupNodes.add(nodeId);
   }
 
   let selectedGroups = groupObs.flatMap((obs) => {
@@ -299,25 +325,29 @@ function extractRepeatingGroupRecords(
     return [{ parentId, groupId }];
   });
 
-  if (options.sourceHint !== undefined && new Set(selectedGroups.map((e) => e.parentId)).size > 1) {
-    const scoreByParent = new Map<string, number>();
-    for (const parentId of new Set(selectedGroups.map((e) => e.parentId))) {
-      const parts: string[] = [];
-      for (const v of Object.values(workingMemory.nodes.get(parentId)?.attributes ?? {})) {
-        if (typeof v === "string") parts.push(v);
-      }
-      for (const group of selectedGroups.filter((e) => e.parentId === parentId)) {
-        for (const nodeId of nodesByGroup.get(group.groupId) ?? []) {
-          for (const [k, v] of Object.entries(workingMemory.nodes.get(nodeId)?.attributes ?? {})) {
-            parts.push(k);
-            if (typeof v === "string") parts.push(v);
+  if (options.sourceHint !== undefined) {
+    const groupsByParent = new Map<string, Array<{ readonly parentId: string; readonly groupId: string }>>();
+    for (const group of selectedGroups) pushToMapList(groupsByParent, group.parentId, group);
+    if (groupsByParent.size > 1) {
+      const scoreByParent = new Map<string, number>();
+      for (const [parentId, parentGroups] of groupsByParent) {
+        const parts: string[] = [];
+        for (const v of Object.values(workingMemory.nodes.get(parentId)?.attributes ?? {})) {
+          if (typeof v === "string") parts.push(v);
+        }
+        for (const group of parentGroups) {
+          for (const nodeId of nodesByGroup.get(group.groupId) ?? []) {
+            for (const [k, v] of Object.entries(workingMemory.nodes.get(nodeId)?.attributes ?? {})) {
+              parts.push(k);
+              if (typeof v === "string") parts.push(v);
+            }
           }
         }
+        scoreByParent.set(parentId, scoreSourceHint(parts, options.sourceHint));
       }
-      scoreByParent.set(parentId, scoreSourceHint(parts, options.sourceHint));
+      const best = Math.max(...scoreByParent.values());
+      if (best > 0) selectedGroups = selectedGroups.filter((e) => (scoreByParent.get(e.parentId) ?? 0) === best);
     }
-    const best = Math.max(...scoreByParent.values());
-    if (best > 0) selectedGroups = selectedGroups.filter((e) => (scoreByParent.get(e.parentId) ?? 0) === best);
   }
 
   const records: JsonObject[] = [];
@@ -332,7 +362,7 @@ function extractRepeatingGroupRecords(
       const norm = normalizeFieldKey(key);
       if (norm.length > 0 && isPresentValue(value) && !Object.hasOwn(record, norm)) record[norm] = value as JsonValue;
     };
-    for (const nodeId of ownedNodeIds) collectGroundedValues(record, nodeId, workingMemory, inferenceState);
+    for (const nodeId of ownedNodeIds) collectGroundedValues(record, nodeId, workingMemory, derivedByNode);
     for (const nodeId of ownedNodeIds) {
       const node = workingMemory.nodes.get(nodeId);
       if (node === undefined) continue;
@@ -392,10 +422,11 @@ export function extractRecordsFromWorkingMemory(
   const baseKey = `0\u0000${sourceHintKey}\u0000`;
   let baseRecords = bucket.get(baseKey);
   if (baseRecords === undefined) {
-    const gridResult = extractGridRecords(workingMemory, inferenceState, options);
+    const derivedByNode = buildDerivedFieldIndex(inferenceState);
+    const gridResult = extractGridRecords(workingMemory, derivedByNode, options);
     baseRecords = [
       ...gridResult.records,
-      ...extractRepeatingGroupRecords(workingMemory, inferenceState, gridResult.rowIds, gridResult.gridIds, options)
+      ...extractRepeatingGroupRecords(workingMemory, derivedByNode, gridResult.rowIds, gridResult.gridIds, options)
     ];
     bucket.set(baseKey, baseRecords);
   }

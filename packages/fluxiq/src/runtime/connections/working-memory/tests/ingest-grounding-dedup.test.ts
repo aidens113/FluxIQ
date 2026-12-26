@@ -612,4 +612,71 @@ describe("working-memory ingest grounding deduplication and prose capping", () =
     });
     expect(groundCalls).toBe(2);
   });
+
+  it("skips groundText on coarse structural enum attributes while preserving node_attr", () => {
+    const structuralAttrs = [
+      "kind",
+      "layer",
+      "zone",
+      "listRole",
+      "regionRole",
+      "controlShape",
+      "vBand",
+      "visualRank",
+      "origin"
+    ] as const;
+    const environment = defineEnvironment({
+      id: "structural-attrs-test-env",
+      title: "Structural Attrs Test Environment",
+      runtime: "structural-attrs-test-env",
+      attributes: {
+        role: { weight: 2 },
+        label: { weight: 4 },
+        ...Object.fromEntries(structuralAttrs.map((name) => [name, { weight: 1 }]))
+      },
+      identity: { idFrom: ["role", "label"] },
+      actions: {
+        read: {
+          description: "Read visible content from a node.",
+          params: z.object({ target: environmentNodeId() }),
+          returns: "data"
+        }
+      },
+      guidance: { instructions: "Inspect records." }
+    });
+
+    const groundedAttrs: string[] = [];
+    const attrs: Record<string, string> = { role: "item", label: "Plain Title" };
+    for (const name of structuralAttrs) attrs[name] = "submit";
+
+    const state = ingestEnvironmentView({
+      environment,
+      lexicon: TEST_LEXICON,
+      groundText: (input) => {
+        groundedAttrs.push(input.attribute);
+        return groundWithTestLexicon(input);
+      },
+      view: {
+        settled: true,
+        nodes: [{ ref: "node-1", attributes: attrs }]
+      }
+    });
+
+    expect(groundedAttrs).toEqual(["label", "role"]);
+    const nodeId = state.rootNodeIds[0]!;
+    const nodeObs = state.observationsByNodeId.get(nodeId) ?? [];
+    expect(nodeObs.filter((obs) => obs.predicate === "phrase_concept")).toHaveLength(0);
+    for (const name of structuralAttrs) {
+      expect(
+        nodeObs.some(
+          (obs) =>
+            obs.predicate === "node_attr" &&
+            obs.args[1]?.kind === "literal" &&
+            obs.args[1].value === name &&
+            obs.args[2]?.kind === "literal" &&
+            obs.args[2].value === "submit"
+        )
+      ).toBe(true);
+    }
+  });
 });

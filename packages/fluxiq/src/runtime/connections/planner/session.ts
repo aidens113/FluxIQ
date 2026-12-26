@@ -22,8 +22,12 @@ import type {
   SnapshotKnowledgeSlice,
   ViewNodeTextInput
 } from "../knowledge-base/index.ts";
-import { ingestEnvironmentView, mintDeterministicNodeId } from "../working-memory/index.ts";
-import type { WorkingMemoryState } from "../working-memory/index.ts";
+import {
+  createWorkingMemoryGroundingCache,
+  ingestEnvironmentView,
+  mintDeterministicNodeId
+} from "../working-memory/index.ts";
+import type { WorkingMemoryGroundingCache, WorkingMemoryState } from "../working-memory/index.ts";
 import { advanceSymbolicTrackingState } from "./candidate-eval.ts";
 import { decideNextSymbolicStep } from "./resolve.ts";
 import type {
@@ -138,6 +142,7 @@ type SessionLoopAccumulator = {
   readonly history: ActionHistoryEntry[];
   readonly dataReturned: JsonValue[];
   readonly decisionTimings: number[];
+  readonly groundingCache: WorkingMemoryGroundingCache;
   previousMemory: WorkingMemoryState | undefined;
   pendingView: EnvironmentView | undefined;
   lastStepData: JsonValue | undefined;
@@ -162,6 +167,7 @@ export type NodeWsdBaseContext = {
 };
 
 const ROOT_PARENT_KEY = "";
+const MAX_WSD_CO_OCCURRING_ITEMS = 32;
 const CODE_UNIT_BEFORE = -1;
 const CODE_UNIT_AFTER = 1;
 const CODE_UNIT_EQUAL = 0;
@@ -298,6 +304,48 @@ function collectNodeWsdSignals(
   return { signalsById, contextTokens: [...contextTokens] };
 }
 
+type SiblingFrequencyBucket = {
+  readonly conceptCounts: Map<string, number>;
+  readonly tokenCounts: Map<string, number>;
+};
+
+function incrementCount(map: Map<string, number>, key: string): void {
+  map.set(key, (map.get(key) ?? 0) + 1);
+}
+
+function appendTopByFrequency(
+  counts: ReadonlyMap<string, number>,
+  target: Set<string>,
+  limit: number
+): void {
+  if (target.size >= limit || counts.size === 0) return;
+  const remaining = limit - target.size;
+  const ranked = [...counts.entries()].sort((left, right) => {
+    const countDiff = right[1] - left[1];
+    return countDiff !== 0 ? countDiff : compareText(left[0], right[0]);
+  });
+  let added = 0;
+  for (const [item] of ranked) {
+    if (target.has(item)) continue;
+    target.add(item);
+    added += 1;
+    if (added >= remaining) break;
+  }
+}
+
+function addBoundedItems(
+  items: readonly string[],
+  target: Set<string>,
+  limit: number
+): void {
+  if (target.size >= limit) return;
+  for (const item of items) {
+    if (target.has(item)) continue;
+    target.add(item);
+    if (target.size >= limit) break;
+  }
+}
+
 /** Builds per-node WSD disambiguation context shared by `session.ts` and `driver.ts`. */
 export function buildNodeWsdContextMap(
   environment: Environment,
@@ -305,40 +353,59 @@ export function buildNodeWsdContextMap(
   lexicon: readonly ConceptLexiconEntry[]
 ): ReadonlyMap<string, NodeWsdBaseContext> {
   const { signalsById, contextTokens } = collectNodeWsdSignals(environment, view, lexicon);
-  const siblingBuckets = new Map<string, Set<string>>();
+  const siblingBuckets = new Map<string, SiblingFrequencyBucket>();
 
   for (const signals of signalsById.values()) {
     const parentKey = signals.parentId ?? ROOT_PARENT_KEY;
     let bucket = siblingBuckets.get(parentKey);
     if (bucket === undefined) {
-      bucket = new Set<string>();
+      bucket = { conceptCounts: new Map<string, number>(), tokenCounts: new Map<string, number>() };
       siblingBuckets.set(parentKey, bucket);
     }
-    for (const concept of signals.ownConcepts) bucket.add(concept);
-    for (const token of signals.ownTokens) bucket.add(token);
+    for (const concept of signals.ownConcepts) incrementCount(bucket.conceptCounts, concept);
+    for (const token of signals.ownTokens) incrementCount(bucket.tokenCounts, token);
   }
 
-  const contexts = new Map<string, NodeWsdBaseContext>();
-  for (const [nodeId, signals] of signalsById) {
-    const coOccurring = new Set<string>(contextTokens);
-    const parentKey = signals.parentId ?? ROOT_PARENT_KEY;
-    for (const item of siblingBuckets.get(parentKey) ?? []) {
-      coOccurring.add(item);
+  const sharedContextByParent = new Map<string, readonly string[]>();
+  const getSharedParentContext = (parentKey: string): readonly string[] => {
+    const cached = sharedContextByParent.get(parentKey);
+    if (cached !== undefined) return cached;
+
+    const selected = new Set<string>();
+    const immediateParent = parentKey !== ROOT_PARENT_KEY ? signalsById.get(parentKey) : undefined;
+    if (immediateParent !== undefined) {
+      addBoundedItems(immediateParent.ownConcepts, selected, MAX_WSD_CO_OCCURRING_ITEMS);
+      addBoundedItems(immediateParent.ownTokens, selected, MAX_WSD_CO_OCCURRING_ITEMS);
+    }
+    addBoundedItems(contextTokens, selected, MAX_WSD_CO_OCCURRING_ITEMS);
+
+    const siblingBucket = siblingBuckets.get(parentKey);
+    if (siblingBucket !== undefined && selected.size < MAX_WSD_CO_OCCURRING_ITEMS) {
+      appendTopByFrequency(siblingBucket.conceptCounts, selected, MAX_WSD_CO_OCCURRING_ITEMS);
+      appendTopByFrequency(siblingBucket.tokenCounts, selected, MAX_WSD_CO_OCCURRING_ITEMS);
     }
 
-    let ancestorId = signals.parentId;
-    while (ancestorId !== undefined) {
+    let ancestorId = immediateParent?.parentId;
+    while (ancestorId !== undefined && selected.size < MAX_WSD_CO_OCCURRING_ITEMS) {
       const ancestor = signalsById.get(ancestorId);
       if (ancestor === undefined) break;
-      for (const concept of ancestor.ownConcepts) coOccurring.add(concept);
-      for (const token of ancestor.ownTokens) coOccurring.add(token);
+      addBoundedItems(ancestor.ownConcepts, selected, MAX_WSD_CO_OCCURRING_ITEMS);
+      addBoundedItems(ancestor.ownTokens, selected, MAX_WSD_CO_OCCURRING_ITEMS);
       ancestorId = ancestor.parentId;
     }
 
+    const shared = [...selected].sort(compareText);
+    sharedContextByParent.set(parentKey, shared);
+    return shared;
+  };
+
+  const contexts = new Map<string, NodeWsdBaseContext>();
+  for (const [nodeId, signals] of signalsById) {
+    const parentKey = signals.parentId ?? ROOT_PARENT_KEY;
     contexts.set(nodeId, {
       ...(signals.role !== undefined ? { role: signals.role } : {}),
       offeredActions: signals.offeredActions,
-      coOccurringConcepts: [...coOccurring].sort(compareText)
+      coOccurringConcepts: getSharedParentContext(parentKey)
     });
   }
 
@@ -363,6 +430,7 @@ function executeSingleSessionStep(
     view,
     ...(acc.previousMemory !== undefined ? { previous: acc.previousMemory } : {}),
     lexicon: stepKb.lexicon,
+    groundingCache: acc.groundingCache,
     groundText: (groundInput) => {
       const baseContext = nodeWsdContexts.get(groundInput.nodeId);
       const wsdContext: LexiconMatchContext = {
@@ -611,6 +679,7 @@ export function runSymbolicBenchmarkLoop(
     history: [],
     dataReturned: [],
     decisionTimings: [],
+    groundingCache: createWorkingMemoryGroundingCache(),
     previousMemory: undefined,
     pendingView: undefined,
     lastStepData: undefined,
@@ -660,6 +729,7 @@ export async function runSymbolicSliceLoop(
     history: [],
     dataReturned: [],
     decisionTimings: [],
+    groundingCache: createWorkingMemoryGroundingCache(),
     previousMemory: undefined,
     pendingView: undefined,
     lastStepData: undefined,

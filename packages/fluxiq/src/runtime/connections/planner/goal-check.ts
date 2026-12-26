@@ -7,7 +7,17 @@ import type { WorkingMemoryState } from "../working-memory/index.ts";
 import { MAX_SAME_VIEW_LIST_READS } from "./candidate-ranking.ts";
 import { extractAndShapeRecords } from "./extraction-engine.ts";
 import { extractForEachSourceItems } from "./for-each-items.ts";
+import { evaluateExtractQuality } from "./quality-critic.ts";
+import type { OutputQualityReport, QualityDefect, QualityDefectKind } from "./quality-critic.ts";
 import type { GoalEvaluationResult } from "./types.ts";
+
+export { evaluateExtractQuality };
+export type { OutputQualityReport, QualityDefect, QualityDefectKind };
+
+/** Goal evaluation result enriched with optional deterministic `extract_data` quality defects. */
+export type EvaluatedGoalResult = GoalEvaluationResult & {
+  readonly qualityDefects?: readonly QualityDefect[];
+};
 
 /** Optional run-scoped progress state supplied by the planner loop for bounded extraction, latching, and `for_each`. */
 export type GoalEvaluationRunState = {
@@ -19,6 +29,7 @@ export type GoalEvaluationRunState = {
   readonly maxSameViewListReads?: number | undefined;
   readonly hasNextBatchControl?: boolean | undefined;
   readonly hasDataExtractionAction?: boolean | undefined;
+  readonly hasPendingFilterOrSearchAction?: boolean | undefined;
   readonly visitedItemIds?: ReadonlySet<string> | undefined;
   readonly forEachResults?: readonly JsonObject[] | undefined;
   readonly sourceDataEndIndex?: number | undefined;
@@ -36,6 +47,7 @@ function stripSequenceLatches(runState: GoalEvaluationRunState | undefined): Goa
     ...(runState.maxSameViewListReads !== undefined ? { maxSameViewListReads: runState.maxSameViewListReads } : {}),
     ...(runState.hasNextBatchControl !== undefined ? { hasNextBatchControl: runState.hasNextBatchControl } : {}),
     ...(runState.hasDataExtractionAction !== undefined ? { hasDataExtractionAction: runState.hasDataExtractionAction } : {}),
+    ...(runState.hasPendingFilterOrSearchAction !== undefined ? { hasPendingFilterOrSearchAction: runState.hasPendingFilterOrSearchAction } : {}),
     ...(runState.visitedItemIds !== undefined ? { visitedItemIds: runState.visitedItemIds } : {}),
     ...(runState.forEachResults !== undefined ? { forEachResults: runState.forEachResults } : {}),
     ...(runState.sourceDataEndIndex !== undefined ? { sourceDataEndIndex: runState.sourceDataEndIndex } : {}),
@@ -69,7 +81,7 @@ function evaluateExtractDataGoal(
   goalInputs: Readonly<Record<string, JsonValue>>,
   verifyTruth: TruthValue,
   runState: GoalEvaluationRunState | undefined
-): GoalEvaluationResult {
+): EvaluatedGoalResult {
   if (verifyTruth === "false") {
     return {
       truth: "false",
@@ -140,22 +152,90 @@ function evaluateExtractDataGoal(
   const hasRecords = shaped.dedupedRecordCount > 0;
   const fieldsSatisfied = shaped.missingRequiredFields.length === 0;
   const hasFilteredRows = shaped.filteredRows.length > 0;
+  const hasGoalFilterOrConstraints =
+    goal.filter !== undefined ||
+    (goal.constraints !== undefined && goal.constraints.length > 0);
+  const emptyFilterPending = hasRecords && hasGoalFilterOrConstraints && !hasFilteredRows;
   const maxSameViewLists = runState?.maxSameViewListReads ?? MAX_SAME_VIEW_LIST_READS;
   const sameViewListsRead = runState?.sameViewListsRead ?? 0;
   const canTryUnreadSameViewList =
     runState?.hasUnreadListOnCurrentView === true && sameViewListsRead < maxSameViewLists;
-  const needsMoreDataFromCurrentView = !hasRecords || !fieldsSatisfied || !hasFilteredRows;
   const viewExhausted =
     effectivePagesRead > 0 &&
     runState?.hasNextBatchControl === false &&
     runState?.hasUnreadListOnCurrentView === false &&
     (!shaped.hasPendingCoverageMore || batchLimit !== undefined);
+  const noUnreadOrCapped =
+    runState?.hasUnreadListOnCurrentView === false || !canTryUnreadSameViewList;
+  const emptyFilterExhausted =
+    reachedBatchLimit ||
+    (effectivePagesRead > 0 &&
+      runState?.hasNextBatchControl === false &&
+      noUnreadOrCapped &&
+      (!shaped.hasPendingCoverageMore || batchLimit !== undefined) &&
+      runState?.hasPendingFilterOrSearchAction !== true) ||
+    (shaped.explicitCoverageMore === false &&
+      runState?.hasNextBatchControl !== true &&
+      !canTryUnreadSameViewList &&
+      runState?.hasPendingFilterOrSearchAction !== true);
+  const qualityDefects: QualityDefect[] = hasRecords
+    ? [...evaluateExtractQuality({ goal, rows: shaped.rows, filteredRows: shaped.filteredRows }).defects]
+    : [];
+  if (emptyFilterPending) {
+    qualityDefects.push({
+      kind: "empty_filtered_result",
+      severity: emptyFilterExhausted ? "warning" : "error",
+      fields: [...goal.fields],
+      ratio: 0,
+      message: emptyFilterExhausted
+        ? "Filtered extraction exhausted available views with 0 matching row(s)."
+        : "Filtered extraction yielded 0 matching row(s) while additional views, pagination, or search/filter transitions remain."
+    });
+  }
+  const qualityField = qualityDefects.length > 0 ? { qualityDefects } : {};
+  const hasErrorQualityDefect = qualityDefects.some((defect) => defect.severity === "error");
+  const hasOpenAlternatives =
+    canTryUnreadSameViewList ||
+    runState?.hasNextBatchControl === true ||
+    runState?.hasPendingFilterOrSearchAction === true ||
+    shaped.hasPendingCoverageMore;
+  const needsMoreDataFromCurrentView =
+    !hasRecords || !fieldsSatisfied || !hasFilteredRows || hasErrorQualityDefect;
   const shouldStop = reachedBatchLimit || reachedRowLimit || noMoreBatches;
 
-  if (canTryUnreadSameViewList && needsMoreDataFromCurrentView && !reachedRowLimit) {
+  if (canTryUnreadSameViewList && needsMoreDataFromCurrentView && (!reachedRowLimit || hasErrorQualityDefect)) {
+    const defectSummary = qualityDefects
+      .filter((defect) => defect.severity === "error")
+      .map((defect) => defect.message)
+      .join(" ");
     return {
       truth: "unknown",
-      details: `Read ${String(sameViewListsRead)} list(s) on current view without satisfying required fields or filter matches; unread list container(s) remain.`
+      details:
+        fieldsSatisfied && hasRecords && hasFilteredRows && defectSummary.length > 0
+          ? `Read ${String(sameViewListsRead)} list(s) on current view with output quality defects while unread list container(s) remain: ${defectSummary}`
+          : `Read ${String(sameViewListsRead)} list(s) on current view without satisfying required fields or filter matches; unread list container(s) remain.`,
+      ...qualityField
+    };
+  }
+
+  if (hasRecords && fieldsSatisfied && emptyFilterPending && !emptyFilterExhausted) {
+    return {
+      truth: "unknown",
+      details:
+        "Filtered extraction yielded 0 matching row(s); additional views, pagination, or search/filter transitions remain.",
+      ...qualityField
+    };
+  }
+
+  if (hasRecords && fieldsSatisfied && hasErrorQualityDefect && !reachedBatchLimit && hasOpenAlternatives) {
+    const defectSummary = qualityDefects
+      .filter((defect) => defect.severity === "error")
+      .map((defect) => defect.message)
+      .join(" ");
+    return {
+      truth: "unknown",
+      details: `Extracted rows failed quality checks while additional collections or batches remain: ${defectSummary}`,
+      ...qualityField
     };
   }
 
@@ -179,7 +259,8 @@ function evaluateExtractDataGoal(
       details:
         combinedTruth === "true"
           ? `Extracted ${String(shaped.rows.length)} row(s) (${String(shaped.filteredRows.length)} matched, ${String(shaped.dedupedRecordCount)} unique${dedupeNote}); ${stopReason}.`
-          : "Extracted records did not satisfy verification clauses."
+          : "Extracted records did not satisfy verification clauses.",
+      ...qualityField
     };
   }
 
@@ -190,14 +271,16 @@ function evaluateExtractDataGoal(
         ? reachedBatchLimit
           ? `Reached batchLimit (${String(batchLimit)}) without satisfying required field(s): ${shaped.missingRequiredFields.join(", ")}.`
           : `No further batches or unread lists remain without satisfying required field(s): ${shaped.missingRequiredFields.join(", ")}.`
-        : `Reached batchLimit (${String(batchLimit)}) with 0 extracted records.`
+        : `Reached batchLimit (${String(batchLimit)}) with 0 extracted records.`,
+      ...qualityField
     };
   }
 
   if (shaped.hasPendingCoverageMore || runState?.hasNextBatchControl === true) {
     return {
       truth: "unknown",
-      details: `Extracted ${String(shaped.filteredRows.length)} matching row(s) from ${String(effectiveBatchesRead)} batch(es); additional slices remain to be read.`
+      details: `Extracted ${String(shaped.filteredRows.length)} matching row(s) from ${String(effectiveBatchesRead)} batch(es); additional slices remain to be read.`,
+      ...qualityField
     };
   }
 
@@ -205,7 +288,8 @@ function evaluateExtractDataGoal(
     truth: "unknown",
     details: hasRecords
       ? `Required fields (${shaped.missingRequiredFields.join(", ")}) did not reach required coverage.`
-      : `Required fields (${goal.fields.join(", ")}) have not yet been extracted.`
+      : `Required fields (${goal.fields.join(", ")}) have not yet been extracted.`,
+    ...qualityField
   };
 }
 
@@ -410,7 +494,7 @@ export function evaluateGoalSatisfaction(
   workingMemory: WorkingMemoryState,
   dataReturned?: readonly JsonValue[],
   runState?: GoalEvaluationRunState
-): GoalEvaluationResult {
+): EvaluatedGoalResult {
   const goalInputs = goal.inputBindings ?? {};
   const payloads: JsonValue[] = [...(dataReturned ?? [])];
   if (dataReturned === undefined && workingMemory.diffFromPrevious?.dataReturned !== undefined) {

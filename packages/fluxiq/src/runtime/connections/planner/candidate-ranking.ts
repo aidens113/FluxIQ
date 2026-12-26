@@ -11,7 +11,8 @@ import {
 } from "./candidate-eval.ts";
 import type { ScoredCandidate } from "./candidate-eval.ts";
 import { extractAndShapeRecords } from "./extraction-engine.ts";
-import { getLayerRank } from "../knowledge-base/index.ts";
+import { getEvidenceGradeRank, getLayerRank } from "../knowledge-base/index.ts";
+import { compareCandidatesWithSoftBonus, computeSoftCollectionBonus, computeSoftTargetBonus } from "./scoring.ts";
 import type { ActionHistoryEntry, SymbolicRunTrackingState } from "./types.ts";
 
 const STOP_WORDS = new Set<string>([
@@ -775,21 +776,23 @@ export function filterAndRankSymbolicCandidates(params: {
       else if (rightNext && leftReads) return 1;
       if (
         leftReads && rightReads && getLayerRank(left.layer) === getLayerRank(right.layer) &&
-        getAlignmentCount(left) === getAlignmentCount(right) &&
-        left.scoreBreakdown.totalScore === right.scoreBreakdown.totalScore
+        getEvidenceGradeRank(left.evidenceGrade) === getEvidenceGradeRank(right.evidenceGrade) &&
+        getAlignmentCount(left) === getAlignmentCount(right)
       ) {
         const lData = dataCollectionScores.get(left) ?? 0, rData = dataCollectionScores.get(right) ?? 0;
-        if (lData !== rData) return rData - lData;
+        const cmp = compareCandidatesWithSoftBonus(left.scoreBreakdown.totalScore, lData, computeSoftCollectionBonus(lData), right.scoreBreakdown.totalScore, rData, computeSoftCollectionBonus(rData));
+        if (cmp !== 0) return cmp;
       }
     }
     if (
       activeGoal.kind === "achieve_facts" && activeGoal.select === undefined &&
       getLayerRank(left.layer) === getLayerRank(right.layer) &&
-      getAlignmentCount(left) === getAlignmentCount(right) &&
-      (left.ruleId === right.ruleId || left.scoreBreakdown.totalScore === right.scoreBreakdown.totalScore)
+      getEvidenceGradeRank(left.evidenceGrade) === getEvidenceGradeRank(right.evidenceGrade) &&
+      getAlignmentCount(left) === getAlignmentCount(right)
     ) {
       const lTarget = targetMatchScores.get(left) ?? 0, rTarget = targetMatchScores.get(right) ?? 0;
-      if (lTarget !== rTarget) return rTarget - lTarget;
+      const cmp = compareCandidatesWithSoftBonus(left.scoreBreakdown.totalScore, lTarget, computeSoftTargetBonus(lTarget), right.scoreBreakdown.totalScore, rTarget, computeSoftTargetBonus(rTarget));
+      if (cmp !== 0) return cmp;
     }
     return fallbackCompare(left, right);
   });

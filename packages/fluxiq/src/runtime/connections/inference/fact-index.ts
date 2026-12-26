@@ -45,6 +45,7 @@ type PredicateFactIndex = {
   readonly seenIds: Set<string>;
   seenDedup?: Set<string>;
   hasVariables: boolean;
+  readonly overlayBase?: PredicateFactIndex;
 };
 
 const SMALL_BUCKET_THRESHOLD = 4;
@@ -255,7 +256,23 @@ function indexableKey(term: FactTerm | undefined): string | undefined {
   return key !== undefined && key.length <= MAX_INDEX_KEY_LEN ? key : undefined;
 }
 
-function selectSmallestBucket(
+function hasExactDedupMatch(index: PredicateFactIndex, entry: IndexedAssertion): boolean {
+  if (!index.seenIds.has(entry.id)) return false;
+  const dedupKey = `${entry.groundKey}=${entry.truth}::${entry.id}`;
+  if (index.seenDedup !== undefined) return index.seenDedup.has(dedupKey);
+  for (const existing of index.all) {
+    if (
+      existing.id === entry.id &&
+      existing.truth === entry.truth &&
+      existing.groundKey === entry.groundKey
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function selectSmallestBucketDirect(
   index: PredicateFactIndex,
   args: readonly FactTerm[]
 ): readonly IndexedAssertion[] {
@@ -309,11 +326,87 @@ function selectSmallestBucket(
   return best ?? index.all;
 }
 
+function selectSmallestBucket(
+  index: PredicateFactIndex,
+  args: readonly FactTerm[]
+): readonly IndexedAssertion[] {
+  if (index.overlayBase === undefined) {
+    return selectSmallestBucketDirect(index, args);
+  }
+  const baseBucket = selectSmallestBucketDirect(index.overlayBase, args);
+  const deltaBucket = selectSmallestBucketDirect(index, args);
+  if (deltaBucket.length === 0) return baseBucket;
+  if (baseBucket.length === 0) return deltaBucket;
+  return [...baseBucket, ...deltaBucket];
+}
+
+function estimatePredicateCardinalityDirect(
+  index: PredicateFactIndex,
+  atom: FactAtom,
+  boundVars: ReadonlySet<string>
+): AtomCardinalityEstimate {
+  const total = index.all.length;
+  if (total === 0) {
+    return { count: 0, avgFanOut: 0, indexedJoin: false };
+  }
+
+  const len = atom.args.length;
+  const isBoundArg = (idx: number): boolean => {
+    if (idx >= len) return false;
+    const term = atom.args[idx];
+    if (term === undefined) return false;
+    return term.kind !== "variable" || boundVars.has(term.name);
+  };
+
+  const b0 = isBoundArg(0);
+  const b1 = isBoundArg(1);
+  const b2 = isBoundArg(2);
+  const hasVarJoin =
+    (b0 && atom.args[0]?.kind === "variable") ||
+    (b1 && atom.args[1]?.kind === "variable") ||
+    (b2 && atom.args[2]?.kind === "variable");
+
+  if (!hasVarJoin) {
+    const bucket = selectSmallestBucketDirect(index, atom.args);
+    return { count: bucket.length, avgFanOut: bucket.length, indexedJoin: false };
+  }
+
+  let bestFanOut = total;
+  if (b0 && index.byArg0.size > 0) {
+    bestFanOut = Math.min(bestFanOut, ratioFanOut(total, index.byArg0.size));
+  }
+  if (bestFanOut > SMALL_BUCKET_THRESHOLD && b1) {
+    const arg1 = getOrBuildArgIndex(index, 1);
+    if (arg1.size > 0) bestFanOut = Math.min(bestFanOut, ratioFanOut(total, arg1.size));
+  }
+  if (bestFanOut > SMALL_BUCKET_THRESHOLD && b2) {
+    const arg2 = getOrBuildArgIndex(index, 2);
+    if (arg2.size > 0) bestFanOut = Math.min(bestFanOut, ratioFanOut(total, arg2.size));
+  }
+  if (bestFanOut > SMALL_BUCKET_THRESHOLD) {
+    if (b0 && b1) {
+      const pair01 = getOrBuildPairIndex(index, 0, 1);
+      if (pair01.size > 0) bestFanOut = Math.min(bestFanOut, ratioFanOut(total, pair01.size));
+    }
+    if (b0 && b2) {
+      const pair02 = getOrBuildPairIndex(index, 0, 2);
+      if (pair02.size > 0) bestFanOut = Math.min(bestFanOut, ratioFanOut(total, pair02.size));
+    }
+    if (b1 && b2) {
+      const pair12 = getOrBuildPairIndex(index, 1, 2);
+      if (pair12.size > 0) bestFanOut = Math.min(bestFanOut, ratioFanOut(total, pair12.size));
+    }
+  }
+
+  return { count: total, avgFanOut: bestFanOut, indexedJoin: b0 || b1 || b2 };
+}
+
 function ratioFanOut(total: number, distinctKeys: number): number {
   return distinctKeys > 0 ? total / distinctKeys : total;
 }
 
 const latestBaseFactIndexByWm = new WeakMap<WorkingMemoryState, FactIndex>();
+const latestDonorFactIndexByWm = new WeakMap<WorkingMemoryState, FactIndex>();
 
 function sameDerivedFactList(
   left: readonly DerivedFact[] | undefined,
@@ -342,6 +435,7 @@ export class FactIndex {
   private readonly predicateIndices = new Map<string, PredicateFactIndex>();
   private readonly sharedPredicates = new Set<string>();
   private readonly donor?: FactIndex;
+  private readonly fallbackDonor?: FactIndex;
   private derivedTotal = 0;
 
   constructor(
@@ -353,9 +447,15 @@ export class FactIndex {
     this.kb = kb;
     this.workingMemory = workingMemory;
     this.extraFactsRef = extraFacts;
-    const candidateDonor = latestBaseFactIndexByWm.get(workingMemory);
-    if (candidateDonor !== undefined && candidateDonor.kb === kb) {
-      this.donor = candidateDonor;
+    const baseDonor = latestBaseFactIndexByWm.get(workingMemory);
+    const fallbackDonor = latestDonorFactIndexByWm.get(workingMemory);
+    if (baseDonor !== undefined && baseDonor.kb === kb) {
+      this.donor = baseDonor;
+      if (fallbackDonor !== undefined && fallbackDonor !== baseDonor && fallbackDonor.kb === kb) {
+        this.fallbackDonor = fallbackDonor;
+      }
+    } else if (fallbackDonor !== undefined && fallbackDonor.kb === kb) {
+      this.donor = fallbackDonor;
     }
     for (const fact of extraFacts) {
       const list = this.extraByPredicate.get(fact.predicate);
@@ -396,7 +496,7 @@ export class FactIndex {
 
     const existingIndex = this.predicateIndices.get(fact.predicate);
     if (existingIndex !== undefined) {
-      if (this.sharedPredicates.has(fact.predicate)) {
+      if (this.sharedPredicates.has(fact.predicate) || existingIndex.overlayBase !== undefined) {
         this.predicateIndices.delete(fact.predicate);
         this.sharedPredicates.delete(fact.predicate);
       } else {
@@ -414,11 +514,25 @@ export class FactIndex {
   /** Fast check returning false when no base, extra, observed, or derived assertion exists for `predicate`. */
   hasAnyAssertions(predicate: string): boolean {
     const existing = this.predicateIndices.get(predicate);
-    if (existing !== undefined) return existing.all.length > 0;
-    const kbFacts = this.kb.factsByPredicate.get(predicate);
-    if (kbFacts !== undefined && kbFacts.length > 0) return true;
+    if (existing !== undefined) {
+      return existing.all.length > 0 || (existing.overlayBase?.all.length ?? 0) > 0;
+    }
     const extraFacts = this.extraByPredicate.get(predicate);
     if (extraFacts !== undefined && extraFacts.length > 0) return true;
+    for (const donor of [this.donor, this.fallbackDonor]) {
+      if (donor === undefined) continue;
+      const donorIndex = donor.predicateIndices.get(predicate);
+      if (
+        donorIndex !== undefined &&
+        donorIndex.overlayBase === undefined &&
+        !donor.extraByPredicate.has(predicate) &&
+        sameDerivedFactList(this.derivedByPredicate.get(predicate), donor.derivedByPredicate.get(predicate))
+      ) {
+        return donorIndex.all.length > 0;
+      }
+    }
+    const kbFacts = this.kb.factsByPredicate.get(predicate);
+    if (kbFacts !== undefined && kbFacts.length > 0) return true;
     const obs = this.workingMemory.observationsByPredicate.get(predicate);
     if (obs !== undefined && obs.length > 0) return true;
     const derived = this.derivedByPredicate.get(predicate);
@@ -438,74 +552,61 @@ export class FactIndex {
       return { count: 0, avgFanOut: 0, indexedJoin: false };
     }
     const index = this.ensurePredicateIndex(atom.predicate);
-    const total = index.all.length;
-    if (total === 0) {
-      return { count: 0, avgFanOut: 0, indexedJoin: false };
+    if (index.overlayBase === undefined) {
+      return estimatePredicateCardinalityDirect(index, atom, boundVars);
     }
-
-    const len = atom.args.length;
-    const isBoundArg = (idx: number): boolean => {
-      if (idx >= len) return false;
-      const term = atom.args[idx];
-      if (term === undefined) return false;
-      return term.kind !== "variable" || boundVars.has(term.name);
+    if (index.all.length === 0) {
+      return estimatePredicateCardinalityDirect(index.overlayBase, atom, boundVars);
+    }
+    if (index.overlayBase.all.length === 0) {
+      return estimatePredicateCardinalityDirect(index, atom, boundVars);
+    }
+    const baseEst = estimatePredicateCardinalityDirect(index.overlayBase, atom, boundVars);
+    const deltaEst = estimatePredicateCardinalityDirect(index, atom, boundVars);
+    return {
+      count: baseEst.count + deltaEst.count,
+      avgFanOut: baseEst.avgFanOut + deltaEst.avgFanOut,
+      indexedJoin: baseEst.indexedJoin || deltaEst.indexedJoin
     };
-
-    const b0 = isBoundArg(0);
-    const b1 = isBoundArg(1);
-    const b2 = isBoundArg(2);
-    const hasVarJoin =
-      (b0 && atom.args[0]?.kind === "variable") ||
-      (b1 && atom.args[1]?.kind === "variable") ||
-      (b2 && atom.args[2]?.kind === "variable");
-
-    if (!hasVarJoin) {
-      const bucket = selectSmallestBucket(index, atom.args);
-      return { count: bucket.length, avgFanOut: bucket.length, indexedJoin: false };
-    }
-
-    let bestFanOut = total;
-    if (b0 && index.byArg0.size > 0) {
-      bestFanOut = Math.min(bestFanOut, ratioFanOut(total, index.byArg0.size));
-    }
-    if (bestFanOut > SMALL_BUCKET_THRESHOLD && b1) {
-      const arg1 = getOrBuildArgIndex(index, 1);
-      if (arg1.size > 0) bestFanOut = Math.min(bestFanOut, ratioFanOut(total, arg1.size));
-    }
-    if (bestFanOut > SMALL_BUCKET_THRESHOLD && b2) {
-      const arg2 = getOrBuildArgIndex(index, 2);
-      if (arg2.size > 0) bestFanOut = Math.min(bestFanOut, ratioFanOut(total, arg2.size));
-    }
-    if (bestFanOut > SMALL_BUCKET_THRESHOLD) {
-      if (b0 && b1) {
-        const pair01 = getOrBuildPairIndex(index, 0, 1);
-        if (pair01.size > 0) bestFanOut = Math.min(bestFanOut, ratioFanOut(total, pair01.size));
-      }
-      if (b0 && b2) {
-        const pair02 = getOrBuildPairIndex(index, 0, 2);
-        if (pair02.size > 0) bestFanOut = Math.min(bestFanOut, ratioFanOut(total, pair02.size));
-      }
-      if (b1 && b2) {
-        const pair12 = getOrBuildPairIndex(index, 1, 2);
-        if (pair12.size > 0) bestFanOut = Math.min(bestFanOut, ratioFanOut(total, pair12.size));
-      }
-    }
-
-    return { count: total, avgFanOut: bestFanOut, indexedJoin: b0 || b1 || b2 };
   }
 
   private tryBorrowPredicateIndex(predicate: string, donor: FactIndex): PredicateFactIndex | undefined {
     const donorIndex = donor.predicateIndices.get(predicate);
-    if (donorIndex === undefined) return undefined;
-    if (this.extraByPredicate.has(predicate) || donor.extraByPredicate.has(predicate)) {
-      return undefined;
-    }
+    if (donorIndex === undefined || donorIndex.overlayBase !== undefined) return undefined;
+    if (donor.extraByPredicate.has(predicate)) return undefined;
     if (!sameDerivedFactList(this.derivedByPredicate.get(predicate), donor.derivedByPredicate.get(predicate))) {
       return undefined;
     }
+    const extraFacts = this.extraByPredicate.get(predicate);
+    if (extraFacts === undefined || extraFacts.length === 0) {
+      donor.sharedPredicates.add(predicate);
+      this.sharedPredicates.add(predicate);
+      return donorIndex;
+    }
     donor.sharedPredicates.add(predicate);
-    this.sharedPredicates.add(predicate);
-    return donorIndex;
+    const overlay: PredicateFactIndex = {
+      ...createPredicateIndex(),
+      overlayBase: donorIndex
+    };
+    for (const fact of extraFacts) {
+      const candidate: CandidateAssertion = {
+        id: fact.id,
+        atom: { predicate: fact.predicate, args: fact.args },
+        truth: fact.truth ?? "true",
+        derivationStep: {
+          id: `drv_extra_${fact.id}`,
+          kind: "fact",
+          sourceId: fact.id,
+          atom: { predicate: fact.predicate, args: fact.args },
+          truth: fact.truth ?? "true",
+          layer: fact.layer,
+          evidenceGrade: fact.evidenceGrade
+        }
+      };
+      if (hasExactDedupMatch(donorIndex, buildIndexedAssertion(candidate))) continue;
+      insertIntoPredicateIndex(overlay, candidate);
+    }
+    return overlay;
   }
 
   private ensurePredicateIndex(predicate: string): PredicateFactIndex {
@@ -514,6 +615,13 @@ export class FactIndex {
 
     if (this.donor !== undefined) {
       const borrowed = this.tryBorrowPredicateIndex(predicate, this.donor);
+      if (borrowed !== undefined) {
+        this.predicateIndices.set(predicate, borrowed);
+        return borrowed;
+      }
+    }
+    if (this.fallbackDonor !== undefined) {
+      const borrowed = this.tryBorrowPredicateIndex(predicate, this.fallbackDonor);
       if (borrowed !== undefined) {
         this.predicateIndices.set(predicate, borrowed);
         return borrowed;
@@ -600,15 +708,15 @@ export class FactIndex {
     }
 
     this.predicateIndices.set(predicate, index);
-    if (this.extraFactsRef.length === 0) {
-      const current = latestBaseFactIndexByWm.get(this.workingMemory);
-      if (
-        current === undefined ||
-        current.kb !== this.kb ||
-        this.predicateIndices.size > current.predicateIndices.size
-      ) {
-        latestBaseFactIndexByWm.set(this.workingMemory, this);
-      }
+    const targetCache =
+      this.extraFactsRef.length === 0 ? latestBaseFactIndexByWm : latestDonorFactIndexByWm;
+    const current = targetCache.get(this.workingMemory);
+    if (
+      current === undefined ||
+      current.kb !== this.kb ||
+      this.predicateIndices.size > current.predicateIndices.size
+    ) {
+      targetCache.set(this.workingMemory, this);
     }
     return index;
   }

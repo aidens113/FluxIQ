@@ -20,9 +20,11 @@ import type { UnificationContext } from "./types.ts";
 const LIT_PREFIX = "lit:";
 const NODE_PREFIX = "node:";
 const TRANSITIVE_MAX_DEPTH = 16;
+const ANCESTOR_MAX_DEPTH = 32;
 const CAUSAL_MAX_DEPTH = 8;
 const MAX_ENUMERATED_PAIRS = 512;
 const EMPTY_SET: ReadonlySet<string> = Object.freeze(new Set<string>());
+const EMPTY_CHILDREN: readonly string[] = Object.freeze([]);
 
 type OverlayRelationName = ClosedBinaryRelationName | "is_a";
 
@@ -69,9 +71,11 @@ type CachedOverlayEntry = {
   readonly extraRef: readonly unknown[];
   readonly extraCount: number;
   readonly overlay: DynamicRelationOverlay;
+  graph?: MergedGraph;
 };
 
 const overlayCache = new WeakMap<WorkingMemoryState, CachedOverlayEntry>();
+const nodeChildrenCache = new WeakMap<WorkingMemoryState, ReadonlyMap<string, readonly string[]>>();
 
 const encodeTermKey = (term: FactTerm): string | undefined =>
   term.kind === "literal" && typeof term.value === "string"
@@ -177,12 +181,12 @@ function ingestDynamicAssertion(
   return false;
 }
 
-function getOverlay(context: UnificationContext): DynamicRelationOverlay {
+function getOverlayEntry(context: UnificationContext): CachedOverlayEntry {
   const { workingMemory, kb, derivedFacts, extraFacts } = context;
   const lastDerivedId = derivedFacts.length > 0 ? derivedFacts[derivedFacts.length - 1]?.id : undefined;
   const cached = overlayCache.get(workingMemory);
   if (cached !== undefined && cached.kb === kb && cached.derivedCount === derivedFacts.length && cached.lastDerivedId === lastDerivedId && cached.extraRef === extraFacts && cached.extraCount === extraFacts.length) {
-    return cached.overlay;
+    return cached;
   }
   const tables = new Map<OverlayRelationName, MutableOverlayTable>();
   const explicitFalse = new Map<OverlayRelationName, Set<string>>();
@@ -202,8 +206,102 @@ function getOverlay(context: UnificationContext): DynamicRelationOverlay {
     if (ingestDynamicAssertion(tables, explicitFalse, fact.predicate, fact.args, fact.truth ?? "true", { sourceKind: "fact", sourceId: fact.id, layer: fact.layer, evidenceGrade: fact.evidenceGrade }, true)) hasAnyPositiveDynamic = true;
   }
   const overlay: DynamicRelationOverlay = { tables, explicitFalse, hasAnyPositiveDynamic, hasDynamicRelation: (rel) => tables.has(rel) };
-  overlayCache.set(workingMemory, { kb, derivedCount: derivedFacts.length, lastDerivedId, extraRef: extraFacts, extraCount: extraFacts.length, overlay });
-  return overlay;
+  const entry: CachedOverlayEntry = { kb, derivedCount: derivedFacts.length, lastDerivedId, extraRef: extraFacts, extraCount: extraFacts.length, overlay };
+  overlayCache.set(workingMemory, entry);
+  return entry;
+}
+
+function getMergedGraph(context: UnificationContext): MergedGraph {
+  const entry = getOverlayEntry(context);
+  if (entry.graph === undefined) {
+    entry.graph = createMergedGraph(context, entry.overlay);
+  }
+  return entry.graph;
+}
+
+function getNodeChildrenIndex(workingMemory: WorkingMemoryState): ReadonlyMap<string, readonly string[]> {
+  const cached = nodeChildrenCache.get(workingMemory);
+  if (cached !== undefined) return cached;
+  const children = new Map<string, string[]>();
+  for (const node of workingMemory.nodes.values()) {
+    if (node.parentId === undefined) continue;
+    let list = children.get(node.parentId);
+    if (list === undefined) {
+      list = [];
+      children.set(node.parentId, list);
+    }
+    list.push(node.nodeId);
+  }
+  nodeChildrenCache.set(workingMemory, children);
+  return children;
+}
+
+function collectNodeAncestors(workingMemory: WorkingMemoryState, startId: string): string[] {
+  const ancestors: string[] = [];
+  const visited = new Set<string>([startId]);
+  let currentId: string = startId;
+  for (let depth = 0; depth < ANCESTOR_MAX_DEPTH; depth += 1) {
+    const parentId: string | undefined = workingMemory.nodes.get(currentId)?.parentId;
+    if (parentId === undefined || visited.has(parentId)) break;
+    visited.add(parentId);
+    ancestors.push(parentId);
+    currentId = parentId;
+  }
+  return ancestors;
+}
+
+function resolveAncestorOf(atom: FactAtom, workingMemory: WorkingMemoryState): readonly BuiltinAssertion[] {
+  const [term0, term1] = atom.args;
+  if (term0 === undefined || term1 === undefined) return [];
+  if (term0.kind !== "variable" && term0.kind !== "nodeId") return [];
+  if (term1.kind !== "variable" && term1.kind !== "nodeId") return [];
+  const nodeId = term0.kind === "nodeId" ? term0.nodeId : undefined;
+  const ancId = term1.kind === "nodeId" ? term1.nodeId : undefined;
+  const emit = (child: string, anc: string): BuiltinAssertion =>
+    buildAssertion("ancestor_of", `${NODE_PREFIX}${child}`, `${NODE_PREFIX}${anc}`, "true", `obs:ancestor_of:${child}:${anc}`, { sourceKind: "observation", evidenceGrade: "observed_fact" });
+
+  if (nodeId !== undefined && ancId !== undefined) {
+    if (nodeId === ancId) {
+      return [buildAssertion("ancestor_of", `${NODE_PREFIX}${nodeId}`, `${NODE_PREFIX}${ancId}`, "false", `axiom:irreflexive:ancestor_of:${nodeId}`)];
+    }
+    const fwd = collectNodeAncestors(workingMemory, nodeId).includes(ancId);
+    const rev = collectNodeAncestors(workingMemory, ancId).includes(nodeId);
+    if (fwd && !rev) return [emit(nodeId, ancId)];
+    if (!fwd && rev) {
+      return [buildAssertion("ancestor_of", `${NODE_PREFIX}${nodeId}`, `${NODE_PREFIX}${ancId}`, "false", `axiom:antisymmetric:ancestor_of:${nodeId}:${ancId}`)];
+    }
+    return [];
+  }
+  if (nodeId !== undefined) {
+    return collectNodeAncestors(workingMemory, nodeId).sort(compareCodeUnits).map((anc) => emit(nodeId, anc));
+  }
+  if (ancId !== undefined) {
+    const childrenIndex = getNodeChildrenIndex(workingMemory);
+    const descendants: string[] = [];
+    const visited = new Set<string>([ancId]);
+    let frontier: string[] = [ancId];
+    for (let depth = 0; depth < ANCESTOR_MAX_DEPTH && frontier.length > 0; depth += 1) {
+      const nextFrontier: string[] = [];
+      for (const cur of frontier) {
+        for (const childId of childrenIndex.get(cur) ?? EMPTY_CHILDREN) {
+          if (visited.has(childId)) continue;
+          visited.add(childId);
+          descendants.push(childId);
+          nextFrontier.push(childId);
+        }
+      }
+      frontier = nextFrontier;
+    }
+    return descendants.sort(compareCodeUnits).map((child) => emit(child, ancId));
+  }
+  const out: BuiltinAssertion[] = [];
+  for (const id of [...workingMemory.nodes.keys()].sort(compareCodeUnits)) {
+    for (const anc of collectNodeAncestors(workingMemory, id).sort(compareCodeUnits)) {
+      out.push(emit(id, anc));
+      if (out.length >= MAX_ENUMERATED_PAIRS) return out;
+    }
+  }
+  return out;
 }
 
 type MergedGraph = {
@@ -637,19 +735,21 @@ function resolveMemberOf(a0: string | undefined, a1: string | undefined, g: Merg
 }
 
 /**
- * Resolves the 14 canonical binary relational built-ins plus inverse aliases `contains`
- * and `follows` by merging static `context.kb.relations` with dynamic working-memory,
- * extra-fact, and derived-fact edges. Negative assertions are range-restricted to ground pairs.
+ * Resolves the 14 canonical binary relational built-ins, inverse aliases `contains` and
+ * `follows`, and working-memory node hierarchy built-in `ancestor_of(nodeId, ancId)` by
+ * reusing a cached `MergedGraph` over static `context.kb.relations` and dynamic edges.
+ * Negative assertions are range-restricted to ground pairs.
  */
 export function resolveRelationalBuiltin(atom: FactAtom, context: UnificationContext): readonly BuiltinAssertion[] {
   if (!RELATIONAL_PREDICATE_NAMES.has(atom.predicate) || atom.args.length !== 2) return [];
+  if (atom.predicate === "ancestor_of") return resolveAncestorOf(atom, context.workingMemory);
   const [term0, term1] = atom.args;
   if (term0 === undefined || term1 === undefined) return [];
   const a0 = term0.kind === "variable" ? undefined : encodeTermKey(term0);
   const a1 = term1.kind === "variable" ? undefined : encodeTermKey(term1);
   if ((term0.kind !== "variable" && a0 === undefined) || (term1.kind !== "variable" && a1 === undefined)) return [];
 
-  const g = createMergedGraph(context, getOverlay(context));
+  const g = getMergedGraph(context);
   switch (atom.predicate) {
     case "part_of": return resolveStrictPartialOrder("part_of", "part_of", false, a0, a1, g);
     case "contains": return resolveStrictPartialOrder("contains", "part_of", true, a0, a1, g);
@@ -683,7 +783,7 @@ export function resolveDisjointExclusionForIsA(atom: FactAtom, context: Unificat
   const k0 = encodeTermKey(term0);
   const k1 = encodeTermKey(term1);
   if (k0 === undefined || k1 === undefined || k0 === k1) return [];
-  const g = createMergedGraph(context, getOverlay(context));
+  const g = getMergedGraph(context);
   if (g.isSubtype(k0, k1)) return [];
   const d = g.areDisjoint(k0, k1);
   return d.disjoint && d.witness !== undefined ? [buildAssertion("is_a", k0, k1, "false", disjointSourceId(d.witness))] : [];

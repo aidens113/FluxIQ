@@ -2,13 +2,15 @@ import { describe, expect, it } from "vitest";
 import { computeKnowledgePackDigest } from "@fluxiq/contracts/connections";
 import type {
   FactAtom,
+  FactRule,
   FactTerm,
   KnowledgeFact,
   KnowledgePack,
   SymbolicObservation
 } from "@fluxiq/contracts/connections";
 import { compileKnowledgeBase } from "../../knowledge-base/index.ts";
-import type { WorkingMemoryState } from "../../working-memory/index.ts";
+import type { WorkingMemoryNodeSnapshot, WorkingMemoryState } from "../../working-memory/index.ts";
+import { runStratifiedInference } from "../forward-chain.ts";
 import { resolveDisjointExclusionForIsA, resolveRelationalBuiltin } from "../relational-builtins.ts";
 import type { DerivedFact, UnificationContext } from "../types.ts";
 
@@ -366,5 +368,185 @@ describe("resolveRelationalBuiltin & resolveDisjointExclusionForIsA", () => {
     // verify deterministic sorted ordering on first few pairs
     expect(all[0]?.atom.args).toEqual([lit("n_00"), lit("n_01")]);
     expect(all[1]?.atom.args).toEqual([lit("n_00"), lit("n_02")]);
+  });
+});
+
+function makeTreeWm(
+  entries: readonly { readonly nodeId: string; readonly parentId?: string; readonly attrs?: Record<string, string> }[],
+  observations: readonly SymbolicObservation[] = []
+): WorkingMemoryState {
+  const nodes = new Map<string, WorkingMemoryNodeSnapshot>();
+  for (const e of entries) {
+    nodes.set(e.nodeId, {
+      nodeId: e.nodeId,
+      ...(e.parentId !== undefined ? { parentId: e.parentId } : {}),
+      childIds: [],
+      attributes: e.attrs ?? {},
+      actions: [],
+      secretAttributeNames: []
+    });
+  }
+  const byPred = new Map<string, SymbolicObservation[]>();
+  const byNode = new Map<string, SymbolicObservation[]>();
+  for (const obs of observations) {
+    const list = byPred.get(obs.predicate);
+    if (list !== undefined) list.push(obs);
+    else byPred.set(obs.predicate, [obs]);
+    for (const arg of obs.args) {
+      if (arg.kind === "nodeId") {
+        const nl = byNode.get(arg.nodeId);
+        if (nl !== undefined) nl.push(obs);
+        else byNode.set(arg.nodeId, [obs]);
+      }
+    }
+  }
+  return {
+    snapshotId: "snap_tree",
+    environmentId: "env_tree",
+    stepIndex: 0,
+    observedAtMs: 0,
+    settled: true,
+    context: {},
+    nodes,
+    rootNodeIds: [],
+    observations,
+    observationsByPredicate: byPred,
+    observationsByNodeId: byNode,
+    stateSignature: "sig_tree",
+    resolveRef: () => undefined
+  };
+}
+
+describe("ancestor_of node hierarchy built-in", () => {
+  it("supports (bound, bound), (bound, unbound), (unbound, bound), and (unbound, unbound) via parentId", () => {
+    const kb = compileKnowledgeBase([makePack([])]);
+    const wm = makeTreeWm([
+      { nodeId: "root" },
+      { nodeId: "region", parentId: "root" },
+      { nodeId: "d1", parentId: "region" },
+      { nodeId: "d2", parentId: "d1" },
+      { nodeId: "d3", parentId: "d2" },
+      { nodeId: "d4", parentId: "d3" },
+      { nodeId: "d5", parentId: "d4" },
+      { nodeId: "d6", parentId: "d5" },
+      { nodeId: "leaf", parentId: "d6" },
+      { nodeId: "sibling", parentId: "root" }
+    ]);
+    const ctx = makeContext(kb, { workingMemory: wm });
+
+    // 8-hop ancestor lookup (replaces unrolled child_of strata)
+    const up = resolveRelationalBuiltin(atom("ancestor_of", node("leaf"), node("region")), ctx);
+    expect(up.map((r) => r.truth)).toEqual(["true"]);
+    expect(up[0]?.derivationStep.kind).toBe("observation");
+
+    // irreflexive & antisymmetric & unrelated & literals
+    expect(resolveRelationalBuiltin(atom("ancestor_of", node("leaf"), node("leaf")), ctx).map((r) => r.truth)).toEqual(["false"]);
+    expect(resolveRelationalBuiltin(atom("ancestor_of", node("region"), node("leaf")), ctx).map((r) => r.truth)).toEqual(["false"]);
+    expect(resolveRelationalBuiltin(atom("ancestor_of", node("leaf"), node("sibling")), ctx)).toEqual([]);
+    expect(resolveRelationalBuiltin(atom("ancestor_of", lit("leaf"), lit("root")), ctx)).toEqual([]);
+
+    // (bound, unbound)
+    expect(
+      resolveRelationalBuiltin(atom("ancestor_of", node("d2"), v("anc")), ctx).map((r) => r.atom.args[1])
+    ).toEqual([node("d1"), node("region"), node("root")]);
+
+    // (unbound, bound) via precomputed children index (even though parent.childIds is empty!)
+    expect(
+      resolveRelationalBuiltin(atom("ancestor_of", v("child"), node("region")), ctx).map((r) => r.atom.args[0])
+    ).toEqual([node("d1"), node("d2"), node("d3"), node("d4"), node("d5"), node("d6"), node("leaf")]);
+
+    // (unbound, unbound)
+    const allPairs = resolveRelationalBuiltin(atom("ancestor_of", v("c"), v("a")), ctx);
+    expect(allPairs.length).toBeGreaterThan(20);
+    expect(allPairs.some((r) => r.atom.args[0]?.kind === "nodeId" && r.atom.args[0].nodeId === "leaf" && r.atom.args[1]?.kind === "nodeId" && r.atom.args[1].nodeId === "root")).toBe(true);
+  });
+
+  it("terminates on cycles, enforces max depth 32, and executes end-to-end inside runStratifiedInference", () => {
+    const insideRule: FactRule = {
+      kind: "fact",
+      id: "r.ctrl_in_region",
+      name: "Control inside region",
+      layer: "l2_environment",
+      evidenceGrade: "validated",
+      stratum: 1,
+      provenance: {
+        supportCount: 10,
+        distinctContextCount: 5,
+        logicalCounterexampleCount: 0,
+        environmentFaultCount: 0,
+        specificity: 2,
+        recencyMs: 1_000,
+        linguisticMatchStrength: 1,
+        supportIds: ["test"],
+        logicalCounterexampleIds: [],
+        source: "test"
+      },
+      when: [
+        { atom: atom("is_region", v("r")) },
+        { atom: atom("ancestor_of", v("c"), v("r")) }
+      ],
+      assert: atom("in_region", v("c"), v("r"))
+    };
+    const payload = {
+      schemaVersion: "1.0.0" as const,
+      id: "pack.l2.ancestor-test",
+      version: "1.0.0",
+      name: "Ancestor Test Pack",
+      layer: "l2_environment" as const,
+      facts: [],
+      lexicon: [],
+      rules: [insideRule]
+    };
+    const kb = compileKnowledgeBase([{ ...payload, digest: computeKnowledgePackDigest(payload) }]);
+
+    // Cycle safety
+    const cycleWm = makeTreeWm([
+      { nodeId: "c1", parentId: "c2" },
+      { nodeId: "c2", parentId: "c3" },
+      { nodeId: "c3", parentId: "c1" }
+    ]);
+    const cycleCtx = makeContext(kb, { workingMemory: cycleWm });
+    expect(resolveRelationalBuiltin(atom("ancestor_of", node("c1"), node("c3")), cycleCtx)).toEqual([]);
+    expect(
+      resolveRelationalBuiltin(atom("ancestor_of", node("c1"), v("a")), cycleCtx).map((r) => r.atom.args[1])
+    ).toEqual([node("c2"), node("c3")]);
+
+    // Depth bound = 32
+    const deepEntries: { nodeId: string; parentId?: string }[] = [{ nodeId: "n_00" }];
+    for (let i = 1; i <= 34; i += 1) {
+      deepEntries.push({ nodeId: `n_${String(i).padStart(2, "0")}`, parentId: `n_${String(i - 1).padStart(2, "0")}` });
+    }
+    const deepWm = makeTreeWm(deepEntries);
+    const deepCtx = makeContext(kb, { workingMemory: deepWm });
+    expect(resolveRelationalBuiltin(atom("ancestor_of", node("n_32"), node("n_00")), deepCtx).map((r) => r.truth)).toEqual(["true"]);
+    expect(resolveRelationalBuiltin(atom("ancestor_of", node("n_33"), node("n_00")), deepCtx)).toEqual([]);
+
+    // End-to-end inside runStratifiedInference via FactRule
+    const inferWm = makeTreeWm(
+      [
+        { nodeId: "region_a" },
+        { nodeId: "mid_1", parentId: "region_a" },
+        { nodeId: "mid_2", parentId: "mid_1" },
+        { nodeId: "mid_3", parentId: "mid_2" },
+        { nodeId: "mid_4", parentId: "mid_3" },
+        { nodeId: "mid_5", parentId: "mid_4" },
+        { nodeId: "mid_6", parentId: "mid_5" },
+        { nodeId: "ctrl_x", parentId: "mid_6" }
+      ],
+      [
+        {
+          id: "obs.region_a",
+          predicate: "is_region",
+          args: [node("region_a")],
+          truth: "true",
+          stepIndex: 0,
+          observedAtMs: 1,
+          evidenceGrade: "observed_fact"
+        }
+      ]
+    );
+    const inferred = runStratifiedInference({ kb, workingMemory: inferWm });
+    const derived = inferred.derivedFactsByPredicate.get("in_region") ?? [];
+    expect(derived.some((f) => f.args[0]?.kind === "nodeId" && f.args[0].nodeId === "ctrl_x" && f.args[1]?.kind === "nodeId" && f.args[1].nodeId === "region_a")).toBe(true);
   });
 });

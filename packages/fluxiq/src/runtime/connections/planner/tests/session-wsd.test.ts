@@ -1,3 +1,4 @@
+import { performance } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
 import { computeKnowledgePackDigest } from "@fluxiq/contracts/connections";
 import type {
@@ -9,7 +10,7 @@ import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { SHARED_BENCHMARK_ENVIRONMENT } from "../../benchmarks/index.ts";
 import { FLUXIQ_GLOBAL_MODEL_V0 } from "../../global-model/index.ts";
 import { compileKnowledgeBase } from "../../knowledge-base/index.ts";
-import { runSymbolicBenchmarkLoop } from "../index.ts";
+import { buildNodeWsdContextMap, runSymbolicBenchmarkLoop } from "../index.ts";
 
 function makeWordNetNoiseEntries(
   surfaceWord: string,
@@ -212,5 +213,48 @@ describe("planner/session context-aware WSD activation", () => {
     const batteryConcepts = phraseConceptsForRef(step!, "charge-battery");
     expect(batteryConcepts[0]).toBe("battery_charge");
     expect(batteryConcepts.some((c) => c.startsWith("wn_"))).toBe(false);
+  });
+
+  it("shares one bounded deterministic coOccurringConcepts array across a 500-sibling parent in O(N)", () => {
+    const siblingCount = 500;
+    const children = Array.from({ length: siblingCount }, (_, index) => ({
+      ref: `row-${index}`,
+      attributes: {
+        role: "record",
+        label: `Catalog Entry alpha${index} unique${index} sharedterm`
+      }
+    }));
+    const view: EnvironmentView = {
+      settled: true,
+      nodes: [
+        {
+          ref: "big-container",
+          attributes: { role: "container", label: "Primary Inventory Grid" },
+          children
+        }
+      ]
+    };
+
+    const started = performance.now();
+    const contexts = buildNodeWsdContextMap(SHARED_BENCHMARK_ENVIRONMENT, view, []);
+    const elapsedMs = performance.now() - started;
+
+    expect(contexts.size).toBe(siblingCount + 1);
+    expect(elapsedMs).toBeLessThan(250);
+
+    const childContexts = [...contexts.entries()].filter(([, ctx]) => ctx.role === "record");
+    expect(childContexts).toHaveLength(siblingCount);
+
+    const firstRef = childContexts[0]![1].coOccurringConcepts;
+    expect(firstRef.length).toBeLessThanOrEqual(32);
+    expect(firstRef).toContain("primary");
+    expect(firstRef).toContain("inventory");
+    expect(firstRef).toContain("grid");
+    expect(firstRef).toContain("sharedterm");
+    expect(firstRef).toEqual([...firstRef].sort());
+
+    for (const [, ctx] of childContexts) {
+      expect(ctx.coOccurringConcepts).toBe(firstRef);
+    }
   });
 });

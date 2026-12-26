@@ -24,7 +24,13 @@ import {
   type ActionHistoryEntry,
   type SymbolicRunTrackingState
 } from "../planner/index.ts";
-import { computeViewStateDiff, ingestEnvironmentView, type WorkingMemoryState } from "../working-memory/index.ts";
+import {
+  computeViewStateDiff,
+  createWorkingMemoryGroundingCache,
+  ingestEnvironmentView,
+  type WorkingMemoryGroundingCache,
+  type WorkingMemoryState
+} from "../working-memory/index.ts";
 import {
   buildActionDispatchFailedOutcome,
   createEmptyInferenceState,
@@ -56,8 +62,9 @@ function ingestSanitizedView(params: {
   readonly viewSequence: number;
   readonly observedAtMs: number;
   readonly dataReturned?: JsonValue;
+  readonly groundingCache: WorkingMemoryGroundingCache;
 }): WorkingMemoryState {
-  const { input, view, previous, viewSequence, observedAtMs, dataReturned } = params;
+  const { input, view, previous, viewSequence, observedAtMs, dataReturned, groundingCache } = params;
   const hasLexicon = input.kb.lexicon.length > 0;
   const hasRules =
     input.kb.factRules.length > 0 ||
@@ -72,6 +79,7 @@ function ingestSanitizedView(params: {
     view,
     ...(previous !== undefined ? { previous } : {}),
     lexicon: input.kb.lexicon,
+    groundingCache,
     ...(skipGroundingForCustomDecider
       ? {}
       : {
@@ -155,12 +163,14 @@ export async function runSymbolicFluxNode(
   let recoverableDispatchFailures = 0;
   let pendingRecoverableDispatchFailureReason: string | undefined;
 
+  const groundingCache = createWorkingMemoryGroundingCache();
   let currentView = environmentViewWithoutSecrets(await input.getView());
   let currentMemory = ingestSanitizedView({
     input,
     view: currentView,
     viewSequence: 0,
-    observedAtMs: readObservedTimestamp(input.clock, 0)
+    observedAtMs: readObservedTimestamp(input.clock, 0),
+    groundingCache
   });
 
   while (true) {
@@ -552,6 +562,7 @@ export async function runSymbolicFluxNode(
       previous: currentMemory,
       viewSequence: stepIndex + 1,
       observedAtMs: recordedAtMs,
+      groundingCache,
       ...(!isSafeProbe && !isRecoverableReadOnlyFailure && dispatchResult.data !== undefined
         ? { dataReturned: dispatchResult.data }
         : {})
@@ -568,7 +579,7 @@ export async function runSymbolicFluxNode(
         ...(input.goal.inputBindings !== undefined ? { rootInputBindings: input.goal.inputBindings } : {}),
         probeAction: chosen.action, probeParams: chosen.params, isDisclosureProbe,
         dispatch: input.dispatch, getView: input.getView,
-        ingestView: (view, previous, observedAtMs) => ingestSanitizedView({ input, view, previous, viewSequence: previous.stepIndex + 1, observedAtMs }),
+        ingestView: (view, previous, observedAtMs) => ingestSanitizedView({ input, view, previous, viewSequence: previous.stepIndex + 1, observedAtMs, groundingCache }),
         nextObservedAtMs: () => readObservedTimestamp(input.clock, stepIndex + 2)
       });
       probeProgress = evaluated.progress;

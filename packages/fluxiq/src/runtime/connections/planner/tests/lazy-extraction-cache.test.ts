@@ -1,3 +1,4 @@
+import { performance } from "node:perf_hooks";
 import type { ExtractDataGoalSpec, ForEachGoalSpec, TransitionRule } from "@fluxiq/contracts/connections";
 import { defineEnvironment, z, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { describe, expect, it, vi } from "vitest";
@@ -415,5 +416,166 @@ describe("planner/lazy-extraction-cache", () => {
 
     const indexGridScans = indexSpy.mock.calls.filter(([predicate]) => predicate === "grid_cell");
     expect(indexGridScans).toHaveLength(0);
+  });
+
+  it("memoizes extractAndShapeRecords across repeated calls and invalidates on payload or binding changes", () => {
+    const goal: ExtractDataGoalSpec = {
+      kind: "extract_data",
+      fields: ["title", "points"],
+      filter: {
+        kind: "predicate",
+        field: "points",
+        operator: "gte",
+        value: { kind: "variable", name: "minPoints" }
+      },
+      extraction: { sort: { field: "points", direction: "desc" } }
+    };
+    const batch1 = [
+      { title: "Alpha", points: 10 },
+      { title: "Beta", points: 40 }
+    ];
+    const payloads = [batch1];
+
+    const first = extractAndShapeRecords({ goal, payloads, inputBindings: { minPoints: 5 } });
+    const second = extractAndShapeRecords({ goal, payloads: [...payloads], inputBindings: { minPoints: 5 } });
+    expect(second).toBe(first);
+    expect(first.rows.map((row) => row.title)).toEqual(["Beta", "Alpha"]);
+
+    // Changing inputBindings produces a distinct result.
+    const filtered = extractAndShapeRecords({ goal, payloads, inputBindings: { minPoints: 20 } });
+    expect(filtered).not.toBe(first);
+    expect(filtered.rows.map((row) => row.title)).toEqual(["Beta"]);
+
+    // Pushing a new batch onto payloads invalidates the memo entry even with same array reference.
+    payloads.push([{ title: "Gamma", points: 90 }]);
+    const expanded = extractAndShapeRecords({ goal, payloads, inputBindings: { minPoints: 5 } });
+    expect(expanded).not.toBe(first);
+    expect(expanded.rows.map((row) => row.title)).toEqual(["Gamma", "Beta", "Alpha"]);
+  });
+
+  it("pre-indexes derived facts by nodeId and deduplicates repeating-group owners linearly", () => {
+    const groupCount = 250;
+    const nodes = Array.from({ length: groupCount }, (_, i) => ({
+      ref: `item-${i}`,
+      attributes: { role: "card", text: `Item ${i}` },
+      children: [{ ref: `item-${i}-label`, attributes: { role: "title", text: `Entry ${i}` } }]
+    }));
+    const { workingMemory, inferenceState } = buildState({
+      settled: true,
+      nodes: [{ ref: "feed", attributes: { role: "list" }, children: nodes }]
+    });
+    expect(workingMemory.observationsByPredicate.get("grid_cell") ?? []).toHaveLength(0);
+
+    const nodeIds = [...workingMemory.nodes.keys()].filter((id) => id !== workingMemory.rootNodeIds[0]);
+    const itemNodeIds = nodeIds.filter((id) => workingMemory.resolveRef(id)?.startsWith("item-") && !workingMemory.resolveRef(id)?.endsWith("-label"));
+    expect(itemNodeIds).toHaveLength(groupCount);
+
+    // Augment observations with synthetic repeating_group, record_member, and duplicate record_owner entries.
+    const groupObs = itemNodeIds.flatMap((memberId, i) => [
+      {
+        id: `syn-rg-${i}`,
+        predicate: "repeating_group",
+        args: [{ kind: "nodeId" as const, nodeId: workingMemory.rootNodeIds[0]! }, { kind: "literal" as const, value: `grp-${i}` }, { kind: "literal" as const, value: 1 }],
+        truth: "true" as const,
+        stepIndex: 0,
+        observedAtMs: 1_000,
+        evidenceGrade: "observed_fact" as const,
+        source: "test"
+      },
+      {
+        id: `syn-rm-${i}`,
+        predicate: "record_member",
+        args: [{ kind: "literal" as const, value: `grp-${i}` }, { kind: "nodeId" as const, nodeId: memberId }, { kind: "literal" as const, value: 0 }],
+        truth: "true" as const,
+        stepIndex: 0,
+        observedAtMs: 1_000,
+        evidenceGrade: "observed_fact" as const,
+        source: "test"
+      },
+      {
+        id: `syn-ro-a-${i}`,
+        predicate: "record_owner",
+        args: [{ kind: "nodeId" as const, nodeId: memberId }, { kind: "literal" as const, value: `grp-${i}` }],
+        truth: "true" as const,
+        stepIndex: 0,
+        observedAtMs: 1_000,
+        evidenceGrade: "observed_fact" as const,
+        source: "test"
+      },
+      {
+        id: `syn-ro-b-${i}`,
+        predicate: "record_owner",
+        args: [{ kind: "nodeId" as const, nodeId: memberId }, { kind: "literal" as const, value: `grp-${i}` }],
+        truth: "true" as const,
+        stepIndex: 0,
+        observedAtMs: 1_000,
+        evidenceGrade: "observed_fact" as const,
+        source: "test"
+      }
+    ]);
+
+    const syntheticByPred = new Map(workingMemory.observationsByPredicate);
+    syntheticByPred.set("repeating_group", groupObs.filter((o) => o.predicate === "repeating_group"));
+    syntheticByPred.set("record_member", groupObs.filter((o) => o.predicate === "record_member"));
+    syntheticByPred.set("record_owner", groupObs.filter((o) => o.predicate === "record_owner"));
+    const syntheticWm = { ...workingMemory, observationsByPredicate: syntheticByPred };
+
+    const derivedPrices = itemNodeIds.map((nodeId, i) => ({
+      id: `drv-price-${i}`,
+      predicate: "container_price",
+      args: [{ kind: "nodeId" as const, nodeId }, { kind: "literal" as const, value: (i + 1) * 10 }],
+      truth: "true" as const,
+      ruleId: "test.price",
+      stratum: 0,
+      layer: "l2_environment" as const,
+      evidenceGrade: "validated" as const,
+      bindings: {},
+      supportingIds: [],
+      derivationStep: {
+        id: `step-price-${i}`,
+        kind: "fact_rule" as const,
+        sourceId: "test.price",
+        atom: { predicate: "container_price", args: [{ kind: "nodeId" as const, nodeId }, { kind: "literal" as const, value: (i + 1) * 10 }] },
+        truth: "true" as const,
+        layer: "l2_environment" as const,
+        evidenceGrade: "validated" as const
+      }
+    }));
+    const derivedMetrics = itemNodeIds.map((nodeId, i) => ({
+      id: `drv-metric-${i}`,
+      predicate: "record_metric",
+      args: [{ kind: "nodeId" as const, nodeId }, { kind: "literal" as const, value: i + 1 }, { kind: "literal" as const, value: "points" }],
+      truth: "true" as const,
+      ruleId: "test.metric",
+      stratum: 0,
+      layer: "l2_environment" as const,
+      evidenceGrade: "validated" as const,
+      bindings: {},
+      supportingIds: [],
+      derivationStep: {
+        id: `step-metric-${i}`,
+        kind: "fact_rule" as const,
+        sourceId: "test.metric",
+        atom: { predicate: "record_metric", args: [{ kind: "nodeId" as const, nodeId }, { kind: "literal" as const, value: i + 1 }, { kind: "literal" as const, value: "points" }] },
+        truth: "true" as const,
+        layer: "l2_environment" as const,
+        evidenceGrade: "validated" as const
+      }
+    }));
+    const derivedByPred = new Map(inferenceState.derivedFactsByPredicate);
+    derivedByPred.set("container_price", derivedPrices);
+    derivedByPred.set("record_metric", derivedMetrics);
+    const syntheticInf = { ...inferenceState, derivedFactsByPredicate: derivedByPred };
+
+    const started = performance.now();
+    const records = extractRecordsFromWorkingMemory(syntheticWm, syntheticInf);
+    const elapsedMs = performance.now() - started;
+
+    expect(records).toHaveLength(groupCount);
+    expect(records[0]?.price).toBe(10);
+    expect(records[0]?.points).toBe(1);
+    expect(records[groupCount - 1]?.price).toBe(groupCount * 10);
+    expect(records[groupCount - 1]?.points).toBe(groupCount);
+    expect(elapsedMs).toBeLessThan(250);
   });
 });

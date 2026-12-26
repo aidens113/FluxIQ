@@ -5346,6 +5346,10 @@
       "MAX_ENUMERATED_PAIRS": {
         "class": "safety",
         "reason": "Enumeration cap only on fully unbound (v, v) relational queries to prevent quadratic memory blowup; ground and half-bound queries are exact."
+      },
+      "ANCESTOR_MAX_DEPTH": {
+        "class": "safety",
+        "reason": "Cycle-safety depth bound when walking workingMemory parentId pointers for ancestor_of; prevents infinite loops on malformed parent graphs without truncating real UI trees."
       }
     },
     "packages/fluxiq/src/runtime/connections/inspector-api/model-db-source.ts": {
@@ -5398,6 +5402,12 @@
         "reason": "Caps distinct read_list containers tried on a single view before refuting when required fields remain unsatisfied, preventing infinite cycling across irrelevant navigation lists while allowing multi-list pages to succeed."
       }
     },
+    "packages/fluxiq/src/runtime/connections/planner/extraction-engine.ts": {
+      "MAX_MEMO_ENTRIES_PER_GOAL": {
+        "class": "owned",
+        "reason": "Per-goal WeakMap memoization ring size caching extractAndShapeRecords outputs across repeated same-step calls; cache eviction recomputes deterministically with zero data loss."
+      }
+    },
     "packages/fluxiq/src/runtime/connections/planner/extraction-field-match.ts": {
       "CREATOR_LABEL_MAX_CHARS": {
         "class": "threshold",
@@ -5432,6 +5442,32 @@
       "TITLE_MAX_CHARS": {
         "class": "threshold",
         "reason": "Heuristic upper character threshold distinguishing concise title/heading cell values from long body paragraphs during Tier-4 utility-CSS column matching; drops no data."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/planner/quality-critic.ts": {
+      "COLLAPSE_MIN_ROWS": {
+        "class": "threshold",
+        "reason": "Minimum multi-row batch size before checking for catastrophic cross-column value collapse so small 1-2 row results are never falsely flagged."
+      },
+      "evaluateExtractQuality:length:2": {
+        "class": "threshold",
+        "reason": "Minimum distinct requested fields needed to test pairwise cross-column value collapse; a single-field extraction cannot collide across two columns."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/planner/scoring.ts": {
+      "SOFT_TARGET_CAP": {
+        "class": "numeric",
+        "reason": "Upper bound on the bounded soft target-match bonus so it breaks near-ties within the same evidence tier without overriding evidenceGrade or logicalCounterexample."
+      },
+      "SOFT_COLLECTION_CAP": {
+        "class": "numeric",
+        "reason": "Upper bound on the bounded soft data-collection bonus so it breaks near-ties within the same evidence tier without overriding evidenceGrade or logicalCounterexample."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/planner/session.ts": {
+      "MAX_WSD_CO_OCCURRING_ITEMS": {
+        "class": "model-view",
+        "reason": "Top-K shared parent sibling WSD context summary size per container to prevent O(N^2 log N) per-child sibling copying on huge lists while preserving deterministic disambiguation."
       }
     },
     "packages/fluxiq/src/runtime/connections/working-memory/ingest.ts": {

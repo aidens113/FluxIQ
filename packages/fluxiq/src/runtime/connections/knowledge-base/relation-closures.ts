@@ -71,11 +71,12 @@ export const CLOSED_BINARY_RELATION_NAMES: ReadonlySet<ClosedBinaryRelationName>
   "member_of"
 ]);
 
-/** Set of all 16 relational predicate names handled by closures and built-ins (including inverse aliases). */
+/** Set of all 17 relational and node-hierarchy predicate names handled by closures and built-ins (including inverse aliases and `ancestor_of`). */
 export const RELATIONAL_PREDICATE_NAMES: ReadonlySet<string> = new Set<string>([
   ...CLOSED_BINARY_RELATION_NAMES,
   "contains",
-  "follows"
+  "follows",
+  "ancestor_of"
 ]);
 
 const EMPTY_SET: ReadonlySet<string> = Object.freeze(new Set<string>());
