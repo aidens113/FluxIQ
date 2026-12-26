@@ -1,10 +1,5 @@
 import type {
-  ConditionClause,
-  DerivationStep,
-  FactAtom,
-  FactRule,
-  KnowledgeFact,
-  TruthValue
+  ConditionClause, DerivationStep, FactAtom, FactRule, GoalSpec, KnowledgeFact, TruthValue
 } from "@fluxiq/contracts/connections";
 import type { JsonValue } from "@fluxiq/contracts/core";
 import { RELATIONAL_PREDICATE_NAMES } from "../knowledge-base/index.ts";
@@ -13,22 +8,23 @@ import type { WorkingMemoryState } from "../working-memory/index.ts";
 import { AGGREGATE_BUILTIN_PREDICATES } from "./aggregate-builtins.ts";
 import { createFactIndex, fastAtomKey } from "./fact-index.ts";
 import type { FactIndex } from "./fact-index.ts";
+import { resolveExtraFactsForGoalKind } from "./goal-context.ts";
 import { isGroundAtom, sortBindings, substituteAtom } from "./terms.ts";
-import type {
-  DerivedFact,
-  InferenceState,
-  StratifiedInferenceInput,
-  UnificationContext
-} from "./types.ts";
+import type { DerivedFact, InferenceState, StratifiedInferenceInput, UnificationContext } from "./types.ts";
 import { evaluateConditionClauses } from "./unify.ts";
 
-/** Input accepted by `runStratifiedInference`, extending `StratifiedInferenceInput` with an optional K3 slice guard. */
+/** Input accepted by `runStratifiedInference`, extending `StratifiedInferenceInput` with optional K3 slice guard and active goal kind. */
 export type StratifiedForwardChainInput = StratifiedInferenceInput & {
   /**
    * Optional K3 completeness guard from a materialized `SnapshotKnowledgeSlice`.
    * Forwarded into forward-chaining unification and retained for downstream `buildUnificationContext` calls.
    */
   readonly isAtomComplete?: (atom: FactAtom) => boolean;
+  /**
+   * Optional active goal kind (`extract_data`, `achieve_facts`, `for_each`, etc.) seeded as
+   * `active_goal_kind(kind)` for stratified fact rules while keeping invariant cache keys sound.
+   */
+  readonly activeGoalKind?: GoalSpec["kind"];
 };
 
 type BindingDependencyPlan = {
@@ -68,8 +64,11 @@ type WmKbInvariantCache = {
   >;
 };
 
-const EMPTY_EXTRA_FACTS: readonly KnowledgeFact[] = Object.freeze([]);
 const EMPTY_INPUT_BINDINGS: Readonly<Record<string, JsonValue>> = Object.freeze({});
+const INITIAL_DEPENDENT_PREDICATES: readonly string[] = Object.freeze([
+  "input_binding",
+  "active_goal_kind"
+]);
 const RELATIONAL_OVERLAY_PREDICATES: ReadonlySet<string> = new Set<string>([
   "is_a",
   ...RELATIONAL_PREDICATE_NAMES
@@ -123,7 +122,8 @@ function averageMatchStrength(values: readonly number[]): number | undefined {
 function clauseDependsOnBindings(
   clause: ConditionClause,
   dependentPredicates: ReadonlySet<string>,
-  anyRelationalDependent: boolean
+  anyRelationalDependent: boolean,
+  hasDerivedDependentPredicate: boolean
 ): boolean {
   const { predicate, args } = clause.atom;
   if (dependentPredicates.has(predicate)) return true;
@@ -144,7 +144,7 @@ function clauseDependsOnBindings(
       if (arg === undefined) continue;
       if (arg.kind === "literal" && typeof arg.value === "string") {
         if (dependentPredicates.has(arg.value)) return true;
-      } else if (dependentPredicates.size > 1) {
+      } else if (hasDerivedDependentPredicate) {
         return true;
       }
     }
@@ -193,9 +193,10 @@ function getBindingDependencyPlan(kb: CompiledKnowledgeBase): BindingDependencyP
     }
   }
 
-  const dependentPredicates = new Set<string>(["input_binding"]);
+  const dependentPredicates = new Set<string>(INITIAL_DEPENDENT_PREDICATES);
   const dependentRuleIds = new Set<string>();
   let anyRelationalDependent = false;
+  let hasDerivedDependentPredicate = false;
   let changed = true;
 
   while (changed) {
@@ -203,11 +204,14 @@ function getBindingDependencyPlan(kb: CompiledKnowledgeBase): BindingDependencyP
     for (const rule of activeRules) {
       if (dependentRuleIds.has(rule.id)) continue;
       const isDependent = rule.when.some((clause) =>
-        clauseDependsOnBindings(clause, dependentPredicates, anyRelationalDependent)
+        clauseDependsOnBindings(clause, dependentPredicates, anyRelationalDependent, hasDerivedDependentPredicate)
       );
       if (!isDependent) continue;
       dependentRuleIds.add(rule.id);
-      dependentPredicates.add(rule.assert.predicate);
+      if (!dependentPredicates.has(rule.assert.predicate)) {
+        dependentPredicates.add(rule.assert.predicate);
+        hasDerivedDependentPredicate = true;
+      }
       if (RELATIONAL_OVERLAY_PREDICATES.has(rule.assert.predicate)) {
         anyRelationalDependent = true;
       }
@@ -496,13 +500,11 @@ function finalizeState(
  * different `inputBindings` only re-evaluate rules transitively dependent on `input_binding`.
  */
 export function runStratifiedInference(input: StratifiedForwardChainInput): InferenceState {
-  const { kb, workingMemory, isAtomComplete } = input;
-  const extraFacts: readonly KnowledgeFact[] =
-    input.extraFacts === undefined || input.extraFacts.length === 0
-      ? EMPTY_EXTRA_FACTS
-      : Object.isFrozen(input.extraFacts)
-        ? input.extraFacts
-        : Object.freeze([...input.extraFacts]);
+  const { kb, workingMemory, isAtomComplete, activeGoalKind } = input;
+  const { baseExtraFacts, effectiveExtraFacts } = resolveExtraFactsForGoalKind(
+    input.extraFacts,
+    activeGoalKind
+  );
   const inputBindings: Readonly<Record<string, JsonValue>> =
     input.inputBindings !== undefined && Object.keys(input.inputBindings).length > 0
       ? Object.freeze({ ...input.inputBindings })
@@ -510,31 +512,36 @@ export function runStratifiedInference(input: StratifiedForwardChainInput): Infe
 
   const plan = getBindingDependencyPlan(kb);
   const cache = getOrCreateWmKbCache(workingMemory, kb);
-  let invariantBase = lookupCachedInvariantBase(cache, extraFacts, isAtomComplete);
+  let invariantBase = lookupCachedInvariantBase(cache, baseExtraFacts, isAtomComplete);
   if (invariantBase === undefined) {
-    invariantBase = computeInvariantBase(kb, workingMemory, extraFacts, isAtomComplete, plan);
-    storeCachedInvariantBase(cache, extraFacts, isAtomComplete, invariantBase);
+    invariantBase = computeInvariantBase(kb, workingMemory, baseExtraFacts, isAtomComplete, plan);
+    storeCachedInvariantBase(cache, baseExtraFacts, isAtomComplete, invariantBase);
   }
+  const resolvedBase = invariantBase;
+  const baseOrEffectiveFactIndex = (): FactIndex =>
+    effectiveExtraFacts === baseExtraFacts
+      ? resolvedBase.baseFactIndex
+      : createFactIndex(kb, workingMemory, effectiveExtraFacts, resolvedBase.allDerivedByPredicate);
 
   const lastDependentStratum = plan.lastDependentStratum;
   if (!plan.hasDependentRules || lastDependentStratum === undefined) {
     return finalizeState(
       kb,
       workingMemory,
-      extraFacts,
+      effectiveExtraFacts,
       inputBindings,
       invariantBase.allDerivedFacts,
       invariantBase.allDerivedByPredicate,
       invariantBase.allDerivationSteps,
       invariantBase.allDerivationByFactId,
-      invariantBase.baseFactIndex,
+      baseOrEffectiveFactIndex(),
       isAtomComplete
     );
   }
 
   const workingDerivedFacts: DerivedFact[] = [];
   const workingDerivedByPredicate = new Map<string, DerivedFact[]>();
-  const depFactIndex = createFactIndex(kb, workingMemory, extraFacts);
+  const depFactIndex = createFactIndex(kb, workingMemory, effectiveExtraFacts);
   const depSeenKeys = new Set<string>();
   const allDependentFacts: DerivedFact[] = [];
   const allDependentSteps: DerivationStep[] = [];
@@ -555,7 +562,7 @@ export function runStratifiedInference(input: StratifiedForwardChainInput): Infe
         workingMemory,
         derivedFacts: workingDerivedFacts,
         derivedFactsByPredicate: workingDerivedByPredicate,
-        extraFacts,
+        extraFacts: effectiveExtraFacts,
         inputBindings,
         factIndex: depFactIndex,
         ...(isAtomComplete !== undefined ? { isAtomComplete } : {})
@@ -643,13 +650,13 @@ export function runStratifiedInference(input: StratifiedForwardChainInput): Infe
     return finalizeState(
       kb,
       workingMemory,
-      extraFacts,
+      effectiveExtraFacts,
       inputBindings,
       invariantBase.allDerivedFacts,
       invariantBase.allDerivedByPredicate,
       invariantBase.allDerivationSteps,
       invariantBase.allDerivationByFactId,
-      invariantBase.baseFactIndex,
+      baseOrEffectiveFactIndex(),
       isAtomComplete
     );
   }
@@ -674,11 +681,11 @@ export function runStratifiedInference(input: StratifiedForwardChainInput): Infe
     for (const fact of allDependentFacts) {
       mergedByFactId.set(fact.id, fact.derivationStep);
     }
-    const mergedFactIndex = createFactIndex(kb, workingMemory, extraFacts, mergedByPredicate);
+    const mergedFactIndex = createFactIndex(kb, workingMemory, effectiveExtraFacts, mergedByPredicate);
     return finalizeState(
       kb,
       workingMemory,
-      extraFacts,
+      effectiveExtraFacts,
       inputBindings,
       mergedDerivedFacts,
       mergedByPredicate,
@@ -721,11 +728,11 @@ export function runStratifiedInference(input: StratifiedForwardChainInput): Infe
     }
   }
 
-  const rebuiltFactIndex = createFactIndex(kb, workingMemory, extraFacts, rebuiltByPredicate);
+  const rebuiltFactIndex = createFactIndex(kb, workingMemory, effectiveExtraFacts, rebuiltByPredicate);
   return finalizeState(
     kb,
     workingMemory,
-    extraFacts,
+    effectiveExtraFacts,
     inputBindings,
     Object.freeze(rebuiltDerivedFacts),
     rebuiltByPredicate,

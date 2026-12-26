@@ -11,7 +11,7 @@ import {
 } from "./constraints.ts";
 import {
   collectRecordTextValues, evaluateConceptMatchAcrossTexts, normalizeNumericValueForPredicate,
-  resolveRecordFields, resolveRecordFieldValue, type ResolvedRecordField
+  resolveRecordFields, resolveRecordFieldValue, shouldDeferAlignedPriceKey, type ResolvedRecordField
 } from "./extraction-field-match.ts";
 import {
   resolveEmbeddedControlledVocabField, withEmbeddedControlledVocabFallbacks
@@ -82,18 +82,11 @@ const isPresentResolvedValue = (value: JsonValue | undefined): value is JsonValu
   value !== undefined && value !== null && !(typeof value === "string" && value.trim().length === 0);
 
 function resolveViaAlignment(
-  record: JsonObject,
-  field: string,
-  alignment: BatchSchemaAlignment | undefined
+  record: JsonObject, field: string, alignment: BatchSchemaAlignment | undefined, aliasIndex?: FieldAliasIndex
 ): ResolvedRecordField | undefined {
-  if (Object.hasOwn(record, field) && isPresentResolvedValue(record[field])) {
-    return { found: true, key: field, value: record[field] };
-  }
-  const alignedKey = alignment?.fieldToKey.get(field);
-  if (alignedKey !== undefined && Object.hasOwn(record, alignedKey) && isPresentResolvedValue(record[alignedKey])) {
-    return { found: true, key: alignedKey, value: record[alignedKey] };
-  }
-  return undefined;
+  const hitKey = Object.hasOwn(record, field) && isPresentResolvedValue(record[field]) ? field : alignment?.fieldToKey.get(field);
+  if (hitKey === undefined || !Object.hasOwn(record, hitKey) || !isPresentResolvedValue(record[hitKey])) return undefined;
+  return shouldDeferAlignedPriceKey(record, field, hitKey, aliasIndex) ? undefined : { found: true, key: hitKey, value: record[hitKey] };
 }
 
 function resolveFieldsWithAlignment(
@@ -108,7 +101,7 @@ function resolveFieldsWithAlignment(
   const pending: string[] = [];
   for (const field of fields) {
     if (out.has(field)) continue;
-    const hit = resolveViaAlignment(record, field, alignment) ?? resolveRecordFieldValue(record, field, aliasIndex, { skipUnlabeledCountFallback: true });
+    const hit = resolveViaAlignment(record, field, alignment, aliasIndex) ?? resolveRecordFieldValue(record, field, aliasIndex, { skipUnlabeledCountFallback: true });
     if (hit.found) {
       out.set(field, hit);
       if (hit.key !== undefined) usedKeys.add(hit.key);
@@ -138,7 +131,7 @@ function createRowResolutionCache(aliasIndex: FieldAliasIndex, goalFields: reado
     if (rowMap === undefined) singleFieldByRow.set(record, (rowMap = new Map()));
     let resolved = rowMap.get(field);
     if (resolved === undefined) {
-      resolved = resolveViaAlignment(record, field, alignmentByRow.get(record)) ?? resolveRecordFieldValue(record, field, aliasIndex);
+      resolved = resolveViaAlignment(record, field, alignmentByRow.get(record), aliasIndex) ?? resolveRecordFieldValue(record, field, aliasIndex);
       if (!resolved.found) {
         const vocab = resolveEmbeddedControlledVocabField({
           record, equivKeys: getEquivalentFieldKeys(field, aliasIndex),
@@ -770,12 +763,13 @@ export function shapeSymbolicRunOutputs(
   context?: {
     readonly goal?: GoalSpec | undefined; readonly workingMemory?: WorkingMemoryState | undefined;
     readonly kb?: CompiledKnowledgeBase | undefined; readonly inputBindings?: JsonObject | undefined;
+    readonly sourceDataEndIndex?: number | undefined;
   }
 ): JsonValue | undefined {
   const forEachGoal = findForEachGoal(context?.goal);
   if (forEachGoal !== undefined) {
     const aliasIndex = buildFieldAliasIndex(context?.kb !== undefined ? { kb: context.kb } : undefined);
-    const merged = tryShapeForEachOutputs({ goal: forEachGoal, dataReturned, aliasIndex });
+    const merged = tryShapeForEachOutputs({ goal: forEachGoal, dataReturned, aliasIndex, sourceDataEndIndex: context?.sourceDataEndIndex });
     if (merged !== undefined) return merged;
   }
   const extractGoals = collectExtractGoals(context?.goal);

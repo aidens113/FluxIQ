@@ -8,49 +8,21 @@ import {
   type FieldAliasIndex
 } from "./constraints.ts";
 import {
-  AUTHOR_FAMILY_KEYS,
-  AVAILABILITY_STATUS_FALLBACK_KEYS,
-  SEMANTIC_HEAD_NOUN_EXPANSIONS,
-  isAvailabilityRequestedField,
-  resolveByAuthorPersonNameFallback,
-  scoreAvailabilityValue
+  AUTHOR_FAMILY_KEYS, AVAILABILITY_STATUS_FALLBACK_KEYS, SEMANTIC_HEAD_NOUN_EXPANSIONS,
+  isAvailabilityRequestedField, resolveByAuthorPersonNameFallback, scoreAvailabilityValue
 } from "./field-match-extras.ts";
 import {
-  ADDRESS_SUFFIX_TOKENS,
-  FALLBACK_MATCH_HELPERS,
-  TRAILING_PAREN_RE,
-  isActionAddress,
-  isAddressLikeValue,
-  isAllLinesKey,
-  isNonActionAddress,
-  isNonAddressString,
-  matchesFieldTokenSet,
-  normalizeComparisonText,
-  resolveByTitleFallback,
-  resolveTier4FieldFallback,
-  tokenizeFieldKey,
-  type FallbackThresholds,
-  type IndexedRecordEntries,
-  type PrimaryTitleMatch,
-  type ResolvedRecordField
+  ADDRESS_SUFFIX_TOKENS, FALLBACK_MATCH_HELPERS, TRAILING_PAREN_RE, isActionAddress,
+  isAddressLikeValue, isAllLinesKey, isNonActionAddress, isNonAddressString, matchesFieldTokenSet,
+  normalizeComparisonText, resolveByTitleFallback, resolveTier4FieldFallback, tokenizeFieldKey,
+  type FallbackThresholds, type IndexedRecordEntries, type PrimaryTitleMatch, type ResolvedRecordField
 } from "./field-match-fallbacks.ts";
 
 const {
-  AGENTIVE_BY_PREFIX_TOKENS,
-  FORMATTED_NUM_SOURCE,
-  IDENTIFIER_FIELD_TOKENS,
-  NUMBER_ID_SUFFIX_TOKENS,
-  buildCompoundLabelExpr,
-  classifyTooltipTitleKey,
-  isCompoundDateWithPrefix,
-  isCreatorLikeField,
-  isDataAttributeKey,
-  isDateLikeText,
-  isNoisyDataAttributeKey,
-  isNonDateOrProseCompoundField,
-  matchValueLabelInText,
-  resolveByDateValueFallback,
-  resolveClaimedProseKey
+  AGENTIVE_BY_PREFIX_TOKENS, FORMATTED_NUM_SOURCE, IDENTIFIER_FIELD_TOKENS, NUMBER_ID_SUFFIX_TOKENS,
+  buildCompoundLabelExpr, classifyTooltipTitleKey, isCompoundDateWithPrefix, isCreatorLikeField,
+  isDataAttributeKey, isDateLikeText, isNoisyDataAttributeKey, isNonDateOrProseCompoundField,
+  matchValueLabelInText, resolveByDateValueFallback, resolveClaimedProseKey
 } = FALLBACK_MATCH_HELPERS;
 
 export type { ResolvedRecordField };
@@ -75,6 +47,17 @@ const TITLE_FIELD_TOKENS: ReadonlySet<string> = new Set([
 const RATING_FIELD_TOKENS: ReadonlySet<string> = new Set([
   "rating", "ratings", "star", "stars", "star_rating"
 ]);
+const PRICE_FIELD_TOKENS: ReadonlySet<string> = new Set(["price", "prices", "cost", "amount", "fee"]);
+const COMPARE_PRICE_STRONG_TOKENS: ReadonlySet<string> = new Set(
+  "compare was old prev previous orig original msrp rrp regular reg retail struck strike strikethrough crossed before initial suggested".split(" ")
+);
+const COMPARE_PRICE_LIST_TOKENS: ReadonlySet<string> = new Set(["list", "standard", "base"]);
+const ACTIVE_PRICE_TOKENS: ReadonlySet<string> = new Set(
+  "sale current now discount discounted final offer promo promotional special our member deal net effective actual".split(" ")
+);
+const COMPARE_PRICE_VALUE_RE =
+  /\b(?:was|compare(?:\s+at)?|orig(?:inal)?(?:\s+price)?|list\s+price|msrp|rrp|regular(?:\s+price)?|reg\.?\s+price|strikethrough|struck)\b/i;
+const ACTIVE_PRICE_VALUE_RE = /\b(?:sale|now|current|final|discount(?:ed)?|special|offer|promo)\b/i;
 const PLAIN_RATING_NUM_RE = /^\d(?:\.\d{1,2})?$|^10(?:\.0{1,2})?$/;
 const HAS_DIGIT_RE = /\d/;
 const COMPOUND_QUALIFIER_PREFIXES: ReadonlySet<string> = new Set(
@@ -122,6 +105,65 @@ const CONCEPT_STOP_WORDS: ReadonlySet<string> = new Set([
 
 const isPresentValue = (value: JsonValue | undefined): boolean =>
   value !== undefined && value !== null && !(typeof value === "string" && value.trim().length === 0);
+
+function isGenericPriceRequest(equivKeys: readonly string[]): boolean {
+  if (!matchesFieldTokenSet(equivKeys, PRICE_FIELD_TOKENS, PRICE_FIELD_TOKENS)) return false;
+  return !tokenizeFieldKey(equivKeys[0] ?? "").some((tok) => COMPARE_PRICE_STRONG_TOKENS.has(tok) || COMPARE_PRICE_LIST_TOKENS.has(tok));
+}
+
+function isNumericPriceCandidate(value: JsonValue): boolean {
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "string" || !HAS_DIGIT_RE.test(value)) return false;
+  const ext = extractTypedValues(value.trim());
+  return !(ext.percents.length > 0 && ext.currencies.length === 0);
+}
+
+function isCompareOnlyValue(value: JsonValue): boolean {
+  return typeof value === "string" && COMPARE_PRICE_VALUE_RE.test(value) && !ACTIVE_PRICE_VALUE_RE.test(value);
+}
+
+function priceCandidateAdjustment(keyTokens: readonly string[], value: JsonValue): number {
+  const valid = isNumericPriceCandidate(value);
+  const hasActiveKey = valid && keyTokens.some((tok) => ACTIVE_PRICE_TOKENS.has(tok));
+  const hasStrongCompare = keyTokens.some((tok) => COMPARE_PRICE_STRONG_TOKENS.has(tok));
+  const hasListCompare = keyTokens.some((tok) => COMPARE_PRICE_LIST_TOKENS.has(tok));
+  let adj = (hasActiveKey ? 70 : 0) - (hasStrongCompare ? 100 : 0) - (hasListCompare ? 50 : 0);
+  if (typeof value === "string") {
+    if (valid && ACTIVE_PRICE_VALUE_RE.test(value)) adj += 30;
+    else if (COMPARE_PRICE_VALUE_RE.test(value)) adj -= 60;
+  }
+  return adj;
+}
+
+function shouldDeferPriceCandidate(
+  entries: readonly (readonly [string, JsonValue])[],
+  equivKeys: readonly string[],
+  candidateKey: string,
+  candidateValue: JsonValue
+): boolean {
+  if (!isGenericPriceRequest(equivKeys)) return false;
+  const candTokens = tokenizeFieldKey(candidateKey, isDataAttributeKey(candidateKey));
+  if (candTokens.some((tok) => COMPARE_PRICE_STRONG_TOKENS.has(tok) || COMPARE_PRICE_LIST_TOKENS.has(tok))) return true;
+  if (isCompareOnlyValue(candidateValue)) return true;
+  const reqTokens = new Set(tokenizeFieldKey(equivKeys[0] ?? "").filter((tok) => PRICE_FIELD_TOKENS.has(tok)));
+  const reqLemmas = new Set([...reqTokens].map(lemmatizeToken));
+  for (const [key, value] of entries) {
+    if (key === candidateKey || !isPresentValue(value) || isAddressLikeValue(value) || !isNumericPriceCandidate(value) || isCompareOnlyValue(value)) continue;
+    const toks = tokenizeFieldKey(key, isDataAttributeKey(key));
+    if (!toks.some((tok) => reqTokens.has(tok) || reqLemmas.has(lemmatizeToken(tok)))) continue;
+    if (toks.some((tok) => ACTIVE_PRICE_TOKENS.has(tok)) || (typeof value === "string" && ACTIVE_PRICE_VALUE_RE.test(value))) return true;
+  }
+  return false;
+}
+
+/** Returns true when a generic price lookup should bypass an aligned key so multi-price tie-breaking runs. */
+export function shouldDeferAlignedPriceKey(
+  record: JsonObject, field: string, candidateKey: string, aliasIndex?: FieldAliasIndex
+): boolean {
+  const candidateValue = record[candidateKey];
+  if (candidateValue === undefined || !isPresentValue(candidateValue)) return false;
+  return shouldDeferPriceCandidate(Object.entries(record), getEquivalentFieldKeys(field, aliasIndex), candidateKey, candidateValue);
+}
 
 const TRAILING_PLURAL_S_RE = /^((?:.+_)?[a-z][a-z0-9]+)_s$/;
 
@@ -271,6 +313,8 @@ function scoreTokenizedEntry(
     if (availRank === 3) bestScore += 120;
     else if (availRank === 2) bestScore += 80;
     else if (availRank === 1) bestScore += 40;
+  } else if (!requestedIsAddress && isGenericPriceRequest(equivKeys)) {
+    bestScore += priceCandidateAdjustment(keyTokens, value);
   }
 
   if (isDataAttr) bestScore -= 210;
@@ -332,11 +376,15 @@ function resolveTiers2And3(
   // Tier 2: Normalized snake_case and compact identifier match across equivalent keys/aliases.
   for (const equiv of equivKeys) {
     const match = indexed.normalizedEntries.get(equiv);
-    if (match !== undefined) return { found: true, key: match.key, value: match.value };
+    if (match !== undefined && !shouldDeferPriceCandidate(indexed.presentEntries, equivKeys, match.key, match.value)) {
+      return { found: true, key: match.key, value: match.value };
+    }
   }
   for (const equiv of equivKeys) {
     const match = indexed.compactEntries.get(compactIdentifier(equiv));
-    if (match !== undefined) return { found: true, key: match.key, value: match.value };
+    if (match !== undefined && !shouldDeferPriceCandidate(indexed.presentEntries, equivKeys, match.key, match.value)) {
+      return { found: true, key: match.key, value: match.value };
+    }
   }
 
   // Tier 3: Tokenized raw-key match with suffix preference and address-suffix guard.
@@ -477,22 +525,18 @@ export function resolveRecordFieldValue(
   options?: ResolveRecordFieldOptions
 ): ResolvedRecordField {
   // Tier 1: Exact key match.
-  if (Object.hasOwn(record, field)) {
-    const direct = record[field];
-    if (direct !== undefined && isPresentValue(direct)) {
-      return { found: true, key: field, value: direct };
-    }
-  }
-
+  const exactDirect = Object.hasOwn(record, field) ? record[field] : undefined;
   const indexed = indexPresentRecordEntries(record);
   if (indexed.presentEntries.length === 0) return { found: false };
-
   const baseEquivKeys = getEquivalentFieldKeys(field, aliasIndex);
   const pluralFieldBase = stripTrailingPluralSuffix(normalizeFieldKey(field));
   const equivKeys =
     pluralFieldBase.length > 0 && !baseEquivKeys.includes(pluralFieldBase)
       ? [...baseEquivKeys, ...getEquivalentFieldKeys(pluralFieldBase, aliasIndex).filter((k) => !baseEquivKeys.includes(k))]
       : baseEquivKeys;
+  if (exactDirect !== undefined && isPresentValue(exactDirect) && !shouldDeferPriceCandidate(indexed.presentEntries, equivKeys, field, exactDirect)) {
+    return { found: true, key: field, value: exactDirect };
+  }
   const requestedIsAddress = isAddressRequestedField(equivKeys);
 
   let cachedPrimaryTitle: PrimaryTitleMatch | undefined;
@@ -551,14 +595,7 @@ export function resolveRecordFieldValue(
   if (headNounMatch.found) return headNounMatch;
 
   // Tier 4e: Domain-neutral type/companion fallbacks.
-  const fallbackMatch = resolveTier4FieldFallback(
-    indexed,
-    field,
-    equivKeys,
-    getPrimaryTitle,
-    TIER4_THRESHOLDS,
-    options
-  );
+  const fallbackMatch = resolveTier4FieldFallback(indexed, field, equivKeys, getPrimaryTitle, TIER4_THRESHOLDS, options);
   if (fallbackMatch.found) return fallbackMatch;
 
   // Tier 4e.2: Generic `status` fallback for availability requests when no stock key/value matched.
@@ -570,16 +607,10 @@ export function resolveRecordFieldValue(
   // Tier 4f: Utility-key-resilient 2-4 word Title-Cased person name fallback for creator fields.
   if (!isCreatorLikeField(equivKeys)) return { found: false };
   return resolveByAuthorPersonNameFallback({
-    indexed,
-    primaryTitle: getPrimaryTitle(),
+    indexed, primaryTitle: getPrimaryTitle(),
     claimedProseKey: resolveClaimedProseKey(indexed, getPrimaryTitle, TIER4_THRESHOLDS),
-    maxChars: CREATOR_LABEL_MAX_CHARS,
-    tokenize: tokenizeFieldKey,
-    isDataAttr: isDataAttributeKey,
-    isNonAddrString: isNonAddressString,
-    isAllLines: isAllLinesKey,
-    isDateText: isDateLikeText,
-    normalizeText: normalizeComparisonText
+    maxChars: CREATOR_LABEL_MAX_CHARS, tokenize: tokenizeFieldKey, isDataAttr: isDataAttributeKey,
+    isNonAddrString: isNonAddressString, isAllLines: isAllLinesKey, isDateText: isDateLikeText, normalizeText: normalizeComparisonText
   });
 }
 
@@ -588,35 +619,24 @@ export function resolveRecordFieldValue(
  * columns bind first and multiple unlabeled Tier-4 numeric count columns claim distinct unused keys.
  */
 export function resolveRecordFields(
-  record: JsonObject,
-  fields: readonly string[],
-  aliasIndex?: FieldAliasIndex
+  record: JsonObject, fields: readonly string[], aliasIndex?: FieldAliasIndex
 ): ReadonlyMap<string, ResolvedRecordField> {
   const results = new Map<string, ResolvedRecordField>();
   const usedKeys = new Set<string>();
   const pending: string[] = [];
-
   for (const field of fields) {
     if (results.has(field)) continue;
-    const resolved = resolveRecordFieldValue(record, field, aliasIndex, {
-      skipUnlabeledCountFallback: true
-    });
+    const resolved = resolveRecordFieldValue(record, field, aliasIndex, { skipUnlabeledCountFallback: true });
     if (resolved.found) {
       results.set(field, resolved);
       if (resolved.key !== undefined) usedKeys.add(resolved.key);
-    } else {
-      pending.push(field);
-    }
+    } else pending.push(field);
   }
-
   for (const field of pending) {
-    const resolved = resolveRecordFieldValue(record, field, aliasIndex, {
-      excludeKeys: usedKeys
-    });
+    const resolved = resolveRecordFieldValue(record, field, aliasIndex, { excludeKeys: usedKeys });
     results.set(field, resolved);
     if (resolved.found && resolved.key !== undefined) usedKeys.add(resolved.key);
   }
-
   return results;
 }
 
@@ -634,40 +654,29 @@ export function normalizeNumericValueForPredicate(
   },
   expected: JsonValue
 ): JsonValue {
-  if (typeof value !== "string") return value;
-  if (!NUMERIC_OPERATORS.has(predicate.operator)) return value;
-  if (predicate.valueKind === "date" || predicate.valueKind === "duration" || predicate.valueKind === "text") {
-    return value;
-  }
+  if (typeof value !== "string" || !NUMERIC_OPERATORS.has(predicate.operator)) return value;
+  if (predicate.valueKind === "date" || predicate.valueKind === "duration" || predicate.valueKind === "text") return value;
   if (predicate.unit !== undefined && predicate.unit.length > 0) return value;
   if (typeof expected !== "number" && predicate.valueKind !== "number") return value;
-
   const trimmed = value.trim();
   if (trimmed.length === 0) return value;
-
   const extracted = extractTypedValues(trimmed);
   if (
-    extracted.dates.length > 0 || extracted.dateTimes.length > 0 ||
-    extracted.relativeTimes.length > 0 || extracted.durations.length > 0 ||
-    extracted.currencies.length > 0 || extracted.ratings.length > 0 ||
-    extracted.percents.length > 0 || extracted.metrics.length > 0 ||
-    extracted.counts.length > 0 || extracted.abbreviatedNumbers.length > 0
-  ) {
-    return value;
-  }
-
+    extracted.dates.length > 0 || extracted.dateTimes.length > 0 || extracted.relativeTimes.length > 0 ||
+    extracted.durations.length > 0 || extracted.currencies.length > 0 || extracted.ratings.length > 0 ||
+    extracted.percents.length > 0 || extracted.metrics.length > 0 || extracted.counts.length > 0 ||
+    extracted.abbreviatedNumbers.length > 0
+  ) return value;
   const leading = LEADING_FORMATTED_NUMBER_RE.exec(trimmed);
-  if (leading !== null && leading[1] !== undefined) {
+  if (leading?.[1] !== undefined) {
     const parsed = parseFormattedNumber(leading[1], leading[2]);
     if (Number.isFinite(parsed)) return parsed;
   }
-
   const labeled = LABELED_SEP_NUMBER_RE.exec(trimmed);
-  if (labeled !== null && labeled[1] !== undefined) {
+  if (labeled?.[1] !== undefined) {
     const parsed = parseFormattedNumber(labeled[1], labeled[2]);
     if (Number.isFinite(parsed)) return parsed;
   }
-
   return value;
 }
 

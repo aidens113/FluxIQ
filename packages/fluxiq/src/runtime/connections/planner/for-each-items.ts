@@ -1,6 +1,8 @@
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import { analyzeText, extractTypedValues } from "../grounding/index.ts";
+import { compareCodeUnits } from "../knowledge-base/index.ts";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
+import { normalizeFieldKey } from "./constraints.ts";
 import { isAddressLikeValue, tokenizeFieldKey } from "./field-match-fallbacks.ts";
 
 /** One flattened item record extracted by a `for_each` source goal. */
@@ -28,6 +30,36 @@ const EXPLICIT_ID_KEYS = [
   "key",
   "code"
 ] as const;
+
+const SKU_ID_KEYS = [
+  "sku", "skuId", "sku_id", "data-sku-id", "data_sku_id", "data-sku", "data_sku",
+  "variantId", "variant_id", "productId", "product_id", "item_id", "node_id",
+  "data-id", "data_id", "data-item-id", "data_item_id", "data-product-id", "data_product_id",
+  "data-variant-id", "data_variant_id", "data-code", "data_code",
+  "modelNumber", "model_number", "partNumber", "part_number", "model", "mpn", "gtin", "upc", "ean", "asin"
+] as const;
+
+const SKU_NORM_KEYS = new Set<string>(["sku", "sku_id", "skuid", "data_sku", "data_sku_id"]);
+const PRIMARY_ID_NORM_KEYS = new Set<string>([
+  "id", "item_id", "identifier", "node_id", "key", "code", "data_id", "data_item_id", "data_code"
+]);
+const SECONDARY_ID_NORM_KEYS = new Set<string>([
+  "variant_id", "product_id", "record_id", "entry_id", "entity_id",
+  "data_product_id", "data_variant_id", "model", "model_number", "part_number",
+  "mpn", "gtin", "upc", "ean", "asin"
+]);
+const SKU_SUFFIX_TOKENS = new Set<string>(["sku", "skuid", "mpn", "gtin", "upc", "ean", "asin", "identifier"]);
+const ID_PAIR_SUFFIXES = new Set<string>([
+  "sku_id", "item_id", "variant_id", "product_id", "record_id", "entry_id", "entity_id",
+  "node_id", "model_number", "part_number", "model_id", "part_id", "product_code", "item_code", "sku_code"
+]);
+const NON_ROW_ID_PREFIX_TOKENS = new Set<string>([
+  "query", "session", "tracking", "correlation", "trace", "request", "campaign",
+  "parent", "group", "category", "section", "batch", "page", "list", "grid",
+  "container", "card", "site", "store", "org", "tenant", "user", "author", "account", "channel", "thread"
+]);
+const LABEL_DISCRIMINATOR_KEY = "__label__";
+const MISSING_DISCRIMINATOR = "\u0000missing";
 
 const DIRECT_LABEL_KEYS = [
   "label",
@@ -385,20 +417,168 @@ function extractSourceItemAddress(
   return undefined;
 }
 
+function classifyDiscriminatorKey(rawKey: string): { readonly norm: string; readonly rank: number } | undefined {
+  const norm = normalizeFieldKey(rawKey);
+  if (norm.length === 0) return undefined;
+  if (SKU_NORM_KEYS.has(norm)) return { norm, rank: 0 };
+  if (PRIMARY_ID_NORM_KEYS.has(norm)) return { norm, rank: 1 };
+  if (SECONDARY_ID_NORM_KEYS.has(norm)) return { norm, rank: 2 };
+  const tokens = norm.split("_").filter((token) => token.length > 0);
+  const last = tokens[tokens.length - 1];
+  const prev = tokens[tokens.length - 2];
+  const pair = prev !== undefined && last !== undefined ? `${prev}_${last}` : "";
+  if (last !== undefined && SKU_SUFFIX_TOKENS.has(last)) return { norm, rank: last === "identifier" ? 1.5 : 0.5 };
+  if (pair === "sku_id") return { norm, rank: 0.5 };
+  if (ID_PAIR_SUFFIXES.has(pair)) return { norm, rank: 2.5 };
+  if (last === "model") return { norm, rank: 2.5 };
+  if (last === "id" && (prev === undefined || !NON_ROW_ID_PREFIX_TOKENS.has(prev))) return { norm, rank: 2.5 };
+  return undefined;
+}
+
+function collectRowDiscriminators(
+  record: JsonObject,
+  label: string | undefined
+): ReadonlyMap<string, { readonly value: string; readonly rank: number }> {
+  const out = new Map<string, { readonly value: string; readonly rank: number }>();
+  for (const key of Object.keys(record)) {
+    const classified = classifyDiscriminatorKey(key);
+    if (classified === undefined) continue;
+    const value = readIdScalar(record, key);
+    if (value === undefined || isAddressLikeValue(value)) continue;
+    const existing = out.get(classified.norm);
+    if (existing === undefined || classified.rank < existing.rank) {
+      out.set(classified.norm, { value, rank: classified.rank });
+    }
+  }
+  if (label !== undefined) {
+    out.set(LABEL_DISCRIMINATOR_KEY, { value: label, rank: 3 });
+  }
+  return out;
+}
+
 function deriveSourceItemId(
   record: JsonObject,
   ref: string | undefined,
   label: string | undefined,
-  address: string | undefined
+  address: string | undefined,
+  discriminators: ReadonlyMap<string, { readonly value: string; readonly rank: number }>
 ): string {
   for (const key of EXPLICIT_ID_KEYS) {
     const value = readIdScalar(record, key);
     if (value !== undefined) return value;
   }
+  for (const key of SKU_ID_KEYS) {
+    const value = readIdScalar(record, key);
+    if (value !== undefined && !isAddressLikeValue(value)) return value;
+  }
+  let bestSku: { readonly key: string; readonly value: string; readonly rank: number } | undefined;
+  for (const [key, entry] of discriminators) {
+    if (key === LABEL_DISCRIMINATOR_KEY || entry.rank >= 3) continue;
+    if (
+      bestSku === undefined ||
+      entry.rank < bestSku.rank ||
+      (entry.rank === bestSku.rank && compareCodeUnits(key, bestSku.key) < 0)
+    ) {
+      bestSku = { key, value: entry.value, rank: entry.rank };
+    }
+  }
+  if (bestSku !== undefined) return bestSku.value;
   if (ref !== undefined) return ref;
   if (label !== undefined) return label;
   if (address !== undefined) return address;
   return JSON.stringify(record);
+}
+
+type PreparedSourceItem = {
+  readonly index: number;
+  readonly record: JsonObject;
+  readonly label?: string;
+  readonly ref?: string;
+  readonly address?: string;
+  readonly baseItemId: string;
+  readonly discriminators: ReadonlyMap<string, { readonly value: string; readonly rank: number }>;
+};
+
+function resolveGroupItemIds(
+  baseItemId: string,
+  entries: readonly PreparedSourceItem[],
+  allBaseIds: ReadonlySet<string>
+): readonly { readonly entry: PreparedSourceItem; readonly itemId: string }[] {
+  if (entries.length === 1) return [{ entry: entries[0]!, itemId: baseItemId }];
+  const resolved: { readonly entry: PreparedSourceItem; readonly parts: readonly string[] }[] = [];
+  const refine = (
+    subGroup: readonly PreparedSourceItem[],
+    usedKeys: ReadonlySet<string>,
+    chosenParts: readonly string[]
+  ): void => {
+    if (subGroup.length === 0) return;
+    const keyStats = new Map<string, { readonly values: Set<string>; rank: number }>();
+    for (const entry of subGroup) {
+      for (const [key, disc] of entry.discriminators) {
+        if (usedKeys.has(key)) continue;
+        let stats = keyStats.get(key);
+        if (stats === undefined) {
+          stats = { values: new Set<string>(), rank: disc.rank };
+          keyStats.set(key, stats);
+        } else if (disc.rank < stats.rank) {
+          stats.rank = disc.rank;
+        }
+        stats.values.add(disc.value);
+      }
+    }
+    let bestKey: string | undefined;
+    let bestDistinct = 1;
+    let bestRank = Number.POSITIVE_INFINITY;
+    for (const [key, stats] of keyStats) {
+      const count = stats.values.size;
+      if (count < 2) continue;
+      if (
+        bestKey === undefined ||
+        count > bestDistinct ||
+        (count === bestDistinct && (stats.rank < bestRank || (stats.rank === bestRank && compareCodeUnits(key, bestKey) < 0)))
+      ) {
+        bestKey = key;
+        bestDistinct = count;
+        bestRank = stats.rank;
+      }
+    }
+    if (bestKey === undefined) {
+      resolved.push({ entry: subGroup[0]!, parts: chosenParts });
+      return;
+    }
+    const nextUsed = new Set(usedKeys);
+    nextUsed.add(bestKey);
+    const partitions = new Map<string, PreparedSourceItem[]>();
+    for (const entry of subGroup) {
+      const bucketKey = entry.discriminators.get(bestKey)?.value ?? MISSING_DISCRIMINATOR;
+      let bucket = partitions.get(bucketKey);
+      if (bucket === undefined) {
+        bucket = [];
+        partitions.set(bucketKey, bucket);
+      }
+      bucket.push(entry);
+    }
+    for (const [bucketKey, bucket] of partitions) {
+      refine(bucket, nextUsed, bucketKey === MISSING_DISCRIMINATOR ? chosenParts : [...chosenParts, bucketKey]);
+    }
+  };
+  refine(entries, new Set<string>(), []);
+  const canUseBare = resolved.every(
+    (entry) =>
+      entry.parts.length === 1 &&
+      entry.parts[0] !== undefined &&
+      entry.parts[0] !== baseItemId &&
+      !allBaseIds.has(entry.parts[0])
+  );
+  return resolved.map(({ entry, parts }) => ({
+    entry,
+    itemId:
+      parts.length === 0
+        ? baseItemId
+        : canUseBare
+          ? parts[0]!
+          : `${baseItemId}::${parts.join("::")}`
+  }));
 }
 
 /** Extracts deduplicated source items from `for_each` source payloads preserving first-seen order. */
@@ -445,19 +625,52 @@ export function extractForEachSourceItems(
   }
 
   const cleanFallbackKeys = collectCleanFallbackKeys(rawRecords);
-  const items: ForEachSourceItem[] = [];
-  const seenIds = new Set<string>();
+  const prepared: PreparedSourceItem[] = [];
+  const groups = new Map<string, PreparedSourceItem[]>();
+  const allBaseIds = new Set<string>();
 
-  for (const record of rawRecords) {
+  for (let index = 0; index < rawRecords.length; index += 1) {
+    const record = rawRecords[index]!;
     const { label, key: labelKey } = extractSourceItemLabel(record, cleanFallbackKeys);
     const ref = extractSourceItemRef(record, labelKey);
     const address = extractSourceItemAddress(record, labelKey);
-    const itemId = deriveSourceItemId(record, ref, label, address);
-    if (seenIds.has(itemId)) continue;
+    const discriminators = collectRowDiscriminators(record, label);
+    const baseItemId = deriveSourceItemId(record, ref, label, address, discriminators);
+    const entry: PreparedSourceItem = {
+      index,
+      record,
+      ...(label !== undefined ? { label } : {}),
+      ...(ref !== undefined ? { ref } : {}),
+      ...(address !== undefined ? { address } : {}),
+      baseItemId,
+      discriminators
+    };
+    prepared.push(entry);
+    allBaseIds.add(baseItemId);
+    let group = groups.get(baseItemId);
+    if (group === undefined) {
+      group = [];
+      groups.set(baseItemId, group);
+    }
+    group.push(entry);
+  }
+
+  const resolvedIdByIndex = new Map<number, string>();
+  for (const [baseItemId, group] of groups) {
+    for (const { entry, itemId } of resolveGroupItemIds(baseItemId, group, allBaseIds)) {
+      resolvedIdByIndex.set(entry.index, itemId);
+    }
+  }
+
+  const items: ForEachSourceItem[] = [];
+  const seenIds = new Set<string>();
+  for (const entry of prepared) {
+    const itemId = resolvedIdByIndex.get(entry.index);
+    if (itemId === undefined || seenIds.has(itemId)) continue;
     seenIds.add(itemId);
 
     const tokens = new Set<string>();
-    const tokenSources = [label, itemId !== address ? itemId : undefined];
+    const tokenSources = [entry.label, itemId !== entry.address ? itemId : undefined];
     for (const raw of tokenSources) {
       if (raw === undefined || raw.length === 0) continue;
       const analyzed = analyzeText(raw);
@@ -467,10 +680,10 @@ export function extractForEachSourceItems(
     }
     items.push({
       itemId,
-      record,
-      ...(label !== undefined ? { label } : {}),
-      ...(ref !== undefined ? { ref } : {}),
-      ...(address !== undefined ? { address } : {}),
+      record: entry.record,
+      ...(entry.label !== undefined ? { label: entry.label } : {}),
+      ...(entry.ref !== undefined ? { ref: entry.ref } : {}),
+      ...(entry.address !== undefined ? { address: entry.address } : {}),
       tokens
     });
   }

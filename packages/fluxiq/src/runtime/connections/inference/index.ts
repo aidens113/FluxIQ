@@ -11,4 +11,5 @@ export * from "./builtins.ts";
 export * from "./fact-index.ts";
 export * from "./assertions.ts";
 export * from "./unify.ts";
+export * from "./goal-context.ts";
 export * from "./forward-chain.ts";

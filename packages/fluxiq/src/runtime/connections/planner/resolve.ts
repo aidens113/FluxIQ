@@ -1,7 +1,7 @@
 import { k3And, serializeCanonicalJson } from "@fluxiq/contracts/connections";
 import type { ActionSafetyLevel, ConditionClause, ContrastiveRunnerUp, ExtractDataGoalSpec, FactAtom, ForEachGoalSpec, GoalSpec, KnowledgeFact, TruthValue } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
-import { attachInferenceCompleteness, buildUnificationContext, createFactIndex, evaluateConditionClauses, runStratifiedInference, substituteAtom, unifyAtomArgs } from "../inference/index.ts";
+import { attachInferenceCompleteness, buildActiveGoalKindFact, buildUnificationContext, createFactIndex, evaluateConditionClauses, hasExactActiveGoalKindFact, runStratifiedInference, stripActiveGoalKindFacts, substituteAtom, unifyAtomArgs } from "../inference/index.ts";
 import type { Bindings, InferenceState, UnificationContext } from "../inference/index.ts";
 import { compareCodeUnits, getLayerRank } from "../knowledge-base/index.ts";
 import type { CompiledKnowledgeBase } from "../knowledge-base/index.ts";
@@ -55,15 +55,6 @@ function mergeActiveGoal(parent: GoalSpec, subgoal: GoalSpec | undefined): GoalS
   };
 }
 
-function buildGoalContextFact(activeGoal: GoalSpec): KnowledgeFact {
-  return {
-    id: `goal_context:active_goal_kind:${activeGoal.kind}`,
-    predicate: "active_goal_kind",
-    args: [{ kind: "literal", value: activeGoal.kind }],
-    layer: "l3_task", evidenceGrade: "observed_fact", source: "planner.goal_context"
-  };
-}
-
 function compareRunnerUps(left: ContrastiveRunnerUp, right: ContrastiveRunnerUp): number {
   const ls = left.scoreBreakdown?.totalScore ?? Number.NEGATIVE_INFINITY;
   const rs = right.scoreBreakdown?.totalScore ?? Number.NEGATIVE_INFINITY;
@@ -107,11 +98,14 @@ function bindingsDiffer(
 
 function resolveInferenceStateForBindings(
   baseInference: InferenceState, kb: CompiledKnowledgeBase, workingMemory: WorkingMemoryState,
-  mergedInputs: Readonly<Record<string, JsonValue>>, isAtomComplete: ResolveSymbolicStepInput["isAtomComplete"], exact = false
+  mergedInputs: Readonly<Record<string, JsonValue>>, isAtomComplete: ResolveSymbolicStepInput["isAtomComplete"],
+  exact = false, activeGoalKind?: GoalSpec["kind"]
 ): InferenceState {
-  if (!bindingsDiffer(baseInference.inputBindings, mergedInputs, exact)) return baseInference;
+  const goalKindMatches = activeGoalKind === undefined || hasExactActiveGoalKindFact(baseInference.extraFacts, activeGoalKind);
+  if (!bindingsDiffer(baseInference.inputBindings, mergedInputs, exact) && goalKindMatches) return baseInference;
   const next = runStratifiedInference({
     kb, workingMemory, extraFacts: baseInference.extraFacts, inputBindings: mergedInputs,
+    ...(activeGoalKind !== undefined ? { activeGoalKind } : {}),
     ...(isAtomComplete !== undefined ? { isAtomComplete } : {})
   });
   return isAtomComplete !== undefined ? attachInferenceCompleteness(next, isAtomComplete) : next;
@@ -135,12 +129,16 @@ function resolveForEachStepPlan(
   const isAtOrigin = isAtForEachOrigin(input.workingMemory.stateSignature, currentContextKey, originSig, originContextKey);
   const childRunState: GoalEvaluationRunState = { ...runState, latchedStepIndices: undefined, sourceDataEndIndex: undefined, activeItemId: undefined };
   const sourceGoal = mergeActiveGoal(goal, goal.source);
+  const sourceInputs = { ...input.inferenceState.inputBindings, ...(sourceGoal.inputBindings ?? {}) };
+  const sourceInf = activeItemId === undefined
+    ? resolveInferenceStateForBindings(input.inferenceState, input.inferenceState.kb, input.workingMemory, sourceInputs, isAtomComplete, false, sourceGoal.kind)
+    : input.inferenceState;
   const sourceSort = sourceGoal.extraction?.sort;
-  const sourceEnvSortPending = sourceSort?.applyInEnvironment === true && !hasEnvironmentSortSatisfied(input.inferenceState, input.workingMemory, sourceSort);
+  const sourceEnvSortPending = sourceSort?.applyInEnvironment === true && !hasEnvironmentSortSatisfied(sourceInf, input.workingMemory, sourceSort);
   const sourceAlreadyFrozen = visited.size > 0 && sourceEnd !== undefined;
   const hasSortCand = !sourceAlreadyFrozen && sourceEnvSortPending && childRunState.allowLocalSortFallback !== true && hasApplicableSortTransitionForView({
-    kb: input.inferenceState.kb, inferenceState: input.inferenceState, workingMemory: input.workingMemory,
-    inputBindings: { ...input.inferenceState.inputBindings, ...(sourceGoal.inputBindings ?? {}) },
+    kb: input.inferenceState.kb, inferenceState: sourceInf, workingMemory: input.workingMemory,
+    inputBindings: sourceInputs,
     allowLasting: input.allowLasting === true, blockLasting: input.blockLasting === true, history: input.history,
     goalId: sourceGoal.id ?? goal.id ?? sourceGoal.kind, suppressedActionKeys: input.suppressedActionKeys, environment: input.environment, activeGoalKind: sourceGoal.kind
   });
@@ -149,25 +147,30 @@ function resolveForEachStepPlan(
   const hasEnough = limit !== undefined && sourceItems.length >= limit;
   const sourceEval =
     activeItemId === undefined && (sourceItems.length === 0 || hasSortCand || (!hasEnough && !sourceAlreadyFrozen))
-      ? evaluateGoalSatisfaction(sourceGoal, input.inferenceState, input.workingMemory, sourcePayloads, { ...childRunState, hasSortTransitionCandidate: hasSortCand })
+      ? evaluateGoalSatisfaction(sourceGoal, sourceInf, input.workingMemory, sourcePayloads, { ...childRunState, hasSortTransitionCandidate: hasSortCand })
       : undefined;
   if (sourceItems.length === 0 && activeItemId === undefined && sourceEval?.truth === "true") {
-    const sourceShaped = extractAndShapeRecords({ goal: sourceGoal, payloads: sourcePayloads, inferenceState: input.inferenceState, workingMemory: input.workingMemory, inputBindings: { ...input.inferenceState.inputBindings, ...(sourceGoal.inputBindings ?? {}) } });
+    const sourceShaped = extractAndShapeRecords({ goal: sourceGoal, payloads: sourcePayloads, inferenceState: sourceInf, workingMemory: input.workingMemory, inputBindings: sourceInputs });
     if (sourceShaped.usedWorkingMemoryFallback && sourceShaped.rows.length > 0) sourceItems = extractForEachSourceItems(sourceShaped.rows);
   }
   if (sourceSort !== undefined && sourceItems.length > 1 && (!sourceSort.applyInEnvironment || sourceEnvSortPending)) {
-    sourceItems = sortForEachSourceItemsLocally(sourceItems, sourceSort, buildFieldAliasIndex(input.inferenceState));
+    sourceItems = sortForEachSourceItemsLocally(sourceItems, sourceSort, buildFieldAliasIndex(sourceInf));
   }
   const targetItems = limit !== undefined ? sourceItems.slice(0, limit) : sourceItems;
+  const verifyInf = goal.verify !== undefined && goal.verify.length > 0
+    ? resolveInferenceStateForBindings(input.inferenceState, input.inferenceState.kb, input.workingMemory, { ...input.inferenceState.inputBindings, ...(goal.inputBindings ?? {}) }, isAtomComplete, false, goal.kind)
+    : input.inferenceState;
   const evalVerify = (verify: readonly ConditionClause[] | undefined, bindings: Readonly<Record<string, JsonValue>> | undefined): TruthValue =>
     verify === undefined || verify.length === 0
       ? "true"
-      : evaluateConditionClauses(verify, buildUnificationContext(input.inferenceState, input.workingMemory, bindings, isAtomComplete)).truth;
+      : evaluateConditionClauses(verify, buildUnificationContext(verifyInf, input.workingMemory, bindings, isAtomComplete)).truth;
   const verifyTruth = evalVerify(goal.verify, goal.inputBindings);
 
   if (activeItemId !== undefined) {
     const itemPayloads = payloads.slice(tracking?.activeItemDataStartIndex ?? payloads.length);
     const itemGoal = mergeActiveGoal(goal, goal.itemGoal);
+    const itemInputs = { ...input.inferenceState.inputBindings, ...(itemGoal.inputBindings ?? {}) };
+    const itemInf = resolveInferenceStateForBindings(input.inferenceState, input.inferenceState.kb, input.workingMemory, itemInputs, isAtomComplete, false, itemGoal.kind);
     const isAtDetailView =
       hasOrigin && !isAtOrigin && (originSig === undefined || input.workingMemory.stateSignature !== originSig);
     const hasDetailCollection = isAtDetailView
@@ -185,11 +188,11 @@ function resolveForEachStepPlan(
     };
     const shapeItem = (extractGoal: ExtractDataGoalSpec, allowViewSummaryFallback: boolean) =>
       extractAndShapeRecords({
-        goal: extractGoal, payloads: itemPayloads, inferenceState: input.inferenceState, workingMemory: input.workingMemory,
-        inputBindings: { ...input.inferenceState.inputBindings, ...(extractGoal.inputBindings ?? {}) },
+        goal: extractGoal, payloads: itemPayloads, inferenceState: itemInf, workingMemory: input.workingMemory,
+        inputBindings: { ...itemInf.inputBindings, ...(extractGoal.inputBindings ?? {}) },
         ...(allowViewSummaryFallback ? { allowViewSummaryFallback: true } : {})
       });
-    const itemEval = evaluateGoalSatisfaction(itemGoal, input.inferenceState, input.workingMemory, itemPayloads, itemRunState);
+    const itemEval = evaluateGoalSatisfaction(itemGoal, itemInf, input.workingMemory, itemPayloads, itemRunState);
     if (itemEval.truth !== "true") {
       return { phase: "run_item_goal", activeGoal: mergeActiveGoal(itemGoal, itemEval.activeSubgoal) };
     }
@@ -256,7 +259,7 @@ function findActiveForEachTarget(
     const branch = branches[idx];
     if (branch === undefined || latched?.has(idx) === true) continue;
     const merged = mergeActiveGoal(goal, branch);
-    const bInf = merged.inputBindings !== undefined ? resolveInferenceStateForBindings(inf, kb, wm, merged.inputBindings, isAtomComplete) : inf;
+    const bInf = resolveInferenceStateForBindings(inf, kb, wm, merged.inputBindings ?? inf.inputBindings, isAtomComplete, false, merged.kind);
     const truth = evaluateGoalSatisfaction(merged, bInf, wm, payloads, childState).truth;
     if (truth === "unknown") {
       const found = findActiveForEachTarget(merged, bInf, wm, payloads, childState, kb, isAtomComplete);
@@ -313,9 +316,9 @@ function resolveSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker: S
       const step = goal.steps[idx];
       if (step === undefined) break;
       const mergedStep = mergeActiveGoal(goal, step);
-      const stepInference = mergedStep.inputBindings !== undefined
-        ? resolveInferenceStateForBindings(inferenceState, kb, workingMemory, mergedStep.inputBindings, isAtomComplete)
-        : inferenceState;
+      const stepInference = resolveInferenceStateForBindings(
+        inferenceState, kb, workingMemory, mergedStep.inputBindings ?? inferenceState.inputBindings, isAtomComplete, false, mergedStep.kind
+      );
       const stepEval = evaluateGoalSatisfaction(
         mergedStep,
         stepInference,
@@ -332,9 +335,12 @@ function resolveSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker: S
     ...baseRunState, ...(latchedStepIndices.size > 0 ? { latchedStepIndices } : {}),
     ...(allowLocalSortFallback ? { allowLocalSortFallback: true } : {})
   };
-  let goalEvaluation = evaluateGoalSatisfaction(goal, inferenceState, workingMemory, payloads, effectiveRunState);
+  const topInference = resolveInferenceStateForBindings(
+    inferenceState, kb, workingMemory, inferenceState.inputBindings, isAtomComplete, false, goal.kind
+  );
+  let goalEvaluation = evaluateGoalSatisfaction(goal, topInference, workingMemory, payloads, effectiveRunState);
   const forEachMatch = goalEvaluation.truth === "unknown"
-    ? findActiveForEachTarget(goal, inferenceState, workingMemory, payloads, effectiveRunState, kb, isAtomComplete)
+    ? findActiveForEachTarget(goal, topInference, workingMemory, payloads, effectiveRunState, kb, isAtomComplete)
     : undefined;
   const forEachTarget = forEachMatch?.target;
   let forEachPlan: ForEachStepPlan | undefined;
@@ -344,7 +350,7 @@ function resolveSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker: S
       if (goal.kind === "for_each" || (goal.kind === "any_of" && forEachPlan.achieved.truth === "true")) goalEvaluation = forEachPlan.achieved;
       else if (goal.kind === "sequence" && forEachPlan.achieved.truth === "true" && forEachMatch?.topStepIndex !== undefined) {
         latchedStepIndices.add(forEachMatch.topStepIndex);
-        goalEvaluation = evaluateGoalSatisfaction(goal, inferenceState, workingMemory, payloads, {
+        goalEvaluation = evaluateGoalSatisfaction(goal, topInference, workingMemory, payloads, {
           ...baseRunState,
           latchedStepIndices,
           ...(allowLocalSortFallback ? { allowLocalSortFallback: true } : {})
@@ -357,7 +363,7 @@ function resolveSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker: S
     const goalId = goal.id ?? goal.kind;
     const derivation =
       goal.kind === "achieve_facts"
-        ? evaluateConditionClauses(goal.facts, buildUnificationContext(inferenceState, workingMemory, goal.inputBindings, isAtomComplete)).matches[0]?.derivationSteps ?? []
+        ? evaluateConditionClauses(goal.facts, buildUnificationContext(topInference, workingMemory, goal.inputBindings, isAtomComplete)).matches[0]?.derivationSteps ?? []
         : [];
     return {
       status: goalEvaluation.truth === "true" ? "achieved" : "refuted",
@@ -390,12 +396,16 @@ function resolveSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker: S
   const { mergedInputs, exactMatch } = resolveActiveStepInputBindings(
     goal, activeGoal, latchedStepIndices, inferenceState.inputBindings, forEachExtraInputs
   );
-  const activeInferenceState = resolveInferenceStateForBindings(inferenceState, kb, workingMemory, mergedInputs, isAtomComplete, exactMatch);
+  const activeInferenceState = resolveInferenceStateForBindings(
+    inferenceState, kb, workingMemory, mergedInputs, isAtomComplete, exactMatch, activeGoal.kind
+  );
   const activeInput: ResolveSymbolicStepInput =
     activeInferenceState === inferenceState ? hydratedInput : { ...hydratedInput, inferenceState: activeInferenceState };
   const baseContext = buildUnificationContext(activeInferenceState, workingMemory, mergedInputs, isAtomComplete);
   const batchFacts = buildBatchReadContextFacts(workingMemory.stateSignature, readCollectionKeys, batchReadStateKeys);
-  const evalExtraFacts = [...baseContext.extraFacts, buildGoalContextFact(activeGoal), ...batchFacts];
+  const evalExtraFacts = hasExactActiveGoalKindFact(baseContext.extraFacts, activeGoal.kind)
+    ? [...baseContext.extraFacts, ...batchFacts]
+    : [...stripActiveGoalKindFacts(baseContext.extraFacts), buildActiveGoalKindFact(activeGoal.kind), ...batchFacts];
   const evalFactIndex = createFactIndex(baseContext.kb, baseContext.workingMemory, evalExtraFacts, baseContext.derivedFactsByPredicate);
   const evalContext: UnificationContext = {
     ...baseContext,

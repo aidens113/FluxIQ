@@ -226,7 +226,7 @@ function hasExtractableCollectionInView(
     if (node.attributes.hidden === true) continue;
     for (const action of node.actions) {
       const spec = environment.actions[action];
-      if (spec?.returns === "data" && spec.offeredOn !== "shown" && !spec.explorable) {
+      if (spec?.returns === "data" && spec.offeredOn !== "shown") {
         return true;
       }
     }
