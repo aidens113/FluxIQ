@@ -8,7 +8,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ContrastiveProofTree, ContrastiveRunnerUp, GoalSpec, KnowledgeGap, RuleProvenance, ScoreBreakdown, ScoreContribution } from "@fluxiq/contracts/connections";
 import type { JsonValue } from "@fluxiq/contracts/core";
-import { environmentActionNodeParams, environmentViewWithoutSecrets, type Environment, type EnvironmentActions, type EnvironmentNodeAttributeMap, type EnvironmentNodeAttributeValue, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import { environmentActionNodeParams, environmentViewWithoutSecrets, type Environment, type EnvironmentActions, type EnvironmentNode, type EnvironmentNodeAttributeMap, type EnvironmentNodeAttributeValue, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { fluxNodeSecretInputs } from "@fluxiq/contracts/fluxnode";
 import type { FxkmDecodedBreakdown } from "@fluxiq/fxkm";
 import { compileKnowledgeBase, compilePlainEnglishGoal, compilePlainEnglishGoalAsync, compileSymbolicTraceToFlow, computeViewStateDiff, createCachedGoalCompiler, createSymbolicStepIdentityRecord, createWorkingMemoryGroundingCache, decideNextSymbolicStep, groundAttributeText, ingestEnvironmentView, replayCompiledSymbolicFlow, runStratifiedInference, verifyCompiledFlowOffline, type CompiledKnowledgeBase, type CompiledSymbolicFlow, type ExploratoryProgressSample, type GoalTranslator, type InferenceState, type KnowledgeGapResolution, type KnowledgeGapTeacherPort, type OfflineFlowRecording, type ResolveSymbolicStepInput, type SymbolicActScope, type SymbolicActionDispatchPort, type SymbolicActionDispatchRequest, type SymbolicDecision, type SymbolicFlowDispatchCall, type SymbolicFluxNodeTraceRecording, type SymbolicLastingClass, type SymbolicLastingPermissionPort, type SymbolicOfflineVerificationResult, type SymbolicRecordedStep, type SymbolicRepeatGuardConfig, type SymbolicReplayResult, type WorkingMemoryGroundingCache, type WorkingMemoryState } from "../../../../../runtime/connections/index.ts";
@@ -42,6 +42,38 @@ function kbUsesCausalDiff(kb: CompiledKnowledgeBase): boolean {
   kbUsesCausalDiffCache.set(kb, uses);
   return uses;
 }
+function restrictViewToWorkingMemory(view: EnvironmentView, wm: WorkingMemoryState): EnvironmentView {
+  if (wm.nodes.size === 0) return view;
+  const allowed = new Set<string>();
+  for (const nodeId of wm.nodes.keys()) {
+    const ref = wm.resolveRef(nodeId);
+    if (ref !== undefined) allowed.add(ref);
+  }
+  if (allowed.size === 0) return view;
+  let droppedAny = false;
+  let retainedAny = false;
+  const filterNodes = (nodes: readonly EnvironmentNode[]): EnvironmentNode[] => {
+    const out: EnvironmentNode[] = [];
+    for (const node of nodes) {
+      if (node.hidden === true) continue;
+      const children = node.children !== undefined && node.children.length > 0 ? filterNodes(node.children) : undefined;
+      if (!allowed.has(node.ref)) {
+        droppedAny = true;
+        if (children !== undefined) out.push(...children);
+        continue;
+      }
+      retainedAny = true;
+      const next = children !== node.children && children !== undefined
+        ? (children.length > 0 ? { ...node, children } : { ref: node.ref, attributes: node.attributes, ...(node.secret !== undefined ? { secret: node.secret } : {}), ...(node.actions !== undefined ? { actions: node.actions } : {}) })
+        : node;
+      out.push(next);
+    }
+    return out;
+  };
+  const nodes = filterNodes(view.nodes);
+  return droppedAny && retainedAny ? { ...view, nodes } : view;
+}
+
 function lruSet<K, V>(map: Map<K, V>, key: K, value: V, maxSize: number): void {
   map.delete(key);
   map.set(key, value);
@@ -155,20 +187,15 @@ export function createMemorySymbolicCompiledFlowStore(): SymbolicCompiledFlowSto
     delete: (key) => { entries.delete(flowStoreKeyString(key)); }
   };
 }
-
 function defaultEngineLogger(entry: FluxNodeSymbolicEngineLog): void {
   if (entry.event === "fallback" || entry.event === "replay_fallback") console.warn("[fluxnode:symbolic]", JSON.stringify(entry));
   else console.debug("[fluxnode:symbolic]", JSON.stringify(entry));
 }
-
 function toAttributeValue(value: JsonValue): EnvironmentNodeAttributeValue | undefined {
   if (typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
-  if (Array.isArray(value)) {
-    const strings = value.filter((item): item is string => typeof item === "string");
-    return strings.length === value.length ? strings : undefined;
-  }
-  if (value !== null && typeof value === "object") {
+  if (!Array.isArray(value)) {
+    if (value === null || typeof value !== "object") return undefined;
     const record: Record<string, string> = {};
     for (const [k, v] of Object.entries(value)) {
       if (typeof v !== "string") return undefined;
@@ -176,9 +203,9 @@ function toAttributeValue(value: JsonValue): EnvironmentNodeAttributeValue | und
     }
     return record;
   }
-  return undefined;
+  const strings = value.filter((item): item is string => typeof item === "string");
+  return strings.length === value.length ? strings : undefined;
 }
-
 function toAttributeMap(attributes: Readonly<Record<string, JsonValue>>): EnvironmentNodeAttributeMap {
   const out: EnvironmentNodeAttributeMap = {};
   for (const [k, v] of Object.entries(attributes)) {
@@ -236,6 +263,9 @@ function breakdownContributions(breakdown: FxkmDecodedBreakdown): ScoreContribut
   });
 }
 
+function makeGoalGap(stepIndex: number, snapshotId: string, proofIdHash: number | bigint, decidedAtMs: number, cycleDetected: boolean, proofTreeId: string, candidateRuleIds: string[]): KnowledgeGap {
+  return { id: `gap_${String(stepIndex)}_${proofIdHash.toString(16)}`, kind: cycleDetected ? "precondition_blocked" : "unknown_action_effect", stepIndex, snapshotId, detectedAtMs: decidedAtMs, summary: cycleDetected ? "Rust FXKM runtime detected a cycle with no safe unvisited action." : "Rust FXKM runtime found no eligible rule matching the current view.", proofTreeId, candidateRuleIds };
+}
 function mapFxkmDecisionToSymbolic(dec: FxkmRuntimeDecision, stepInput: ResolveSymbolicStepInput, modelDigest: string, goal: GoalSpec): SymbolicDecision {
   const decidedAtMs = stepInput.nowMs ?? stepInput.workingMemory.observedAtMs;
   const stepIndex = stepInput.workingMemory.stepIndex;
@@ -243,38 +273,15 @@ function mapFxkmDecisionToSymbolic(dec: FxkmRuntimeDecision, stepInput: ResolveS
   const goalId = goal.id ?? goal.kind;
   const proofTreeId = `fxkm_${String(stepIndex)}_${dec.proofIdHash.toString(16)}`;
   const winnerRuleId = dec.action?.ruleId || "fxkm.rule";
-  const scoreBreakdown: ScoreBreakdown | undefined = dec.action !== undefined
-    ? { formulaVersion: RUST_FORMULA_VERSION, layer: dec.action.ruleLayer, evidenceGrade: dec.action.ruleGrade, totalScore: dec.totalScore, tieBreakerId: winnerRuleId, contributions: breakdownContributions(dec.breakdown), provenance: ZERO_PROVENANCE }
-    : undefined;
-  const runnerUps: ContrastiveRunnerUp[] = dec.runnerUps.map((runner) => ({
-    ruleId: runner.ruleId || `fxkm.rule.${String(runner.ruleIdx)}`,
-    ruleKind: "transition", layer: dec.action?.ruleLayer ?? "l1_global", evidenceGrade: dec.action?.ruleGrade ?? "hypothesis",
-    reason: runner.reason, ...(runner.detail.length > 0 ? { detail: runner.detail } : {})
-  }));
-  const proofTree: ContrastiveProofTree = {
-    id: proofTreeId, snapshotId, modelDigest, stepIndex, decidedAtMs, goalId,
-    ...(dec.action !== undefined && scoreBreakdown !== undefined
-      ? { winner: { ruleId: winnerRuleId, ruleKind: dec.action.ruleKind, layer: dec.action.ruleLayer, evidenceGrade: dec.action.ruleGrade, bindings: {}, scoreBreakdown, action: { action: dec.action.action, ...(dec.action.targetNodeId !== undefined ? { target: { kind: "nodeId" as const, nodeId: dec.action.targetNodeId } } : {}) } }, scoreBreakdown }
-      : {}),
-    derivation: [], runnerUps
-  };
-
+  const scoreBreakdown: ScoreBreakdown | undefined = dec.action !== undefined ? { formulaVersion: RUST_FORMULA_VERSION, layer: dec.action.ruleLayer, evidenceGrade: dec.action.ruleGrade, totalScore: dec.totalScore, tieBreakerId: winnerRuleId, contributions: breakdownContributions(dec.breakdown), provenance: ZERO_PROVENANCE } : undefined;
+  const runnerUps: ContrastiveRunnerUp[] = dec.runnerUps.map((runner) => ({ ruleId: runner.ruleId || `fxkm.rule.${String(runner.ruleIdx)}`, ruleKind: "transition", layer: dec.action?.ruleLayer ?? "l1_global", evidenceGrade: dec.action?.ruleGrade ?? "hypothesis", reason: runner.reason, ...(runner.detail.length > 0 ? { detail: runner.detail } : {}) }));
+  const proofTree: ContrastiveProofTree = { id: proofTreeId, snapshotId, modelDigest, stepIndex, decidedAtMs, goalId, ...(dec.action !== undefined && scoreBreakdown !== undefined ? { winner: { ruleId: winnerRuleId, ruleKind: dec.action.ruleKind, layer: dec.action.ruleLayer, evidenceGrade: dec.action.ruleGrade, bindings: {}, scoreBreakdown, action: { action: dec.action.action, ...(dec.action.targetNodeId !== undefined ? { target: { kind: "nodeId" as const, nodeId: dec.action.targetNodeId } } : {}) } }, scoreBreakdown } : {}), derivation: [], runnerUps };
   if (dec.status === "achieved") return { status: "achieved", goalEvaluation: { truth: "true", details: "Goal satisfied by Rust FXKM runtime." }, proofTree };
   if (dec.status === "refuted") return { status: "refuted", goalEvaluation: { truth: "false", details: "Goal refuted by Rust FXKM runtime." }, proofTree };
   if (dec.status === "act" && dec.action !== undefined) {
-    return {
-      status: "act", goalEvaluation: { truth: "unknown", details: "Goal unresolved; Rust FXKM selected next action." },
-      action: { action: dec.action.action, ...(dec.action.targetNodeId !== undefined ? { targetNodeId: dec.action.targetNodeId } : {}), params: dec.action.params, safety: dec.action.safety, requiresPermission: dec.requiresPermission, actionKey: dec.action.actionKey },
-      requiresPermission: dec.requiresPermission, ...(dec.cycleDetected ? { cycleDetected: true } : {}), proofTree
-    };
+    return { status: "act", goalEvaluation: { truth: "unknown", details: "Goal unresolved; Rust FXKM selected next action." }, action: { action: dec.action.action, ...(dec.action.targetNodeId !== undefined ? { targetNodeId: dec.action.targetNodeId } : {}), params: dec.action.params, safety: dec.action.safety, requiresPermission: dec.requiresPermission, actionKey: dec.action.actionKey }, requiresPermission: dec.requiresPermission, ...(dec.cycleDetected ? { cycleDetected: true } : {}), proofTree };
   }
-  const gap: KnowledgeGap = {
-    id: `gap_${String(stepIndex)}_${dec.proofIdHash.toString(16)}`,
-    kind: dec.cycleDetected ? "precondition_blocked" : "unknown_action_effect",
-    stepIndex, snapshotId, detectedAtMs: decidedAtMs,
-    summary: dec.cycleDetected ? "Rust FXKM runtime detected a cycle with no safe unvisited action." : "Rust FXKM runtime found no eligible rule matching the current view.",
-    proofTreeId, candidateRuleIds: runnerUps.map((r) => r.ruleId)
-  };
+  const gap = makeGoalGap(stepIndex, snapshotId, dec.proofIdHash, decidedAtMs, Boolean(dec.cycleDetected), proofTreeId, runnerUps.map((r) => r.ruleId));
   return { status: "knowledge_gap", goalEvaluation: { truth: dec.goalTruth, details: gap.summary }, ...(dec.cycleDetected ? { cycleDetected: true } : {}), proofTree, gap };
 }
 
@@ -303,19 +310,9 @@ function buildStepsAndRecordings(environment: Environment, recordings: readonly 
     const targetIdentityRecord = rec.action.targetNodeId !== undefined && rec.action.targetNodeAttributes !== undefined
       ? createSymbolicStepIdentityRecord(environment, { ref: "", attributes: toAttributeMap(rec.action.targetNodeAttributes) })
       : undefined;
-    const actionDef = Object.hasOwn(environment.actions, rec.action.action)
-      ? environment.actions[rec.action.action]
-      : undefined;
-    const targetParamName = targetIdentityRecord !== undefined
-      ? (actionDef !== undefined ? (environmentActionNodeParams(actionDef)[0] ?? "target") : "target")
-      : undefined;
-    steps.push({
-      stepIndex: i, action: rec.action.action,
-      ...(targetIdentityRecord !== undefined ? { targetIdentityRecord } : {}),
-      ...(targetParamName !== undefined ? { targetParamName } : {}),
-      paramsWithoutSecrets: rec.action.params, safety: rec.action.safety, expectedDiff: rec.diff,
-      beforeViewSignature: rec.beforeStateSignature, afterViewSignature: rec.afterStateSignature
-    });
+    const actionDef = Object.hasOwn(environment.actions, rec.action.action) ? environment.actions[rec.action.action] : undefined;
+    const targetParamName = targetIdentityRecord !== undefined ? (actionDef !== undefined ? (environmentActionNodeParams(actionDef)[0] ?? "target") : "target") : undefined;
+    steps.push({ stepIndex: i, action: rec.action.action, ...(targetIdentityRecord !== undefined ? { targetIdentityRecord } : {}), ...(targetParamName !== undefined ? { targetParamName } : {}), paramsWithoutSecrets: rec.action.params, safety: rec.action.safety, expectedDiff: rec.diff, beforeViewSignature: rec.beforeStateSignature, afterViewSignature: rec.afterStateSignature });
   }
   return { ok: true, steps, offlineRecording: { recordingId: "fluxnode_symbolic_recording", views, ...(Object.keys(dataReturnedByStep).length > 0 ? { dataReturnedByStep } : {}) } };
 }
@@ -341,11 +338,7 @@ async function authorizeSavedReplayLastingSteps(given: {
       : FLUXNODE_ACT_CONSEQUENCES[lastingClass].every((consequence) => permittedSet.has(consequence));
     if (!grantedByScope) return { ok: false, reason: `Lasting action "${step.action}" (${lastingClass}) is outside this FluxNode's scope.acts grant.` };
     if (given.hostPermission !== undefined) {
-      const verdict = await given.hostPermission({
-        environmentId: given.environment.id, action: step.action, lastingClass,
-        targetIdentity: JSON.stringify(step.targetIdentityRecord?.attributes ?? {}),
-        params: step.paramsWithoutSecrets, safety: "lasting"
-      });
+      const verdict = await given.hostPermission({ environmentId: given.environment.id, action: step.action, lastingClass, targetIdentity: JSON.stringify(step.targetIdentityRecord?.attributes ?? {}), params: step.paramsWithoutSecrets, safety: "lasting" });
       if (!verdict.allowed) return { ok: false, reason: verdict.reason ?? `Lasting action "${step.action}" requires explicit permission before replay.` };
       continue;
     }
@@ -394,14 +387,9 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
 
   return {
     flowStore,
-
     async close(): Promise<void> {
       if (openingDb !== undefined && openedDb === undefined) {
-        try {
-          await openingDb;
-        } catch {
-          /* best-effort: ignore failed database open during shutdown */
-        }
+        try { await openingDb; } catch { /* best-effort: ignore failed database open during shutdown */ }
       }
       if (openedDb !== undefined) {
         const dbToClose = openedDb;
@@ -600,7 +588,8 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
                 recordedHistoryCount = historyLen;
                 pendingActionKey = undefined;
               }
-              const rsDecision = fxkmSession.decideStep(latestCleanView, {
+              const decisionView = restrictViewToWorkingMemory(latestCleanView, stepInput.workingMemory);
+              const rsDecision = fxkmSession.decideStep(decisionView, {
                 stepIndex: stepInput.workingMemory.stepIndex, observedAtMs: stepInput.nowMs ?? stepInput.workingMemory.observedAtMs,
                 ...(latestDataReturned !== undefined ? { dataReturned: latestDataReturned } : {}),
                 ...(options.onEncodedDelta !== undefined ? { onEncodedDelta: options.onEncodedDelta } : {})
@@ -676,8 +665,9 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
           const lexiconCacheKey = fallbackKb.lexicon.map((entry) => entry.id).join("\u0000");
           const groundingCache = fallbackGroundingCaches.get(lexiconCacheKey) ?? createWorkingMemoryGroundingCache();
           lruSet(fallbackGroundingCaches, lexiconCacheKey, groundingCache, FALLBACK_GROUNDING_CACHE_MAX_LEXICONS);
+          const decisionView = restrictViewToWorkingMemory(latestCleanView, stepInput.workingMemory);
           groundedWm = ingestEnvironmentView({
-            environment, view: latestCleanView, lexicon: fallbackKb.lexicon, groundingCache,
+            environment, view: decisionView, lexicon: fallbackKb.lexicon, groundingCache,
             ...(previousFallbackWm !== undefined ? { previous: previousFallbackWm } : {}),
             ...(latestDataReturned !== undefined ? { dataReturned: latestDataReturned } : {}),
             groundText: (g) => groundAttributeText({ ...g, lexicon: fallbackKb.lexicon }),

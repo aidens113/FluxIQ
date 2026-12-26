@@ -5264,6 +5264,12 @@
         "reason": "Maximum recoverable read-only dispatch fallback attempts per run before surfacing action_dispatch_failed; allows trying next-best symbolic candidates without retrying broken controls indefinitely."
       }
     },
+    "packages/fluxiq/src/runtime/connections/adapter/driver-repeat-fallback.ts": {
+      "MAX_REPEAT_FALLBACK_ATTEMPTS": {
+        "class": "safety",
+        "reason": "Caps bounded repeat-guard candidate re-selection and safe-probe fallback attempts per step so repeat recovery tries untried legal alternatives without weakening repeatGuard or looping indefinitely."
+      }
+    },
     "packages/fluxiq/src/runtime/connections/adapter/driver.ts": {
       "DRIVER_LOOKAHEAD_BUDGET.maxDepth": {
         "class": "threshold",

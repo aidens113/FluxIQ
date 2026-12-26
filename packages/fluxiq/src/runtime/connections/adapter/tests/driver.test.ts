@@ -612,13 +612,15 @@ describe("Symbolic FluxNode adapter", () => {
     const frozenWorld = new SyntheticWorld(scenario.environment, scenario.worldSpec);
     let dispatchCount = 0;
 
+    const dispatchedTargets: string[] = [];
     const repeatRun = await runSymbolicFluxNode({
       environment: scenario.environment,
       kb,
       goal: catalogPurchaseGoal,
       getView: () => frozenWorld.currentView(),
-      dispatch: () => {
+      dispatch: (req) => {
         dispatchCount += 1;
+        dispatchedTargets.push(`${req.action}::${req.targetNodeId ?? "view"}`);
         // Unresponsive control: returns the exact same unchanged view
         return { ok: true, view: frozenWorld.currentView() };
       },
@@ -634,7 +636,9 @@ describe("Symbolic FluxNode adapter", () => {
     expect(repeatRun.status).toBe("failed");
     expect(repeatRun.endingCode).toBe("exact_repeat_unchanged_state");
     expect(repeatRun.repeatGuardRefusal?.code).toBe("exact_repeat_unchanged_state");
-    expect(dispatchCount).toBe(1);
+    // Repeat-guard fallback tries each distinct untried candidate once, never dispatching a duplicate target.
+    expect(dispatchCount).toBe(2);
+    expect(new Set(dispatchedTargets).size).toBe(dispatchCount);
   });
 
   it("fails the run with endingCode 'offline_engine_failed' when verifyOffline fails or is missing under offlineEngine: true", async () => {

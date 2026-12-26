@@ -5,11 +5,12 @@ import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { groundAttributeText, type LexiconMatchContext } from "../grounding/index.ts";
 import { runStratifiedInference, type InferenceState } from "../inference/index.ts";
 import { getLayerRank } from "../knowledge-base/index.ts";
-import { buildSafeProbeKey } from "../knowledge-gap/index.ts";
+import { buildSafeProbeKey, type KnowledgeGapResolution } from "../knowledge-gap/index.ts";
 import {
   buildExploratoryProgressSample, evaluateAndMaybeRollbackProbe, mergeActiveSubgoalForProbe, resolveGapWithDisclosureProbe,
   type ExploratoryProgressAssessment, type ExploratoryProgressSample, type SymbolicFluxNodeRunInputWithProgress
 } from "./disclosure-probe.ts";
+import { computeEffectiveVisitedIds, resolveRepeatGuardFallback } from "./driver-repeat-fallback.ts";
 import {
   advanceSymbolicTrackingState, buildNodeWsdContextMap, decideNextSymbolicStep,
   type ActionHistoryEntry, type SymbolicDecision, type SymbolicLookaheadRanker, type SymbolicRunTrackingState
@@ -242,23 +243,30 @@ export async function runSymbolicFluxNode(
   let currentMask = initial.mask;
   let currentRawMemory = initial.rawMemory;
 
+  const widenCurrentMemoryToFull = (stepIndex: number): void => {
+    currentMemory = ingestSanitizedView({
+      input, view: currentView, ...(lastCommittedMemory !== undefined ? { previous: lastCommittedMemory } : {}),
+      viewSequence: stepIndex, observedAtMs: currentMemory.observedAtMs, groundingCache,
+      ...(lastCommittedDataReturned !== undefined ? { dataReturned: lastCommittedDataReturned } : {})
+    });
+    currentMask = fullFocusMask(currentMemory.nodes.size);
+    currentRawMemory = currentMemory;
+  };
+
   while (true) {
     const stepIndex = currentMemory.stepIndex;
     let inferenceState = computeStepInference(input, currentMemory);
     let decision = runStepDecision({ input, workingMemory: currentMemory, inferenceState, history: plannerHistory, dataReturned, trackingState, suppressed: executionMonitor.suppressedCandidates });
     reasoningDecisions += 1;
+    const decisionTargetUnresolved =
+      decision.action?.targetNodeId !== undefined &&
+      currentMemory.resolveRef(decision.action.targetNodeId) === undefined;
     if (shouldWidenFocusCone(currentMask, {
       knowledgeGap: decision.status === "knowledge_gap",
       zeroCandidates: decision.status !== "achieved" && decision.status !== "refuted" && decision.action === undefined,
       extractionRefuted: decision.status === "refuted"
-    })) {
-      currentMemory = ingestSanitizedView({
-        input, view: currentView, ...(lastCommittedMemory !== undefined ? { previous: lastCommittedMemory } : {}),
-        viewSequence: stepIndex, observedAtMs: currentMemory.observedAtMs, groundingCache,
-        ...(lastCommittedDataReturned !== undefined ? { dataReturned: lastCommittedDataReturned } : {})
-      });
-      currentMask = fullFocusMask(currentMemory.nodes.size);
-      currentRawMemory = currentMemory;
+    }) || (currentMask.pruned && decisionTargetUnresolved)) {
+      widenCurrentMemoryToFull(stepIndex);
       inferenceState = computeStepInference(input, currentMemory);
       decision = runStepDecision({ input, workingMemory: currentMemory, inferenceState, history: plannerHistory, dataReturned, trackingState, suppressed: executionMonitor.suppressedCandidates });
       reasoningDecisions += 1;
@@ -295,6 +303,7 @@ export async function runSymbolicFluxNode(
     let isDisclosureProbe = false;
     let probeKind: "disclosure" | "keyboard" | "passive" = "passive";
     let activeProbeGoal = input.goal;
+    let activeGapResolution: KnowledgeGapResolution | undefined;
     if (decision.status === "knowledge_gap" || chosen === undefined) {
       if (pendingRecoverableDispatchFailureReason !== undefined) {
         return buildActionDispatchFailedOutcome({
@@ -341,6 +350,7 @@ export async function runSymbolicFluxNode(
         });
       isDisclosureProbe = pickedDisclosureProbe;
       if (pickedProbeKind !== undefined) probeKind = pickedProbeKind;
+      activeGapResolution = gapResolution;
       if (input.onGapResolution !== undefined) {
         await input.onGapResolution(gapResolution);
       }
@@ -379,14 +389,7 @@ export async function runSymbolicFluxNode(
       };
     }
 
-    const effectiveVisitedIds =
-      decision.forEachUpdate?.markVisitedItemId !== undefined
-        ? new Set<string>([
-            ...(trackingState.visitedItemIds ?? []),
-            decision.forEachUpdate.markVisitedItemId
-          ])
-        : trackingState.visitedItemIds;
-
+    let effectiveVisitedIds = computeEffectiveVisitedIds(trackingState, decision);
     const currentStableSig = computeStableStateSignature(currentMemory, causalTracker);
     const repeatVerdict = repeatGuard.check({
       environment: input.environment,
@@ -398,12 +401,41 @@ export async function runSymbolicFluxNode(
       ...(decision.forEachAction === "return_to_source" ? { isDrillDownReturn: true } : {})
     });
     if (!repeatVerdict.allowed) {
-      return {
-        status: "failed", endingCode: repeatVerdict.code, path,
-        reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned,
-        offline: { status: "skipped_run_incomplete", reason: "Run stopped by repeat-policy guard before dispatch." },
-        reason: repeatVerdict.reason, repeatGuardRefusal: repeatVerdict, finalView: currentView
-      };
+      const fallback = await resolveRepeatGuardFallback({
+        input, currentMemory, currentStableSig, inferenceState, trackingState,
+        baseSuppressed: executionMonitor.suppressedCandidates, triedProbeKeys,
+        lastDisclosureNodeId, consecutiveNoProgressProbes, repeatGuard,
+        runStepDecision: (suppressed) => runStepDecision({ input, workingMemory: currentMemory, inferenceState, history: plannerHistory, dataReturned, trackingState, suppressed }),
+        initialDecision: decision, initialChosen: chosen, initialIsSafeProbe: isSafeProbe,
+        initialIsDisclosureProbe: isDisclosureProbe, initialProbeKind: probeKind,
+        initialActiveProbeGoal: activeProbeGoal, initialGapResolution: activeGapResolution,
+        initialRefusal: repeatVerdict
+      });
+      reasoningDecisions += fallback.extraReasoningDecisions;
+      if (!fallback.resolved) {
+        return {
+          status: "failed", endingCode: fallback.refusal.code, path,
+          reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned,
+          offline: { status: "skipped_run_incomplete", reason: "Run stopped by repeat-policy guard before dispatch." },
+          reason: fallback.refusal.reason, repeatGuardRefusal: fallback.refusal, finalView: currentView
+        };
+      }
+      decision = fallback.decision;
+      chosen = fallback.chosen;
+      isSafeProbe = fallback.isSafeProbe;
+      isDisclosureProbe = fallback.isDisclosureProbe;
+      probeKind = fallback.probeKind;
+      activeProbeGoal = fallback.activeProbeGoal;
+      effectiveVisitedIds = fallback.effectiveVisitedIds;
+      proofTrees[proofTrees.length - 1] = decision.proofTree;
+      if (fallback.usedGapFallback && fallback.gapResolution !== undefined && input.onGapResolution !== undefined) {
+        await input.onGapResolution(fallback.gapResolution);
+      }
+    }
+
+    if (chosen.targetNodeId !== undefined && currentMemory.resolveRef(chosen.targetNodeId) === undefined && currentMask.pruned) {
+      widenCurrentMemoryToFull(stepIndex);
+      continue;
     }
 
     const targetNode =
