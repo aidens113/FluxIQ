@@ -6,10 +6,7 @@ import type { InferenceState } from "../inference/index.ts";
 import type { CompiledKnowledgeBase } from "../knowledge-base/index.ts";
 import type { WorkingMemoryNodeSnapshot, WorkingMemoryState } from "../working-memory/index.ts";
 import { isOptionParamKey, isOptionSelectAction, matchOptionFromList } from "./action-spec.ts";
-import {
-  buildBatchReadKey, extractForEachSourceItems, isNodeGroundedWithConcept
-} from "./candidate-eval.ts";
-import type { ScoredCandidate } from "./candidate-eval.ts";
+import { buildBatchReadKey, extractForEachSourceItems, isNodeGroundedWithConcept, type ScoredCandidate } from "./candidate-eval.ts";
 import { extractAndShapeRecords } from "./extraction-engine.ts";
 import { getEvidenceGradeRank, getLayerRank } from "../knowledge-base/index.ts";
 import { compareCandidatesWithSoftBonus, computeSoftCollectionBonus, computeSoftTargetBonus } from "./scoring.ts";
@@ -233,6 +230,12 @@ function measureCollectionItemCount(
   return Math.max(explicitCount, rowObsCount, node.childIds.length);
 }
 
+const isCollectionDataAction = (env: Environment | undefined, actionName: string): boolean => {
+  if (env === undefined || !Object.hasOwn(env.actions, actionName)) return false;
+  const def = env.actions[actionName];
+  return def?.returns === "data" && def.offeredOn !== "shown";
+};
+
 /**
  * Scores a data-returning `extract_data` candidate so primary data lists/tables strongly
  * beat tiny nav, footer, or sponsor lists when multiple nodes offer `read_list`.
@@ -243,8 +246,7 @@ export function scoreCandidateDataCollection(
   workingMemory: WorkingMemoryState,
   environment: Environment | undefined
 ): number {
-  const actionDef = environment?.actions[candidate.action.action];
-  if (actionDef?.returns !== "data") return 0;
+  if (!isCollectionDataAction(environment, candidate.action.action)) return 0;
 
   let score = candidate.action.action === "read_list" ? 20 : 0;
   const targetNodeId = candidate.action.targetNodeId;
@@ -371,20 +373,22 @@ export function computeViewReadProgress(params: {
   readonly kb?: CompiledKnowledgeBase | undefined;
 }): ViewReadProgress {
   const { history, trackingState, readCollectionKeys, workingMemory, inferenceState, environment, kb } = params;
-  const isDataAction = (entry: ActionHistoryEntry): boolean => {
-    const def = environment?.actions[entry.action];
-    if (def !== undefined) return def.returns === "data";
-    return entry.dataReturned !== undefined;
+  const actionKind = (entry: ActionHistoryEntry): "collection" | "passive" | "other" => {
+    if (environment !== undefined && Object.hasOwn(environment.actions, entry.action)) {
+      const def = environment.actions[entry.action];
+      if (def?.returns === "data") return def.offeredOn === "shown" ? "passive" : "collection";
+      return "other";
+    }
+    return entry.dataReturned !== undefined ? "collection" : "other";
   };
 
-  let distinctPagesRead = 0;
-  let nextBatchHops = 0;
-  let sawAnyHistoryDataRead = false;
-  let sawNonDataSinceLastRead = true;
+  let distinctPagesRead = 0, nextBatchHops = 0;
+  let sawAnyHistoryDataRead = false, sawNonDataSinceLastRead = true;
   const sameViewReadTargetIds = new Set<string>();
 
   for (const entry of history ?? []) {
-    if (isDataAction(entry) && entry.dataReturned !== undefined) {
+    const kind = actionKind(entry);
+    if (kind === "collection" && entry.dataReturned !== undefined) {
       sawAnyHistoryDataRead = true;
       if (sawNonDataSinceLastRead) {
         distinctPagesRead += 1;
@@ -392,7 +396,7 @@ export function computeViewReadProgress(params: {
         sawNonDataSinceLastRead = false;
       }
       sameViewReadTargetIds.add(entry.targetNodeId ?? "view");
-    } else if (!isDataAction(entry)) {
+    } else if (kind === "other") {
       sawNonDataSinceLastRead = true;
       if (sawAnyHistoryDataRead) sameViewReadTargetIds.clear();
       if (isNextBatchActionName(entry.action, kb)) nextBatchHops += 1;
@@ -434,7 +438,7 @@ export function computeViewReadProgress(params: {
     for (const node of workingMemory.nodes.values()) {
       if (node.attributes.disabled === true || node.attributes.hidden === true) continue;
       if (unavailableNodes.has(node.nodeId)) continue;
-      if (!node.actions.some((act) => Object.hasOwn(environment.actions, act) && environment.actions[act]?.returns === "data" && environment.actions[act]?.offeredOn !== "shown")) continue;
+      if (!node.actions.some((act) => isCollectionDataAction(environment, act))) continue;
       const key = buildBatchReadKey(workingMemory.stateSignature, node.nodeId);
       if (readCollectionKeys.has(key) || sameViewReadTargetIds.has(node.nodeId)) continue;
       unreadListCount += 1;
@@ -442,13 +446,8 @@ export function computeViewReadProgress(params: {
   }
 
   return {
-    distinctPagesRead,
-    nextBatchHops,
-    pagesEntered,
-    sameViewListsRead: sameViewReadTargetIds.size,
-    sameViewReadTargetIds,
-    unreadListCount,
-    hasUnreadListOnCurrentView: unreadListCount > 0
+    distinctPagesRead, nextBatchHops, pagesEntered, sameViewListsRead: sameViewReadTargetIds.size,
+    sameViewReadTargetIds, unreadListCount, hasUnreadListOnCurrentView: unreadListCount > 0
   };
 }
 
@@ -736,7 +735,7 @@ export function filterAndRankSymbolicCandidates(params: {
   if (activeGoal.kind === "extract_data") {
     const capReached = viewReadProgress.sameViewListsRead >= MAX_SAME_VIEW_LIST_READS;
     ranked = ranked.filter((cand) => {
-      if (environment?.actions[cand.action.action]?.returns !== "data") return true;
+      if (!isCollectionDataAction(environment, cand.action.action)) return true;
       const targetKey = cand.action.targetNodeId ?? "view";
       if (viewReadProgress.sameViewReadTargetIds.has(targetKey)) {
         return rejectCandidate(cand, "cycle_detected", `List target "${targetKey}" was already read on the current view.`);
@@ -765,8 +764,8 @@ export function filterAndRankSymbolicCandidates(params: {
       }
     }
     if (activeGoal.kind === "extract_data") {
-      const leftReads = environment?.actions[left.action.action]?.returns === "data";
-      const rightReads = environment?.actions[right.action.action]?.returns === "data";
+      const leftReads = isCollectionDataAction(environment, left.action.action);
+      const rightReads = isCollectionDataAction(environment, right.action.action);
       const leftNext = isNextBatchCandidate(left, workingMemory, kb);
       const rightNext = isNextBatchCandidate(right, workingMemory, kb);
       if (!alreadyReadThisView || preferUnreadList) {

@@ -164,6 +164,14 @@ export class CausalVariableTracker {
   }
 
   observeTransition(before: WorkingMemoryState, after: WorkingMemoryState, meta: CausalTransitionMeta): void {
+    const allNodeIds = [...new Set([...before.nodes.keys(), ...after.nodes.keys()])].sort(cmp);
+    const churnedNodes = new Set<string>();
+    for (const nodeId of allNodeIds) {
+      if (before.nodes.has(nodeId) !== after.nodes.has(nodeId)) churnedNodes.add(nodeId);
+    }
+    // Wholesale view replacement (e.g. list <-> detail navigation) is not exogenous noise on a stable view.
+    if (churnedNodes.size >= 2 && churnedNodes.size * 2 > allNodeIds.length) return;
+
     const isReadOnly = meta.safety === "read_only";
     const stepIndex = meta.stepIndex ?? after.stepIndex;
 
@@ -181,12 +189,8 @@ export class CausalVariableTracker {
       this.#record(contextVariableKey(field), "context", { contextField: field }, meta.actionId, false, isReadOnly, before.context[field] !== after.context[field], stepIndex);
     }
 
-    const churnedNodes = new Set<string>();
-    for (const nodeId of [...new Set([...before.nodes.keys(), ...after.nodes.keys()])].sort(cmp)) {
-      if (before.nodes.has(nodeId) !== after.nodes.has(nodeId)) {
-        churnedNodes.add(nodeId);
-        this.#record(nodePresenceVariableKey(nodeId), "node", { nodeId }, meta.actionId, meta.targetNodeId === nodeId, isReadOnly, true, stepIndex);
-      }
+    for (const nodeId of churnedNodes) {
+      this.#record(nodePresenceVariableKey(nodeId), "node", { nodeId }, meta.actionId, meta.targetNodeId === nodeId, isReadOnly, true, stepIndex);
     }
     // Decay tracked node-presence entries that remained stable on this transition.
     for (const entry of this.#entries.values()) {

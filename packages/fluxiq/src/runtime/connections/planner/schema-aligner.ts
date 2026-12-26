@@ -38,12 +38,39 @@ const REG_STANDALONE_YEAR = /^(?:19|20)\d{2}$/;
 const REG_WORD_SPLIT = /\s+/;
 
 const ADDRESS_FIELD_TOKENS = new Set(["url", "href", "link", "src", "uri", "address", "resource_ref", "source", "permalink"]);
-const PRICE_FIELD_TOKENS = new Set(["price", "cost", "fee", "amount", "msrp"]);
-const COMPARE_PRICE_STRONG_TOKENS = new Set("compare was old prev previous orig original msrp rrp regular reg retail struck strike strikethrough crossed before initial suggested".split(" "));
-const COMPARE_PRICE_LIST_TOKENS = new Set(["list", "standard", "base"]);
-const ACTIVE_PRICE_TOKENS = new Set("sale current now discount discounted final offer promo promotional special our member deal net effective actual".split(" "));
-const COMPARE_PRICE_VALUE_RE = /\b(?:was|compare(?:\s+at)?|orig(?:inal)?(?:\s+price)?|list\s+price|msrp|rrp|regular(?:\s+price)?|reg\.?\s+price|strikethrough|struck)\b/i;
-const ACTIVE_PRICE_VALUE_RE = /\b(?:sale|now|current|final|discount(?:ed)?|special|offer|promo)\b/i;
+export const PRICE_FIELD_TOKENS: ReadonlySet<string> = new Set(["price", "prices", "cost", "fee", "amount", "msrp"]);
+export const COMPARE_PRICE_STRONG_TOKENS: ReadonlySet<string> = new Set("compare was old prev previous orig original msrp rrp regular reg retail struck strike strikethrough crossed before initial suggested".split(" "));
+export const COMPARE_PRICE_LIST_TOKENS: ReadonlySet<string> = new Set(["list", "standard", "base"]);
+export const ACTIVE_PRICE_TOKENS: ReadonlySet<string> = new Set("sale current now discount discounted final offer promo promotional special our member deal net effective actual".split(" "));
+export const COMPARE_PRICE_VALUE_RE = /\b(?:was|compare(?:\s+at)?|orig(?:inal)?(?:\s+price)?|list\s+price|msrp|rrp|regular(?:\s+price)?|reg\.?\s+price|strikethrough|struck)\b/i;
+export const ACTIVE_PRICE_VALUE_RE = /\b(?:sale|now|current|final|discount(?:ed)?|special|offer|promo)\b/i;
+
+/** Active-vs-compare-at price classification flags derived from tokenized field keys. */
+export type PriceTokenFlags = {
+  readonly hasActiveKey: boolean;
+  readonly hasStrongCompareKey: boolean;
+  readonly hasListCompareKey: boolean;
+};
+
+/** Classifies tokenized field keys into active-price vs strong/list compare-at price flags. */
+export function classifyPriceKeyTokens(keyTokens: readonly string[]): PriceTokenFlags {
+  let hasActiveKey = false;
+  let hasStrongCompareKey = false;
+  let hasListCompareKey = false;
+  for (const tok of keyTokens) {
+    if (ACTIVE_PRICE_TOKENS.has(tok)) hasActiveKey = true;
+    if (COMPARE_PRICE_STRONG_TOKENS.has(tok)) hasStrongCompareKey = true;
+    if (COMPARE_PRICE_LIST_TOKENS.has(tok)) hasListCompareKey = true;
+  }
+  return { hasActiveKey, hasStrongCompareKey, hasListCompareKey };
+}
+
+/** Returns true when normalized equivalent keys represent a generic (non-compare-at) price field. */
+export function isGenericPriceField(equivKeys: readonly string[], primaryKey = equivKeys[0] ?? ""): boolean {
+  if (!matchesFieldTokenSet(equivKeys, PRICE_FIELD_TOKENS, PRICE_FIELD_TOKENS)) return false;
+  const flags = classifyPriceKeyTokens(tokenizeFieldKey(primaryKey));
+  return !flags.hasStrongCompareKey && !flags.hasListCompareKey;
+}
 const RATING_FIELD_TOKENS = new Set(["rating", "ratings", "star_rating"]);
 const DATE_FIELD_TOKENS = new Set("date published publish published_at submitted submitted_date released release release_date launch_date first_published created created_at updated updated_at announced".split(" "));
 const GENERIC_DATE_TOKENS = new Set(["date", "at", "on", "time", "timestamp", "year"]);
@@ -235,7 +262,7 @@ function buildFieldMetadata(rawField: string, aliasIndex?: FieldAliasIndex): Fie
   const isCount = matchesFieldTokenSet(equivKeys, COUNT_FIELD_TOKENS, COUNT_FIELD_TOKENS) ||
     equivKeys.map((k) => tokenizeFieldKey(k)).some((t) => t.length >= 2 && t.at(-1) === "count" && COUNT_FIELD_TOKENS.has(t.at(-2) ?? ""));
   const isPrice = matchesFieldTokenSet(equivKeys, PRICE_FIELD_TOKENS, PRICE_FIELD_TOKENS);
-  const isGenericPrice = isPrice && !tokenizeFieldKey(primaryNorm).some((tok) => COMPARE_PRICE_STRONG_TOKENS.has(tok) || COMPARE_PRICE_LIST_TOKENS.has(tok));
+  const isGenericPrice = isGenericPriceField(equivKeys, primaryNorm);
   return {
     rawField, primaryNorm, primaryCompact: compactId(primaryNorm), equivKeys, equivTokens, equivLemmas, countUnitLemmas,
     explicitDataAttr: equivKeys.some((eq) => eq.startsWith("data_")),
@@ -369,9 +396,10 @@ function scoreSemanticPosterior(meta: FieldMetadata, col: ColumnProfile, lexical
 function scorePricePreference(meta: FieldMetadata, col: ColumnProfile): number {
   if (!meta.isGenericPrice) return 0;
   const hasPriceValue = col.pureCurrencyRatio >= 0.5 || (col.numericRatio >= 0.5 && col.yearRatio < 0.5 && col.pureRatingRatio < 0.5);
-  const hasActiveKey = hasPriceValue && col.keyTokens.some((tok) => ACTIVE_PRICE_TOKENS.has(tok));
-  const hasStrongCompare = col.keyTokens.some((tok) => COMPARE_PRICE_STRONG_TOKENS.has(tok));
-  const hasListCompare = col.keyTokens.some((tok) => COMPARE_PRICE_LIST_TOKENS.has(tok));
+  const flags = classifyPriceKeyTokens(col.keyTokens);
+  const hasActiveKey = hasPriceValue && flags.hasActiveKey;
+  const hasStrongCompare = flags.hasStrongCompareKey;
+  const hasListCompare = flags.hasListCompareKey;
   let adj = (hasActiveKey ? PRICE_ACTIVE_KEY_BONUS : 0) - (hasStrongCompare ? PRICE_STRONG_COMPARE_PENALTY : 0) - (hasListCompare ? PRICE_LIST_COMPARE_PENALTY : 0);
   if (hasPriceValue) adj += Math.round(col.activePriceValueRatio * PRICE_ACTIVE_VALUE_BONUS);
   return adj - Math.round(col.comparePriceValueRatio * PRICE_COMPARE_VALUE_PENALTY);

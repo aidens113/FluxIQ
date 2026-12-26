@@ -17,6 +17,10 @@ import {
   normalizeComparisonText, resolveByTitleFallback, resolveTier4FieldFallback, tokenizeFieldKey,
   type FallbackThresholds, type IndexedRecordEntries, type PrimaryTitleMatch, type ResolvedRecordField
 } from "./field-match-fallbacks.ts";
+import {
+  ACTIVE_PRICE_VALUE_RE, COMPARE_PRICE_VALUE_RE, PRICE_FIELD_TOKENS,
+  classifyPriceKeyTokens, isGenericPriceField
+} from "./schema-aligner.ts";
 
 const {
   AGENTIVE_BY_PREFIX_TOKENS, FORMATTED_NUM_SOURCE, IDENTIFIER_FIELD_TOKENS, NUMBER_ID_SUFFIX_TOKENS,
@@ -47,17 +51,6 @@ const TITLE_FIELD_TOKENS: ReadonlySet<string> = new Set([
 const RATING_FIELD_TOKENS: ReadonlySet<string> = new Set([
   "rating", "ratings", "star", "stars", "star_rating"
 ]);
-const PRICE_FIELD_TOKENS: ReadonlySet<string> = new Set(["price", "prices", "cost", "amount", "fee"]);
-const COMPARE_PRICE_STRONG_TOKENS: ReadonlySet<string> = new Set(
-  "compare was old prev previous orig original msrp rrp regular reg retail struck strike strikethrough crossed before initial suggested".split(" ")
-);
-const COMPARE_PRICE_LIST_TOKENS: ReadonlySet<string> = new Set(["list", "standard", "base"]);
-const ACTIVE_PRICE_TOKENS: ReadonlySet<string> = new Set(
-  "sale current now discount discounted final offer promo promotional special our member deal net effective actual".split(" ")
-);
-const COMPARE_PRICE_VALUE_RE =
-  /\b(?:was|compare(?:\s+at)?|orig(?:inal)?(?:\s+price)?|list\s+price|msrp|rrp|regular(?:\s+price)?|reg\.?\s+price|strikethrough|struck)\b/i;
-const ACTIVE_PRICE_VALUE_RE = /\b(?:sale|now|current|final|discount(?:ed)?|special|offer|promo)\b/i;
 const PLAIN_RATING_NUM_RE = /^\d(?:\.\d{1,2})?$|^10(?:\.0{1,2})?$/;
 const HAS_DIGIT_RE = /\d/;
 const COMPOUND_QUALIFIER_PREFIXES: ReadonlySet<string> = new Set(
@@ -107,8 +100,7 @@ const isPresentValue = (value: JsonValue | undefined): boolean =>
   value !== undefined && value !== null && !(typeof value === "string" && value.trim().length === 0);
 
 function isGenericPriceRequest(equivKeys: readonly string[]): boolean {
-  if (!matchesFieldTokenSet(equivKeys, PRICE_FIELD_TOKENS, PRICE_FIELD_TOKENS)) return false;
-  return !tokenizeFieldKey(equivKeys[0] ?? "").some((tok) => COMPARE_PRICE_STRONG_TOKENS.has(tok) || COMPARE_PRICE_LIST_TOKENS.has(tok));
+  return isGenericPriceField(equivKeys);
 }
 
 function isNumericPriceCandidate(value: JsonValue): boolean {
@@ -124,10 +116,9 @@ function isCompareOnlyValue(value: JsonValue): boolean {
 
 function priceCandidateAdjustment(keyTokens: readonly string[], value: JsonValue): number {
   const valid = isNumericPriceCandidate(value);
-  const hasActiveKey = valid && keyTokens.some((tok) => ACTIVE_PRICE_TOKENS.has(tok));
-  const hasStrongCompare = keyTokens.some((tok) => COMPARE_PRICE_STRONG_TOKENS.has(tok));
-  const hasListCompare = keyTokens.some((tok) => COMPARE_PRICE_LIST_TOKENS.has(tok));
-  let adj = (hasActiveKey ? 70 : 0) - (hasStrongCompare ? 100 : 0) - (hasListCompare ? 50 : 0);
+  const flags = classifyPriceKeyTokens(keyTokens);
+  const hasActiveKey = valid && flags.hasActiveKey;
+  let adj = (hasActiveKey ? 70 : 0) - (flags.hasStrongCompareKey ? 100 : 0) - (flags.hasListCompareKey ? 50 : 0);
   if (typeof value === "string") {
     if (valid && ACTIVE_PRICE_VALUE_RE.test(value)) adj += 30;
     else if (COMPARE_PRICE_VALUE_RE.test(value)) adj -= 60;
@@ -142,8 +133,8 @@ function shouldDeferPriceCandidate(
   candidateValue: JsonValue
 ): boolean {
   if (!isGenericPriceRequest(equivKeys)) return false;
-  const candTokens = tokenizeFieldKey(candidateKey, isDataAttributeKey(candidateKey));
-  if (candTokens.some((tok) => COMPARE_PRICE_STRONG_TOKENS.has(tok) || COMPARE_PRICE_LIST_TOKENS.has(tok))) return true;
+  const candFlags = classifyPriceKeyTokens(tokenizeFieldKey(candidateKey, isDataAttributeKey(candidateKey)));
+  if (candFlags.hasStrongCompareKey || candFlags.hasListCompareKey) return true;
   if (isCompareOnlyValue(candidateValue)) return true;
   const reqTokens = new Set(tokenizeFieldKey(equivKeys[0] ?? "").filter((tok) => PRICE_FIELD_TOKENS.has(tok)));
   const reqLemmas = new Set([...reqTokens].map(lemmatizeToken));
@@ -151,7 +142,7 @@ function shouldDeferPriceCandidate(
     if (key === candidateKey || !isPresentValue(value) || isAddressLikeValue(value) || !isNumericPriceCandidate(value) || isCompareOnlyValue(value)) continue;
     const toks = tokenizeFieldKey(key, isDataAttributeKey(key));
     if (!toks.some((tok) => reqTokens.has(tok) || reqLemmas.has(lemmatizeToken(tok)))) continue;
-    if (toks.some((tok) => ACTIVE_PRICE_TOKENS.has(tok)) || (typeof value === "string" && ACTIVE_PRICE_VALUE_RE.test(value))) return true;
+    if (classifyPriceKeyTokens(toks).hasActiveKey || (typeof value === "string" && ACTIVE_PRICE_VALUE_RE.test(value))) return true;
   }
   return false;
 }
