@@ -34,8 +34,17 @@ const LOCATION_EXCLUDED_KEYS: ReadonlySet<string> = new Set([
   "location_type", "workplace_type", "work_mode", "work_type"
 ]);
 const COMPANY_KEYS: ReadonlySet<string> = new Set([
-  "company", "employer", "organization", "organisation", "institution", "agency"
+  "company", "employer", "organization", "organisation", "institution",
+  "agency", "district", "school_district", "school", "hospital", "university", "college", "academy"
 ]);
+const DATE_KEYS: ReadonlySet<string> = new Set([
+  "date", "posted", "posted_date", "date_posted", "post_date",
+  "published", "published_date", "published_at", "date_published",
+  "created", "created_date", "created_at", "date_created",
+  "updated", "updated_date", "updated_at", "date_updated",
+  "listing_date", "job_date"
+]);
+const STANDALONE_TODAY_RE = /^(?:(?:posted|published|updated|created)\s*(?:[:=-]\s*|\s+on\s+|\s+))?(today)$/i;
 const SALARY_KEYS: ReadonlySet<string> = new Set([
   "salary", "compensation", "pay", "wage", "wages", "stipend",
   "hourly_rate", "pay_range", "salary_range", "annual_salary"
@@ -318,6 +327,30 @@ function resolveEmbeddedSalary(record: JsonObject, titleKey: string | undefined)
   return { found: false };
 }
 
+function extractDateFromText(text: string): string | undefined {
+  const trimmed = text.trim();
+  if (trimmed.length === 0 || ADDRESS_RE.test(trimmed)) return undefined;
+  const calendarDates = extractDates(trimmed);
+  if (calendarDates[0] !== undefined) return calendarDates[0].raw;
+  const relative = extractRelativeTimes(trimmed);
+  if (relative[0] !== undefined && relative[0].deltaSeconds <= 0) return relative[0].raw;
+  const todayMatch = STANDALONE_TODAY_RE.exec(trimmed);
+  if (todayMatch?.[1] !== undefined) return todayMatch[1];
+  return undefined;
+}
+
+function resolveEmbeddedDate(record: JsonObject, titleKey: string | undefined): ResolvedRecordField {
+  for (const entry of collectOrderedEntries(record, titleKey)) {
+    const direct = extractDateFromText(entry.value);
+    if (direct !== undefined) return { found: true, key: entry.key, value: direct };
+    for (const seg of splitSegments(entry.value)) {
+      const hit = extractDateFromText(seg);
+      if (hit !== undefined) return { found: true, key: entry.key, value: hit };
+    }
+  }
+  return { found: false };
+}
+
 function resolveEmbeddedRating(record: JsonObject, titleKey: string | undefined): ResolvedRecordField {
   for (const entry of collectOrderedEntries(record, titleKey)) {
     if (DATE_KEY_TOKEN_RE.test(entry.normKey)) continue;
@@ -350,9 +383,10 @@ function resolveRawTitleCandidate(
 
 /**
  * Extracts structured metadata fields (`brand`, `model`, `location`, `company`/`employer`/
- * `organization`, `salary`/`compensation`/`pay`, `rating`) from embedded title, paragraph,
- * delimiter-separated, or prose record fields when no dedicated source column matched.
- * Pure, deterministic, zero domain-specific vocabulary, and strictly fail-closed.
+ * `organization`/`schoolDistrict`/`hospital`/`university`/`agency`/`institution`,
+ * `salary`/`compensation`/`pay`, `rating`, `postedDate`/`datePosted`/`date`/`published`/`created`)
+ * from embedded title, paragraph, delimiter-separated, or prose record fields when no dedicated
+ * source column matched. Pure, deterministic, zero domain-specific vocabulary, and strictly fail-closed.
  */
 export function resolveEmbeddedRecordProseField(params: {
   readonly record: JsonObject;
@@ -366,7 +400,8 @@ export function resolveEmbeddedRecordProseField(params: {
   const isCompany = !isBrand && !isModel && !isLocation && matchesFieldKeys(equivKeys, COMPANY_KEYS);
   const isSalary = !isBrand && !isModel && !isLocation && !isCompany && matchesFieldKeys(equivKeys, SALARY_KEYS);
   const isRating = !isBrand && !isModel && !isLocation && !isCompany && !isSalary && matchesFieldKeys(equivKeys, RATING_KEYS);
-  if (!isBrand && !isModel && !isLocation && !isCompany && !isSalary && !isRating) {
+  const isDate = !isBrand && !isModel && !isLocation && !isCompany && !isSalary && !isRating && matchesFieldKeys(equivKeys, DATE_KEYS);
+  if (!isBrand && !isModel && !isLocation && !isCompany && !isSalary && !isRating && !isDate) {
     return { found: false };
   }
 
@@ -391,7 +426,8 @@ export function resolveEmbeddedRecordProseField(params: {
   if (isLocation) return resolveEmbeddedLocation(record, titleKey);
   if (isCompany) return resolveEmbeddedCompany(record, rawTitle, titleKey);
   if (isSalary) return resolveEmbeddedSalary(record, titleKey);
-  return resolveEmbeddedRating(record, titleKey);
+  if (isRating) return resolveEmbeddedRating(record, titleKey);
+  return resolveEmbeddedDate(record, titleKey);
 }
 
 /**

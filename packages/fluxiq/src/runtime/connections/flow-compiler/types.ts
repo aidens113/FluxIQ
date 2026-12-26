@@ -9,6 +9,26 @@ import type { AutomationStudioFlowDefinition } from "../../../flows/authoring/ds
 import type { EnvironmentNodeIdentityRecord } from "../../environment-nodes/index.ts";
 
 /**
+ * Deterministic structural disambiguator attached when base target identity attributes
+ * match multiple visible nodes (e.g. duplicate responsive controls).
+ * Never stores raw client `ref` values or secret attributes.
+ */
+export type StepTargetDisambiguator = {
+  /** Minimal sanitized ancestor identity records ordered nearest-parent-first. */
+  readonly ancestorIdentityRecords?: readonly EnvironmentNodeIdentityRecord[];
+  /** 0-based index among candidates matching base + ancestor identity in canonical view order. */
+  readonly occurrenceIndex?: number;
+  /** Tied candidate count observed at compile time for fail-closed count checking. */
+  readonly expectedMatchCount?: number;
+};
+
+/** Combined target identity record and optional structural disambiguator for a compiled step. */
+export type StepTargetSpec = {
+  readonly targetIdentityRecord: EnvironmentNodeIdentityRecord;
+  readonly disambiguator?: StepTargetDisambiguator;
+};
+
+/**
  * One verified symbolic step captured from a trace for declarative Flow compilation.
  * Holds only neutral node identity attributes and non-secret parameters — never raw
  * client `ref` values or secret payloads.
@@ -17,6 +37,7 @@ export type SymbolicRecordedStep = {
   readonly stepIndex: number;
   readonly action: string;
   readonly targetIdentityRecord?: EnvironmentNodeIdentityRecord;
+  readonly targetDisambiguator?: StepTargetDisambiguator;
   readonly targetParamName?: string;
   readonly paramsWithoutSecrets: Readonly<Record<string, JsonValue>>;
   readonly safety: ActionSafetyLevel;
@@ -32,6 +53,8 @@ export type CompileSymbolicTraceInput<A extends EnvironmentActions = Environment
   readonly name: string;
   readonly environment: Environment<A>;
   readonly steps: readonly SymbolicRecordedStep[];
+  /** Optional pre-step views indexed by step position for duplicate-target disambiguation. */
+  readonly beforeViews?: readonly (EnvironmentView | undefined)[];
   readonly inputNames?: readonly string[];
   readonly secretParamNames?: readonly string[];
   readonly description?: string;

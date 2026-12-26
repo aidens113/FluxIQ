@@ -34,6 +34,24 @@ export function findStepSecretOrRefLeak<A extends EnvironmentActions>(
     }
   }
 
+  if (step.targetDisambiguator?.ancestorIdentityRecords !== undefined) {
+    for (let depth = 0; depth < step.targetDisambiguator.ancestorIdentityRecords.length; depth += 1) {
+      const record = step.targetDisambiguator.ancestorIdentityRecords[depth];
+      if (record === undefined) continue;
+      for (const attrName of Object.keys(record.attributes)) {
+        if (attrName === "ref") {
+          return `Step ${String(step.stepIndex)} targetDisambiguator.ancestorIdentityRecords[${String(depth)}] leaked raw "ref" attribute.`;
+        }
+        if (automationStudioSecretNamedKey(attrName)) {
+          return `Step ${String(step.stepIndex)} targetDisambiguator.ancestorIdentityRecords[${String(depth)}] leaked secret-named attribute "${attrName}".`;
+        }
+        if (isEnvironmentNodeReference(environment.attributes[attrName])) {
+          return `Step ${String(step.stepIndex)} targetDisambiguator.ancestorIdentityRecords[${String(depth)}] leaked node-reference attribute "${attrName}".`;
+        }
+      }
+    }
+  }
+
   for (const paramName of Object.keys(step.paramsWithoutSecrets)) {
     if (paramName === "ref") {
       return `Step ${String(step.stepIndex)} paramsWithoutSecrets leaked raw "ref" parameter.`;

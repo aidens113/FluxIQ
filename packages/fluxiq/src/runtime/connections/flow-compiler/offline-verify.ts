@@ -7,12 +7,9 @@ import {
   type EnvironmentNodeAttributeMap,
   type EnvironmentView
 } from "@fluxiq/contracts/environment-nodes";
-import {
-  environmentNodeRules,
-  environmentViewNodes,
-  matchEnvironmentNode
-} from "../../environment-nodes/index.ts";
+import { environmentNodeRules } from "../../environment-nodes/index.ts";
 import { ingestEnvironmentView } from "../working-memory/index.ts";
+import { resolveCompiledStepTarget } from "./target-resolve.ts";
 import { checkExpectedStepTransition, findStepSecretOrRefLeak } from "./transition-check.ts";
 import type {
   OfflineFlowRecording,
@@ -146,10 +143,13 @@ export function verifyCompiledFlowOffline<A extends EnvironmentActions>(
         let matchedNode: EnvironmentNode | undefined;
 
         if (step.targetIdentityRecord !== undefined) {
-          const visibleNodes = environmentViewNodes(beforeView).filter(
-            (node) => node.hidden !== true
-          );
-          const match = matchEnvironmentNode(rules, step.targetIdentityRecord, visibleNodes);
+          const match = resolveCompiledStepTarget({
+            environment,
+            rules,
+            beforeView,
+            step,
+            allowExpectedDiffNodeIdFallback: true
+          });
 
           if (match.status === "none") {
             stepIssues.push({
@@ -167,7 +167,7 @@ export function verifyCompiledFlowOffline<A extends EnvironmentActions>(
             });
           } else {
             matchedNode = match.node;
-            matchedScore = match.score.normalizedScore;
+            matchedScore = match.score;
 
             if (matchedNode.attributes.disabled === true) {
               stepIssues.push({

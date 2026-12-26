@@ -3,6 +3,7 @@ import { serializeCanonicalJson } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import {
   environmentActionNodeParams,
+  environmentViewWithoutSecrets,
   isEnvironmentNodeReference,
   type Environment,
   type EnvironmentActions,
@@ -20,9 +21,11 @@ import {
   type EnvironmentNodeIdentityRecord
 } from "../../environment-nodes/index.ts";
 import { automationStudioSecretNamedKey } from "../../loop-limits/index.ts";
+import { computeStepTargetDisambiguator } from "./target-resolve.ts";
 import type {
   CompileSymbolicTraceInput,
   CompiledSymbolicFlow,
+  StepTargetDisambiguator,
   SymbolicRecordedStep
 } from "./types.ts";
 
@@ -93,6 +96,35 @@ export function createSymbolicStepIdentityRecord<A extends EnvironmentActions>(
   return environmentNodeIdentityRecord(environmentNodeRules(environment), node);
 }
 
+function sanitizeDisambiguator<A extends EnvironmentActions>(
+  environment: Environment<A>,
+  disambiguator: StepTargetDisambiguator,
+  explicitSecretNames: ReadonlySet<string>
+): StepTargetDisambiguator | undefined {
+  const sanitizedAncestors =
+    disambiguator.ancestorIdentityRecords !== undefined &&
+    disambiguator.ancestorIdentityRecords.length > 0
+      ? disambiguator.ancestorIdentityRecords.map((entry) =>
+          sanitizeIdentityRecord(environment, entry, explicitSecretNames)
+        )
+      : undefined;
+  if (
+    sanitizedAncestors === undefined &&
+    disambiguator.occurrenceIndex === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    ...(sanitizedAncestors !== undefined ? { ancestorIdentityRecords: sanitizedAncestors } : {}),
+    ...(disambiguator.occurrenceIndex !== undefined
+      ? { occurrenceIndex: disambiguator.occurrenceIndex }
+      : {}),
+    ...(disambiguator.expectedMatchCount !== undefined
+      ? { expectedMatchCount: disambiguator.expectedMatchCount }
+      : {})
+  };
+}
+
 /**
  * Compiles verified symbolic execution steps into a deterministic, declarative
  * `AutomationStudioFlowDefinition` paired with sanitized steps and a SHA-256 digest.
@@ -115,6 +147,7 @@ export function compileSymbolicTraceToFlow<A extends EnvironmentActions>(
   }
 
   const explicitSecretNames = new Set<string>(input.secretParamNames ?? []);
+  const rules = environmentNodeRules(input.environment);
   const sanitizedSteps: SymbolicRecordedStep[] = [];
   const nodes: AutomationStudioFlowNode[] = [];
   const edges: AutomationStudioFlowEdge[] = [];
@@ -146,6 +179,25 @@ export function compileSymbolicTraceToFlow<A extends EnvironmentActions>(
             explicitSecretNames
           )
         : undefined;
+    const rawBeforeView = input.beforeViews?.[index];
+    const computedDisambiguator =
+      rawStep.targetDisambiguator !== undefined
+        ? rawStep.targetDisambiguator
+        : sanitizedTarget !== undefined && rawBeforeView !== undefined
+          ? computeStepTargetDisambiguator({
+              environment: input.environment,
+              rules,
+              beforeView: environmentViewWithoutSecrets(rawBeforeView),
+              targetIdentityRecord: sanitizedTarget,
+              targetNodeId: rawStep.expectedDiff?.targetNodeId,
+              stepIndex: index,
+              explicitSecretNames
+            })
+          : undefined;
+    const sanitizedDisambiguator =
+      computedDisambiguator !== undefined
+        ? sanitizeDisambiguator(input.environment, computedDisambiguator, explicitSecretNames)
+        : undefined;
 
     const sanitizedParams = sanitizeParamsWithoutSecrets(
       rawStep.paramsWithoutSecrets,
@@ -160,6 +212,7 @@ export function compileSymbolicTraceToFlow<A extends EnvironmentActions>(
       stepIndex: index,
       action: rawStep.action,
       ...(sanitizedTarget !== undefined ? { targetIdentityRecord: sanitizedTarget } : {}),
+      ...(sanitizedDisambiguator !== undefined ? { targetDisambiguator: sanitizedDisambiguator } : {}),
       ...(sanitizedTarget !== undefined ? { targetParamName } : {}),
       paramsWithoutSecrets: sanitizedParams,
       safety: rawStep.safety,
@@ -178,7 +231,10 @@ export function compileSymbolicTraceToFlow<A extends EnvironmentActions>(
       ...(sanitizedTarget !== undefined
         ? {
             targetParamName,
-            targetIdentity: sanitizedTarget.attributes as JsonObject
+            targetIdentity: sanitizedTarget.attributes as JsonObject,
+            ...(sanitizedDisambiguator !== undefined
+              ? { targetDisambiguator: sanitizedDisambiguator as unknown as JsonObject }
+              : {})
           }
         : {})
     };

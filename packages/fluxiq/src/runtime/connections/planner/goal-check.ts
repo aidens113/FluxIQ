@@ -78,7 +78,7 @@ const PRIMARY_IDENTITY_FIELD_KEYS: ReadonlySet<string> = new Set([
   "title", "name", "label", "heading", "subject"
 ]);
 const OPTIONAL_METADATA_FIELD_KEYS: ReadonlySet<string> = new Set(
-  "salary compensation pay wage wages stipend rating ratings stars star_rating reviews review_count review sku upc ean isbn asin mileage year beds bedrooms baths bathrooms sqft square_feet url href link permalink".split(" ")
+  "salary salary_range compensation pay pay_range wage wages stipend hourly_rate annual_salary rating ratings stars star_rating reviews review_count review posted_date date_posted post_date date published published_date published_at created created_date created_at updated updated_date updated_at school_district district employer company organization organisation agency hospital university institution department sku part_number model_number upc ean isbn asin brand publisher capacity weight dimensions material color size condition mileage year beds bedrooms baths bathrooms sqft square_feet amenities neighborhood job_type work_mode workplace_type experience_level category url href link permalink".split(" ")
 );
 
 function collectFilterExprFieldKeys(expr: GoalFilterExpr, out: Set<string>): void {

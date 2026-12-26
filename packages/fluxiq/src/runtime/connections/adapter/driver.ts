@@ -51,6 +51,13 @@ const fullFocusMask = (nodeCount: number): FocusConeCompletenessMask => ({
 const readObservedTimestamp = (clock: (() => number) | undefined, sequence: number): number =>
   clock !== undefined ? clock() : sequence * DETERMINISTIC_CLOCK_TICK_MS;
 
+function findNodeIdByRef(memory: WorkingMemoryState, ref: string): string | undefined {
+  for (const nodeId of memory.nodes.keys()) {
+    if (memory.resolveRef(nodeId) === ref) return nodeId;
+  }
+  return undefined;
+}
+
 function lookaheadBucket(summary: CandidateLookaheadSummary): number {
   if (!summary.blockedBySafety && summary.projected && !summary.containsLasting && summary.goalTruth === "true") return 0;
   if (summary.goalTruth === "false") return 3;
@@ -612,15 +619,20 @@ export async function runSymbolicFluxNode(
       continue;
     }
 
+    const rawTargetNodeId =
+      targetRef !== undefined && currentRawMemory !== currentMemory
+        ? (findNodeIdByRef(currentRawMemory, targetRef) ?? chosen.targetNodeId)
+        : chosen.targetNodeId;
+    const rawTargetNode = rawTargetNodeId !== undefined ? currentRawMemory.nodes.get(rawTargetNodeId) : targetNode;
     const recordedDiff = currentRawMemory === currentMemory && nextRawMemory === nextMemory
       ? diff
-      : computeViewStateDiff(currentRawMemory, nextRawMemory, dispatchResult.data, { actionId: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}), recordedAtMs });
-    const isNoEffectFailedProbe = isSafeProbe && !dispatchResult.ok && !stateChanged;
-    if (recordingsEnabled && !isNoEffectFailedProbe) {
+      : computeViewStateDiff(currentRawMemory, nextRawMemory, dispatchResult.data, { actionId: chosen.action, ...(rawTargetNodeId !== undefined ? { targetNodeId: rawTargetNodeId } : {}), recordedAtMs });
+    const isNoEffectSafeProbe = isSafeProbe && !stateChanged && nextDataReturned === undefined;
+    if (recordingsEnabled && !isNoEffectSafeProbe) {
       recordings.push({
         stepIndex: recordings.length, beforeView: currentView, afterView: nextView,
         beforeStateSignature: currentRawMemory.stateSignature, afterStateSignature: nextRawMemory.stateSignature, diff: recordedDiff,
-        action: { action: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}), ...(targetNode !== undefined ? { targetNodeAttributes: targetNode.attributes } : {}), params: chosen.params, safety: chosen.safety, actionKey: chosen.actionKey },
+        action: { action: chosen.action, ...(rawTargetNodeId !== undefined ? { targetNodeId: rawTargetNodeId } : {}), ...(rawTargetNode !== undefined ? { targetNodeAttributes: rawTargetNode.attributes } : {}), params: chosen.params, safety: chosen.safety, actionKey: chosen.actionKey },
         dispatchResult: { ok: dispatchResult.ok, ...(dispatchResult.data !== undefined ? { data: dispatchResult.data } : {}), ...(dispatchResult.error !== undefined ? { error: dispatchResult.error } : {}), ...(dispatchResult.lasting !== undefined ? { lasting: dispatchResult.lasting } : {}) },
         proofTree: decision.proofTree, recordedAtMs
       });

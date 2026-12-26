@@ -8,12 +8,9 @@ import {
   type EnvironmentNodeAttributeMap,
   type EnvironmentView
 } from "@fluxiq/contracts/environment-nodes";
-import {
-  environmentNodeRules,
-  environmentViewNodes,
-  matchEnvironmentNode
-} from "../../environment-nodes/index.ts";
+import { environmentNodeRules } from "../../environment-nodes/index.ts";
 import { ingestEnvironmentView } from "../working-memory/index.ts";
+import { resolveCompiledStepTarget } from "./target-resolve.ts";
 import type {
   ReplayCompiledSymbolicFlowInput,
   ReplayCompiledSymbolicFlowResult,
@@ -95,10 +92,14 @@ export async function replayCompiledSymbolicFlow<A extends EnvironmentActions>(
     let matchedScore: number | undefined;
 
     if (step.targetIdentityRecord !== undefined) {
-      const visibleNodes = environmentViewNodes(sanitizedBefore).filter(
-        (node) => node.hidden !== true
-      );
-      const match = matchEnvironmentNode(rules, step.targetIdentityRecord, visibleNodes);
+      const match = resolveCompiledStepTarget({
+        environment,
+        rules,
+        beforeView: sanitizedBefore,
+        step,
+        beforeWm,
+        allowExpectedDiffNodeIdFallback: true
+      });
 
       if (match.status !== "matched") {
         const error =
@@ -127,7 +128,7 @@ export async function replayCompiledSymbolicFlow<A extends EnvironmentActions>(
       }
 
       matchedNode = match.node;
-      matchedScore = match.score.normalizedScore;
+      matchedScore = match.score;
 
       const offered =
         actionDef.offeredOn === "shown" || (matchedNode.actions?.includes(step.action) ?? false);
