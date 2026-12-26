@@ -462,6 +462,7 @@ function executeSingleSessionStep(
   const inferenceState = runStratifiedInference({
     kb: stepKb,
     workingMemory,
+    activeGoalKind: goal.kind,
     ...(goal.inputBindings !== undefined ? { inputBindings: goal.inputBindings } : {}),
     ...(stepIsAtomComplete !== undefined ? { isAtomComplete: stepIsAtomComplete } : {})
   });

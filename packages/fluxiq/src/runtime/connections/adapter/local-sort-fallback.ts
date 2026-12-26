@@ -152,6 +152,7 @@ const CONDITIONAL_OVERLAY_PREDICATES = new Set([
 const ALWAYS_BLOCKING_OVERLAY_ROLES = new Set(["modal", "alertdialog"]);
 const CONDITIONAL_OVERLAY_ROLES = new Set(["dialog", "popover", "overlay"]);
 const MODAL_OVERLAY_KINDS = new Set(["modal", "alertdialog", "interstitial"]);
+const BLOCKING_CONTEXT_OVERLAY_PATTERN = /\b(?:modal|alertdialog|interstitial|blocking)\b/i;
 
 function toAttrValue(value: JsonValue): EnvironmentNodeAttributeValue | undefined {
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value;
@@ -199,6 +200,47 @@ function hasBlockingCoverage(value: JsonValue | undefined): boolean {
   if (typeof value === "number") return Number.isFinite(value) && value > 0;
   if (value === true) return true;
   if (Array.isArray(value)) return value.length > 0;
+  return false;
+}
+
+function isNodeBlockingOverlay(node: WorkingMemoryNodeSnapshot): boolean {
+  if (
+    node.attributes.modal === true ||
+    node.attributes.overlay === true ||
+    node.attributes.loading === true ||
+    node.attributes.busy === true ||
+    node.attributes.blocking === true ||
+    hasBlockingCoverage(node.attributes.covers)
+  ) {
+    return true;
+  }
+  return readNodeRoles(node).some((r) => ALWAYS_BLOCKING_OVERLAY_ROLES.has(r));
+}
+
+function hasVisibleNonBlockingConditionalOverlayNode(
+  workingMemory: WorkingMemoryState
+): boolean {
+  for (const node of workingMemory.nodes.values()) {
+    if (
+      node.attributes.hidden === true ||
+      node.attributes.closed === true ||
+      node.attributes.open === false
+    ) {
+      continue;
+    }
+    if (isNodeBlockingOverlay(node)) continue;
+    if (readNodeRoles(node).some((r) => CONDITIONAL_OVERLAY_ROLES.has(r))) return true;
+    const zone =
+      typeof node.attributes.zone === "string"
+        ? node.attributes.zone.trim().toLowerCase()
+        : undefined;
+    if (zone === "overlay") return true;
+    const layer =
+      typeof node.attributes.layer === "string"
+        ? node.attributes.layer.trim().toLowerCase()
+        : undefined;
+    if (layer === "dialog") return true;
+  }
   return false;
 }
 
@@ -304,25 +346,22 @@ export function isViewBlockedForSortDegrade(
       return true;
     }
   }
-  for (const key of ["dialog", "overlay", "modal", "loading"] as const) {
+  for (const key of ["modal", "loading"] as const) {
     const val = workingMemory.context[key]?.trim().toLowerCase();
     if (val !== undefined && val.length > 0 && val !== "false" && val !== "none") return true;
   }
+  let hasExplainingOverlayNode: boolean | undefined;
+  for (const key of ["dialog", "overlay"] as const) {
+    const val = workingMemory.context[key]?.trim().toLowerCase();
+    if (val === undefined || val.length === 0 || val === "false" || val === "none") continue;
+    if (hasBlockingOverlay || BLOCKING_CONTEXT_OVERLAY_PATTERN.test(val)) return true;
+    hasExplainingOverlayNode ??= hasVisibleNonBlockingConditionalOverlayNode(workingMemory);
+    if (!hasExplainingOverlayNode) return true;
+  }
   for (const node of workingMemory.nodes.values()) {
     if (node.attributes.hidden === true || node.attributes.closed === true || node.attributes.open === false) continue;
-    if (
-      node.attributes.modal === true ||
-      node.attributes.overlay === true ||
-      node.attributes.loading === true ||
-      node.attributes.busy === true ||
-      node.attributes.blocking === true ||
-      hasBlockingCoverage(node.attributes.covers)
-    ) {
-      return true;
-    }
-    const roles = readNodeRoles(node);
-    if (roles.some((r) => ALWAYS_BLOCKING_OVERLAY_ROLES.has(r))) return true;
-    if (hasBlockingOverlay && roles.some((r) => CONDITIONAL_OVERLAY_ROLES.has(r))) return true;
+    if (isNodeBlockingOverlay(node)) return true;
+    if (hasBlockingOverlay && readNodeRoles(node).some((r) => CONDITIONAL_OVERLAY_ROLES.has(r))) return true;
   }
   return false;
 }

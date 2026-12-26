@@ -221,7 +221,7 @@ function evaluateExtractDataGoal(
   });
 
   const postExhaustionReady =
-    (reachedBatchLimit || (viewExhausted && !shaped.hasPendingCoverageMore)) &&
+    (reachedBatchLimit || viewExhausted) &&
     effectivePagesRead > 0;
   const satisfiableBeforeUnreadList =
     postExhaustionReady &&
