@@ -5260,6 +5260,20 @@
         "reason": "Maximum recoverable read-only dispatch fallback attempts per run before surfacing action_dispatch_failed; allows trying next-best symbolic candidates without retrying broken controls indefinitely."
       }
     },
+    "packages/fluxiq/src/runtime/connections/adapter/driver.ts": {
+      "DRIVER_LOOKAHEAD_BUDGET.maxDepth": {
+        "class": "threshold",
+        "reason": "Caps online symbolic lookahead search depth (3) inside the live connections driver so step latency stays sub-3ms."
+      },
+      "DRIVER_LOOKAHEAD_BUDGET.maxExpansions": {
+        "class": "threshold",
+        "reason": "Caps online symbolic lookahead node expansions (32) per step inside the live connections driver."
+      },
+      "DRIVER_LOOKAHEAD_BUDGET.timeBudgetMs": {
+        "class": "timing",
+        "reason": "Wall-clock time budget (3ms) for online symbolic lookahead inside the live connections driver."
+      }
+    },
     "packages/fluxiq/src/runtime/connections/adapter/execution-monitor.ts": {
       "MAX_ROLLBACKS_PER_STATE": {
         "class": "safety",

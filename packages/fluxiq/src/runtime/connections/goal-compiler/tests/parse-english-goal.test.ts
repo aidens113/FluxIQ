@@ -729,4 +729,15 @@ describe("compilePlainEnglishGoal (zero-LLM deterministic symbolic compiler)", (
       await db.close();
     }
   });
+
+  it("compiles multi-stage search+sort+extract prompts that include a dismiss-modal preamble as english.multi_stage instead of dismiss_overlay", () => {
+    const multi = compilePlainEnglishGoal({
+      text: "On RetailCatalog, dismiss any notice or discount modal, search for 'stainless cookware set', sort the results by Price: Low to High, keep only items priced between $80 and $600 with rating >= 4.0, deduplicate in order, and return a table with columns title, brand, price, rating, and url."
+    });
+    expect(multi.ok).toBe(true);
+    if (!multi.ok) return;
+    expect(multi.goal.id).toBe("english.multi_stage");
+    expect(multi.goal.kind).toBe("sequence");
+    expect(multi.trace).toContain("stage:dismiss_overlay_precondition");
+  });
 });

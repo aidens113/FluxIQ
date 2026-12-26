@@ -20,7 +20,7 @@ export const LOOKAHEAD_HARD_MAX_EXPANSIONS = 64;
 export const LOOKAHEAD_HARD_MAX_BRANCHING_FACTOR = 6;
 
 /** Hard safety ceiling on wall-clock lookahead time budget in milliseconds. */
-export const LOOKAHEAD_HARD_MAX_TIME_BUDGET_MS = 5;
+export const LOOKAHEAD_HARD_MAX_TIME_BUDGET_MS = 20;
 
 /** Default projection depth when omitted from `LookaheadBudget`. */
 export const LOOKAHEAD_DEFAULT_MAX_DEPTH = 3;

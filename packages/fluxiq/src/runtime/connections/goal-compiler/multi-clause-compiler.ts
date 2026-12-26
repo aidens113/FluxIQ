@@ -364,6 +364,18 @@ export function tryCompileMultiClauseGoal(
     const segRangeUnconsumed = mask.slice(seg.start, seg.end).some((v) => !v);
     if (!segRangeUnconsumed) continue;
 
+    // 0. Overlay/modal dismissal precondition clause (handled automatically by L2 blocking-overlay rules).
+    if (
+      P.dismissVerb.test(seg.text) &&
+      P.overlayNoun.test(seg.text) &&
+      !SEARCH_CLAUSE_RE.test(seg.text) &&
+      !P.extractVerb.test(seg.text)
+    ) {
+      markRangeConsumed(mask, seg.start, seg.end);
+      trace.push("stage:dismiss_overlay_precondition");
+      continue;
+    }
+
     // 1. Search clause (e.g. `search for 'agent framework' in All fields`, `search journals for 'ml'`).
     if (SEARCH_CLAUSE_RE.test(seg.text)) {
       const searchParsed = stripSearchPrefixInClause(seg);

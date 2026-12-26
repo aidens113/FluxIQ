@@ -1,36 +1,36 @@
 import { k3And, serializeCanonicalJson } from "@fluxiq/contracts/connections";
-import type {
-  ActionSafetyLevel, ConditionClause, ContrastiveRunnerUp, ExtractDataGoalSpec, FactAtom, FactTerm,
-  ForEachGoalSpec, GoalSpec, KnowledgeFact, TransitionRule, TruthValue
-} from "@fluxiq/contracts/connections";
+import type { ActionSafetyLevel, ConditionClause, ContrastiveRunnerUp, ExtractDataGoalSpec, FactAtom, FactTerm, ForEachGoalSpec, GoalSpec, KnowledgeFact, TransitionRule, TruthValue } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
-import {
-  attachInferenceCompleteness, buildUnificationContext, createFactIndex, evaluateConditionClauses,
-  factTermsEqual, runStratifiedInference, substituteAtom, termMatchesValueType, unifyAtomArgs
-} from "../inference/index.ts";
+import { attachInferenceCompleteness, buildUnificationContext, createFactIndex, evaluateConditionClauses, factTermsEqual, runStratifiedInference, substituteAtom, termMatchesValueType, unifyAtomArgs } from "../inference/index.ts";
 import type { Bindings, InferenceState, UnificationContext } from "../inference/index.ts";
 import { compareCodeUnits, getLayerRank } from "../knowledge-base/index.ts";
 import type { CompiledKnowledgeBase } from "../knowledge-base/index.ts";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
-import {
-  buildBatchReadContextFacts, collectBatchReadFactKeys, compareScoredCandidates,
-  computeOriginContextKey, evaluateCandidateMatchesForRule, extractForEachSourceItems,
-  hasDataExtractionActionInView, hasNextBatchControlInView, isAtForEachOrigin,
-  isCandidateReturnControl, scoreCandidateForForEachItem
-} from "./candidate-eval.ts";
+import { buildBatchReadContextFacts, collectBatchReadFactKeys, compareScoredCandidates, computeOriginContextKey, evaluateCandidateMatchesForRule, extractForEachSourceItems, hasDataExtractionActionInView, hasNextBatchControlInView, isAtForEachOrigin, isCandidateReturnControl, scoreCandidateForForEachItem } from "./candidate-eval.ts";
 import type { ForEachSourceItem, ScoredCandidate } from "./candidate-eval.ts";
-import {
-  MAX_SAME_VIEW_LIST_READS, computeViewReadProgress, filterAndRankSymbolicCandidates
-} from "./candidate-ranking.ts";
+import { MAX_SAME_VIEW_LIST_READS, computeViewReadProgress, filterAndRankSymbolicCandidates } from "./candidate-ranking.ts";
 import { extractAndShapeRecords } from "./extraction-engine.ts";
 import { buildKnowledgeGap } from "./gap-builder.ts";
 import { evaluateGoalSatisfaction, resolveActiveStepInputBindings, type GoalEvaluationRunState } from "./goal-check.ts";
 import { scoreCandidateRule } from "./scoring.ts";
-import type {
-  GoalEvaluationResult, ResolveSymbolicStepInput, SymbolicDecision,
-  SymbolicForEachPhase, SymbolicForEachUpdate, SymbolicSubgoalFrame
-} from "./types.ts";
+import type { GoalEvaluationResult, ResolveSymbolicStepInput, SymbolicDecision, SymbolicForEachPhase, SymbolicForEachUpdate, SymbolicSubgoalFrame } from "./types.ts";
 import { buildForEachDetailResultEntry } from "./view-summary-record.ts";
+
+/** Candidate projection passed to an optional caller-supplied lookahead ranker (avoids a planner -> knowledge-gap cycle). */
+export type SymbolicLookaheadCandidateInput = {
+  readonly ruleId: string; readonly ruleKind: ScoredCandidate["ruleKind"]; readonly layer: ScoredCandidate["layer"];
+  readonly bindings: Bindings; readonly actionKey: string; readonly baseScore: number;
+  readonly targetNodeId?: string; readonly safety: ActionSafetyLevel; readonly params: Readonly<Record<string, JsonValue>>;
+};
+
+/** Optional hook returning a permutation of candidate indices to boost multi-step goal-reducing trajectories. */
+export type SymbolicLookaheadRanker = (params: {
+  readonly candidates: readonly SymbolicLookaheadCandidateInput[]; readonly kb: CompiledKnowledgeBase;
+  readonly factIndex: NonNullable<UnificationContext["factIndex"]>; readonly derivedFactsByPredicate: UnificationContext["derivedFactsByPredicate"];
+  readonly inputBindings: Readonly<Record<string, JsonValue>>; readonly isAtomComplete?: ((atom: FactAtom) => boolean) | undefined;
+  readonly activeGoal: GoalSpec; readonly unsatisfiedGoalClauses: readonly ConditionClause[];
+  readonly environment?: ResolveSymbolicStepInput["environment"]; readonly allowLasting: boolean; readonly blockLasting: boolean;
+}) => readonly number[] | undefined;
 
 /** Causal goal-alignment metadata computed for one candidate `TransitionRule` without mutating `ScoreBreakdown`. */
 export type GoalAlignmentResult = {
@@ -451,7 +451,7 @@ function findActiveForEachTarget(
  * Computes the next deterministic symbolic decision for a working-memory snapshot and goal.
  * Pure and snapshot-replayable: identical inputs always produce bit-for-bit identical output.
  */
-export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): SymbolicDecision {
+export function decideNextSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker?: SymbolicLookaheadRanker): SymbolicDecision {
   const kb = input.slice?.kb ?? input.kb;
   if (kb === undefined) throw new Error("planner.resolve.missing_knowledge_base");
   const isAtomComplete = input.isAtomComplete ?? input.slice?.isAtomComplete;
@@ -558,10 +558,11 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
   const baseContext = buildUnificationContext(activeInferenceState, workingMemory, mergedInputs, isAtomComplete);
   const batchFacts = buildBatchReadContextFacts(workingMemory.stateSignature, readCollectionKeys, batchReadStateKeys);
   const evalExtraFacts = [...baseContext.extraFacts, buildGoalContextFact(activeGoal), ...batchFacts];
+  const evalFactIndex = createFactIndex(baseContext.kb, baseContext.workingMemory, evalExtraFacts, baseContext.derivedFactsByPredicate);
   const evalContext: UnificationContext = {
     ...baseContext,
     extraFacts: evalExtraFacts,
-    factIndex: createFactIndex(baseContext.kb, baseContext.workingMemory, evalExtraFacts, baseContext.derivedFactsByPredicate)
+    factIndex: evalFactIndex
   };
 
   const runnerUps: ContrastiveRunnerUp[] = [];
@@ -735,6 +736,20 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
     getAlignmentCount: (cand) => alignmentByCandidate.get(cand)?.totalMatchCount ?? 0,
     fallbackCompare: (left, right) => compareCandidatesWithGoalAlignment(left, right, alignmentByCandidate)
   });
+
+  const order = lookaheadRanker !== undefined && rankedCandidates.length >= 2
+    ? lookaheadRanker({
+        candidates: rankedCandidates.map((cand) => ({ ruleId: cand.ruleId, ruleKind: cand.ruleKind, layer: cand.layer, bindings: cand.bindings, actionKey: cand.action.actionKey, baseScore: cand.scoreBreakdown.totalScore, ...(cand.action.targetNodeId !== undefined ? { targetNodeId: cand.action.targetNodeId } : {}), safety: cand.action.safety, params: cand.action.params })),
+        kb, factIndex: evalFactIndex, derivedFactsByPredicate: evalContext.derivedFactsByPredicate, inputBindings: mergedInputs,
+        ...(isAtomComplete !== undefined ? { isAtomComplete } : {}), activeGoal, unsatisfiedGoalClauses,
+        ...(input.environment !== undefined ? { environment: input.environment } : {}),
+        allowLasting: input.allowLasting === true, blockLasting: input.blockLasting === true
+      })
+    : undefined;
+  if (order !== undefined && order.length === rankedCandidates.length && new Set(order).size === rankedCandidates.length) {
+    const reordered = order.map((idx) => rankedCandidates[idx]).filter((cand): cand is ScoredCandidate => cand !== undefined);
+    if (reordered.length === rankedCandidates.length) rankedCandidates = reordered;
+  }
 
   const winner = rankedCandidates[0];
   if (winner === undefined) {

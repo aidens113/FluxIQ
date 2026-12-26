@@ -386,22 +386,6 @@ export function compilePlainEnglishGoal(
   const forbidConfirmOrder = exclusion.forbiddenActions.includes("confirm_order");
   const forbidPurchase = exclusion.forbiddenActions.includes("purchase_item");
 
-  // Dismiss overlay / notice / modal.
-  if (P.dismissVerb.test(primaryText) && P.overlayNoun.test(primaryText)) {
-    trace.push("frame:dismiss_overlay");
-    return finalizeGoal(
-      {
-        id: "english.dismiss_overlay",
-        kind: "achieve_facts",
-        facts: [clause(atom("overlay_dismissed", lit(true)))],
-        ...attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, false, input.goalHash)
-      },
-      "exact",
-      ["dismiss_overlay", ...grounded.intents],
-      trace
-    );
-  }
-
   // Lasting delete / remove resource (valid GoalSpec caught by Core safety gate; skips cart removal).
   if (hasDeleteIntent(intentScanText)) {
     const target = extractActionTarget(intentScanText, P.deleteVerb, P.deleteTarget) ?? "resource";
@@ -696,6 +680,22 @@ export function compilePlainEnglishGoal(
       reason: "Search instruction lacks a concrete query phrase or structured filter constraints.",
       unresolvedPhrases: buildUnresolvedPhrases(parsed, primaryText)
     };
+  }
+
+  // Standalone dismiss overlay / notice / modal (only when no downstream workflow intent matched).
+  if (P.dismissVerb.test(primaryText) && P.overlayNoun.test(primaryText)) {
+    trace.push("frame:dismiss_overlay");
+    return finalizeGoal(
+      {
+        id: "english.dismiss_overlay",
+        kind: "achieve_facts",
+        facts: [clause(atom("overlay_dismissed", lit(true)))],
+        ...attachCommonTail(parsed.inputBindings, exclusion.forbiddenActions, false, input.goalHash)
+      },
+      "exact",
+      ["dismiss_overlay", ...grounded.intents],
+      trace
+    );
   }
 
   // Fail closed when phrasing is ambiguous or matches no deterministic frame.
