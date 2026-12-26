@@ -520,6 +520,30 @@ describe("Wave 18.2: non-modal non-covering overlay tolerance in isViewBlockedFo
       []
     );
     expect(isViewBlockedForSortDegrade(closedModal.workingMemory, closedModal.inferenceState)).toBe(false);
+
+    // Wave 20: Background-timer settled: false stays blocked without allowUnsettledWithCollection,
+    // but allows sort degradation when an extractable collection is rendered and no loading cue exists.
+    const unsettledWithList = buildState(
+      { settled: false, nodes: [{ ref: "grid", attributes: { role: "grid", label: "Products" }, actions: ["read_list"] }] },
+      []
+    );
+    expect(isViewBlockedForSortDegrade(unsettledWithList.workingMemory, unsettledWithList.inferenceState)).toBe(true);
+    expect(
+      isViewBlockedForSortDegrade(unsettledWithList.workingMemory, unsettledWithList.inferenceState, {
+        allowUnsettledWithCollection: true
+      })
+    ).toBe(false);
+
+    // Explicit loading context still blocks even when allowUnsettledWithCollection is true.
+    const unsettledLoading = buildState(
+      { settled: false, context: { loading: "true" }, nodes: [{ ref: "grid", attributes: { role: "grid", label: "Products" }, actions: ["read_list"] }] },
+      []
+    );
+    expect(
+      isViewBlockedForSortDegrade(unsettledLoading.workingMemory, unsettledLoading.inferenceState, {
+        allowUnsettledWithCollection: true
+      })
+    ).toBe(true);
   });
 });
 

@@ -711,15 +711,26 @@ export function matchLexicon(
     else candidatesBySpan.set(spanKey, [candidate]);
   }
 
-  const strongSpans: Array<{ readonly start: number; readonly end: number; readonly length: number; readonly layer: KnowledgeLayer }> = [];
+  const strongSpans: Array<{
+    readonly start: number;
+    readonly end: number;
+    readonly length: number;
+    readonly layer: KnowledgeLayer;
+    readonly concept: string;
+    readonly negatedConcepts: ReadonlySet<string>;
+  }> = [];
   for (const bucket of candidatesBySpan.values()) {
     bucket.sort(compareCandidates);
-    const seenLayers = new Set<KnowledgeLayer>();
     for (const candidate of bucket) {
       if (!candidate.contiguous || (!candidate.isCuratedOrDomain && !candidate.hasContextAlignment)) continue;
-      if (seenLayers.has(candidate.layer)) continue;
-      seenLayers.add(candidate.layer);
-      strongSpans.push({ start: candidate.spanStart, end: candidate.spanStart + candidate.spanLength, length: candidate.spanLength, layer: candidate.layer });
+      strongSpans.push({
+        start: candidate.spanStart,
+        end: candidate.spanStart + candidate.spanLength,
+        length: candidate.spanLength,
+        layer: candidate.layer,
+        concept: candidate.match.concept,
+        negatedConcepts: new Set(candidate.negatedTargets.map((nt) => nt.concept))
+      });
     }
   }
 
@@ -743,10 +754,17 @@ export function matchLexicon(
     const top = bucket[0];
     if (top === undefined) continue;
     const spanEnd = top.spanStart + top.spanLength;
-    const isSubsumedBy = (layer: KnowledgeLayer | undefined, start: number, len: number): boolean =>
-      strongSpans.some(
-        (enc) => (layer === undefined || enc.layer === layer) && enc.length > len && enc.start <= start && enc.end >= spanEnd
-      );
+    const isSubsumedBy = (candidate: ScoredCandidate | undefined, start: number, len: number): boolean =>
+      strongSpans.some((enc) => {
+        if (enc.length <= len || enc.start > start || enc.end < spanEnd) return false;
+        if (candidate === undefined) return true;
+        return (
+          enc.layer === candidate.layer &&
+          (enc.concept === candidate.match.concept ||
+            enc.negatedConcepts.has(candidate.match.concept) ||
+            candidate.negatedTargets.some((nt) => nt.concept === enc.concept))
+        );
+      });
     const subsumedByStrongerPhrase = isSubsumedBy(undefined, top.spanStart, top.spanLength);
     const topIsStrong = top.isCuratedOrDomain || top.hasContextAlignment;
     const applyDictionaryPruning = context !== undefined || bucket.length >= 4;
@@ -754,7 +772,7 @@ export function matchLexicon(
     let emittedForSpan = 0;
     for (const candidate of bucket) {
       if (prepared.maxSensesPerSpan !== undefined && emittedForSpan >= prepared.maxSensesPerSpan) break;
-      if (isSubsumedBy(candidate.layer, candidate.spanStart, candidate.spanLength)) continue;
+      if (isSubsumedBy(candidate, candidate.spanStart, candidate.spanLength)) continue;
       if (applyDictionaryPruning && candidate.isGenericDictionary && !candidate.hasContextAlignment) {
         if (subsumedByStrongerPhrase) continue;
         if (topIsStrong && top.wsdScore - candidate.wsdScore >= DICTIONARY_NOISE_MARGIN) continue;

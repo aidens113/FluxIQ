@@ -280,7 +280,8 @@ describe("wave17/same-layer longer-phrase subsumption", () => {
         surfaceForms: ["gamma delta"],
         polarity: "positive",
         layer: "l1_global",
-        source: "oewn-curated"
+        source: "oewn-curated",
+        negatesConcepts: ["l1_part"]
       }),
       makeLexEntry({
         id: "l1.l2.overlap.l2",
@@ -296,6 +297,20 @@ describe("wave17/same-layer longer-phrase subsumption", () => {
         polarity: "neutral",
         layer: "l1_global",
         source: "oewn-curated"
+      }),
+      makeLexEntry({
+        id: "l2.save-and-close",
+        concept: "consent_confirm",
+        surfaceForms: ["save & close"],
+        polarity: "positive",
+        layer: "l2_environment"
+      }),
+      makeLexEntry({
+        id: "l2.submit-save",
+        concept: "submit_form",
+        surfaceForms: ["save"],
+        polarity: "positive",
+        layer: "l2_environment"
       })
     ];
 
@@ -304,11 +319,16 @@ describe("wave17/same-layer longer-phrase subsumption", () => {
     expect(equalLen).toContainEqual(expect.objectContaining({ concept: "alpha_concept", polarity: "positive" }));
     expect(equalLen).toContainEqual(expect.objectContaining({ concept: "beta_concept", polarity: "negative" }));
 
-    // Even when L2 outranks L1 on the same span "gamma delta", L1 "gamma delta" still subsumes L1 "delta".
+    // Even when L2 outranks L1 on the same span "gamma delta", L1 "gamma delta" still subsumes conflicting L1 "delta".
     const multiLayerSpan = matchLexicon("gamma delta", lexicon);
     expect(multiLayerSpan).toContainEqual(expect.objectContaining({ concept: "l2_whole" }));
     expect(multiLayerSpan).toContainEqual(expect.objectContaining({ concept: "l1_whole" }));
-    expect(multiLayerSpan.some((m) => m.concept === "l1_part")).toBe(false);
+    expect(multiLayerSpan.some((m) => m.concept === "l1_part" && m.polarity === "neutral")).toBe(false);
+
+    // Independent non-conflicting same-layer concepts ("Save & Close" vs "save") both remain emitted.
+    const independentConcepts = matchLexicon("Save & Close", lexicon);
+    expect(independentConcepts).toContainEqual(expect.objectContaining({ concept: "consent_confirm", polarity: "positive" }));
+    expect(independentConcepts).toContainEqual(expect.objectContaining({ concept: "submit_form", polarity: "positive" }));
 
     // Gapped "add to basket" matching "Add unavailable to basket" must NOT subsume "unavailable".
     const gapped = matchLexicon("Add unavailable to basket", lexicon);

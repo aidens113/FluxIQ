@@ -218,16 +218,35 @@ function hasBlockingOverlayInWorkingMemory(workingMemory: WorkingMemoryState): b
   return false;
 }
 
+function hasExtractableCollectionInView(
+  workingMemory: WorkingMemoryState,
+  environment: Environment
+): boolean {
+  for (const node of workingMemory.nodes.values()) {
+    if (node.attributes.hidden === true) continue;
+    for (const action of node.actions) {
+      const spec = environment.actions[action];
+      if (spec?.returns === "data" && spec.offeredOn !== "shown" && !spec.explorable) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Returns true when the current view is unsettled, loading, gated by authentication,
  * or blocked by an active blocking overlay/modal/validation error (never degrade `sorted_results` then).
- * Passive non-modal, non-covering drawers/dialogs do not block sort degradation.
+ * Passive non-modal, non-covering drawers/dialogs do not block sort degradation, and
+ * background-timer `settled: false` views do not block once an extractable collection is
+ * already rendered and at least one probe confirmed no loading state or sort control appeared.
  */
 export function isViewBlockedForSortDegrade(
   workingMemory: WorkingMemoryState,
-  inferenceState: InferenceState
+  inferenceState: InferenceState,
+  options?: { readonly allowUnsettledWithCollection?: boolean | undefined }
 ): boolean {
-  if (!workingMemory.settled) return true;
+  if (!workingMemory.settled && options?.allowUnsettledWithCollection !== true) return true;
   for (const fact of inferenceState.derivedFactsByPredicate.get("view_blocked") ?? []) {
     if (fact.truth === "true") return true;
   }
@@ -476,7 +495,16 @@ export function evaluateSortedResultsSequenceStepDegrade(params: {
   const degradable = findDegradableSortedResultsSequenceStep(input.goal, mergedLatched);
   if (degradable === undefined) return { status: "none" };
   if (isSortedResultsViewStateTrue(inferenceState, workingMemory)) return { status: "none" };
-  if (isViewBlockedForSortDegrade(workingMemory, inferenceState)) return { status: "none" };
+  const allowUnsettledWithCollection =
+    consecutiveNoProgressProbes >= 1 &&
+    hasExtractableCollectionInView(workingMemory, input.environment);
+  if (
+    isViewBlockedForSortDegrade(workingMemory, inferenceState, {
+      allowUnsettledWithCollection
+    })
+  ) {
+    return { status: "none" };
+  }
 
   const stepBindings = {
     ...(input.goal.inputBindings ?? {}),
