@@ -315,11 +315,20 @@ function evaluateExtractDataGoal(
     };
   }
 
+  const detailSummaryExhausted =
+    isSingleItemSummaryEligible &&
+    shaped.usedWorkingMemoryFallback &&
+    hasRecords &&
+    hasFilteredRows &&
+    !fieldsSatisfied &&
+    runState?.hasNextBatchControl === false &&
+    runState?.hasUnreadListOnCurrentView === false;
   if (
-    (reachedBatchLimit ||
+    ((reachedBatchLimit ||
       (viewExhausted && !shaped.hasPendingCoverageMore && hasRecords) ||
       allowEmptyFilterFallback) &&
-    effectivePagesRead > 0
+      effectivePagesRead > 0) ||
+    detailSummaryExhausted
   ) {
     const satisfiableOptional = hasRecords
       ? findSatisfiableAbsentOptionalColumns(goal, shaped, inferenceState, {
@@ -329,7 +338,11 @@ function evaluateExtractDataGoal(
       : undefined;
     if (satisfiableOptional !== undefined) {
       const combinedTruth = k3And("true", verifyTruth);
-      const stopReason = reachedBatchLimit ? `reached batchLimit (${String(batchLimit)})` : "no next-batch control or unread list remains";
+      const stopReason = detailSummaryExhausted
+        ? "satisfied from detail view summary"
+        : reachedBatchLimit
+          ? `reached batchLimit (${String(batchLimit)})`
+          : "no next-batch control or unread list remains";
       return {
         truth: combinedTruth,
         details:

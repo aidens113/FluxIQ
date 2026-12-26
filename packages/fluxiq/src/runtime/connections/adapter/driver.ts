@@ -539,7 +539,9 @@ export async function runSymbolicFluxNode(
     let nextMask = nextIngested.mask;
     let nextRawMemory = nextIngested.rawMemory;
 
-    causalTracker.observeTransition(currentMemory, nextMemory, { actionId: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}), safety: chosen.safety, stepIndex });
+    if (decision.forEachAction !== "open_next_item" && decision.forEachAction !== "return_to_source") {
+      causalTracker.observeTransition(currentMemory, nextMemory, { actionId: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}), safety: chosen.safety, stepIndex });
+    }
     let stableBeforeSig = computeStableStateSignature(currentMemory, causalTracker);
     let stableAfterSig = computeStableStateSignature(nextMemory, causalTracker);
     let stableStateChanged = stableAfterSig !== stableBeforeSig;

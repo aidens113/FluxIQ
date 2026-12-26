@@ -11,6 +11,7 @@ import type { ForEachSourceItem, ScoredCandidate } from "./candidate-eval.ts";
 import { MAX_SAME_VIEW_LIST_READS, computeViewReadProgress, filterAndRankSymbolicCandidates } from "./candidate-ranking.ts";
 import { buildFieldAliasIndex } from "./constraints.ts";
 import { extractAndShapeRecords } from "./extraction-engine.ts";
+import { findOpenItemNodeByAddress, hasNonPassiveDataAction, hasNonPassiveUnreadCollection, tryResolveOpenItemByAddressFallback } from "./for-each-shaping.ts";
 import { buildKnowledgeGap } from "./gap-builder.ts";
 import { EMPTY_GOAL_ALIGNMENT, compareCandidatesWithGoalAlignment, evaluateRuleGoalAlignment, type GoalAlignmentResult } from "./goal-alignment.ts";
 import { evaluateGoalSatisfaction, resolveActiveStepInputBindings, type GoalEvaluationRunState } from "./goal-check.ts";
@@ -118,7 +119,8 @@ function resolveInferenceStateForBindings(
 
 function resolveForEachStepPlan(
   goal: ForEachGoalSpec, input: ResolveSymbolicStepInput, payloads: readonly JsonValue[],
-  runState: GoalEvaluationRunState, isAtomComplete: ResolveSymbolicStepInput["isAtomComplete"]
+  runState: GoalEvaluationRunState, isAtomComplete: ResolveSymbolicStepInput["isAtomComplete"],
+  readCollectionKeys: ReadonlySet<string> | undefined
 ): ForEachStepPlan {
   const tracking = input.trackingState;
   const visited = new Set<string>(tracking?.visitedItemIds ?? runState.visitedItemIds ?? []);
@@ -135,7 +137,8 @@ function resolveForEachStepPlan(
   const sourceGoal = mergeActiveGoal(goal, goal.source);
   const sourceSort = sourceGoal.extraction?.sort;
   const sourceEnvSortPending = sourceSort?.applyInEnvironment === true && !hasEnvironmentSortSatisfied(input.inferenceState, input.workingMemory, sourceSort);
-  const hasSortCand = sourceEnvSortPending && childRunState.allowLocalSortFallback !== true && hasApplicableSortTransitionForView({
+  const sourceAlreadyFrozen = visited.size > 0 && sourceEnd !== undefined;
+  const hasSortCand = !sourceAlreadyFrozen && sourceEnvSortPending && childRunState.allowLocalSortFallback !== true && hasApplicableSortTransitionForView({
     kb: input.inferenceState.kb, inferenceState: input.inferenceState, workingMemory: input.workingMemory,
     inputBindings: { ...input.inferenceState.inputBindings, ...(sourceGoal.inputBindings ?? {}) },
     allowLasting: input.allowLasting === true, blockLasting: input.blockLasting === true, history: input.history,
@@ -145,7 +148,7 @@ function resolveForEachStepPlan(
   const limit = goal.limit ?? goal.source.extraction?.rowLimit;
   const hasEnough = limit !== undefined && sourceItems.length >= limit;
   const sourceEval =
-    activeItemId === undefined && (sourceItems.length === 0 || hasSortCand || (!hasEnough && !(visited.size > 0 && sourceEnd !== undefined)))
+    activeItemId === undefined && (sourceItems.length === 0 || hasSortCand || (!hasEnough && !sourceAlreadyFrozen))
       ? evaluateGoalSatisfaction(sourceGoal, input.inferenceState, input.workingMemory, sourcePayloads, { ...childRunState, hasSortTransitionCandidate: hasSortCand })
       : undefined;
   if (sourceItems.length === 0 && activeItemId === undefined && sourceEval?.truth === "true") {
@@ -167,9 +170,18 @@ function resolveForEachStepPlan(
     const itemGoal = mergeActiveGoal(goal, goal.itemGoal);
     const isAtDetailView =
       hasOrigin && !isAtOrigin && (originSig === undefined || input.workingMemory.stateSignature !== originSig);
+    const hasDetailCollection = isAtDetailView
+      ? hasNonPassiveDataAction(input.workingMemory, input.environment)
+      : childRunState.hasDataExtractionAction;
+    const hasUnreadDetailCollection = isAtDetailView
+      ? hasNonPassiveUnreadCollection(input.workingMemory, input.environment, readCollectionKeys)
+      : undefined;
     const itemRunState: GoalEvaluationRunState = {
-      ...childRunState, batchesRead: undefined, distinctPagesRead: undefined, sameViewListsRead: undefined,
-      hasUnreadListOnCurrentView: undefined, isForEachItemGoal: isAtDetailView ? true : undefined
+      ...childRunState, batchesRead: undefined, distinctPagesRead: undefined,
+      sameViewListsRead: isAtDetailView ? childRunState.sameViewListsRead : undefined,
+      hasDataExtractionAction: hasDetailCollection,
+      hasUnreadListOnCurrentView: hasUnreadDetailCollection,
+      isForEachItemGoal: isAtDetailView ? true : undefined
     };
     const shapeItem = (extractGoal: ExtractDataGoalSpec, allowViewSummaryFallback: boolean) =>
       extractAndShapeRecords({
@@ -327,7 +339,7 @@ function resolveSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker: S
   const forEachTarget = forEachMatch?.target;
   let forEachPlan: ForEachStepPlan | undefined;
   if (forEachTarget !== undefined && goalEvaluation.truth === "unknown") {
-    forEachPlan = resolveForEachStepPlan(forEachTarget, hydratedInput, payloads, effectiveRunState, isAtomComplete);
+    forEachPlan = resolveForEachStepPlan(forEachTarget, hydratedInput, payloads, effectiveRunState, isAtomComplete, readCollectionKeys);
     if (forEachPlan.achieved !== undefined) {
       if (goal.kind === "for_each" || (goal.kind === "any_of" && forEachPlan.achieved.truth === "true")) goalEvaluation = forEachPlan.achieved;
       else if (goal.kind === "sequence" && forEachPlan.achieved.truth === "true" && forEachMatch?.topStepIndex !== undefined) {
@@ -358,11 +370,18 @@ function resolveSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker: S
 
   const activeGoal = forEachPlan?.activeGoal ?? mergeActiveGoal(goal, goalEvaluation.activeSubgoal);
   const goalId = activeGoal.id ?? goal.id ?? activeGoal.kind;
+  const resolvedTargetRef =
+    forEachPlan?.phase === "open_next_item" && forEachPlan.targetItem !== undefined
+      ? (forEachPlan.targetItem.ref ??
+        (forEachPlan.targetItem.address !== undefined
+          ? findOpenItemNodeByAddress(workingMemory, forEachPlan.targetItem.address, input.environment)?.ref
+          : undefined))
+      : undefined;
   const forEachExtraInputs: Readonly<Record<string, JsonValue>> =
     forEachPlan?.phase === "open_next_item" && forEachPlan.targetItem !== undefined
       ? {
           targetQuery: forEachPlan.targetItem.label ?? forEachPlan.targetItem.itemId,
-          ...(forEachPlan.targetItem.ref !== undefined ? { targetRef: forEachPlan.targetItem.ref } : {}),
+          ...(resolvedTargetRef !== undefined ? { targetRef: resolvedTargetRef } : {}),
           ...(forEachPlan.targetItem.address !== undefined ? { targetAddress: forEachPlan.targetItem.address } : {})
         }
       : forEachPlan?.phase === "return_to_source"
@@ -533,6 +552,7 @@ function resolveSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker: S
   }
 
   let rankedCandidates = validCandidates;
+  let openItemMatchedByScore = false;
   if (forEachPlan?.phase === "return_to_source") {
     rankedCandidates = validCandidates.filter((cand) => isCandidateReturnControl(cand, workingMemory));
   } else if (forEachPlan?.phase === "open_next_item" && forEachPlan.targetItem !== undefined) {
@@ -543,6 +563,7 @@ function resolveSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker: S
     if (matched.length > 0) {
       matched.sort((l, r) => r.itemScore - l.itemScore || compareScoredCandidates(l.cand, r.cand));
       rankedCandidates = matched.map((entry) => entry.cand);
+      openItemMatchedByScore = true;
     }
   }
 
@@ -571,7 +592,33 @@ function resolveSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker: S
     if (reordered.length === rankedCandidates.length) rankedCandidates = reordered;
   }
 
-  const winner = rankedCandidates[0];
+  let winner = rankedCandidates[0];
+  if (
+    !openItemMatchedByScore &&
+    forEachPlan?.phase === "open_next_item" &&
+    forEachPlan.targetItem?.address !== undefined
+  ) {
+    const addressCandidate = tryResolveOpenItemByAddressFallback({
+      targetItem: forEachPlan.targetItem,
+      kb,
+      evalContext,
+      workingMemory,
+      environment: input.environment,
+      inputBindings: mergedInputs,
+      allowLasting: input.allowLasting === true,
+      blockLasting: input.blockLasting === true,
+      history: input.history,
+      goalId,
+      suppressedActionKeys: input.suppressedActionKeys,
+      decidedAtMs,
+      runnerUps
+    });
+    if (addressCandidate !== undefined) {
+      validCandidates.push(addressCandidate);
+      rankedCandidates = [addressCandidate];
+      winner = addressCandidate;
+    }
+  }
   if (winner === undefined) {
     if (
       !allowLocalSortFallback &&
@@ -581,7 +628,12 @@ function resolveSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker: S
       !hasEnvironmentSortSatisfied(activeInferenceState, workingMemory, activeGoal.extraction.sort)
     ) {
       const retried = resolveSymbolicStep(input, lookaheadRanker, true);
-      if (retried.status !== "knowledge_gap") return retried;
+      if (
+        retried.status !== "knowledge_gap" ||
+        (retried.forEachAction !== undefined && retried.forEachAction !== forEachPlan?.phase)
+      ) {
+        return retried;
+      }
     }
     runnerUps.sort(compareRunnerUps);
     return {
