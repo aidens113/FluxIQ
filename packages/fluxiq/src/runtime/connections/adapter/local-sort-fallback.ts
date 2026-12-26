@@ -140,14 +140,18 @@ const SORT_CUE_TOKENS = new Set(["sort", "sorting", "sorted", "filter", "filters
 const ORDER_BY_PATTERN = /\border\s+by\b/i;
 const BLOCKED_SORT_DISCLOSURE_PATTERN =
   /\b(?:delete|remove|destroy|erase|clear|buy|purchase|pay|subscribe|unsubscribe|sign\s*in|signin|log\s*in|login|sign\s*up|signup|sign\s*out|logout|log\s*out|register|auth|account|submit|publish|post|send|confirm|save|accept|agree|decline|cancel|uninstall|reset|deactivate)\b/i;
-const BLOCKED_VIEW_STATES = new Set([
+const BLOCKING_ALWAYS_VIEW_STATES = new Set([
   "auth_gate", "auth_view", "loading", "loading_state", "busy",
-  "overlay", "dialog", "modal", "popup", "popover", "interstitial", "validation_error"
+  "modal", "interstitial", "validation_error"
 ]);
-const BLOCKED_OVERLAY_PREDICATES = new Set([
-  "overlay_active", "dialog_active", "modal_active", "overlay_present", "dialog_open", "modal_open"
+const CONDITIONAL_OVERLAY_VIEW_STATES = new Set(["overlay", "dialog", "popup", "popover"]);
+const ALWAYS_BLOCKING_OVERLAY_PREDICATES = new Set(["modal_active", "modal_open"]);
+const CONDITIONAL_OVERLAY_PREDICATES = new Set([
+  "overlay_active", "dialog_active", "overlay_present", "dialog_open"
 ]);
-const OVERLAY_NODE_ROLES = new Set(["dialog", "alertdialog", "modal", "popover", "overlay"]);
+const ALWAYS_BLOCKING_OVERLAY_ROLES = new Set(["modal", "alertdialog"]);
+const CONDITIONAL_OVERLAY_ROLES = new Set(["dialog", "popover", "overlay"]);
+const MODAL_OVERLAY_KINDS = new Set(["modal", "alertdialog", "interstitial"]);
 
 function toAttrValue(value: JsonValue): EnvironmentNodeAttributeValue | undefined {
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value;
@@ -191,9 +195,33 @@ function readNodeRoles(node: WorkingMemoryNodeSnapshot): string[] {
   return out;
 }
 
+function hasBlockingCoverage(value: JsonValue | undefined): boolean {
+  if (typeof value === "number") return Number.isFinite(value) && value > 0;
+  if (value === true) return true;
+  if (Array.isArray(value)) return value.length > 0;
+  return false;
+}
+
+function hasBlockingOverlayInWorkingMemory(workingMemory: WorkingMemoryState): boolean {
+  for (const node of workingMemory.nodes.values()) {
+    if (node.attributes.hidden === true) continue;
+    if (node.attributes.covered === true) return true;
+    if (node.attributes.closed === true || node.attributes.open === false) continue;
+    if (
+      node.attributes.modal === true ||
+      node.attributes.blocking === true ||
+      hasBlockingCoverage(node.attributes.covers)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Returns true when the current view is unsettled, loading, gated by authentication,
- * or blocked by an active overlay/dialog/validation error (never degrade `sorted_results` then).
+ * or blocked by an active blocking overlay/modal/validation error (never degrade `sorted_results` then).
+ * Passive non-modal, non-covering drawers/dialogs do not block sort degradation.
  */
 export function isViewBlockedForSortDegrade(
   workingMemory: WorkingMemoryState,
@@ -209,13 +237,26 @@ export function isViewBlockedForSortDegrade(
   for (const fact of inferenceState.derivedFactsByPredicate.get("workflow_status") ?? []) {
     if (fact.truth === "true" && fact.args[0]?.kind === "literal" && fact.args[0].value === "blocked") return true;
   }
+  const hasBlockingOverlay = hasBlockingOverlayInWorkingMemory(workingMemory);
   for (const [predicate, facts] of inferenceState.derivedFactsByPredicate) {
     if (
       (predicate === "auth_required" ||
         predicate.endsWith("auth_gate_active") ||
-        BLOCKED_OVERLAY_PREDICATES.has(predicate) ||
-        predicate.endsWith("overlay_active")) &&
+        ALWAYS_BLOCKING_OVERLAY_PREDICATES.has(predicate)) &&
       facts.some((f) => f.truth === "true")
+    ) {
+      return true;
+    }
+    if (
+      (CONDITIONAL_OVERLAY_PREDICATES.has(predicate) || predicate.endsWith("overlay_active")) &&
+      facts.some(
+        (f) =>
+          f.truth === "true" &&
+          (hasBlockingOverlay ||
+            (f.args[0]?.kind === "literal" &&
+              typeof f.args[0].value === "string" &&
+              MODAL_OVERLAY_KINDS.has(f.args[0].value.toLowerCase())))
+      )
     ) {
       return true;
     }
@@ -226,7 +267,8 @@ export function isViewBlockedForSortDegrade(
           f.truth === "true" &&
           f.args[0]?.kind === "literal" &&
           typeof f.args[0].value === "string" &&
-          BLOCKED_VIEW_STATES.has(f.args[0].value)
+          (BLOCKING_ALWAYS_VIEW_STATES.has(f.args[0].value) ||
+            (hasBlockingOverlay && CONDITIONAL_OVERLAY_VIEW_STATES.has(f.args[0].value)))
       )
     ) {
       return true;
@@ -237,7 +279,8 @@ export function isViewBlockedForSortDegrade(
       obs.truth === "true" &&
       obs.args[0]?.kind === "literal" &&
       typeof obs.args[0].value === "string" &&
-      BLOCKED_VIEW_STATES.has(obs.args[0].value)
+      (BLOCKING_ALWAYS_VIEW_STATES.has(obs.args[0].value) ||
+        (hasBlockingOverlay && CONDITIONAL_OVERLAY_VIEW_STATES.has(obs.args[0].value)))
     ) {
       return true;
     }
@@ -248,10 +291,19 @@ export function isViewBlockedForSortDegrade(
   }
   for (const node of workingMemory.nodes.values()) {
     if (node.attributes.hidden === true || node.attributes.closed === true || node.attributes.open === false) continue;
-    if (node.attributes.modal === true || node.attributes.overlay === true || node.attributes.loading === true || node.attributes.busy === true) {
+    if (
+      node.attributes.modal === true ||
+      node.attributes.overlay === true ||
+      node.attributes.loading === true ||
+      node.attributes.busy === true ||
+      node.attributes.blocking === true ||
+      hasBlockingCoverage(node.attributes.covers)
+    ) {
       return true;
     }
-    if (readNodeRoles(node).some((r) => OVERLAY_NODE_ROLES.has(r))) return true;
+    const roles = readNodeRoles(node);
+    if (roles.some((r) => ALWAYS_BLOCKING_OVERLAY_ROLES.has(r))) return true;
+    if (hasBlockingOverlay && roles.some((r) => CONDITIONAL_OVERLAY_ROLES.has(r))) return true;
   }
   return false;
 }

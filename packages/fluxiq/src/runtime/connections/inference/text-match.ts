@@ -180,20 +180,70 @@ export function normalizeContextText(raw: string): string {
   return raw.toLowerCase().replace(/%20/g, " ").replace(/[_/\-+]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
-function contextValueMatches(contextValue: string, query: string): boolean {
-  const normVal = normalizeContextText(contextValue);
-  const normQuery = normalizeContextText(query);
-  if (normQuery.length === 0) return contextValue.toLowerCase().includes(query.toLowerCase());
+function safePercentDecode(raw: string): string {
+  if (!raw.includes("%") && !raw.includes("+")) return raw;
+  const qIdx = raw.indexOf("?");
+  let withQuerySpaces = raw;
+  if (qIdx >= 0 && raw.includes("+", qIdx + 1)) {
+    const hashIdx = raw.indexOf("#", qIdx + 1);
+    const endIdx = hashIdx >= 0 ? hashIdx : raw.length;
+    withQuerySpaces =
+      raw.slice(0, qIdx + 1) +
+      raw.slice(qIdx + 1, endIdx).replace(/\+/g, " ") +
+      raw.slice(endIdx);
+  }
+  if (!withQuerySpaces.includes("%")) return withQuerySpaces;
+  try {
+    return decodeURIComponent(withQuerySpaces);
+  } catch {
+    return withQuerySpaces.replace(/(?:%[0-9a-fA-F]{2})+/g, (encoded) => {
+      try {
+        return decodeURIComponent(encoded);
+      } catch {
+        return encoded;
+      }
+    });
+  }
+}
+
+function matchesNormalizedContext(normVal: string, normQuery: string): boolean {
   const firstIsWord = isWordCode(normQuery.charCodeAt(0));
   const lastIsWord = isWordCode(normQuery.charCodeAt(normQuery.length - 1));
   for (let cursor = 0; cursor <= normVal.length - normQuery.length; ) {
     const idx = normVal.indexOf(normQuery, cursor);
     if (idx === -1) return false;
     const end = idx + normQuery.length;
-    if ((!firstIsWord || idx === 0 || !isWordCode(normVal.charCodeAt(idx - 1))) && (!lastIsWord || end === normVal.length || !isWordCode(normVal.charCodeAt(end)))) {
+    if (
+      (!firstIsWord || idx === 0 || !isWordCode(normVal.charCodeAt(idx - 1))) &&
+      (!lastIsWord || end === normVal.length || !isWordCode(normVal.charCodeAt(end)))
+    ) {
       return true;
     }
     cursor = idx + 1;
+  }
+  return false;
+}
+
+function contextValueMatches(contextValue: string, query: string): boolean {
+  const normVal = normalizeContextText(contextValue);
+  const normQuery = normalizeContextText(query);
+  if (normQuery.length === 0) return contextValue.toLowerCase().includes(query.toLowerCase());
+  if (matchesNormalizedContext(normVal, normQuery)) return true;
+
+  const decodedVal = safePercentDecode(contextValue);
+  const normDecodedVal = decodedVal !== contextValue ? normalizeContextText(decodedVal) : normVal;
+  if (normDecodedVal !== normVal && matchesNormalizedContext(normDecodedVal, normQuery)) {
+    return true;
+  }
+  const decodedQuery = safePercentDecode(query);
+  if (decodedQuery !== query) {
+    const normDecodedQuery = normalizeContextText(decodedQuery);
+    if (normDecodedQuery.length > 0 && normDecodedQuery !== normQuery) {
+      return (
+        matchesNormalizedContext(normVal, normDecodedQuery) ||
+        (normDecodedVal !== normVal && matchesNormalizedContext(normDecodedVal, normDecodedQuery))
+      );
+    }
   }
   return false;
 }

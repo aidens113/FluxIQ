@@ -574,6 +574,7 @@ export function findDegradableSortedResultsSequenceStep(
 export type OptionalColumnCoverageInput = {
   readonly missingRequiredFields: readonly string[];
   readonly filteredRows: readonly JsonObject[];
+  readonly dedupedRecordCount?: number | undefined;
   readonly fieldCoverage: readonly {
     readonly field: string;
     readonly optional: boolean;
@@ -595,20 +596,31 @@ const SPARSE_OPTIONAL_METADATA_FIELD_KEYS: ReadonlySet<string> = new Set(
   "salary salary_range compensation pay pay_range wage wages stipend hourly_rate annual_salary rating ratings stars star_rating reviews review_count review posted_date date_posted post_date date published published_date published_at created created_date created_at updated updated_date updated_at school_district district employer company organization organisation agency hospital university institution department sku part_number model_number upc ean isbn asin brand publisher capacity weight dimensions material color size condition mileage year beds bedrooms baths bathrooms sqft square_feet amenities neighborhood job_type work_mode workplace_type experience_level category url href link permalink".split(" ")
 );
 
-function collectFilterExprFieldKeys(expr: GoalFilterExpr, out: Set<string>): void {
+function collectFilterExprFieldGroups(expr: GoalFilterExpr, out: (readonly string[])[]): void {
   if (expr.kind === "and" || expr.kind === "or") {
-    for (const child of expr.exprs) collectFilterExprFieldKeys(child, out);
+    for (const child of expr.exprs) collectFilterExprFieldGroups(child, out);
     return;
   }
   if (expr.kind === "not") {
-    collectFilterExprFieldKeys(expr.expr, out);
+    collectFilterExprFieldGroups(expr.expr, out);
     return;
   }
-  const targets =
-    expr.targetFields !== undefined && expr.targetFields.length > 0
-      ? expr.targetFields
-      : [expr.field];
-  for (const field of targets) out.add(normalizeFieldKey(field));
+  out.push(expr.targetFields !== undefined && expr.targetFields.length > 0 ? expr.targetFields : [expr.field]);
+}
+
+function collectConstrainedFieldGroups(goal: ExtractDataGoalSpec): readonly (readonly string[])[] {
+  const groups: (readonly string[])[] = [];
+  for (const constraint of goal.constraints ?? []) {
+    groups.push(
+      constraint.targetFields !== undefined && constraint.targetFields.length > 0
+        ? constraint.targetFields
+        : [constraint.field]
+    );
+  }
+  if (goal.filter !== undefined) collectFilterExprFieldGroups(goal.filter, groups);
+  if (goal.extraction?.sort?.field !== undefined) groups.push([goal.extraction.sort.field]);
+  if (goal.select?.orderBy !== undefined) groups.push([goal.select.orderBy]);
+  return groups;
 }
 
 function isKnownSparseOptionalMetadataField(field: string): boolean {
@@ -624,45 +636,70 @@ function isKnownSparseOptionalMetadataField(field: string): boolean {
   );
 }
 
+/** Returns true when every filter/constraint/sort/orderBy field has at least one populated row in coverage or raw records. */
+export function areConstrainedFieldsPopulated(
+  goal: ExtractDataGoalSpec,
+  shaped: OptionalColumnCoverageInput,
+  inferenceState: InferenceState,
+  rawRecords?: readonly JsonObject[] | undefined
+): boolean {
+  const aliasIndex = buildFieldAliasIndex(inferenceState);
+  for (const group of collectConstrainedFieldGroups(goal)) {
+    const equivSet = new Set<string>();
+    for (const f of group) for (const eq of getEquivalentFieldKeys(f, aliasIndex)) equivSet.add(eq);
+    const matchingCoverage = shaped.fieldCoverage.filter((entry) =>
+      getEquivalentFieldKeys(entry.field, aliasIndex).some((eq) => equivSet.has(eq))
+    );
+    if (matchingCoverage.length > 0) {
+      if (!matchingCoverage.some((entry) => entry.presentCount > 0)) return false;
+    } else if (rawRecords !== undefined && rawRecords.length > 0) {
+      if (!rawRecords.some((row) => group.some((field) => resolveRecordFieldValue(row, field, aliasIndex).found))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 /**
  * Determines whether all missing required columns are satisfiable as best-effort secondary metadata:
- * - Primary identity fields (`title`/`name`/`headline`/`label`/`heading`/`subject`), core value/metric
- *   fields (`price`/`points`/`score`/`comments`/`author`), any field referenced in `goal.filter`,
- *   `goal.constraints`, `goal.extraction.sort`, or `goal.select.orderBy`, and explicit
- *   `minFieldCoverage` always stay strictly required.
- * - Known sparse metadata fields tolerate absence or sparsity.
- * - Any other unconstrained secondary column is accepted as best-effort when absent across ALL rows
- *   (`presentCount === 0`) and `allowUnconstrainedSecondary !== false`, provided `filteredRows.length > 0`
- *   and at least one primary identity column is populated.
+ * - Primary identity (`title`/`name`/`headline`/`label`/`heading`/`subject`), core values
+ *   (`price`/`points`/`score`/`comments`/`author`), filter/constraint/sort/orderBy fields, and
+ *   explicit `minFieldCoverage` always stay strictly required.
+ * - After exhaustion (`allowUnconstrainedSecondary !== false`), unconstrained secondary columns are
+ *   accepted whether absent or sparse (`0 <= presentCount < threshold`) if a primary identity column
+ *   is populated. Empty filtered results require `allowEmptyFilterCoverage`, `dedupedRecordCount > 0`,
+ *   and populated filter/sort fields across raw rows.
  */
 export function findSatisfiableAbsentOptionalColumns(
   goal: ExtractDataGoalSpec,
   shaped: OptionalColumnCoverageInput,
   inferenceState: InferenceState,
-  options?: { readonly allowUnconstrainedSecondary?: boolean | undefined }
+  options?: {
+    readonly allowUnconstrainedSecondary?: boolean | undefined;
+    readonly allowEmptyFilterCoverage?: boolean | undefined;
+    readonly rawRecords?: readonly JsonObject[] | undefined;
+  }
 ): readonly string[] | undefined {
-  if (shaped.missingRequiredFields.length === 0 || shaped.filteredRows.length === 0) return undefined;
+  const usingRawEmptyFilterCoverage =
+    shaped.filteredRows.length === 0 &&
+    options?.allowEmptyFilterCoverage === true &&
+    (shaped.dedupedRecordCount ?? 0) > 0;
+  if (
+    shaped.missingRequiredFields.length === 0 ||
+    (shaped.filteredRows.length === 0 && !usingRawEmptyFilterCoverage)
+  ) {
+    return undefined;
+  }
   if (goal.extraction?.minFieldCoverage !== undefined) return undefined;
 
   const aliasIndex = buildFieldAliasIndex(inferenceState);
   const constrainedKeys = new Set<string>();
-  const markConstrained = (rawField: string): void => {
-    for (const equiv of getEquivalentFieldKeys(rawField, aliasIndex)) constrainedKeys.add(equiv);
-  };
-  for (const constraint of goal.constraints ?? []) {
-    const targets =
-      constraint.targetFields !== undefined && constraint.targetFields.length > 0
-        ? constraint.targetFields
-        : [constraint.field];
-    for (const field of targets) markConstrained(field);
+  for (const group of collectConstrainedFieldGroups(goal)) {
+    for (const rawField of group) {
+      for (const equiv of getEquivalentFieldKeys(rawField, aliasIndex)) constrainedKeys.add(equiv);
+    }
   }
-  if (goal.filter !== undefined) {
-    const rawFilterKeys = new Set<string>();
-    collectFilterExprFieldKeys(goal.filter, rawFilterKeys);
-    for (const key of rawFilterKeys) markConstrained(key);
-  }
-  if (goal.extraction?.sort?.field !== undefined) markConstrained(goal.extraction.sort.field);
-  if (goal.select?.orderBy !== undefined) markConstrained(goal.select.orderBy);
 
   const missingSet = new Set(shaped.missingRequiredFields);
   const isStrictlyNamedField = (field: string): boolean => {
@@ -693,18 +730,18 @@ export function findSatisfiableAbsentOptionalColumns(
     return undefined;
   }
 
-  const coverageByField = new Map(shaped.fieldCoverage.map((entry) => [entry.field, entry]));
+  if (usingRawEmptyFilterCoverage && !areConstrainedFieldsPopulated(goal, shaped, inferenceState, options?.rawRecords)) {
+    return undefined;
+  }
+
   const allowUnconstrained = options?.allowUnconstrainedSecondary !== false;
   for (const missingField of shaped.missingRequiredFields) {
     if (isStrictlyNamedField(missingField)) return undefined;
     if (getEquivalentFieldKeys(missingField, aliasIndex).some((key) => constrainedKeys.has(key))) {
       return undefined;
     }
-    const isSparseKnown = isKnownSparseOptionalMetadataField(missingField);
-    if (isSparseKnown) continue;
+    if (isKnownSparseOptionalMetadataField(missingField)) continue;
     if (!allowUnconstrained) return undefined;
-    const presentCount = coverageByField.get(missingField)?.presentCount ?? 0;
-    if (presentCount > 0) return undefined;
   }
   return shaped.missingRequiredFields;
 }

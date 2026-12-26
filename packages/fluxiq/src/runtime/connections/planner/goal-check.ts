@@ -5,10 +5,11 @@ import { buildUnificationContext, evaluateConditionClauses } from "../inference/
 import type { InferenceState } from "../inference/index.ts";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
 import { MAX_SAME_VIEW_LIST_READS } from "./candidate-ranking.ts";
-import { extractAndShapeRecords } from "./extraction-engine.ts";
+import { collectPayloadRecords, extractAndShapeRecords } from "./extraction-engine.ts";
 import { extractForEachSourceItems } from "./for-each-items.ts";
 import { evaluateExtractQuality } from "./quality-critic.ts";
 import {
+  areConstrainedFieldsPopulated,
   findSatisfiableAbsentOptionalColumns,
   formatOptionalColumnNote,
   hasEnvironmentSortSatisfied,
@@ -287,7 +288,12 @@ function evaluateExtractDataGoal(
     return { truth: "unknown", details: "Waiting for applicable in-environment sort transition before completing extraction.", ...qualityField };
   }
 
-  if (hasRecords && fieldsSatisfied && (!localSortFallbackApplied || hasFilteredRows) && (shouldStop || (viewExhausted && !canTryUnreadSameViewList) || localSortFallbackApplied)) {
+  const allowEmptyFilterFallback =
+    emptyFilterPending && emptyFilterExhausted && hasRecords && effectivePagesRead > 0;
+  const emptyFilterRawRecords = allowEmptyFilterFallback ? collectPayloadRecords(payloads).records : undefined;
+  const constrainedFieldsPopulated =
+    !allowEmptyFilterFallback || areConstrainedFieldsPopulated(goal, shaped, inferenceState, emptyFilterRawRecords);
+  if (hasRecords && fieldsSatisfied && constrainedFieldsPopulated && (!localSortFallbackApplied || hasFilteredRows || emptyFilterExhausted) && (shouldStop || (viewExhausted && !canTryUnreadSameViewList) || localSortFallbackApplied)) {
     const combinedTruth = k3And("true", verifyTruth);
     const stopReason = wmSummarySatisfied
       ? "satisfied from detail view summary"
@@ -309,8 +315,18 @@ function evaluateExtractDataGoal(
     };
   }
 
-  if ((reachedBatchLimit || (viewExhausted && !shaped.hasPendingCoverageMore && hasRecords)) && effectivePagesRead > 0) {
-    const satisfiableOptional = hasRecords ? findSatisfiableAbsentOptionalColumns(goal, shaped, inferenceState) : undefined;
+  if (
+    (reachedBatchLimit ||
+      (viewExhausted && !shaped.hasPendingCoverageMore && hasRecords) ||
+      allowEmptyFilterFallback) &&
+    effectivePagesRead > 0
+  ) {
+    const satisfiableOptional = hasRecords
+      ? findSatisfiableAbsentOptionalColumns(goal, shaped, inferenceState, {
+          allowEmptyFilterCoverage: allowEmptyFilterFallback,
+          ...(emptyFilterRawRecords !== undefined ? { rawRecords: emptyFilterRawRecords } : {})
+        })
+      : undefined;
     if (satisfiableOptional !== undefined) {
       const combinedTruth = k3And("true", verifyTruth);
       const stopReason = reachedBatchLimit ? `reached batchLimit (${String(batchLimit)})` : "no next-batch control or unread list remains";
@@ -326,9 +342,11 @@ function evaluateExtractDataGoal(
     return {
       truth: "false",
       details: hasRecords
-        ? reachedBatchLimit
-          ? `Reached batchLimit (${String(batchLimit)}) without satisfying required field(s): ${shaped.missingRequiredFields.join(", ")}.`
-          : `No further batches or unread lists remain without satisfying required field(s): ${shaped.missingRequiredFields.join(", ")}.`
+        ? !constrainedFieldsPopulated
+          ? "No further batches or unread lists remain with populated filter or sort field(s)."
+          : reachedBatchLimit
+            ? `Reached batchLimit (${String(batchLimit)}) without satisfying required field(s): ${shaped.missingRequiredFields.join(", ")}.`
+            : `No further batches or unread lists remain without satisfying required field(s): ${shaped.missingRequiredFields.join(", ")}.`
         : `Reached batchLimit (${String(batchLimit)}) with 0 extracted records.`,
       ...qualityField
     };

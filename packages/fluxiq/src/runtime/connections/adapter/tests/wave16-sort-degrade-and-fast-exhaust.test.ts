@@ -48,7 +48,7 @@ function makeCatalogEnv() {
       label: { weight: 4, compare: "text" }, status: { state: true },
       title: { weight: 2, compare: "text" }, price: { weight: 2 },
       warranty: { weight: 1 }, expanded: { state: true }, closed: { state: true },
-      haspopup: { state: true }, disabled: { state: true }, hidden: { state: true }
+      haspopup: { state: true }, disabled: { state: true }, hidden: { state: true }, modal: { state: true }
     },
     identity: { idFrom: ["role", "label"], sameNodeAt: 0.7, ambiguousWithin: 0.1 },
     actions: {
@@ -405,7 +405,7 @@ describe("Wave 16.1: graceful sorted_results sequence-step degradation", () => {
     const blockedViews: readonly [string, EnvironmentView][] = [
       ["unsettled/loading", { settled: false, nodes: [] }],
       ["context loading", { settled: true, context: { loading: "true" }, nodes: [] }],
-      ["overlay dialog", { settled: true, nodes: [{ ref: "dlg", attributes: { role: "dialog", label: "Consent" } }] }],
+      ["overlay dialog", { settled: true, nodes: [{ ref: "dlg", attributes: { role: "dialog", modal: true, label: "Consent" } }] }],
       ["auth gate", { settled: true, nodes: [{ ref: "gate", attributes: { role: "banner", label: "Sign in to continue" } }] }]
     ];
     for (const [label, view] of blockedViews) {
@@ -606,7 +606,7 @@ describe("Wave 16.2 & 16.3: fast post-exhaustion completion and universal best-e
       expect(res.truth, label).toBe("false");
     }
 
-    // Partially populated unconstrained column (1/4 rows) stays strictly required (only absent-across-ALL qualifies).
+    // Wave 18: Sparse unconstrained secondary metadata (1/4 rows) is accepted best-effort after pagination exhaustion.
     const partialSecondary = evaluateGoalSatisfaction(
       { id: "partial-steel", kind: "extract_data", fields: ["title", "price", "steelType"], extraction: { batchLimit: 2 } },
       inf, wm,
@@ -618,6 +618,6 @@ describe("Wave 16.2 & 16.3: fast post-exhaustion completion and universal best-e
       ], coverage: { more: false } }],
       strictExhausted
     );
-    expect(partialSecondary.truth).toBe("false");
+    expect(partialSecondary.truth).toBe("true");
   });
 });
