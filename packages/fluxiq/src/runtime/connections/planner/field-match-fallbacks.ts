@@ -43,7 +43,8 @@ const ACTION_ADDRESS_RE =
 const FORMATTED_NUM_SOURCE = "(\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)([kKmMbBtT])?\\+?";
 
 const NON_LABELED_METRIC_FIELDS: ReadonlySet<string> = new Set([
-  "title", "name", "heading", "label", "description", "summary", "abstract", "synopsis", "body",
+  "title", "name", "heading", "label", "description", "summary", "abstract", "synopsis",
+  "rationale", "citation", "reason", "motivation", "body",
   "content", "text", "author", "by", "user", "username", "owner", "creator", "maintainer",
   "publisher", "contributor", "editor", "reporter", "writer", "excerpt", "overview", "url",
   "href", "link", "src", "uri", "address", "resource_ref", "source", "permalink", "id",
@@ -59,8 +60,18 @@ const AGENTIVE_BY_PREFIX_TOKENS: ReadonlySet<string> = new Set(
   "posted post written write authored author published publish submitted submit created create edited edit maintained maintain reported report reviewed review shared share discovered discover built build developed develop contributed contribute sent send uploaded upload founded found directed direct composed compose translated translate curated curate pinned pin commented comment replied reply answered answer asked ask started start opened open closed close merged merge committed commit pushed push released release made make produced produce designed design illustrated illustrate photographed narrated hosted presented".split(" ")
 );
 const PROSE_FIELD_TOKENS: ReadonlySet<string> = new Set([
-  "description", "summary", "abstract", "excerpt", "overview", "synopsis"
+  "description", "summary", "abstract", "excerpt", "overview", "synopsis",
+  "rationale", "citation", "reason", "motivation"
 ]);
+const COUNT_FALLBACK_FIELD_TOKENS: ReadonlySet<string> = new Set(
+  "downloads download views view stars star reviews review upvotes upvote votes vote installs install followers follower likes like forks fork subscribers subscriber watchers watcher".split(" ")
+);
+const NON_COUNT_KEY_TOKENS: ReadonlySet<string> = new Set(
+  "price cost salary budget revenue size weight width height length duration time date year age id code version ver semver rank rating title heading h1 h2 h3 h4 h5 h6".split(" ")
+);
+const STANDALONE_ABBREV_COUNT_RE =
+  /^[~≈]?\s*(?:\d{1,3}(?:,\d{3})*|\d+)(?:(?:\.\d+)\s*[kKmMbBtT]|\s*(?:[kKbBtT]|M))\+?$/;
+const STANDALONE_COMMA_COUNT_RE = /^[~≈]?\s*\d{1,3}(?:,\d{3})+\+?$/;
 const DATE_FIELD_TOKENS: ReadonlySet<string> = new Set([
   "date", "published", "publish", "published_at", "submitted", "submitted_date",
   "released", "release", "release_date", "launch_date", "first_published",
@@ -690,10 +701,43 @@ function resolveByValueLabelFallback(
   return { found: false };
 }
 
+function isCountFallbackField(equivKeys: readonly string[]): boolean {
+  if (matchesFieldTokenSet(equivKeys, COUNT_FALLBACK_FIELD_TOKENS, COUNT_FALLBACK_FIELD_TOKENS)) {
+    return true;
+  }
+  return equivKeys.some((key) => {
+    const tokens = tokenizeFieldKey(key);
+    return tokens.length >= 2 && tokens[tokens.length - 1] === "count" && COUNT_FALLBACK_FIELD_TOKENS.has(tokens[tokens.length - 2] ?? "");
+  });
+}
+
+function resolveByAbbreviatedCountFallback(
+  indexed: IndexedRecordEntries,
+  equivKeys: readonly string[],
+  getPrimaryTitle: () => PrimaryTitleMatch | undefined
+): ResolvedRecordField {
+  if (!isCountFallbackField(equivKeys)) return { found: false };
+  const requestedTokens = new Set<string>(equivKeys.flatMap((eq) => tokenizeFieldKey(eq).flatMap((t) => [t, lemmatizeToken(t)])));
+  const primaryTitle = getPrimaryTitle();
+  let best: { readonly key: string; readonly value: string; readonly rank: number } | undefined;
+  for (const [key, value] of indexed.presentEntries) {
+    if (!isNonAddressString(value) || isAllLinesKey(normalizeFieldKey(key))) continue;
+    if (primaryTitle !== undefined && key === primaryTitle.key) continue;
+    const keyTokens = tokenizeFieldKey(key);
+    if (keyTokens.some((tok) => NON_COUNT_KEY_TOKENS.has(tok))) continue;
+    if (keyTokens.some((tok) => COUNT_FALLBACK_FIELD_TOKENS.has(tok) && !requestedTokens.has(tok) && !requestedTokens.has(lemmatizeToken(tok)))) continue;
+    const trimmed = value.trim();
+    if (primaryTitle !== undefined && normalizeComparisonText(trimmed) === primaryTitle.normText) continue;
+    const rank = STANDALONE_ABBREV_COUNT_RE.test(trimmed) ? 2 : STANDALONE_COMMA_COUNT_RE.test(trimmed) ? 1 : 0;
+    if (rank > 0 && (best === undefined || rank > best.rank)) best = { key, value: trimmed, rank };
+  }
+  return best !== undefined ? { found: true, key: best.key, value: best.value } : { found: false };
+}
+
 /**
  * Runs Tier-4 domain-neutral value/companion fallbacks in deterministic priority order:
  * creator profile, prose summary, date/year, duration, version, structured/prefixed/dotted
- * identifier, opaque title, and metric value-label.
+ * identifier, opaque title, metric value-label, and standalone abbreviated count.
  */
 export function resolveTier4FieldFallback(
   indexed: IndexedRecordEntries,
@@ -718,7 +762,9 @@ export function resolveTier4FieldFallback(
     const titleMatch = resolveByTitleFallback(indexed);
     if (titleMatch.found) return titleMatch;
   }
-  return resolveByValueLabelFallback(indexed.presentEntries, equivKeys);
+  const valueLabelMatch = resolveByValueLabelFallback(indexed.presentEntries, equivKeys);
+  if (valueLabelMatch.found) return valueLabelMatch;
+  return resolveByAbbreviatedCountFallback(indexed, equivKeys, getPrimaryTitle);
 }
 
 /** Shared compound/heuristic helper bundle consumed by `extraction-field-match.ts`. */

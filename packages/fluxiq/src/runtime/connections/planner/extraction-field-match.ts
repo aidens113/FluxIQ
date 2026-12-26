@@ -67,7 +67,14 @@ const DATE_FAMILY_KEYS = [
 ] as const;
 const ID_FAMILY_KEYS = ["id", "identifier", "code", "number", "num"] as const;
 const AUTHOR_FAMILY_KEYS = ["author", "publisher", "maintainer", "creator", "owner", "username", "user"] as const;
-const PROSE_FAMILY_KEYS = ["description", "summary", "synopsis", "excerpt", "overview", "abstract"] as const;
+const PROSE_FAMILY_KEYS = [
+  "description", "summary", "synopsis", "excerpt", "overview", "abstract",
+  "rationale", "citation", "reason", "motivation"
+] as const;
+const RATIONALE_FAMILY_KEYS = [
+  "rationale", "citation", "reason", "motivation",
+  "description", "summary", "synopsis", "excerpt", "overview", "abstract"
+] as const;
 
 const SEMANTIC_HEAD_NOUN_EXPANSIONS: Readonly<Record<string, readonly string[]>> = {
   name: TITLE_FAMILY_KEYS, title: TITLE_FAMILY_KEYS, heading: TITLE_FAMILY_KEYS,
@@ -78,7 +85,9 @@ const SEMANTIC_HEAD_NOUN_EXPANSIONS: Readonly<Record<string, readonly string[]>>
   author: AUTHOR_FAMILY_KEYS, publisher: AUTHOR_FAMILY_KEYS, maintainer: AUTHOR_FAMILY_KEYS,
   creator: AUTHOR_FAMILY_KEYS, owner: AUTHOR_FAMILY_KEYS,
   synopsis: PROSE_FAMILY_KEYS, excerpt: PROSE_FAMILY_KEYS, overview: PROSE_FAMILY_KEYS,
-  summary: PROSE_FAMILY_KEYS, description: PROSE_FAMILY_KEYS, abstract: PROSE_FAMILY_KEYS
+  summary: PROSE_FAMILY_KEYS, description: PROSE_FAMILY_KEYS, abstract: PROSE_FAMILY_KEYS,
+  rationale: RATIONALE_FAMILY_KEYS, citation: RATIONALE_FAMILY_KEYS,
+  reason: RATIONALE_FAMILY_KEYS, motivation: RATIONALE_FAMILY_KEYS
 };
 const NUMERIC_BY_PREFIX_TOKENS: ReadonlySet<string> = new Set(
   "imported import used use referenced reference required require depended depend cited cite called call backed back powered sorted sort grouped group ordered order filtered filter ranked rank downloaded download viewed view liked like starred star forked fork followed follow subscribed subscribe watched watch".split(" ")
@@ -87,7 +96,7 @@ const GENERIC_ID_PREFIX_TOKENS: ReadonlySet<string> = new Set(
   "item row entry list record the my current primary main".split(" ")
 );
 const NON_PERSON_KEY_TOKENS: ReadonlySet<string> = new Set(
-  "title heading h1 h2 h3 h4 h5 h6 time date desc description summary synopsis excerpt overview abstract body content url href link src price score count tag tags category status badge version".split(" ")
+  "title heading h1 h2 h3 h4 h5 h6 time date desc description summary synopsis excerpt overview abstract rationale citation reason motivation body content url href link src price score count tag tags category status badge version".split(" ")
 );
 const PERSON_KEY_HINT_TOKENS: ReadonlySet<string> = new Set(
   "author byline writer creator user username publisher owner maintainer reporter editor contributor span".split(" ")
@@ -130,6 +139,13 @@ const CONCEPT_STOP_WORDS: ReadonlySet<string> = new Set([
 
 const isPresentValue = (value: JsonValue | undefined): boolean =>
   value !== undefined && value !== null && !(typeof value === "string" && value.trim().length === 0);
+
+const TRAILING_PLURAL_S_RE = /^((?:.+_)?[a-z][a-z0-9]+)_s$/;
+
+function stripTrailingPluralSuffix(normalizedKey: string): string {
+  const match = TRAILING_PLURAL_S_RE.exec(normalizedKey);
+  return match?.[1] ?? normalizedKey;
+}
 
 function compactIdentifier(normalizedKey: string): string {
   return normalizedKey.replace(/_/g, "");
@@ -273,6 +289,8 @@ function indexPresentRecordEntries(record: JsonObject): IndexedRecordEntries {
     bucket.push(value);
   };
 
+  const pendingPluralAliases: Array<{ readonly alias: string; readonly key: string; readonly value: JsonValue }> = [];
+
   for (const [key, value] of Object.entries(record)) {
     if (!isPresentValue(value)) continue;
     presentEntries.push([key, value]);
@@ -296,6 +314,21 @@ function indexPresentRecordEntries(record: JsonObject): IndexedRecordEntries {
     const strippedCompact = compactIdentifier(stripped);
     if (strippedCompact.length > 0 && !compactEntries.has(strippedCompact)) {
       compactEntries.set(strippedCompact, { key, value });
+    }
+    const pluralBase = stripTrailingPluralSuffix(stripped.length > 0 ? stripped : norm);
+    if (pluralBase.length > 0 && pluralBase !== norm && pluralBase !== stripped) {
+      pendingPluralAliases.push({ alias: pluralBase, key, value });
+    }
+  }
+
+  for (const { alias, key, value } of pendingPluralAliases) {
+    if (!normalizedEntries.has(alias)) {
+      normalizedEntries.set(alias, { key, value });
+    }
+    pushNormalizedValue(alias, value);
+    const aliasCompact = compactIdentifier(alias);
+    if (aliasCompact.length > 0 && !compactEntries.has(aliasCompact)) {
+      compactEntries.set(aliasCompact, { key, value });
     }
   }
 
@@ -491,7 +524,12 @@ export function resolveRecordFieldValue(
   const indexed = indexPresentRecordEntries(record);
   if (indexed.presentEntries.length === 0) return { found: false };
 
-  const equivKeys = getEquivalentFieldKeys(field, aliasIndex);
+  const baseEquivKeys = getEquivalentFieldKeys(field, aliasIndex);
+  const pluralFieldBase = stripTrailingPluralSuffix(normalizeFieldKey(field));
+  const equivKeys =
+    pluralFieldBase.length > 0 && !baseEquivKeys.includes(pluralFieldBase)
+      ? [...baseEquivKeys, ...getEquivalentFieldKeys(pluralFieldBase, aliasIndex).filter((k) => !baseEquivKeys.includes(k))]
+      : baseEquivKeys;
   const requestedIsAddress = isAddressRequestedField(equivKeys);
 
   let cachedPrimaryTitle: PrimaryTitleMatch | undefined;

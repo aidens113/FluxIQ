@@ -626,98 +626,77 @@ describe("default-host-fallback lexicon pruning", () => {
     expect(kb.rulesById.has("l1.rule.binding_tail")).toBe(true);
   });
 
+  const buildL1Rule = (id: string, concept: string): ConnectionRule => ({
+    kind: "fact", id, name: `Rule for ${concept}`, stratum: 0, layer: "l1_global",
+    evidenceGrade: "validated", provenance: TEST_PROVENANCE,
+    when: [{ atom: { predicate: "phrase_concept", args: [{ kind: "variable", name: "node", valueType: "nodeId" }, { kind: "literal", value: concept }, { kind: "literal", value: "neutral" }] }, expectedTruth: "true" }],
+    assert: { predicate: `seen_${concept}`, args: [{ kind: "variable", name: "node", valueType: "nodeId" }] }
+  });
+
+  it("loads negatesConcepts lexicon entries from L2, token lookup, and negates facts without resurrecting tombstoned entries", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "fxkm-fallback-negates-"));
+    const l1Path = path.join(dir, "l1.fxkm");
+    const l2Path = path.join(dir, "l2.fxkm");
+    const l1 = createFxkmBuilder({ layer: "l1_global" });
+    l1.pushRule(encodeRuleForFxkm(buildL1Rule("l1.rule.search_submit", "search_submit")));
+    l1.pushRule(encodeRuleForFxkm(buildL1Rule("l1.rule.next_page", "next_page")));
+    l1.pushFact({ predicate: "negates", arg0: "not_next_page", arg1: "next_page", layer: "l1_global", evidenceGrade: "validated" });
+    l1.pushLexicon({ concept: "not_next_page", surfaceForms: ["prev only"], polarity: "negative", negatesConcepts: ["next_page"], layer: "l1_global", evidenceGrade: "validated" });
+    l1.pushLexicon({ concept: "not_search_token", surfaceForms: ["clear search"], polarity: "negative", negatesConcepts: ["search_submit"], layer: "l1_global", evidenceGrade: "validated" });
+    l1.finish(l1Path);
+
+    const l2 = createFxkmBuilder({ layer: "l2_environment" });
+    l2.pushLexicon({ concept: "not_search_submit", surfaceForms: ["reset"], polarity: "negative", negatesConcepts: ["search_submit"], layer: "l2_environment", evidenceGrade: "validated" });
+    l2.pushLexicon({ concept: "not_search_tomb", surfaceForms: ["discard"], polarity: "negative", negatesConcepts: ["search_submit"], layer: "l2_environment", evidenceGrade: "validated" });
+    l2.finish(l2Path);
+
+    const store = openFxkmLayeredStore({ l1Path, l2Paths: [l2Path] });
+    cleanups.push(async () => {
+      store.close();
+      await rm(dir, { recursive: true, force: true });
+    });
+    store.tombstoneLexicon("not_search_tomb", "discard", "negative");
+    const view: EnvironmentView = {
+      settled: true,
+      nodes: [{ ref: "n1", attributes: { label: "Clear search and prev only" }, actions: ["activate"] }]
+    };
+    const goal: GoalSpec = { kind: "achieve_facts", facts: [{ atom: { predicate: "seen_search_submit", args: [] } }] };
+    const kb = buildFallbackKbForTest(store, view, goal);
+    const concepts = new Set(kb.lexicon.map((entry) => entry.concept));
+    expect(concepts.has("not_search_submit")).toBe(true);
+    expect(concepts.has("not_search_token")).toBe(true);
+    expect(concepts.has("not_next_page")).toBe(true);
+    expect(concepts.has("not_search_tomb")).toBe(false);
+  });
+
   it("retrieves rules triggered by activeBindings keys and context keys even when absent from DOM text", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "fxkm-fallback-keys-"));
     const l1Path = path.join(dir, "l1.fxkm");
     const builder = createFxkmBuilder({ layer: "l1_global" });
-    builder.pushRule(
-      encodeRuleForFxkm({
-        kind: "fact",
-        id: "l1.rule.target_active_url",
-        name: "Active target from context url",
-        stratum: 0,
-        layer: "l1_global",
-        evidenceGrade: "validated",
-        provenance: TEST_PROVENANCE,
-        when: [
-          {
-            atom: {
-              predicate: "input_binding",
-              args: [
-                { kind: "literal", value: "targetQuery" },
-                { kind: "variable", name: "q", valueType: "string" }
-              ]
-            }
-          },
-          {
-            atom: {
-              predicate: "context_matches",
-              args: [
-                { kind: "literal", value: "url" },
-                { kind: "variable", name: "q", valueType: "string" }
-              ]
-            }
-          }
-        ],
-        assert: { predicate: "target_active", args: [{ kind: "literal", value: true }] }
-      })
-    );
-    builder.pushRule(
-      encodeRuleForFxkm({
-        kind: "fact",
-        id: "l1.rule.search_entered",
-        name: "Search query entered in value attribute",
-        stratum: 0,
-        layer: "l1_global",
-        evidenceGrade: "validated",
-        provenance: TEST_PROVENANCE,
-        when: [
-          {
-            atom: {
-              predicate: "input_binding",
-              args: [
-                { kind: "literal", value: "searchQuery" },
-                { kind: "variable", name: "q", valueType: "string" }
-              ]
-            }
-          },
-          {
-            atom: {
-              predicate: "matches_query",
-              args: [
-                { kind: "variable", name: "f", valueType: "nodeId" },
-                { kind: "literal", value: "value" },
-                { kind: "variable", name: "q", valueType: "string" }
-              ]
-            }
-          }
-        ],
-        assert: { predicate: "search_entered", args: [{ kind: "literal", value: true }] }
-      })
-    );
-    builder.pushRule(
-      encodeRuleForFxkm({
-        kind: "fact",
-        id: "l1.rule.context_url_only",
-        name: "Sorted state detected from context url param",
-        stratum: 0,
-        layer: "l1_global",
-        evidenceGrade: "validated",
-        provenance: TEST_PROVENANCE,
-        when: [
-          {
-            atom: {
-              predicate: "context_matches",
-              args: [
-                { kind: "literal", value: "url" },
-                { kind: "literal", value: "order=" }
-              ]
-            }
-          }
-        ],
-        assert: { predicate: "view_state", args: [{ kind: "literal", value: "sorted_results" }] }
-      })
-    );
+    const makeRule = (id: string, name: string, when: ConnectionRule["when"], assert: Extract<ConnectionRule, { kind: "fact" }>["assert"]): ConnectionRule => ({
+      kind: "fact", id, name, stratum: 0, layer: "l1_global", evidenceGrade: "validated", provenance: TEST_PROVENANCE, when, assert
+    });
+    builder.pushRule(encodeRuleForFxkm(makeRule(
+      "l1.rule.target_active_url", "Active target from context url",
+      [
+        { atom: { predicate: "input_binding", args: [{ kind: "literal", value: "targetQuery" }, { kind: "variable", name: "q", valueType: "string" }] } },
+        { atom: { predicate: "context_matches", args: [{ kind: "literal", value: "url" }, { kind: "variable", name: "q", valueType: "string" }] } }
+      ],
+      { predicate: "target_active", args: [{ kind: "literal", value: true }] }
+    )));
+    builder.pushRule(encodeRuleForFxkm(makeRule(
+      "l1.rule.search_entered", "Search query entered in value attribute",
+      [
+        { atom: { predicate: "input_binding", args: [{ kind: "literal", value: "searchQuery" }, { kind: "variable", name: "q", valueType: "string" }] } },
+        { atom: { predicate: "matches_query", args: [{ kind: "variable", name: "f", valueType: "nodeId" }, { kind: "literal", value: "value" }, { kind: "variable", name: "q", valueType: "string" }] } }
+      ],
+      { predicate: "search_entered", args: [{ kind: "literal", value: true }] }
+    )));
+    builder.pushRule(encodeRuleForFxkm(makeRule(
+      "l1.rule.context_url_only", "Sorted state detected from context url param",
+      [{ atom: { predicate: "context_matches", args: [{ kind: "literal", value: "url" }, { kind: "literal", value: "order=" }] } }],
+      { predicate: "view_state", args: [{ kind: "literal", value: "sorted_results" }] }
+    )));
     builder.finish(l1Path);
     const store = openFxkmLayeredStore({ l1Path });
     cleanups.push(async () => {

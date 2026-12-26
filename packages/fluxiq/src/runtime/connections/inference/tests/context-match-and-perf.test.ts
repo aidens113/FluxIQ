@@ -635,4 +635,162 @@ describe("context_matches builtin, separator normalization, and hash-join perf",
     expect(repeatFirstState.derivedFacts).toEqual(firstState.derivedFacts);
     expect(repeatFirstState.derivationSteps).toEqual(firstState.derivationSteps);
   });
+
+  it("matches canonical sort and option labels while preserving strict directionality safety", () => {
+    const options: readonly (readonly [string, string])[] = [
+      ["opt-lowest-price", "Lowest price"],
+      ["opt-highest-price", "Highest price"],
+      ["opt-price-l2h", "Price (low to high)"],
+      ["opt-price-h2l", "Price: high to low"],
+      ["opt-price-only", "Price"],
+      ["opt-popularity", "Popularity"],
+      ["opt-most-popular", "Most Popular"],
+      ["opt-least-popular", "Least Popular"],
+      ["opt-unpopular", "Most Unpopular"],
+      ["opt-expensive", "Expensive"],
+      ["opt-least-expensive", "Least Expensive"],
+      ["opt-cheap", "Cheap"],
+      ["opt-new", "New"],
+      ["opt-old", "Old"],
+      ["opt-recent", "Recent"],
+      ["opt-asc", "Ascending"],
+      ["opt-desc", "Descending"],
+      ["opt-title-az", "Title (A-Z)"],
+      ["opt-title-za", "Title: Z-A"],
+      ["opt-title-z-to-a", "Title: Z to A"],
+      ["opt-newest-date", "Newest date"],
+      ["opt-date-only", "Date"],
+      ["opt-order-by-date", "Order by date"],
+      ["opt-recent-orders", "Recent orders"]
+    ];
+    const view: EnvironmentView = {
+      settled: true,
+      context: { location: "app://catalog/sort" },
+      nodes: options.map(([ref, label]) => ({
+        ref,
+        attributes: { role: "option", label },
+        actions: ["activate"]
+      }))
+    };
+
+    const { kb, workingMemory } = ingestView(view);
+    const state = runStratifiedInference({ kb, workingMemory });
+    const ctx = buildUnificationContext(state, workingMemory);
+
+    const refsFor = (query: string): string[] =>
+      unifyAtom(atom("matches_query", v("n", "nodeId"), lit("label"), lit(query)), ctx)
+        .map((m) => {
+          const id = m.bindings.n?.kind === "nodeId" ? m.bindings.n.nodeId : undefined;
+          return id !== undefined ? workingMemory.resolveRef(id) : undefined;
+        })
+        .filter((ref): ref is string => ref !== undefined)
+        .sort();
+
+    // Exact match and directionality for Low-to-High vs High-to-Low
+    const exactLowToHigh = unifyAtom(atom("matches_query", v("n", "nodeId"), lit("label"), lit("Price: Low to High")), ctx);
+    expect(exactLowToHigh).toHaveLength(1);
+    expect(exactLowToHigh[0]?.matchStrengths).toEqual([1]);
+    expect(refsFor("Price: Low to High")).toEqual(["opt-price-l2h"]);
+    expect(refsFor("Price: low to high")).not.toContain("opt-price-h2l");
+    expect(refsFor("Price: low to high")).not.toContain("opt-highest-price");
+    expect(refsFor("Price: low to high")).not.toContain("opt-lowest-price");
+
+    // Filler-word stripping + superlative stem equivalence (multi-word >= 2 content tokens)
+    const lowestFirstMatches = unifyAtom(atom("matches_query", v("n", "nodeId"), lit("label"), lit("Price: lowest first")), ctx);
+    expect(lowestFirstMatches.every((m) => m.matchStrengths[0] === 0.9)).toBe(true);
+    expect(refsFor("Price: lowest first")).toEqual(["opt-lowest-price", "opt-price-l2h"]);
+    expect(refsFor("Prices: lowest first")).toEqual(["opt-lowest-price", "opt-price-l2h"]);
+    expect(refsFor("Price: lowest first")).not.toContain("opt-highest-price");
+    expect(refsFor("Price: lowest first")).not.toContain("opt-price-h2l");
+    expect(refsFor("Price: lowest first")).not.toContain("opt-price-only");
+    expect(refsFor("Price: highest first")).toEqual(["opt-highest-price", "opt-price-h2l"]);
+    expect(refsFor("Price: highest first")).not.toContain("opt-lowest-price");
+    expect(refsFor("Price: highest first")).not.toContain("opt-price-l2h");
+    expect(refsFor("order by date newest")).toEqual(["opt-newest-date"]);
+
+    // Morphological equivalence & most/least polarity safety
+    expect(refsFor("Most Popular")).toEqual(["opt-most-popular"]);
+    expect(refsFor("Most Popularity")).toEqual(["opt-most-popular"]);
+    expect(refsFor("Least Popular")).toEqual(["opt-least-popular"]);
+    expect(refsFor("Popularity")).toEqual(["opt-popularity"]);
+    expect(refsFor("Most Expensive")).toEqual(["opt-expensive"]);
+    expect(refsFor("Cheapest")).toEqual(["opt-cheap"]);
+    expect(refsFor("Newest")).toEqual(["opt-newest-date"]);
+    expect(refsFor("Oldest")).toEqual(["opt-old"]);
+    expect(refsFor("Recently")).toEqual(["opt-recent", "opt-recent-orders"]);
+    expect(refsFor("Asc")).toEqual(["opt-asc"]);
+    expect(refsFor("Desc")).toEqual(["opt-desc"]);
+
+    // Standalone "Most Popular" against a view that only has "Popularity" / "Least Popular" / "Most Unpopular"
+    const popularityOnlyView = ingestView({
+      settled: true,
+      context: { location: "app://catalog/sort" },
+      nodes: [
+        { ref: "pop", attributes: { role: "option", label: "Popularity" }, actions: ["activate"] },
+        { ref: "least", attributes: { role: "option", label: "Least Popular" }, actions: ["activate"] },
+        { ref: "unpop", attributes: { role: "option", label: "Most Unpopular" }, actions: ["activate"] }
+      ]
+    });
+    const popCtx = buildUnificationContext(
+      runStratifiedInference({ kb: popularityOnlyView.kb, workingMemory: popularityOnlyView.workingMemory }),
+      popularityOnlyView.workingMemory
+    );
+    const popRefs = (query: string) =>
+      unifyAtom(atom("matches_query", v("n", "nodeId"), lit("label"), lit(query)), popCtx)
+        .map((m) => (m.bindings.n?.kind === "nodeId" ? popularityOnlyView.workingMemory.resolveRef(m.bindings.n.nodeId) : undefined))
+        .filter((ref): ref is string => ref !== undefined)
+        .sort();
+    expect(popRefs("Most Popular")).toEqual(["pop"]);
+    expect(popRefs("Most Popularity")).toEqual(["pop"]);
+    expect(popRefs("Least Popular")).toEqual(["least"]);
+
+    // Popularity vs Most Popular / Least Popular when only Most Popular & Least Popular exist
+    const mostOnlyView = ingestView({
+      settled: true,
+      context: { location: "app://catalog/sort" },
+      nodes: [
+        { ref: "most", attributes: { role: "option", label: "Most Popular" }, actions: ["activate"] },
+        { ref: "least", attributes: { role: "option", label: "Least Popular" }, actions: ["activate"] }
+      ]
+    });
+    const mostCtx = buildUnificationContext(
+      runStratifiedInference({ kb: mostOnlyView.kb, workingMemory: mostOnlyView.workingMemory }),
+      mostOnlyView.workingMemory
+    );
+    const mostRefs = (query: string) =>
+      unifyAtom(atom("matches_query", v("n", "nodeId"), lit("label"), lit(query)), mostCtx)
+        .map((m) => (m.bindings.n?.kind === "nodeId" ? mostOnlyView.workingMemory.resolveRef(m.bindings.n.nodeId) : undefined))
+        .filter((ref): ref is string => ref !== undefined)
+        .sort();
+    expect(mostRefs("Popularity")).toEqual(["most"]);
+
+    // Morphological fallback for Newest -> New when no exact "Newest" token exists
+    const newOnlyView = ingestView({
+      settled: true,
+      context: { location: "app://catalog/sort" },
+      nodes: [{ ref: "new", attributes: { role: "option", label: "New" }, actions: ["activate"] }]
+    });
+    const newCtx = buildUnificationContext(
+      runStratifiedInference({ kb: newOnlyView.kb, workingMemory: newOnlyView.workingMemory }),
+      newOnlyView.workingMemory
+    );
+    const newHits = unifyAtom(atom("matches_query", v("n", "nodeId"), lit("label"), lit("Newest")), newCtx);
+    expect(newHits).toHaveLength(1);
+    expect(newHits[0]?.matchStrengths).toEqual([0.9]);
+
+    // A-Z / AZ vs Z-A / Z to A directionality
+    expect(refsFor("Title: AZ")).toEqual(["opt-title-az"]);
+    expect(refsFor("Title: A-Z")).toEqual(["opt-title-az"]);
+    expect(refsFor("Title: A to Z")).toEqual(["opt-title-az"]);
+    expect(refsFor("Title: A-Z")).not.toContain("opt-title-za");
+    expect(refsFor("Title: A-Z")).not.toContain("opt-title-z-to-a");
+    expect(refsFor("Title: AZ")).not.toContain("opt-title-za");
+    expect(refsFor("Title: Z-A")).toEqual(["opt-title-z-to-a", "opt-title-za"]);
+
+    // Filler stripping must NOT fire when < 2 content tokens remain, and plural "orders" is not filler
+    expect(refsFor("order by date")).toEqual(["opt-order-by-date"]);
+    expect(refsFor("order by date")).not.toContain("opt-date-only");
+    expect(refsFor("Recent orders")).toEqual(["opt-recent-orders"]);
+    expect(refsFor("Recent orders")).not.toContain("opt-recent");
+  });
 });

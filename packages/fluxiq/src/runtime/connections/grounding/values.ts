@@ -87,24 +87,24 @@ const CURRENCY_SYMBOL_TO_CODE: Readonly<Record<string, string>> = {
   "\u00A5": "JPY"
 };
 
-const CURRENCY_AMOUNT_SOURCE = "(\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)([kKmMbBtT])?(?![a-zA-Z])";
+const CURRENCY_AMOUNT_SOURCE = "((?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?)([kKmMbBtT])?(?![a-zA-Z])";
 const CURRENCY_CODE_PATTERN = /^[A-Z]{3}$/u;
 const DIGITS_ONLY_PATTERN = /^\d+$/u;
-const SYMBOL_CURRENCY_PATTERN = /([$€£¥])\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)([kKmMbBtT])?(?![a-zA-Z])/g;
+const SYMBOL_CURRENCY_PATTERN = /([$€£¥])\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)([kKmMbBtT])?(?![a-zA-Z])/g;
 
 const FRACTION_RATING_PATTERN =
   /(?<![/\d-])(\d+(?:\.\d+)?)\s*(?:\/|out\s+of)\s*(5|10|100)(?:\s*stars?)?(?![/\d%])/gi;
-const STAR_RATING_PATTERN = /(?<![\d,-])(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:stars?|\u2605)\b/gi;
-const STAR_UNICODE_RATING_PATTERN = /(?<![\d,-])(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*\u2605/g;
+const STAR_RATING_PATTERN = /(?<![\d,-])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(?:stars?|\u2605)\b/gi;
+const STAR_UNICODE_RATING_PATTERN = /(?<![\d,-])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*\u2605/g;
 
 const PERCENT_PATTERN = /(?<![\w])(-?\d+(?:\.\d+)?)\s*(?:%|percent\b|pct\b)/gi;
 
 const LABEL_COUNT_PATTERN =
-  /\b(qty|quantity|count|total|available|stock|items|units|results|records|entries)\s*[:=#]\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)([kKmMbBtT])?(?![a-zA-Z])/gi;
+  /\b(qty|quantity|count|total|available|stock|items|units|results|records|entries)\s*[:=#]\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)([kKmMbBtT])?(?![a-zA-Z])/gi;
 const LABEL_SPACE_COUNT_PATTERN =
-  /\b(qty|quantity|count)\s+(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)([kKmMbBtT])?(?![a-zA-Z])/gi;
+  /\b(qty|quantity|count)\s+((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)([kKmMbBtT])?(?![a-zA-Z])/gi;
 const UNIT_COUNT_PATTERN =
-  /\b(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)([kKmMbBtT])?\s+(?:(items?|units?|pieces?|pcs?|packs?|boxes?|mugs?|cups?|bottles?|products?|orders?|entries|entry|records?|results?|matches?|reviews?|messages?|alerts?|tasks?|tickets?|cases?|flags?|rows?|batches?|comments?|points?|views?|answers?|upvotes?|votes?|likes?|replies|downloads?|installs?|forks?|issues?|watchers?|followers?|subscribers?|stars?|left|remaining)\b|(\u2605))/gi;
+  /\b((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)([kKmMbBtT])?\s+(?:(items?|units?|pieces?|pcs?|packs?|boxes?|mugs?|cups?|bottles?|products?|orders?|entries|entry|records?|results?|matches?|reviews?|messages?|alerts?|tasks?|tickets?|cases?|flags?|rows?|batches?|comments?|points?|views?|answers?|upvotes?|votes?|likes?|replies|downloads?|installs?|forks?|issues?|watchers?|followers?|subscribers?|stars?|left|remaining)\b|(\u2605))/gi;
 
 const FILE_EXTENSION_PATTERN = /(?<![\w.])([\w-]+)\.([a-z0-9]{1,10})\b/giu;
 const DEFAULT_CURRENCY_CODES = ["USD", "EUR", "GBP", "CAD", "AUD", "JPY", "CHF", "NZD", "INR"] as const;

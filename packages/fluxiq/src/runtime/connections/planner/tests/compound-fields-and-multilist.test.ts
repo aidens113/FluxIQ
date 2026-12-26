@@ -283,6 +283,165 @@ describe("compound/camelCase field matching and utility-class Tier-4 fallbacks",
       ).value
     ).toBe("Published 2026-11-10");
   });
+
+  it("resolves rationale/citation prose aliases, plural-paren _s column suffixes, and utility-CSS abbreviated counts", () => {
+    // 1. Prose/rationale/citation/reason/motivation alias family.
+    const prizeRow = {
+      year: "1901",
+      laureate: "Wilhelm Röntgen",
+      citation: "in recognition of the extraordinary services rendered by the discovery of the remarkable rays"
+    };
+    expect(resolveRecordFieldValue(prizeRow, "rationale", aliasIndex)).toEqual({
+      found: true,
+      key: "citation",
+      value: "in recognition of the extraordinary services rendered by the discovery of the remarkable rays"
+    });
+    expect(resolveRecordFieldValue(prizeRow, "reason", aliasIndex).key).toBe("citation");
+    expect(resolveRecordFieldValue(prizeRow, "motivation", aliasIndex).key).toBe("citation");
+    expect(
+      resolveRecordFieldValue(
+        { title: "Award Entry", rationale: "For foundational theoretical discoveries in wave mechanics." },
+        "citation",
+        aliasIndex
+      ).key
+    ).toBe("rationale");
+    // Prefers citation over generic description when both are present and rationale is requested.
+    expect(
+      resolveRecordFieldValue(
+        {
+          title: "Marie Curie",
+          description: "Physicist and chemist who pioneered radioactivity research.",
+          citation: "in recognition of services to the advancement of chemistry"
+        },
+        "rationale",
+        aliasIndex
+      ).key
+    ).toBe("citation");
+    // Also falls back to unnamed prose column when rationale is requested on opaque cards.
+    expect(
+      resolveRecordFieldValue(
+        {
+          title: "Grant Award 42",
+          col_body: "Awarded for advancing deterministic verification across large structured tables."
+        },
+        "rationale",
+        aliasIndex
+      ).key
+    ).toBe("col_body");
+
+    // 2. Trailing parenthetical plural _s / (s) suffix normalization.
+    expect(
+      resolveRecordFieldValue({ name: "Guardian", combat_level_s: "126", base_combat_level: "99" }, "combatLevel", aliasIndex)
+    ).toEqual({
+      found: true,
+      key: "combat_level_s",
+      value: "126"
+    });
+    expect(
+      resolveRecordFieldValue({ name: "Guardian", "Combat level(s)": "126" }, "combatLevel", aliasIndex)
+    ).toEqual({
+      found: true,
+      key: "Combat level(s)",
+      value: "126"
+    });
+    expect(resolveRecordFieldValue({ author_s: "Ada Lovelace, Charles Babbage" }, "author", aliasIndex)).toEqual({
+      found: true,
+      key: "author_s",
+      value: "Ada Lovelace, Charles Babbage"
+    });
+    expect(resolveRecordFieldValue({ item_s: "Copper Ingot" }, "item", aliasIndex)).toEqual({
+      found: true,
+      key: "item_s",
+      value: "Copper Ingot"
+    });
+    // Exact non-plural key always wins over _s key regardless of insertion order.
+    expect(
+      resolveRecordFieldValue({ combat_level_s: "126", combat_level: "110" }, "combatLevel", aliasIndex)
+    ).toEqual({
+      found: true,
+      key: "combat_level",
+      value: "110"
+    });
+
+    // 3. Tier-4 abbreviated-count fallback on utility-CSS cards.
+    const utilityCard = {
+      "card-surface_title_a": "Render Boost Pack",
+      "card-surface_title_a_url": "https://example.org/projects/render-boost",
+      "card-surface_desc_p": "Improves frame pacing and reduces memory overhead across scenes.",
+      "card-surface_gap-x-3_font-medium": "266.7K",
+      "card-surface_updated_time": "2 days ago"
+    };
+    expect(resolveRecordFieldValue(utilityCard, "downloads", aliasIndex)).toEqual({
+      found: true,
+      key: "card-surface_gap-x-3_font-medium",
+      value: "266.7K"
+    });
+    expect(resolveRecordFieldValue({ "flex_font-medium": "1.2M" }, "views", aliasIndex)).toEqual({
+      found: true,
+      key: "flex_font-medium",
+      value: "1.2M"
+    });
+    expect(resolveRecordFieldValue({ "flex_font-medium": "3,850" }, "reviews", aliasIndex)).toEqual({
+      found: true,
+      key: "flex_font-medium",
+      value: "3,850"
+    });
+    expect(
+      resolveRecordFieldValue({ "flex_font-medium": "3,850 downloads" }, "downloads", aliasIndex)
+    ).toEqual({
+      found: true,
+      key: "flex_font-medium",
+      value: "3,850 downloads"
+    });
+    // Rejects currency, durations, years, and conflicting named count columns.
+    expect(
+      resolveRecordFieldValue(
+        {
+          title: "Bundle Alpha",
+          "flex_price": "$1,500",
+          "flex_duration": "15m",
+          "flex_year": "2026",
+          stars: "12.4K"
+        },
+        "downloads",
+        aliasIndex
+      ).found
+    ).toBe(false);
+
+    // End-to-end shaping with utility-CSS cards + numeric threshold on abbreviated counts.
+    const shaped = extractAndShapeRecords({
+      goal: {
+        kind: "extract_data",
+        fields: ["title", "downloads", "url"],
+        filter: {
+          kind: "predicate",
+          field: "downloads",
+          operator: "gte",
+          value: { kind: "literal", value: 100000 },
+          valueKind: "number"
+        }
+      },
+      payloads: [
+        [
+          utilityCard,
+          {
+            "card-surface_title_a": "Small Helper",
+            "card-surface_title_a_url": "https://example.org/projects/small-helper",
+            "card-surface_gap-x-3_font-medium": "3,850"
+          }
+        ]
+      ],
+      kb
+    });
+    expect(shaped.missingRequiredFields).toEqual([]);
+    expect(shaped.rows).toEqual([
+      {
+        title: "Render Boost Pack",
+        downloads: "266.7K",
+        url: "https://example.org/projects/render-boost"
+      }
+    ]);
+  });
 });
 
 describe("multi-list same-page extraction and next_batch suppression", () => {

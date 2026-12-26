@@ -83,7 +83,7 @@ function hasForbiddenDetailAction(rawTail: string): boolean {
   return false;
 }
 
-const DEFAULT_FOR_EACH_SOURCE_FIELDS: readonly string[] = ["id", "title"];
+const DEFAULT_FOR_EACH_SOURCE_FIELDS: readonly string[] = ["title"];
 
 function lit(value: string | number | boolean | null): FactTerm {
   return { kind: "literal", value };

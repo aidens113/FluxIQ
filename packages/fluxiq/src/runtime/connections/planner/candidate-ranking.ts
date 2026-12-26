@@ -706,37 +706,46 @@ export function filterAndRankSymbolicCandidates(params: {
   const sourcePayloads = sourceDataEndIndex !== undefined ? payloads.slice(0, sourceDataEndIndex) : payloads;
   const suppressNextReason = getNextBatchSuppressionReason({
     activeGoal, forEachTarget, sourcePayloads, inferenceState, workingMemory,
-    distinctPagesRead: viewReadProgress.distinctPagesRead,
-    pagesEntered: viewReadProgress.pagesEntered,
-    forEachPhase,
-    inputBindings
+    distinctPagesRead: viewReadProgress.distinctPagesRead, pagesEntered: viewReadProgress.pagesEntered,
+    forEachPhase, inputBindings
   });
   let ranked = [...params.candidates];
-  if (suppressNextReason !== undefined) {
-    ranked = ranked.filter((cand) => {
-      if (!isNextBatchCandidate(cand, workingMemory, kb)) return true;
-      runnerUps.push({
-        ruleId: cand.ruleId, ruleKind: cand.ruleKind, layer: cand.layer,
-        evidenceGrade: cand.evidenceGrade, reason: "precondition_false",
-        scoreBreakdown: cand.scoreBreakdown, detail: suppressNextReason
-      });
-      return false;
+  const rejectCandidate = (
+    cand: ScoredCandidate, reason: ContrastiveRunnerUp["reason"], detail: string
+  ): false => {
+    runnerUps.push({
+      ruleId: cand.ruleId, ruleKind: cand.ruleKind, layer: cand.layer,
+      evidenceGrade: cand.evidenceGrade, reason, scoreBreakdown: cand.scoreBreakdown, detail
     });
+    return false;
+  };
+  if (suppressNextReason !== undefined) {
+    ranked = ranked.filter((cand) =>
+      !isNextBatchCandidate(cand, workingMemory, kb) || rejectCandidate(cand, "precondition_false", suppressNextReason)
+    );
   }
   const readOnlyActiveGoal = isReadOnlyGoal(activeGoal);
   if (readOnlyActiveGoal) {
     ranked = ranked.filter((cand) => {
       const blockReason = getReadOnlySafetyBlockReason(cand, activeGoal, workingMemory);
-      if (blockReason === undefined) return true;
-      runnerUps.push({
-        ruleId: cand.ruleId, ruleKind: cand.ruleKind, layer: cand.layer,
-        evidenceGrade: cand.evidenceGrade, reason: "blocked_by_safety",
-        scoreBreakdown: cand.scoreBreakdown, detail: blockReason
-      });
-      return false;
+      return blockReason === undefined || rejectCandidate(cand, "blocked_by_safety", blockReason);
     });
   }
   if (forEachPhase === "open_next_item" && hasTargetItem) return ranked;
+  if (activeGoal.kind === "extract_data") {
+    const capReached = viewReadProgress.sameViewListsRead >= MAX_SAME_VIEW_LIST_READS;
+    ranked = ranked.filter((cand) => {
+      if (environment?.actions[cand.action.action]?.returns !== "data") return true;
+      const targetKey = cand.action.targetNodeId ?? "view";
+      if (viewReadProgress.sameViewReadTargetIds.has(targetKey)) {
+        return rejectCandidate(cand, "cycle_detected", `List target "${targetKey}" was already read on the current view.`);
+      }
+      if (capReached) {
+        return rejectCandidate(cand, "precondition_false", `Same-view list read limit (${String(MAX_SAME_VIEW_LIST_READS)}) reached on the current view.`);
+      }
+      return true;
+    });
+  }
   const preferUnreadList =
     alreadyReadThisView && activeGoal.kind === "extract_data" &&
     viewReadProgress.hasUnreadListOnCurrentView && viewReadProgress.sameViewListsRead < MAX_SAME_VIEW_LIST_READS &&
@@ -750,10 +759,9 @@ export function filterAndRankSymbolicCandidates(params: {
   }
   ranked.sort((left, right) => {
     if (readOnlyActiveGoal && getLayerRank(left.layer) === getLayerRank(right.layer)) {
-      const leftReadOnly = left.action.safety === "read_only";
-      const rightReadOnly = right.action.safety === "read_only";
-      if (leftReadOnly && !rightReadOnly) return -1;
-      if (rightReadOnly && !leftReadOnly) return 1;
+      if ((left.action.safety === "read_only") !== (right.action.safety === "read_only")) {
+        return left.action.safety === "read_only" ? -1 : 1;
+      }
     }
     if (activeGoal.kind === "extract_data") {
       const leftReads = environment?.actions[left.action.action]?.returns === "data";
@@ -763,17 +771,14 @@ export function filterAndRankSymbolicCandidates(params: {
       if (!alreadyReadThisView || preferUnreadList) {
         if (leftReads && rightNext) return -1;
         if (rightReads && leftNext) return 1;
-      } else {
-        if (leftNext && rightReads) return -1;
-        if (rightNext && leftReads) return 1;
-      }
+      } else if (leftNext && rightReads) return -1;
+      else if (rightNext && leftReads) return 1;
       if (
         leftReads && rightReads && getLayerRank(left.layer) === getLayerRank(right.layer) &&
         getAlignmentCount(left) === getAlignmentCount(right) &&
         left.scoreBreakdown.totalScore === right.scoreBreakdown.totalScore
       ) {
-        const lData = dataCollectionScores.get(left) ?? 0;
-        const rData = dataCollectionScores.get(right) ?? 0;
+        const lData = dataCollectionScores.get(left) ?? 0, rData = dataCollectionScores.get(right) ?? 0;
         if (lData !== rData) return rData - lData;
       }
     }
@@ -783,8 +788,7 @@ export function filterAndRankSymbolicCandidates(params: {
       getAlignmentCount(left) === getAlignmentCount(right) &&
       (left.ruleId === right.ruleId || left.scoreBreakdown.totalScore === right.scoreBreakdown.totalScore)
     ) {
-      const lTarget = targetMatchScores.get(left) ?? 0;
-      const rTarget = targetMatchScores.get(right) ?? 0;
+      const lTarget = targetMatchScores.get(left) ?? 0, rTarget = targetMatchScores.get(right) ?? 0;
       if (lTarget !== rTarget) return rTarget - lTarget;
     }
     return fallbackCompare(left, right);

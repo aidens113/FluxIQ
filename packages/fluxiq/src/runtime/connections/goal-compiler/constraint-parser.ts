@@ -10,7 +10,8 @@ import {
   extractCurrencies,
   extractCurrencyCodes,
   extractIsoDates,
-  extractRatings
+  extractRatings,
+  parseFormattedNumber
 } from "../grounding/index.ts";
 import { extractLeadingSiteFraming, type TextRange } from "./clause-splitter.ts";
 import { buildExtractionPolicy, parseExtractionDirectives } from "./extraction-parser.ts";
@@ -44,12 +45,12 @@ const CURRENCY_TOKEN_SRC =
   "(?:[$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?|(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|NZD|INR)\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:,\\d{3})*(?:\\.\\d+)?\\s*(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|NZD|INR)|\\d+(?:,\\d{3})*(?:\\.\\d+)?(?:\\s*(?:dollars?|euros?|pounds?))?)";
 
 // Never match a numeric bound followed by any metric/count/unit noun (only currency or bare number).
-const NON_PRICE_FOLLOW_LOOKAHEAD = "(?!\\s*[a-zA-Z%★+]|\\s*\\/\\s*(?:5|10|100))";
+const NON_PRICE_FOLLOW_LOOKAHEAD = "(?![\\d.,]|\\s*[%★+]|\\s*\\/\\s*(?:5|10|100))";
 const PRICE_TRAILING_OK_LOOKAHEAD =
-  "(?=\\s*(?:$|[,;.!?)]|(?:and|or|then|that|which|with|in|from|for|to|without|but|if|sorted|sort|ordered|order|under|below|over|above|between|at|rating|rated|not|size|color|colour|qty|quantity|on|after|before|including|excluding)\\b))";
+  "(?=\\s*(?:$|[,;.!?)]|(?:and|or|then|that|which|with|in|from|for|to|as|without|but|if|sorted|sort|ordered|order|under|below|over|above|between|at|rating|rated|not|size|color|colour|qty|quantity|on|after|before|including|excluding)\\b))";
 
 const PRICE_RANGE_RE = new RegExp(
-  `\\b(?:(?:that\\s+(?:shows?|displays?|has|have)\\s+(?:a\\s+)?)?(?:price|cost|priced)\\s+)?(?:between|from)\\s+(${CURRENCY_TOKEN_SRC})\\s+(?:and|to|through|-)\\s+(${CURRENCY_TOKEN_SRC})(?:\\s*\\(?\\s*inclusive\\s*\\)?)?\\b|\\b([$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\s*(?:-|to)\\s*([$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\b`,
+  `\\b(?:(?:that\\s+(?:shows?|displays?|has|have)\\s+(?:a\\s+)?)?(?:price|cost|priced)\\s+)?(?:between|from)\\s+(${CURRENCY_TOKEN_SRC})\\s+(?:and|to|through|-)\\s+(${CURRENCY_TOKEN_SRC})(?:\\s*\\(?\\s*inclusive\\s*\\)?)?\\b|(?<![\\w$€£¥])([$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\s*(?:-|to)\\s*([$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\b`,
   "giu"
 );
 
@@ -173,10 +174,18 @@ function normalizeFieldKey(raw: string): string {
   return lower;
 }
 
+const SINGLE_AMOUNT_RE = /(\d+(?:,\d{3})*(?:\.\d+)?)([kKmMbBtT])?/u;
+
 function parseSingleAmount(rawToken: string, currencyCodes: readonly string[]): number | undefined {
-  const currencies = extractCurrencies(rawToken, currencyCodes);
-  if (currencies[0] !== undefined) return currencies[0].amount;
-  const plain = Number.parseFloat(rawToken.replace(/,/gu, ""));
+  const trimmed = rawToken.trim();
+  const currencies = extractCurrencies(trimmed, currencyCodes);
+  if (currencies[0] !== undefined && currencies[0].raw.trim() === trimmed) return currencies[0].amount;
+  const numMatch = SINGLE_AMOUNT_RE.exec(trimmed);
+  if (numMatch?.[1] !== undefined) {
+    const parsed = parseFormattedNumber(numMatch[1], numMatch[2]);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  const plain = Number.parseFloat(trimmed.replace(/,/gu, ""));
   return Number.isFinite(plain) ? plain : undefined;
 }
 

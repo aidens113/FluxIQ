@@ -53,6 +53,7 @@ type StoreFallbackIndex = {
   readonly currencyLexicon: readonly ConceptLexiconEntry[];
   readonly currencyLexiconIds: ReadonlySet<string>;
   readonly nonL1EquivalentFacts: readonly KnowledgeFact[];
+  readonly tokenNegatingLexCache: Map<string, readonly IndexedLexiconEntry[]>;
 };
 
 /** Per-session memoization cache for triggered TS-reference fallback knowledge bases. */
@@ -127,14 +128,11 @@ function indexLexiconEntry(entry: ConceptLexiconEntry): IndexedLexiconEntry {
   };
 }
 
-function computeStoreEpochKey(store: NativeFxkmStore): string {
-  if (typeof store.getStats !== "function") return "";
-  const stats = store.getStats();
-  return `${stats.l1DigestHex}|${stats.l2DigestHexes.join(",")}|${stats.l25BaseDigestHex ?? ""}|${String(stats.workspaceEpoch)}`;
-}
-
 function getOrBuildStoreIndex(store: NativeFxkmStore, cache: FallbackKbCache): StoreFallbackIndex {
-  const epochKey = computeStoreEpochKey(store);
+  const stats = typeof store.getStats === "function" ? store.getStats() : undefined;
+  const epochKey = stats !== undefined
+    ? `${stats.l1DigestHex}|${stats.l2DigestHexes.join(",")}|${stats.l25BaseDigestHex ?? ""}|${String(stats.workspaceEpoch)}`
+    : "";
   if (
     cache.storeIndex !== undefined &&
     cache.storeIndex.store === store &&
@@ -152,33 +150,20 @@ function getOrBuildStoreIndex(store: NativeFxkmStore, cache: FallbackKbCache): S
   let frontier = [...seedConcepts];
   for (let hop = 0; hop < MAX_ISA_EXPAND_HOPS && frontier.length > 0; hop += 1) {
     const next: string[] = [];
+    const enqueue = (value: string | undefined): void => {
+      if (value === undefined || value.length === 0 || ruleConcepts.has(value)) return;
+      ruleConcepts.add(value);
+      next.push(value);
+    };
     for (const concept of frontier) {
-      for (const fact of store.lookupFactsForConcept(concept, "in", "is_a", 64)) {
-        if (fact.arg0.length > 0 && !ruleConcepts.has(fact.arg0)) {
-          ruleConcepts.add(fact.arg0);
-          next.push(fact.arg0);
-        }
+      for (const fact of store.lookupFactsForConcept(concept, "in", "is_a", 64)) enqueue(fact.arg0);
+      for (const fact of store.lookupFactsForConcept(concept, "both", "negates", 128)) {
+        enqueue(fact.arg0 === concept ? fact.arg1 : fact.arg0);
       }
       if (hop === 0) {
-        for (const fact of store.lookupFactsForConcept(concept, "both", "negates", 32)) {
-          const other = fact.arg0 === concept ? fact.arg1 : fact.arg0;
-          if (other !== undefined && other.length > 0 && !ruleConcepts.has(other)) {
-            ruleConcepts.add(other);
-            next.push(other);
-          }
-        }
-        for (const fact of store.lookupFactsForConcept(concept, "in", "indicates", 32)) {
-          if (fact.arg0.length > 0 && !ruleConcepts.has(fact.arg0)) {
-            ruleConcepts.add(fact.arg0);
-            next.push(fact.arg0);
-          }
-        }
+        for (const fact of store.lookupFactsForConcept(concept, "in", "indicates", 32)) enqueue(fact.arg0);
         for (const fact of store.lookupFactsForConcept(concept, "both", "equivalent_to", 32)) {
-          const other = fact.arg0 === concept ? fact.arg1 : fact.arg0;
-          if (other !== undefined && other.length > 0 && !ruleConcepts.has(other)) {
-            ruleConcepts.add(other);
-            next.push(other);
-          }
+          enqueue(fact.arg0 === concept ? fact.arg1 : fact.arg0);
         }
       }
     }
@@ -186,11 +171,27 @@ function getOrBuildStoreIndex(store: NativeFxkmStore, cache: FallbackKbCache): S
   }
 
   const baseLexById = new Map<string, IndexedLexiconEntry>();
-  for (const concept of ruleConcepts) {
+  const addBaseLexConcept = (concept: string): void => {
     for (const raw of store.lookupLexiconByConcept(concept, 32)) {
-      if (baseLexById.has(raw.id)) continue;
-      baseLexById.set(raw.id, indexLexiconEntry(decodeLexiconFromFxkm(raw)));
+      if (!baseLexById.has(raw.id)) baseLexById.set(raw.id, indexLexiconEntry(decodeLexiconFromFxkm(raw)));
     }
+  };
+  for (const concept of ruleConcepts) addBaseLexConcept(concept);
+  if (stats !== undefined && typeof store.getItemDetail === "function") {
+    const scannedNeg = new Set<string>(ruleConcepts);
+    const scanLayer = (prefix: "l2" | "l2_5", count: number): void => {
+      for (let seq = 0; seq < count; seq += 1) {
+        const detail = store.getItemDetail(`${prefix}:l:${String(seq)}`);
+        if (detail === null || detail.kind !== "lexicon") continue;
+        const parsed = JSON.parse(detail.payloadJson) as { concept?: string; negatesConcepts?: string[] };
+        if (typeof parsed.concept !== "string" || parsed.concept.length === 0 || scannedNeg.has(parsed.concept)) continue;
+        if (!Array.isArray(parsed.negatesConcepts) || parsed.negatesConcepts.length === 0) continue;
+        scannedNeg.add(parsed.concept);
+        addBaseLexConcept(parsed.concept);
+      }
+    };
+    scanLayer("l2", stats.l2Count > 0 ? (stats.l2LayerStats[0]?.lexCount ?? 0) : 0);
+    scanLayer("l2_5", stats.l25BaseLexicon);
   }
 
   const currencyById = new Map<string, ConceptLexiconEntry>();
@@ -216,7 +217,8 @@ function getOrBuildStoreIndex(store: NativeFxkmStore, cache: FallbackKbCache): S
     baseLexicon: [...baseLexById.values()],
     currencyLexicon: [...currencyById.values()],
     currencyLexiconIds: new Set(currencyById.keys()),
-    nonL1EquivalentFacts
+    nonL1EquivalentFacts,
+    tokenNegatingLexCache: new Map()
   };
   cache.storeIndex = built;
   return built;
@@ -679,6 +681,26 @@ export function buildTriggeredFallbackKb(
   };
   for (const indexed of storeIndex.baseLexicon) {
     addMatchingIndexed(indexed);
+  }
+  if (typeof store.lookupLexiconByTokens === "function" && tokens.size > 0) {
+    const uncached = [...tokens].filter((tok) => !storeIndex.tokenNegatingLexCache.has(tok));
+    if (uncached.length > 0) {
+      const grouped = store.lookupLexiconByTokens(uncached, 64);
+      for (const tok of uncached) {
+        const hits = grouped[tok] ?? [];
+        storeIndex.tokenNegatingLexCache.set(
+          tok,
+          hits.filter((raw) => raw.negatesConcepts.length > 0).map((raw) => indexLexiconEntry(decodeLexiconFromFxkm(raw)))
+        );
+      }
+    }
+    for (const tok of tokens) {
+      for (const indexed of storeIndex.tokenNegatingLexCache.get(tok) ?? []) {
+        if (indexed.entry.negatesConcepts?.some((neg) => storeIndex.ruleConcepts.has(neg) || concepts.has(neg))) {
+          addMatchingIndexed(indexed);
+        }
+      }
+    }
   }
 
   const dynamicConcepts = new Set<string>();

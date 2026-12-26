@@ -31,6 +31,39 @@ describe("grounding/values", () => {
     ]);
   });
 
+  it("extracts full uncomma'd and comma-grouped multi-digit currency and count amounts without truncation", () => {
+    expect(extractCurrencies("$1500")).toEqual([
+      { amount: 1500, currency: "USD", raw: "$1500" }
+    ]);
+    expect(extractCurrencies("€2499.99")).toEqual([
+      { amount: 2499.99, currency: "EUR", raw: "€2499.99" }
+    ]);
+    expect(extractCurrencies("$1,500")).toEqual([
+      { amount: 1500, currency: "USD", raw: "$1,500" }
+    ]);
+    expect(extractCurrencies("$99.95")).toEqual([
+      { amount: 99.95, currency: "USD", raw: "$99.95" }
+    ]);
+    expect(extractCurrencies("£10000")).toEqual([
+      { amount: 10000, currency: "GBP", raw: "£10000" }
+    ]);
+    expect(extractCurrencies("£1200.50 | USD 1500 | 2499.99 EUR | $1,234,567.89")).toEqual([
+      { amount: 1200.5, currency: "GBP", raw: "£1200.50" },
+      { amount: 1500, currency: "USD", raw: "USD 1500" },
+      { amount: 2499.99, currency: "EUR", raw: "2499.99 EUR" },
+      { amount: 1234567.89, currency: "USD", raw: "$1,234,567.89" }
+    ]);
+    expect(extractTypedValues("Price $1500 or €2499.99").currencies).toEqual([
+      { amount: 1500, currency: "USD", raw: "$1500" },
+      { amount: 2499.99, currency: "EUR", raw: "€2499.99" }
+    ]);
+    expect(extractCounts("Qty: 1500 | Count 2499 | 12000 items")).toEqual([
+      { value: 1500, unit: "qty", raw: "Qty: 1500" },
+      { value: 2499, unit: "count", raw: "Count 2499" },
+      { value: 12000, unit: "item", raw: "12000 items" }
+    ]);
+  });
+
   it("extracts fraction and star ratings without confusing ISO dates", () => {
     expect(extractRatings("Rated 4.5/5")).toEqual([
       { value: 4.5, scale: 5, raw: "4.5/5" }

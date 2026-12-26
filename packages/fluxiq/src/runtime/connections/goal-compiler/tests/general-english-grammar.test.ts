@@ -209,6 +209,7 @@ describe("general domain-neutral English goal grammar", () => {
         if (fe?.kind === "for_each") {
           expect(fe.limit).toBe(4);
           expect(fe.source.filter).toBeUndefined();
+          expect(fe.source.fields).toEqual(["title"]);
           if (fe.itemGoal.kind === "extract_data") {
             expect(fe.itemGoal.fields).toEqual(["title", "origin", "hardness", "url"]);
           }
@@ -294,6 +295,66 @@ describe("general domain-neutral English goal grammar", () => {
         expect(priceRange.goal.constraints).toEqual([
           { field: "price", operator: "gte", value: { kind: "literal", value: 100 } },
           { field: "price", operator: "lte", value: { kind: "literal", value: 600 } }
+        ]);
+      }
+
+      // Uncomma'd 4+ digit currency and bare numeric bounds must never truncate to 3 digits.
+      const uncommadUnder = compilePlainEnglishGoal({
+        text: "On Hardware Catalog, extract laptops priced under $1500 as a table with columns title, price, and url.",
+        kb
+      });
+      expect(uncommadUnder.ok, uncommadUnder.ok ? "ok" : uncommadUnder.reason).toBe(true);
+      if (uncommadUnder.ok && uncommadUnder.goal.kind === "extract_data") {
+        expect(uncommadUnder.goal.constraints).toEqual([
+          { field: "price", operator: "lte", value: { kind: "literal", value: 1500 } }
+        ]);
+      }
+
+      const commadUnder = compilePlainEnglishGoal({
+        text: "On Hardware Catalog, extract laptops priced under $1,500 as a table with columns title, price, and url.",
+        kb
+      });
+      expect(commadUnder.ok, commadUnder.ok ? "ok" : commadUnder.reason).toBe(true);
+      if (commadUnder.ok && commadUnder.goal.kind === "extract_data") {
+        expect(commadUnder.goal.constraints).toEqual([
+          { field: "price", operator: "lte", value: { kind: "literal", value: 1500 } }
+        ]);
+      }
+
+      const uncommadRange = compilePlainEnglishGoal({
+        text: "On Hardware Catalog, extract workstations priced between $200 and $1500 as a table with columns title, price, and url.",
+        kb
+      });
+      expect(uncommadRange.ok, uncommadRange.ok ? "ok" : uncommadRange.reason).toBe(true);
+      if (uncommadRange.ok && uncommadRange.goal.kind === "extract_data") {
+        expect(uncommadRange.goal.constraints).toEqual([
+          { field: "price", operator: "gte", value: { kind: "literal", value: 200 } },
+          { field: "price", operator: "lte", value: { kind: "literal", value: 1500 } }
+        ]);
+      }
+
+      const uncommadDecimalAndBare = compilePlainEnglishGoal({
+        text: "On Hardware Catalog, extract displays priced at least 1000 and under $2000.50 as a table with columns title, price, and url.",
+        kb
+      });
+      expect(uncommadDecimalAndBare.ok, uncommadDecimalAndBare.ok ? "ok" : uncommadDecimalAndBare.reason).toBe(true);
+      if (uncommadDecimalAndBare.ok && uncommadDecimalAndBare.goal.kind === "extract_data") {
+        expect(uncommadDecimalAndBare.goal.constraints).toEqual(
+          expect.arrayContaining([
+            { field: "price", operator: "gte", value: { kind: "literal", value: 1000 } },
+            { field: "price", operator: "lte", value: { kind: "literal", value: 2000.5 } }
+          ])
+        );
+      }
+
+      const bareUnderTable = compilePlainEnglishGoal({
+        text: "On Hardware Catalog, extract routers priced under 1500 as a table with columns title, price, and url.",
+        kb
+      });
+      expect(bareUnderTable.ok, bareUnderTable.ok ? "ok" : bareUnderTable.reason).toBe(true);
+      if (bareUnderTable.ok && bareUnderTable.goal.kind === "extract_data") {
+        expect(bareUnderTable.goal.constraints).toEqual([
+          { field: "price", operator: "lte", value: { kind: "literal", value: 1500 } }
         ]);
       }
 

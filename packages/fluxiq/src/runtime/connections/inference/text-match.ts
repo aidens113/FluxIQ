@@ -22,12 +22,14 @@ type NodeTextEntry = {
 
 type GroupedNodeText = {
   readonly order: number; readonly nodeId: string; readonly attribute: string;
-  readonly terms: ReadonlySet<string>; readonly candidateTerms: readonly string[]; readonly primarySource: string;
+  readonly terms: ReadonlySet<string>; readonly candidateTerms: readonly string[];
+  readonly parsedList: readonly ParsedTextTerms[]; readonly primarySource: string;
 };
 
 type GroupedBucketIndex = {
   readonly buckets: readonly GroupedNodeText[];
   readonly tokenToBuckets: ReadonlyMap<string, readonly GroupedNodeText[]>;
+  canonicalToBuckets: Map<string, GroupedNodeText[]> | undefined;
 };
 
 type CachedMatchesQueryResult = {
@@ -36,19 +38,12 @@ type CachedMatchesQueryResult = {
 };
 
 type NodeTextIndex = {
-  readonly nodes: WorkingMemoryState["nodes"];
-  readonly observationsByPredicate: WorkingMemoryState["observationsByPredicate"];
-  textTokensByNode: Map<string, SymbolicObservation[]> | undefined;
-  textTokensByAttr: Map<string, SymbolicObservation[]> | undefined;
-  readonly entriesByNode: Map<string, readonly NodeTextEntry[]>;
-  readonly entriesByAttr: Map<string, readonly NodeTextEntry[]>;
-  allEntries: readonly NodeTextEntry[] | undefined;
-  groupedByNode: GroupedBucketIndex | undefined;
-  groupedByNodeAttr: GroupedBucketIndex | undefined;
-  readonly groupedBySingleAttr: Map<string, GroupedBucketIndex>;
-  readonly analyzedTextCache: Map<string, ParsedTextTerms | null>;
-  readonly structuralTokenCache: Map<string, ParsedTextTerms>;
-  readonly parsedObsCache: Map<string, ParsedTextTerms>;
+  readonly nodes: WorkingMemoryState["nodes"]; readonly observationsByPredicate: WorkingMemoryState["observationsByPredicate"];
+  textTokensByNode: Map<string, SymbolicObservation[]> | undefined; textTokensByAttr: Map<string, SymbolicObservation[]> | undefined;
+  readonly entriesByNode: Map<string, readonly NodeTextEntry[]>; readonly entriesByAttr: Map<string, readonly NodeTextEntry[]>;
+  allEntries: readonly NodeTextEntry[] | undefined; groupedByNode: GroupedBucketIndex | undefined; groupedByNodeAttr: GroupedBucketIndex | undefined;
+  readonly groupedBySingleAttr: Map<string, GroupedBucketIndex>; readonly analyzedTextCache: Map<string, ParsedTextTerms | null>;
+  readonly structuralTokenCache: Map<string, ParsedTextTerms>; readonly parsedObsCache: Map<string, ParsedTextTerms>;
   readonly matchesQueryCache: WeakMap<CompiledKnowledgeBase, Map<string, CachedMatchesQueryResult>>;
 };
 
@@ -58,6 +53,22 @@ const SIMPLE_ALNUM_SPACE_RE = /^[a-z0-9]+(?: [a-z0-9]+)*$/;
 const ALNUM_TOKEN_RE = /[a-z0-9]+/g;
 const SIMPLE_STRUCTURAL_WORD_RE = /^[A-Za-z0-9]+$/;
 const STRUCTURAL_IDENTIFIER_ATTRS = new Set<string>(["kind", "layer"]);
+const OPTION_FILLER_TOKENS = new Set<string>(["first", "order", "by", "to", "the", "a", "an", "of"]);
+const CANONICAL_OPTION_GROUPS: readonly (readonly [string, readonly string[]])[] = [
+  ["low", ["lower", "lowest"]], ["high", ["higher", "highest"]], ["new", ["newer", "newest"]], ["old", ["older", "oldest"]],
+  ["popular", ["popularity", "popularly"]], ["recent", ["recently", "recency"]], ["relevant", ["relevance", "relevancy"]],
+  ["cheap", ["cheaper", "cheapest"]], ["expensive", ["expensively"]], ["asc", ["ascending"]], ["desc", ["descending"]],
+  ["fast", ["faster", "fastest"]], ["slow", ["slower", "slowest"]], ["small", ["smaller", "smallest"]],
+  ["large", ["larger", "largest"]], ["short", ["shorter", "shortest"]], ["long", ["longer", "longest"]],
+  ["close", ["closer", "closest"]], ["near", ["nearer", "nearest"]], ["az", []], ["za", []]
+];
+const CANONICAL_OPTION_TOKENS: Readonly<Record<string, string>> = Object.fromEntries(
+  CANONICAL_OPTION_GROUPS.flatMap(([canon, vars]): Array<readonly [string, string]> => [[canon, canon], ...vars.map((v): readonly [string, string] => [v, canon])])
+);
+const OPPOSING_POLARITY_PAIRS: readonly (readonly [string, string])[] = [
+  ["low", "high"], ["asc", "desc"], ["az", "za"], ["new", "old"], ["cheap", "expensive"], ["least", "most"],
+  ["min", "max"], ["small", "large"], ["short", "long"], ["fast", "slow"], ["up", "down"], ["first", "last"]
+];
 
 const nodeTextIndexCache = new WeakMap<WorkingMemoryState["nodes"], WeakMap<WorkingMemoryState["observationsByPredicate"], NodeTextIndex>>();
 const kbSubtypeCache = new WeakMap<CompiledKnowledgeBase, Map<string, boolean>>();
@@ -84,41 +95,35 @@ function isSubtypeCached(kb: CompiledKnowledgeBase, memo: Map<string, boolean>, 
 function getEquivalentAdjacency(kb: CompiledKnowledgeBase): ReadonlyMap<string, ReadonlySet<string>> {
   const cached = equivalentAdjacencyCache.get(kb);
   if (cached !== undefined) return cached;
-
   const mutable = new Map<string, Set<string>>();
-  const addHalf = (a: string, b: string): void => {
-    const set = mutable.get(a);
-    if (set !== undefined) set.add(b);
-    else mutable.set(a, new Set<string>([b]));
+  const addEdge = (a: string, b: string): void => {
+    if (a.length === 0 || b.length === 0 || a === b) return;
+    let sa = mutable.get(a);
+    if (sa === undefined) mutable.set(a, (sa = new Set<string>()));
+    sa.add(b);
+    let sb = mutable.get(b);
+    if (sb === undefined) mutable.set(b, (sb = new Set<string>()));
+    sb.add(a);
   };
-  const addSymmetricEdge = (left: string, right: string): void => {
-    if (left.length === 0 || right.length === 0 || left === right) return;
-    addHalf(left, right);
-    addHalf(right, left);
-  };
-
   const facts = kb.factsByPredicate.get("equivalent_to");
   if (facts !== undefined) {
     for (const fact of facts) {
       if ((fact.truth ?? "true") !== "true") continue;
       const [arg0, arg1] = fact.args;
-      if (arg0?.kind !== "literal" || typeof arg0.value !== "string" || arg1?.kind !== "literal" || typeof arg1.value !== "string") {
-        continue;
-      }
+      if (arg0?.kind !== "literal" || typeof arg0.value !== "string" || arg1?.kind !== "literal" || typeof arg1.value !== "string") continue;
       const left = arg0.value.trim().toLowerCase();
       const right = arg1.value.trim().toLowerCase();
       if (left.length === 0 || right.length === 0 || left === right) continue;
-      addSymmetricEdge(left, right);
-      const leftAnalyzed = analyzeText(left);
-      const rightAnalyzed = analyzeText(right);
-      const leftLemma = leftAnalyzed.lemmas.length === 1 ? leftAnalyzed.lemmas[0] : undefined;
-      const rightLemma = rightAnalyzed.lemmas.length === 1 ? rightAnalyzed.lemmas[0] : undefined;
-      if (leftLemma !== undefined) addSymmetricEdge(leftLemma, right);
-      if (rightLemma !== undefined) addSymmetricEdge(left, rightLemma);
-      if (leftLemma !== undefined && rightLemma !== undefined) addSymmetricEdge(leftLemma, rightLemma);
+      const leftLem = analyzeText(left).lemmas;
+      const rightLem = analyzeText(right).lemmas;
+      const ll = leftLem.length === 1 ? leftLem[0] : undefined;
+      const rl = rightLem.length === 1 ? rightLem[0] : undefined;
+      addEdge(left, right);
+      if (ll !== undefined) addEdge(ll, right);
+      if (rl !== undefined) addEdge(left, rl);
+      if (ll !== undefined && rl !== undefined) addEdge(ll, rl);
     }
   }
-
   equivalentAdjacencyCache.set(kb, mutable);
   return mutable;
 }
@@ -205,69 +210,41 @@ function contextValueMatches(contextValue: string, query: string): boolean {
 
 function getNodeTextIndex(workingMemory: WorkingMemoryState): NodeTextIndex {
   let byObs = nodeTextIndexCache.get(workingMemory.nodes);
-  if (byObs === undefined) {
-    byObs = new WeakMap();
-    nodeTextIndexCache.set(workingMemory.nodes, byObs);
-  }
+  if (byObs === undefined) nodeTextIndexCache.set(workingMemory.nodes, (byObs = new WeakMap()));
   const existing = byObs.get(workingMemory.observationsByPredicate);
   if (existing !== undefined) return existing;
   const index: NodeTextIndex = {
     nodes: workingMemory.nodes, observationsByPredicate: workingMemory.observationsByPredicate,
-    textTokensByNode: undefined, textTokensByAttr: undefined,
-    entriesByNode: new Map(), entriesByAttr: new Map(), allEntries: undefined,
-    groupedByNode: undefined, groupedByNodeAttr: undefined, groupedBySingleAttr: new Map(),
-    analyzedTextCache: new Map(), structuralTokenCache: new Map(), parsedObsCache: new Map(),
-    matchesQueryCache: new WeakMap()
+    textTokensByNode: undefined, textTokensByAttr: undefined, entriesByNode: new Map(), entriesByAttr: new Map(),
+    allEntries: undefined, groupedByNode: undefined, groupedByNodeAttr: undefined, groupedBySingleAttr: new Map(),
+    analyzedTextCache: new Map(), structuralTokenCache: new Map(), parsedObsCache: new Map(), matchesQueryCache: new WeakMap()
   };
   byObs.set(workingMemory.observationsByPredicate, index);
   return index;
 }
 
-function indexTextTokensBy(
-  observationsByPredicate: WorkingMemoryState["observationsByPredicate"],
-  extractKey: (obs: SymbolicObservation) => string | undefined
-): Map<string, SymbolicObservation[]> {
+function indexTextTokensBy(observationsByPredicate: WorkingMemoryState["observationsByPredicate"], extractKey: (obs: SymbolicObservation) => string | undefined): Map<string, SymbolicObservation[]> {
   const map = new Map<string, SymbolicObservation[]>();
-  const obsList = observationsByPredicate.get("text_tokens");
-  if (obsList !== undefined) {
-    for (let i = 0; i < obsList.length; i += 1) {
-      const obs = obsList[i]!;
-      const key = extractKey(obs);
-      if (key === undefined) continue;
-      const list = map.get(key);
-      if (list !== undefined) list.push(obs);
-      else map.set(key, [obs]);
-    }
+  for (const obs of observationsByPredicate.get("text_tokens") ?? []) {
+    const key = extractKey(obs);
+    if (key === undefined) continue;
+    const list = map.get(key);
+    if (list !== undefined) list.push(obs);
+    else map.set(key, [obs]);
   }
   return map;
 }
 
-function ensureTextTokensByNode(index: NodeTextIndex): Map<string, SymbolicObservation[]> {
-  index.textTokensByNode ??= indexTextTokensBy(
-    index.observationsByPredicate,
-    (obs) => (obs.args[0]?.kind === "nodeId" ? obs.args[0].nodeId : undefined)
-  );
-  return index.textTokensByNode;
+function ensureTextTokens(index: NodeTextIndex, byNode: boolean): Map<string, SymbolicObservation[]> {
+  if (byNode) return (index.textTokensByNode ??= indexTextTokensBy(index.observationsByPredicate, (obs) => (obs.args[0]?.kind === "nodeId" ? obs.args[0].nodeId : undefined)));
+  return (index.textTokensByAttr ??= indexTextTokensBy(index.observationsByPredicate, (obs) => (obs.args[1]?.kind === "literal" && typeof obs.args[1].value === "string" ? obs.args[1].value : undefined)));
 }
 
-function ensureTextTokensByAttr(index: NodeTextIndex): Map<string, SymbolicObservation[]> {
-  index.textTokensByAttr ??= indexTextTokensBy(
-    index.observationsByPredicate,
-    (obs) => (obs.args[1]?.kind === "literal" && typeof obs.args[1].value === "string" ? obs.args[1].value : undefined)
-  );
-  return index.textTokensByAttr;
-}
-
-function buildParsedTerms(
-  normalized: string, normalizedSpace: string, tokens: readonly string[], lemmas: readonly string[], prebuiltLemmaText?: string
-): ParsedTextTerms {
+function buildParsedTerms(normalized: string, normalizedSpace: string, tokens: readonly string[], lemmas: readonly string[], prebuiltLemmaText?: string): ParsedTextTerms {
   const terms = new Set<string>(tokens);
   const uniqueTokens = terms.size === tokens.length;
-  for (let i = 0; i < lemmas.length; i += 1) terms.add(lemmas[i]!);
-  return {
-    normalized, normalizedSpace, lemmaText: prebuiltLemmaText ?? lemmas.join(" "),
-    tokens, lemmas, terms, candidateTerms: uniqueTokens && terms.size === tokens.length ? tokens : [...terms]
-  };
+  for (const lemma of lemmas) terms.add(lemma);
+  return { normalized, normalizedSpace, lemmaText: prebuiltLemmaText ?? lemmas.join(" "), tokens, lemmas, terms, candidateTerms: uniqueTokens && terms.size === tokens.length ? tokens : [...terms] };
 }
 
 function parseObsTextTerms(norm: string, lemmaStr: string): ParsedTextTerms {
@@ -311,74 +288,47 @@ function analyzeAttributeText(index: NodeTextIndex, attr: string, raw: string): 
 }
 
 function hasDuplicateEntry(entries: readonly NodeTextEntry[], attr: string, normalized: string): boolean {
-  for (let i = 0; i < entries.length; i += 1) {
-    if (entries[i]!.attribute === attr && entries[i]!.parsed.normalized === normalized) return true;
-  }
-  return false;
+  return entries.some((entry) => entry.attribute === attr && entry.parsed.normalized === normalized);
 }
 
 function getParsedObs(index: NodeTextIndex, norm: string, lemmaStr: string): ParsedTextTerms {
   const obsKey = `${norm}\u0000${lemmaStr}`;
   let parsed = index.parsedObsCache.get(obsKey);
-  if (parsed === undefined) {
-    parsed = parseObsTextTerms(norm, lemmaStr);
-    index.parsedObsCache.set(obsKey, parsed);
-  }
+  if (parsed === undefined) index.parsedObsCache.set(obsKey, (parsed = parseObsTextTerms(norm, lemmaStr)));
   return parsed;
 }
 
 function getEntriesForNode(index: NodeTextIndex, nodeId: string): readonly NodeTextEntry[] {
   const cached = index.entriesByNode.get(nodeId);
   if (cached !== undefined) return cached;
-
   const entries: NodeTextEntry[] = [];
-  const obsList = ensureTextTokensByNode(index).get(nodeId);
+  const obsList = ensureTextTokens(index, true).get(nodeId);
   let firstSeenAttr: string | undefined;
   let seenAttrs: Set<string> | undefined;
-
   if (obsList !== undefined) {
-    for (let i = 0; i < obsList.length; i += 1) {
-      const obs = obsList[i]!;
+    for (const obs of obsList) {
       const [, attrArg, normArg, lemmaArg] = obs.args;
-      if (
-        attrArg?.kind !== "literal" || typeof attrArg.value !== "string" ||
-        normArg?.kind !== "literal" || typeof normArg.value !== "string" ||
-        lemmaArg?.kind !== "literal" || typeof lemmaArg.value !== "string"
-      ) continue;
-
+      if (attrArg?.kind !== "literal" || typeof attrArg.value !== "string" || normArg?.kind !== "literal" || typeof normArg.value !== "string" || lemmaArg?.kind !== "literal" || typeof lemmaArg.value !== "string") continue;
       const attr = attrArg.value;
       const norm = normArg.value;
-      const seenAttrBefore = firstSeenAttr === attr || (seenAttrs !== undefined && seenAttrs.has(attr));
-      if (seenAttrBefore && hasDuplicateEntry(entries, attr, norm)) continue;
-
+      if ((firstSeenAttr === attr || seenAttrs?.has(attr)) && hasDuplicateEntry(entries, attr, norm)) continue;
       if (firstSeenAttr === undefined) firstSeenAttr = attr;
-      else if (firstSeenAttr !== attr) {
-        if (seenAttrs === undefined) seenAttrs = new Set<string>([firstSeenAttr, attr]);
-        else seenAttrs.add(attr);
-      }
-
+      else if (firstSeenAttr !== attr) (seenAttrs ??= new Set<string>([firstSeenAttr])).add(attr);
       entries.push({ nodeId, attribute: attr, parsed: getParsedObs(index, norm, lemmaArg.value), sourceObsId: obs.id });
     }
   }
-
-  const snapshot = index.nodes.get(nodeId);
-  if (snapshot !== undefined) {
-    const attrs = snapshot.attributes;
-    const attrNames = getSortedAttrNames(attrs);
-    for (let i = 0; i < attrNames.length; i += 1) {
-      const attr = attrNames[i]!;
+  const attrs = index.nodes.get(nodeId)?.attributes;
+  if (attrs !== undefined) {
+    for (const attr of getSortedAttrNames(attrs)) {
       const raw = attrs[attr];
       if (typeof raw !== "string" || raw.length === 0) continue;
-
-      const hasObsForAttr = firstSeenAttr === attr || (seenAttrs !== undefined && seenAttrs.has(attr));
-      if ((hasObsForAttr && !raw.includes("%")) || isPureAddressValue(raw)) continue;
-
+      const hasObs = firstSeenAttr === attr || (seenAttrs?.has(attr) ?? false);
+      if ((hasObs && !raw.includes("%")) || isPureAddressValue(raw)) continue;
       const parsed = analyzeAttributeText(index, attr, raw);
-      if (parsed === null || (hasObsForAttr && hasDuplicateEntry(entries, attr, parsed.normalized))) continue;
+      if (parsed === null || (hasObs && hasDuplicateEntry(entries, attr, parsed.normalized))) continue;
       entries.push({ nodeId, attribute: attr, parsed, sourceObsId: `attr:${nodeId}:${attr}` });
     }
   }
-
   index.entriesByNode.set(nodeId, entries);
   return entries;
 }
@@ -393,53 +343,36 @@ function getAddressEntryForNodeAttr(index: NodeTextIndex, nodeId: string, attr: 
 function getEntriesForAttr(index: NodeTextIndex, attrFilter: string): readonly NodeTextEntry[] {
   const cached = index.entriesByAttr.get(attrFilter);
   if (cached !== undefined) return cached;
-
   const entries: NodeTextEntry[] = [];
   const firstNormByNode = new Map<string, string>();
   let extraNodeNorms: Set<string> | undefined;
-  const obsList = ensureTextTokensByAttr(index).get(attrFilter);
-
+  const obsList = ensureTextTokens(index, false).get(attrFilter);
   if (obsList !== undefined) {
-    for (let i = 0; i < obsList.length; i += 1) {
-      const obs = obsList[i]!;
+    for (const obs of obsList) {
       const [nodeArg, , normArg, lemmaArg] = obs.args;
-      if (
-        nodeArg?.kind !== "nodeId" ||
-        normArg?.kind !== "literal" || typeof normArg.value !== "string" ||
-        lemmaArg?.kind !== "literal" || typeof lemmaArg.value !== "string"
-      ) continue;
+      if (nodeArg?.kind !== "nodeId" || normArg?.kind !== "literal" || typeof normArg.value !== "string" || lemmaArg?.kind !== "literal" || typeof lemmaArg.value !== "string") continue;
       const nodeId = nodeArg.nodeId;
       const norm = normArg.value;
       const prevNorm = firstNormByNode.get(nodeId);
-      if (prevNorm === undefined) {
-        firstNormByNode.set(nodeId, norm);
-      } else if (prevNorm === norm) {
-        continue;
-      } else {
+      if (prevNorm === undefined) firstNormByNode.set(nodeId, norm);
+      else if (prevNorm === norm) continue;
+      else {
         const key = `${nodeId}\u0000${norm}`;
-        if (extraNodeNorms === undefined) extraNodeNorms = new Set<string>([key]);
-        else if (extraNodeNorms.has(key)) continue;
-        else extraNodeNorms.add(key);
+        if (extraNodeNorms?.has(key)) continue;
+        (extraNodeNorms ??= new Set<string>()).add(key);
       }
       entries.push({ nodeId, attribute: attrFilter, parsed: getParsedObs(index, norm, lemmaArg.value), sourceObsId: obs.id });
     }
   }
-
   for (const [nodeId, snapshot] of index.nodes) {
     const raw = snapshot.attributes[attrFilter];
     if (typeof raw !== "string" || raw.length === 0) continue;
     const prevNorm = firstNormByNode.get(nodeId);
     if (prevNorm !== undefined && !raw.includes("%")) continue;
-    const parsed = isPureAddressValue(raw)
-      ? analyzeRawText(index, raw, false)
-      : analyzeAttributeText(index, attrFilter, raw);
-    if (parsed === null) continue;
-    if (prevNorm !== undefined && (prevNorm === parsed.normalized || extraNodeNorms?.has(`${nodeId}\u0000${parsed.normalized}`))) {
-      continue;
-    }
+    const parsed = isPureAddressValue(raw) ? analyzeRawText(index, raw, false) : analyzeAttributeText(index, attrFilter, raw);
+    if (parsed === null || (prevNorm !== undefined && (prevNorm === parsed.normalized || extraNodeNorms?.has(`${nodeId}\u0000${parsed.normalized}`)))) continue;
     entries.push({ nodeId, attribute: attrFilter, parsed, sourceObsId: `attr:${nodeId}:${attrFilter}` });
   }
-
   for (let i = 1; i < entries.length; i += 1) {
     if (entries[i - 1]!.nodeId > entries[i]!.nodeId) {
       entries.sort((a, b) => compareCodeUnits(a.nodeId, b.nodeId));
@@ -452,18 +385,12 @@ function getEntriesForAttr(index: NodeTextIndex, attrFilter: string): readonly N
 
 function getAllNodeTextEntries(index: NodeTextIndex): readonly NodeTextEntry[] {
   if (index.allEntries !== undefined) return index.allEntries;
-  const textTokensByNode = ensureTextTokensByNode(index);
-  const nodeIds: string[] = [];
-  for (const nodeId of index.nodes.keys()) nodeIds.push(nodeId);
-  if (textTokensByNode.size > 0) {
-    for (const nodeId of textTokensByNode.keys()) if (!index.nodes.has(nodeId)) nodeIds.push(nodeId);
-  }
+  const byNode = ensureTextTokens(index, true);
+  const nodeIds = [...index.nodes.keys()];
+  if (byNode.size > 0) for (const nodeId of byNode.keys()) if (!index.nodes.has(nodeId)) nodeIds.push(nodeId);
   if (nodeIds.length > 1 && !isSortedCodeUnits(nodeIds)) nodeIds.sort(compareCodeUnits);
   const all: NodeTextEntry[] = [];
-  for (let i = 0; i < nodeIds.length; i += 1) {
-    const entries = getEntriesForNode(index, nodeIds[i]!);
-    for (let j = 0; j < entries.length; j += 1) all.push(entries[j]!);
-  }
+  for (const nodeId of nodeIds) for (const entry of getEntriesForNode(index, nodeId)) all.push(entry);
   index.allEntries = all;
   return all;
 }
@@ -472,20 +399,21 @@ function buildGroupedBucketIndex(entries: readonly NodeTextEntry[], byAttr: bool
   const buckets: GroupedNodeText[] = [];
   const tokenToBuckets = new Map<string, GroupedNodeText[]>();
   const len = entries.length;
-  if (len === 0) return { buckets, tokenToBuckets };
-
+  if (len === 0) return { buckets, tokenToBuckets, canonicalToBuckets: undefined };
   let order = 0;
   const emitSlice = (list: readonly NodeTextEntry[], start: number, end: number): void => {
     const first = list[start]!;
     let terms = first.parsed.terms;
     let candidateTerms = first.parsed.candidateTerms;
+    let parsedList: readonly ParsedTextTerms[] = [first.parsed];
     if (end > start + 1) {
       const merged = new Set<string>(terms);
       const mergedList = candidateTerms.slice();
+      const extraParsed: ParsedTextTerms[] = [first.parsed];
       for (let j = start + 1; j < end; j += 1) {
-        const nextTerms = list[j]!.parsed.candidateTerms;
-        for (let k = 0; k < nextTerms.length; k += 1) {
-          const t = nextTerms[k]!;
+        const nextParsed = list[j]!.parsed;
+        extraParsed.push(nextParsed);
+        for (const t of nextParsed.candidateTerms) {
           if (merged.has(t)) continue;
           merged.add(t);
           mergedList.push(t);
@@ -493,46 +421,37 @@ function buildGroupedBucketIndex(entries: readonly NodeTextEntry[], byAttr: bool
       }
       terms = merged;
       candidateTerms = mergedList;
+      parsedList = extraParsed;
     }
-    const bucket: GroupedNodeText = {
-      order, nodeId: first.nodeId, attribute: first.attribute, terms, candidateTerms, primarySource: first.sourceObsId
-    };
+    const bucket: GroupedNodeText = { order, nodeId: first.nodeId, attribute: first.attribute, terms, candidateTerms, parsedList, primarySource: first.sourceObsId };
     order += 1;
     buckets.push(bucket);
-    for (let i = 0; i < candidateTerms.length; i += 1) {
-      const term = candidateTerms[i]!;
+    for (const term of candidateTerms) {
       const target = tokenToBuckets.get(term);
       if (target !== undefined) target.push(bucket);
       else tokenToBuckets.set(term, [bucket]);
     }
   };
-
-  let idx = 0;
-  while (idx < len) {
+  for (let idx = 0; idx < len; ) {
     const nodeId = entries[idx]!.nodeId;
     let groupEnd = idx + 1;
     while (groupEnd < len && entries[groupEnd]!.nodeId === nodeId) groupEnd += 1;
-
     if (!byAttr || groupEnd === idx + 1) {
       emitSlice(entries, idx, groupEnd);
     } else {
       let sorted = true;
-      for (let j = idx + 1; j < groupEnd && sorted; j += 1) {
-        if (entries[j - 1]!.attribute > entries[j]!.attribute) sorted = false;
-      }
+      for (let j = idx + 1; j < groupEnd && sorted; j += 1) if (entries[j - 1]!.attribute > entries[j]!.attribute) sorted = false;
       const slice = sorted ? entries : entries.slice(idx, groupEnd).sort((a, b) => compareCodeUnits(a.attribute, b.attribute));
       for (let s = sorted ? idx : 0, sliceEnd = sorted ? groupEnd : slice.length; s < sliceEnd; ) {
-        const attr = slice[s]!.attribute;
         let attrEnd = s + 1;
-        while (attrEnd < sliceEnd && slice[attrEnd]!.attribute === attr) attrEnd += 1;
+        while (attrEnd < sliceEnd && slice[attrEnd]!.attribute === slice[s]!.attribute) attrEnd += 1;
         emitSlice(slice, s, attrEnd);
         s = attrEnd;
       }
     }
     idx = groupEnd;
   }
-
-  return { buckets, tokenToBuckets };
+  return { buckets, tokenToBuckets, canonicalToBuckets: undefined };
 }
 
 function getGroupedBucketIndexForAttr(index: NodeTextIndex, attrFilter: string): GroupedBucketIndex {
@@ -552,71 +471,171 @@ function getGroupedBucketIndex(index: NodeTextIndex, hasAttrArg: boolean): Group
   return built;
 }
 
-function collectMatchingBucketsForToken(
-  queryLemma: string, rawToken: string,
-  tokenToBuckets: ReadonlyMap<string, readonly GroupedNodeText[]>,
-  equivMap: ReadonlyMap<string, ReadonlySet<string>>,
-  kb: CompiledKnowledgeBase, subtypeMemo: Map<string, boolean>
-): Set<GroupedNodeText> {
-  const matched = new Set<GroupedNodeText>();
-  const addTermBuckets = (term: string): void => {
-    const list = tokenToBuckets.get(term);
-    if (list === undefined) return;
-    for (let i = 0; i < list.length; i += 1) matched.add(list[i]!);
-  };
+function canonicalizeTokens(tokens: readonly string[], lemmas: readonly string[]): { canon: string[]; isFiller: boolean[] } {
+  const canon: string[] = [];
+  const isFiller: boolean[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const raw = tokens[i]!;
+    const skip = (raw === "a" || raw === "z") && tokens[i + 1] === "to" ? 2 : 1;
+    const partner = tokens[i + skip];
+    if ((raw === "a" && partner === "z") || (raw === "z" && partner === "a")) {
+      canon.push(raw + partner);
+      isFiller.push(false);
+      i += skip;
+      continue;
+    }
+    const lem = lemmas[i] ?? raw;
+    canon.push(CANONICAL_OPTION_TOKENS[raw] ?? CANONICAL_OPTION_TOKENS[lem] ?? lem);
+    isFiller.push(OPTION_FILLER_TOKENS.has(raw));
+  }
+  return { canon, isFiller };
+}
 
-  addTermBuckets(queryLemma);
-  if (rawToken !== queryLemma) addTermBuckets(rawToken);
+function hasDirectionConstraint(querySeq: readonly string[]): boolean {
+  return querySeq.includes("az") || querySeq.includes("za") || OPPOSING_POLARITY_PAIRS.some(([a, b]) => querySeq.includes(a) && querySeq.includes(b));
+}
 
-  if (equivMap.size > 0) {
-    const equivLemma = equivMap.get(queryLemma);
-    if (equivLemma !== undefined) for (const eq of equivLemma) addTermBuckets(eq);
-    if (rawToken !== queryLemma) {
-      const equivRaw = equivMap.get(rawToken);
-      if (equivRaw !== undefined) for (const eq of equivRaw) addTermBuckets(eq);
+function isDirectionCompatible(querySeq: readonly string[], candSeq: readonly string[], strict: boolean): boolean {
+  const qAz = querySeq.includes("az");
+  const qZa = querySeq.includes("za");
+  if ((qAz && !qZa && !candSeq.includes("az")) || (qZa && !qAz && !candSeq.includes("za"))) return false;
+  for (const [a, b] of OPPOSING_POLARITY_PAIRS) {
+    const qa = querySeq.indexOf(a);
+    const qb = querySeq.indexOf(b);
+    const ca = candSeq.indexOf(a);
+    const cb = candSeq.indexOf(b);
+    if (qa !== -1 && qb !== -1) {
+      if (ca === -1 || cb === -1 || (qa < qb) !== (ca < cb)) return false;
+    } else if (strict && a !== "first" && a !== "least") {
+      if (qa !== -1 && ((cb !== -1 && ca === -1) || (ca !== -1 && cb !== -1 && cb < ca))) return false;
+      if (qb !== -1 && ((ca !== -1 && cb === -1) || (ca !== -1 && cb !== -1 && ca < cb))) return false;
     }
   }
+  if (!strict) return true;
+  const qLeast = querySeq.indexOf("least");
+  const qMost = querySeq.indexOf("most");
+  const cLeast = candSeq.indexOf("least");
+  const cMost = candSeq.indexOf("most");
+  if (qLeast !== -1 && qMost === -1 && (cLeast === -1 || (cMost !== -1 && cMost < cLeast))) return false;
+  if (qMost !== -1 && qLeast === -1 && cLeast !== -1) return false;
+  if (qLeast === -1 && qMost === -1 && cLeast !== -1) {
+    const qSet = new Set(querySeq);
+    for (let i = 1; i < candSeq.length; i += 1) if (candSeq[i - 1] === "least" && qSet.has(candSeq[i]!)) return false;
+  }
+  return true;
+}
 
-  const addDescendantBuckets = (ancestor: string): void => {
-    const descendants = kb.descendantsOf(ancestor);
-    if (descendants.size === 0) return;
-    if (descendants.size <= tokenToBuckets.size) {
-      for (const desc of descendants) if (tokenToBuckets.has(desc) && isSubtypeCached(kb, subtypeMemo, desc, ancestor)) addTermBuckets(desc);
-    } else {
-      for (const term of tokenToBuckets.keys()) if (descendants.has(term) && isSubtypeCached(kb, subtypeMemo, term, ancestor)) addTermBuckets(term);
+function intersectSets(a: Set<GroupedNodeText>, b: Set<GroupedNodeText>): Set<GroupedNodeText> {
+  const next = new Set<GroupedNodeText>();
+  const [small, large] = a.size <= b.size ? [a, b] : [b, a];
+  for (const item of small) if (large.has(item)) next.add(item);
+  return next;
+}
+
+function bucketMatchesDirection(bucket: GroupedNodeText, querySeq: readonly string[], strict: boolean): boolean {
+  for (const parsed of bucket.parsedList) {
+    if (isDirectionCompatible(querySeq, canonicalizeTokens(parsed.tokens, parsed.lemmas).canon, strict)) return true;
+  }
+  return false;
+}
+
+function getCanonicalToBuckets(grouped: GroupedBucketIndex): ReadonlyMap<string, readonly GroupedNodeText[]> {
+  if (grouped.canonicalToBuckets !== undefined) return grouped.canonicalToBuckets;
+  const map = new Map<string, GroupedNodeText[]>();
+  for (const bucket of grouped.buckets) {
+    const seen = new Set<string>();
+    for (const parsed of bucket.parsedList) {
+      for (const tok of canonicalizeTokens(parsed.tokens, parsed.lemmas).canon) {
+        if (seen.has(tok)) continue;
+        seen.add(tok);
+        const list = map.get(tok);
+        if (list !== undefined) list.push(bucket);
+        else map.set(tok, [bucket]);
+      }
     }
-  };
+  }
+  grouped.canonicalToBuckets = map;
+  return map;
+}
 
-  addDescendantBuckets(queryLemma);
-  if (rawToken !== queryLemma) addDescendantBuckets(rawToken);
+function collectMatchingBucketsForToken(
+  queryLemma: string, rawToken: string, tokenToBuckets: ReadonlyMap<string, readonly GroupedNodeText[]>,
+  equivMap: ReadonlyMap<string, ReadonlySet<string>>, kb: CompiledKnowledgeBase, subtypeMemo: Map<string, boolean>
+): Set<GroupedNodeText> {
+  const matched = new Set<GroupedNodeText>();
+  const addBuckets = (term: string): void => {
+    const list = tokenToBuckets.get(term);
+    if (list !== undefined) for (const b of list) matched.add(b);
+  };
+  const seeds = rawToken !== queryLemma ? [queryLemma, rawToken] : [queryLemma];
+  for (const seed of seeds) {
+    addBuckets(seed);
+    const equiv = equivMap.get(seed);
+    if (equiv !== undefined) for (const eq of equiv) addBuckets(eq);
+    const descendants = kb.descendantsOf(seed);
+    if (descendants.size === 0) continue;
+    const iter = descendants.size <= tokenToBuckets.size ? descendants : tokenToBuckets.keys();
+    for (const cand of iter) {
+      if (tokenToBuckets.has(cand) && descendants.has(cand) && isSubtypeCached(kb, subtypeMemo, cand, seed)) addBuckets(cand);
+    }
+  }
   return matched;
 }
 
 function bucketMatchesQueryToken(
   bucket: GroupedNodeText, queryLemma: string, rawToken: string,
-  equivMap: ReadonlyMap<string, ReadonlySet<string>>,
-  kb: CompiledKnowledgeBase, subtypeMemo: Map<string, boolean>
+  equivMap: ReadonlyMap<string, ReadonlySet<string>>, kb: CompiledKnowledgeBase, subtypeMemo: Map<string, boolean>
 ): boolean {
-  if (bucket.terms.has(queryLemma) || bucket.terms.has(rawToken)) return true;
-  if (equivMap.size > 0) {
-    const equivLemma = equivMap.get(queryLemma);
-    if (equivLemma !== undefined) for (const c of equivLemma) if (bucket.terms.has(c)) return true;
-    if (rawToken !== queryLemma) {
-      const equivRaw = equivMap.get(rawToken);
-      if (equivRaw !== undefined) for (const c of equivRaw) if (bucket.terms.has(c)) return true;
+  const seeds = rawToken !== queryLemma ? [queryLemma, rawToken] : [queryLemma];
+  for (const seed of seeds) {
+    if (bucket.terms.has(seed)) return true;
+    const equiv = equivMap.get(seed);
+    if (equiv !== undefined) for (const c of equiv) if (bucket.terms.has(c)) return true;
+    const desc = kb.descendantsOf(seed);
+    if (desc.size > 0) {
+      for (const nt of bucket.candidateTerms) if (desc.has(nt) && isSubtypeCached(kb, subtypeMemo, nt, seed)) return true;
     }
   }
-  const lemmaDesc = kb.descendantsOf(queryLemma);
-  const rawDesc = rawToken !== queryLemma ? kb.descendantsOf(rawToken) : undefined;
-  if (lemmaDesc.size === 0 && (rawDesc === undefined || rawDesc.size === 0)) return false;
-  for (let i = 0; i < bucket.candidateTerms.length; i += 1) {
-    const nodeToken = bucket.candidateTerms[i]!;
-    if (
-      (lemmaDesc.has(nodeToken) && isSubtypeCached(kb, subtypeMemo, nodeToken, queryLemma)) ||
-      (rawDesc !== undefined && rawDesc.has(nodeToken) && isSubtypeCached(kb, subtypeMemo, nodeToken, rawToken))
-    ) return true;
-  }
   return false;
+}
+
+function intersectCanonicalOptionSet(
+  reqTokens: readonly string[], queryCanon: readonly string[], grouped: GroupedBucketIndex,
+  equivMap: ReadonlyMap<string, ReadonlySet<string>>, kb: CompiledKnowledgeBase, subtypeMemo: Map<string, boolean>
+): Set<GroupedNodeText> {
+  if (reqTokens.length === 0) return new Set();
+  const canonIndex = getCanonicalToBuckets(grouped);
+  const ordered = [...new Set(reqTokens)].sort((a, b) => (canonIndex.get(a)?.length ?? 0) - (canonIndex.get(b)?.length ?? 0));
+  let matched: Set<GroupedNodeText> | undefined;
+  for (const tok of ordered) {
+    const tokenHits = collectMatchingBucketsForToken(tok, tok, canonIndex, equivMap, kb, subtypeMemo);
+    matched = matched === undefined ? tokenHits : intersectSets(matched, tokenHits);
+    if (matched.size === 0) return matched;
+  }
+  const filtered = new Set<GroupedNodeText>();
+  if (matched !== undefined) for (const b of matched) if (bucketMatchesDirection(b, queryCanon, true)) filtered.add(b);
+  return filtered;
+}
+
+function findCanonicalOptionBuckets(
+  queryTokens: readonly string[], queryLemmas: readonly string[], grouped: GroupedBucketIndex,
+  equivMap: ReadonlyMap<string, ReadonlySet<string>>, kb: CompiledKnowledgeBase, subtypeMemo: Map<string, boolean>
+): Set<GroupedNodeText> {
+  const { canon, isFiller } = canonicalizeTokens(queryTokens, queryLemmas);
+  const exactHits = intersectCanonicalOptionSet(canon, canon, grouped, equivMap, kb, subtypeMemo);
+  if (exactHits.size > 0) return exactHits;
+  const content = canon.filter((_, i) => !isFiller[i]);
+  if (content.length >= 2 && content.length < canon.length) {
+    const strippedHits = intersectCanonicalOptionSet(content, canon, grouped, equivMap, kb, subtypeMemo);
+    if (strippedHits.size > 0) return strippedHits;
+  }
+  if (canon.includes("most") && !canon.includes("least")) {
+    const withoutMost = content.filter((t) => t !== "most");
+    if (withoutMost.length >= 1 && withoutMost.length < canon.length) {
+      return intersectCanonicalOptionSet(withoutMost, canon, grouped, equivMap, kb, subtypeMemo);
+    }
+  }
+  return new Set();
 }
 
 function parseTextQueryArgs(atom: FactAtom): {
@@ -641,11 +660,9 @@ export function resolveTextContains(atom: FactAtom, context: UnificationContext)
   const parsedArgs = parseTextQueryArgs(atom);
   if (parsedArgs === null) return [];
   const { hasAttrArg, queryTerm, queryValue, nodeFilter, attrFilter } = parsedArgs;
-
   const analyzedQuery = analyzeText(normalizeQuerySeparators(queryValue));
   if (analyzedQuery.normalized.length === 0) return [];
   const queryLemmaPhrase = analyzedQuery.lemmas.join(" ");
-
   const index = getNodeTextIndex(context.workingMemory);
   let entries: readonly NodeTextEntry[];
   if (nodeFilter !== undefined) {
@@ -655,7 +672,6 @@ export function resolveTextContains(atom: FactAtom, context: UnificationContext)
   } else {
     entries = attrFilter !== undefined ? getEntriesForAttr(index, attrFilter) : getAllNodeTextEntries(index);
   }
-
   const results: BuiltinAssertion[] = [];
   const emitted = new Set<string>();
   for (const entry of entries) {
@@ -664,15 +680,8 @@ export function resolveTextContains(atom: FactAtom, context: UnificationContext)
     const dedupeKey = hasAttrArg ? `${entry.nodeId}::${entry.attribute}` : entry.nodeId;
     if (emitted.has(dedupeKey)) continue;
     emitted.add(dedupeKey);
-
-    const groundedAtom: FactAtom = {
-      predicate: "text_contains",
-      args: hasAttrArg ? [nodeIdTerm(entry.nodeId), literalTerm(entry.attribute), queryTerm] : [nodeIdTerm(entry.nodeId), queryTerm]
-    };
-    results.push({
-      id: entry.sourceObsId, atom: groundedAtom, truth: "true", matchStrength: 1,
-      derivationStep: buildObservationStep(`drv_tc_${entry.sourceObsId}`, entry.sourceObsId, groundedAtom, "true")
-    });
+    const groundedAtom: FactAtom = { predicate: "text_contains", args: hasAttrArg ? [nodeIdTerm(entry.nodeId), literalTerm(entry.attribute), queryTerm] : [nodeIdTerm(entry.nodeId), queryTerm] };
+    results.push({ id: entry.sourceObsId, atom: groundedAtom, truth: "true", matchStrength: 1, derivationStep: buildObservationStep(`drv_tc_${entry.sourceObsId}`, entry.sourceObsId, groundedAtom, "true") });
   }
   return results;
 }
@@ -682,85 +691,66 @@ export function resolveMatchesQuery(atom: FactAtom, context: UnificationContext)
   const parsedArgs = parseTextQueryArgs(atom);
   if (parsedArgs === null) return [];
   const { hasAttrArg, queryValue, nodeFilter, attrFilter } = parsedArgs;
-
   const analyzedQuery = analyzeText(normalizeQuerySeparators(queryValue));
   if (analyzedQuery.lemmas.length === 0) return [];
-
   const index = getNodeTextIndex(context.workingMemory);
   let kbCache = index.matchesQueryCache.get(context.kb);
-  if (kbCache === undefined) {
-    kbCache = new Map<string, CachedMatchesQueryResult>();
-    index.matchesQueryCache.set(context.kb, kbCache);
-  }
+  if (kbCache === undefined) index.matchesQueryCache.set(context.kb, (kbCache = new Map<string, CachedMatchesQueryResult>()));
   const cacheKey = `${hasAttrArg ? "1" : "0"}\u0000${attrFilter !== undefined ? `1:${attrFilter}` : "0"}\u0000${queryValue}`;
   const cached = kbCache.get(cacheKey);
   if (cached !== undefined) return nodeFilter !== undefined ? (cached.byNode.get(nodeFilter) ?? EMPTY_ASSERTIONS) : cached.all;
-
   const grouped = attrFilter !== undefined ? getGroupedBucketIndexForAttr(index, attrFilter) : getGroupedBucketIndex(index, hasAttrArg);
   if (grouped.buckets.length === 0) {
     kbCache.set(cacheKey, { all: EMPTY_ASSERTIONS, byNode: new Map() });
     return EMPTY_ASSERTIONS;
   }
-
   const subtypeMemo = getKbSubtypeMemo(context.kb);
   const equivMap = getEquivalentAdjacency(context.kb);
   const tokenOrder = analyzedQuery.lemmas.map((_, i) => i);
-  if (tokenOrder.length > 1) {
-    tokenOrder.sort((a, b) => (grouped.tokenToBuckets.get(analyzedQuery.lemmas[a]!)?.length ?? 0) - (grouped.tokenToBuckets.get(analyzedQuery.lemmas[b]!)?.length ?? 0));
-  }
-
+  if (tokenOrder.length > 1) tokenOrder.sort((a, b) => (grouped.tokenToBuckets.get(analyzedQuery.lemmas[a]!)?.length ?? 0) - (grouped.tokenToBuckets.get(analyzedQuery.lemmas[b]!)?.length ?? 0));
   let matchedSet: Set<GroupedNodeText> | undefined;
-  for (let pos = 0; pos < tokenOrder.length; pos += 1) {
-    const idx = tokenOrder[pos]!;
+  for (const idx of tokenOrder) {
     const queryLemma = analyzedQuery.lemmas[idx]!;
     const rawToken = analyzedQuery.tokens[idx] ?? queryLemma;
     if (matchedSet === undefined) {
-      matchedSet = collectMatchingBucketsForToken(
-        queryLemma, rawToken, grouped.tokenToBuckets, equivMap, context.kb, subtypeMemo
-      );
+      matchedSet = collectMatchingBucketsForToken(queryLemma, rawToken, grouped.tokenToBuckets, equivMap, context.kb, subtypeMemo);
     } else if (matchedSet.size <= SMALL_CANDIDATE_INTERSECT_THRESHOLD) {
       const next = new Set<GroupedNodeText>();
-      for (const bucket of matchedSet) {
-        if (bucketMatchesQueryToken(bucket, queryLemma, rawToken, equivMap, context.kb, subtypeMemo)) next.add(bucket);
-      }
+      for (const bucket of matchedSet) if (bucketMatchesQueryToken(bucket, queryLemma, rawToken, equivMap, context.kb, subtypeMemo)) next.add(bucket);
       matchedSet = next;
     } else {
-      const tokenMatches = collectMatchingBucketsForToken(
-        queryLemma, rawToken, grouped.tokenToBuckets, equivMap, context.kb, subtypeMemo
-      );
-      const next = new Set<GroupedNodeText>();
-      const [smaller, larger] = matchedSet.size <= tokenMatches.size ? [matchedSet, tokenMatches] : [tokenMatches, matchedSet];
-      for (const bucket of smaller) if (larger.has(bucket)) next.add(bucket);
-      matchedSet = next;
+      matchedSet = intersectSets(matchedSet, collectMatchingBucketsForToken(queryLemma, rawToken, grouped.tokenToBuckets, equivMap, context.kb, subtypeMemo));
     }
     if (matchedSet.size === 0) break;
   }
-
+  if (matchedSet !== undefined && matchedSet.size > 0) {
+    const queryCanon = canonicalizeTokens(analyzedQuery.tokens, analyzedQuery.lemmas).canon;
+    if (hasDirectionConstraint(queryCanon)) {
+      const directed = new Set<GroupedNodeText>();
+      for (const bucket of matchedSet) if (bucketMatchesDirection(bucket, queryCanon, false)) directed.add(bucket);
+      matchedSet = directed;
+    }
+  }
+  let matchStrength = 1;
   if (matchedSet === undefined || matchedSet.size === 0) {
+    matchedSet = findCanonicalOptionBuckets(analyzedQuery.tokens, analyzedQuery.lemmas, grouped, equivMap, context.kb, subtypeMemo);
+    matchStrength = 0.9;
+  }
+  if (matchedSet.size === 0) {
     kbCache.set(cacheKey, { all: EMPTY_ASSERTIONS, byNode: new Map() });
     return EMPTY_ASSERTIONS;
   }
-
-  const matchedBuckets = [...matchedSet].sort((a, b) => a.order - b.order);
   const canonicalQueryTerm = literalTerm(queryValue);
   const all: BuiltinAssertion[] = [];
   const byNode = new Map<string, BuiltinAssertion[]>();
-
-  for (const bucket of matchedBuckets) {
-    const groundedAtom: FactAtom = {
-      predicate: "matches_query",
-      args: hasAttrArg ? [nodeIdTerm(bucket.nodeId), literalTerm(bucket.attribute), canonicalQueryTerm] : [nodeIdTerm(bucket.nodeId), canonicalQueryTerm]
-    };
-    const assertion: BuiltinAssertion = {
-      id: bucket.primarySource, atom: groundedAtom, truth: "true", matchStrength: 1,
-      derivationStep: buildObservationStep(`drv_mq_${bucket.primarySource}`, bucket.primarySource, groundedAtom, "true")
-    };
+  for (const bucket of [...matchedSet].sort((a, b) => a.order - b.order)) {
+    const groundedAtom: FactAtom = { predicate: "matches_query", args: hasAttrArg ? [nodeIdTerm(bucket.nodeId), literalTerm(bucket.attribute), canonicalQueryTerm] : [nodeIdTerm(bucket.nodeId), canonicalQueryTerm] };
+    const assertion: BuiltinAssertion = { id: bucket.primarySource, atom: groundedAtom, truth: "true", matchStrength, derivationStep: buildObservationStep(`drv_mq_${bucket.primarySource}`, bucket.primarySource, groundedAtom, "true") };
     all.push(assertion);
     const nodeList = byNode.get(bucket.nodeId);
     if (nodeList !== undefined) nodeList.push(assertion);
     else byNode.set(bucket.nodeId, [assertion]);
   }
-
   kbCache.set(cacheKey, { all, byNode });
   return nodeFilter !== undefined ? (byNode.get(nodeFilter) ?? EMPTY_ASSERTIONS) : all;
 }
