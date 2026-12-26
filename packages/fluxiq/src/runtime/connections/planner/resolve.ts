@@ -452,7 +452,7 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
 
   const readCollectionKeys = collectBatchReadFactKeys(inferenceState, workingMemory, input.trackingState);
   const batchReadStateKeys = input.trackingState?.batchReadStateKeys;
-  const viewReadProgress = computeViewReadProgress({ history: input.history, trackingState: input.trackingState, readCollectionKeys, workingMemory, inferenceState, environment: input.environment });
+  const viewReadProgress = computeViewReadProgress({ history: input.history, trackingState: input.trackingState, readCollectionKeys, workingMemory, inferenceState, environment: input.environment, kb });
   const hasNextBatchControl = input.runState?.hasNextBatchControl ?? hasNextBatchControlInView(workingMemory, inferenceState);
   const hasDataExtractionAction = input.runState?.hasDataExtractionAction ?? hasDataExtractionActionInView(workingMemory, inferenceState, input.environment);
   const batchesRead = input.runState?.batchesRead ?? input.trackingState?.batchesRead ?? 0;

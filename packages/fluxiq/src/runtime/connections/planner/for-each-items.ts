@@ -1,6 +1,7 @@
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
-import { analyzeText } from "../grounding/index.ts";
+import { analyzeText, extractTypedValues } from "../grounding/index.ts";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
+import { isAddressLikeValue, tokenizeFieldKey } from "./field-match-fallbacks.ts";
 
 /** One flattened item record extracted by a `for_each` source goal. */
 export type ForEachSourceItem = {
@@ -75,13 +76,49 @@ const DIRECT_ADDRESS_KEYS = [
 
 const HEADING_KEY_RE = /^h[1-6](?:_|$)/i;
 const LINK_OR_REF_SUFFIX_RE = /(?:_url|_href|_ref|_address|_link|Url|Href|Ref|Address)$/;
+const SKIP_LABEL_KEY_RE = /(?:_url|_href|_ref|_address|_link|_id|Url|Href|Ref|Address|Id)$/;
+const MEDIA_KEY_RE = /(?:^|[_-])(?:thumbnail|thumb|img|image|icon|logo|avatar|photo|picture|graphic|media|banner)(?:[_-]|$)/i;
+const RANK_OR_INDEX_KEY_RE = /^(?:rank|ranking|index|idx|pos|position|no|num|number|row|row_num|row_index|seq|order|sr|sn)$/i;
 const HEADING_REF_KEY_RE = /^h[1-6](?:_.*)?_ref$/i;
 const HEADING_ADDRESS_KEY_RE = /^h[1-6](?:_.*)?_(?:url|href|address|link)$/i;
 const ANY_ADDRESS_SUFFIX_RE = /(?:_url|_href|_address)$/;
+const LINK_SUFFIXES = ["_url", "_href", "_ref", "_address", "_link", "Url", "Href", "Ref", "Address", "Link"] as const;
+const ADDRESS_SUFFIXES = ["_url", "_href", "_address", "_link", "Url", "Href", "Address", "Link"] as const;
+const REF_SUFFIXES = ["_ref", "Ref"] as const;
+
+const GENERIC_PLACEHOLDER_LABELS = new Set<string>([
+  "link", "image", "img", "thumbnail", "thumb", "icon", "photo",
+  "picture", "graphic", "logo", "avatar", "spacer", "placeholder"
+]);
+
+const HEADING_KEY_TOKENS = new Set<string>([
+  "heading", "headline", "title", "name", "label", "term"
+]);
+
+const NON_LABEL_META_KEYS = new Set<string>([
+  ...EXPLICIT_ID_KEYS.map((key) => key.toLowerCase()),
+  "url", "href", "link", "address", "uri", "src", "source", "permalink",
+  "all_lines", "date", "time", "timestamp", "created_at", "updated_at",
+  "published_at", "modified_at", "year", "rank", "ranking", "index", "idx",
+  "count", "total", "events", "percent", "percentage", "share", "ratio", "score"
+]);
+
+const RANK_VALUE_RE = /^(?:#\s*\d+|\d+\s*[.)]|no\.?\s*\d+)$/i;
+const PERCENT_VALUE_RE = /^[+-]?\d+(?:,\d{3})*(?:\.\d+)?\s*%$/;
+const PLAIN_NUMBER_VALUE_RE = /^[~≈$€£¥+-]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:\s*[kKmMbBtT])?\+?$/;
+const HAS_LETTER_RE = /\p{L}/u;
+const STANDALONE_YEAR_RE = /^(?:19\d{2}|20\d{2})$/;
+const PURE_MONTH_DATE_RE =
+  /^(?:\d{1,2}(?:st|nd|rd|th)?(?:\s+of)?\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?(?:\s*,?\s*\d{4})?|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(?:\d{1,2}(?:st|nd|rd|th)?(?:\s*,?\s*\d{4})?|\d{4}))$/i;
 
 const NODE_ID_ATTRS = ["id", "itemId", "identifier", "key", "code", "ref"] as const;
 const NODE_ADDRESS_ATTRS = ["address", "url", "href", "targetUrl", "link"] as const;
 const NODE_LABEL_ATTRS = ["label", "title", "name", "heading", "text", "term"] as const;
+
+type ExtractedLabelResult = {
+  readonly label?: string;
+  readonly key?: string;
+};
 
 function isJsonRecord(value: JsonValue): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -106,36 +143,154 @@ function readIdScalar(record: JsonObject, key: string): string | undefined {
   return undefined;
 }
 
+function isPureDateValue(trimmed: string): boolean {
+  if (STANDALONE_YEAR_RE.test(trimmed)) return true;
+  const extracted = extractTypedValues(trimmed);
+  if (
+    extracted.dates.some((entry) => entry.raw.trim() === trimmed) ||
+    extracted.dateTimes.some((entry) => entry.raw.trim() === trimmed) ||
+    extracted.relativeTimes.some((entry) => entry.raw.trim() === trimmed)
+  ) {
+    return true;
+  }
+  return PURE_MONTH_DATE_RE.test(trimmed.replace(/[.,]+$/, ""));
+}
+
+function isCleanCandidateLabel(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return false;
+  if (!HAS_LETTER_RE.test(trimmed)) return false;
+  if (isAddressLikeValue(trimmed)) return false;
+  if (GENERIC_PLACEHOLDER_LABELS.has(trimmed.toLowerCase())) return false;
+  if (RANK_VALUE_RE.test(trimmed)) return false;
+  if (PERCENT_VALUE_RE.test(trimmed)) return false;
+  if (PLAIN_NUMBER_VALUE_RE.test(trimmed)) return false;
+  if (isPureDateValue(trimmed)) return false;
+  return true;
+}
+
+function isEligibleFallbackKey(key: string): boolean {
+  if (SKIP_LABEL_KEY_RE.test(key)) return false;
+  if (MEDIA_KEY_RE.test(key)) return false;
+  const lower = key.toLowerCase();
+  if (NON_LABEL_META_KEYS.has(lower)) return false;
+  if (lower.endsWith("_all_lines") || lower === "all_lines") return false;
+  if (RANK_OR_INDEX_KEY_RE.test(key)) return false;
+  return true;
+}
+
 function hasPairedLinkKey(record: JsonObject, key: string): boolean {
-  for (const suffix of ["_url", "_href", "_ref", "_address", "_link"]) {
+  for (const suffix of LINK_SUFFIXES) {
     if (readTrimmedString(record, `${key}${suffix}`) !== undefined) return true;
   }
   return false;
 }
 
-function extractSourceItemLabel(record: JsonObject): string | undefined {
+function readCleanLabel(record: JsonObject, key: string): string | undefined {
+  const value = readTrimmedString(record, key);
+  return value !== undefined && isCleanCandidateLabel(value) ? value : undefined;
+}
+
+function collectCleanFallbackKeys(records: readonly JsonObject[]): readonly string[] {
+  const seenKeys = new Set<string>();
+  const keyOrder: string[] = [];
+  for (const record of records) {
+    for (const key of Object.keys(record)) {
+      if (seenKeys.has(key) || !isEligibleFallbackKey(key)) continue;
+      seenKeys.add(key);
+      keyOrder.push(key);
+    }
+  }
+  const cleanKeys: string[] = [];
+  for (const key of keyOrder) {
+    let sawNonEmptyString = false;
+    let allClean = true;
+    for (const record of records) {
+      const raw = record[key];
+      if (raw === undefined || raw === null) continue;
+      if (typeof raw !== "string") {
+        allClean = false;
+        break;
+      }
+      const trimmed = raw.trim();
+      if (trimmed.length === 0) continue;
+      sawNonEmptyString = true;
+      if (!isCleanCandidateLabel(trimmed)) {
+        allClean = false;
+        break;
+      }
+    }
+    if (sawNonEmptyString && allClean) cleanKeys.push(key);
+  }
+  return cleanKeys;
+}
+
+function extractSourceItemLabel(
+  record: JsonObject,
+  cleanFallbackKeys: readonly string[]
+): ExtractedLabelResult {
   for (const key of DIRECT_LABEL_KEYS) {
-    const value = readTrimmedString(record, key);
-    if (value !== undefined) return value;
+    const value = readCleanLabel(record, key);
+    if (value !== undefined) return { label: value, key };
   }
 
-  const headingKeys = Object.keys(record).filter(
-    (key) => HEADING_KEY_RE.test(key) && !LINK_OR_REF_SUFFIX_RE.test(key)
+  const recordKeys = Object.keys(record);
+  const headingKeys = recordKeys.filter(
+    (key) => HEADING_KEY_RE.test(key) && !LINK_OR_REF_SUFFIX_RE.test(key) && !MEDIA_KEY_RE.test(key)
   );
   for (const key of headingKeys) {
     if (!hasPairedLinkKey(record, key)) continue;
-    const value = readTrimmedString(record, key);
-    if (value !== undefined) return value;
+    const value = readCleanLabel(record, key);
+    if (value !== undefined) return { label: value, key };
   }
   for (const key of headingKeys) {
-    const value = readTrimmedString(record, key);
-    if (value !== undefined) return value;
+    const value = readCleanLabel(record, key);
+    if (value !== undefined) return { label: value, key };
   }
 
-  return readTrimmedString(record, "text");
+  const semanticHeadingKeys = recordKeys.filter((key) => {
+    if (SKIP_LABEL_KEY_RE.test(key) || MEDIA_KEY_RE.test(key) || RANK_OR_INDEX_KEY_RE.test(key)) {
+      return false;
+    }
+    return tokenizeFieldKey(key).some((token) => HEADING_KEY_TOKENS.has(token));
+  });
+  for (const key of semanticHeadingKeys) {
+    if (!hasPairedLinkKey(record, key)) continue;
+    const value = readCleanLabel(record, key);
+    if (value !== undefined) return { label: value, key };
+  }
+  for (const key of semanticHeadingKeys) {
+    const value = readCleanLabel(record, key);
+    if (value !== undefined) return { label: value, key };
+  }
+
+  for (const key of recordKeys) {
+    if (!isEligibleFallbackKey(key) || !hasPairedLinkKey(record, key)) continue;
+    const value = readCleanLabel(record, key);
+    if (value !== undefined) return { label: value, key };
+  }
+
+  const cleanText = readCleanLabel(record, "text");
+  if (cleanText !== undefined) return { label: cleanText, key: "text" };
+
+  for (const key of cleanFallbackKeys) {
+    const value = readCleanLabel(record, key);
+    if (value !== undefined) return { label: value, key };
+  }
+
+  return {};
 }
 
-function extractSourceItemRef(record: JsonObject): string | undefined {
+function extractSourceItemRef(
+  record: JsonObject,
+  preferredKey: string | undefined
+): string | undefined {
+  if (preferredKey !== undefined) {
+    for (const suffix of REF_SUFFIXES) {
+      const value = readTrimmedString(record, `${preferredKey}${suffix}`);
+      if (value !== undefined) return value;
+    }
+  }
   for (const key of DIRECT_REF_KEYS) {
     const value = readTrimmedString(record, key);
     if (value !== undefined) return value;
@@ -148,17 +303,32 @@ function extractSourceItemRef(record: JsonObject): string | undefined {
   return undefined;
 }
 
-function extractSourceItemAddress(record: JsonObject): string | undefined {
+function extractSourceItemAddress(
+  record: JsonObject,
+  preferredKey: string | undefined
+): string | undefined {
+  if (preferredKey !== undefined) {
+    for (const suffix of ADDRESS_SUFFIXES) {
+      const value = readTrimmedString(record, `${preferredKey}${suffix}`);
+      if (value !== undefined) return value;
+    }
+  }
   for (const key of DIRECT_ADDRESS_KEYS) {
     const value = readTrimmedString(record, key);
     if (value !== undefined) return value;
   }
-  for (const key of Object.keys(record)) {
+  const keys = Object.keys(record);
+  for (const key of keys) {
     if (!HEADING_ADDRESS_KEY_RE.test(key)) continue;
     const value = readTrimmedString(record, key);
     if (value !== undefined) return value;
   }
-  for (const key of Object.keys(record)) {
+  for (const key of keys) {
+    if (!ANY_ADDRESS_SUFFIX_RE.test(key) || MEDIA_KEY_RE.test(key)) continue;
+    const value = readTrimmedString(record, key);
+    if (value !== undefined) return value;
+  }
+  for (const key of keys) {
     if (!ANY_ADDRESS_SUFFIX_RE.test(key)) continue;
     const value = readTrimmedString(record, key);
     if (value !== undefined) return value;
@@ -187,15 +357,34 @@ export function extractForEachSourceItems(
   payloads: readonly JsonValue[] | undefined
 ): readonly ForEachSourceItem[] {
   if (payloads === undefined || payloads.length === 0) return [];
+  const rawRecords: JsonObject[] = [];
+  for (const payload of payloads) {
+    if (Array.isArray(payload)) {
+      for (const entry of payload) {
+        if (isJsonRecord(entry)) rawRecords.push(entry);
+      }
+      continue;
+    }
+    if (!isJsonRecord(payload)) continue;
+    if (Array.isArray(payload.rows)) {
+      for (const row of payload.rows) {
+        if (isJsonRecord(row)) rawRecords.push(row);
+      }
+    } else {
+      rawRecords.push(payload);
+    }
+  }
+
+  const cleanFallbackKeys = collectCleanFallbackKeys(rawRecords);
   const items: ForEachSourceItem[] = [];
   const seenIds = new Set<string>();
 
-  const pushRecord = (record: JsonObject): void => {
-    const label = extractSourceItemLabel(record);
-    const ref = extractSourceItemRef(record);
-    const address = extractSourceItemAddress(record);
+  for (const record of rawRecords) {
+    const { label, key: labelKey } = extractSourceItemLabel(record, cleanFallbackKeys);
+    const ref = extractSourceItemRef(record, labelKey);
+    const address = extractSourceItemAddress(record, labelKey);
     const itemId = deriveSourceItemId(record, ref, label, address);
-    if (seenIds.has(itemId)) return;
+    if (seenIds.has(itemId)) continue;
     seenIds.add(itemId);
 
     const tokens = new Set<string>();
@@ -215,23 +404,6 @@ export function extractForEachSourceItems(
       ...(address !== undefined ? { address } : {}),
       tokens
     });
-  };
-
-  for (const payload of payloads) {
-    if (Array.isArray(payload)) {
-      for (const entry of payload) {
-        if (isJsonRecord(entry)) pushRecord(entry);
-      }
-      continue;
-    }
-    if (!isJsonRecord(payload)) continue;
-    if (Array.isArray(payload.rows)) {
-      for (const row of payload.rows) {
-        if (isJsonRecord(row)) pushRecord(row);
-      }
-    } else {
-      pushRecord(payload);
-    }
   }
 
   return items;

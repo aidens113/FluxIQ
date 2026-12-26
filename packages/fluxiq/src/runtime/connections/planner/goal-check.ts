@@ -108,7 +108,10 @@ function evaluateExtractDataGoal(
   }
   const batchLimit = goal.extraction?.batchLimit;
   const rowLimit = goal.extraction?.rowLimit ?? goal.select?.limit;
-  const effectivePagesRead = runState?.distinctPagesRead ?? effectiveBatchesRead;
+  const effectivePagesRead =
+    runState?.distinctPagesRead !== undefined && runState.distinctPagesRead > 0
+      ? runState.distinctPagesRead
+      : effectiveBatchesRead;
   const reachedBatchLimit = batchLimit !== undefined && effectivePagesRead >= batchLimit;
   const reachedRowLimit = rowLimit !== undefined && shaped.filteredRows.length >= rowLimit;
   const noMoreBatches =

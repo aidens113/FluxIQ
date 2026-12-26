@@ -1,4 +1,4 @@
-import type { AchieveFactsGoalSpec, ContrastiveRunnerUp, ExtractDataGoalSpec, ForEachGoalSpec, GoalSpec } from "@fluxiq/contracts/connections";
+import type { AchieveFactsGoalSpec, ContrastiveRunnerUp, DerivationStep, ExtractDataGoalSpec, ForEachGoalSpec, GoalSpec } from "@fluxiq/contracts/connections";
 import type { JsonValue } from "@fluxiq/contracts/core";
 import type { Environment } from "@fluxiq/contracts/environment-nodes";
 import { analyzeText } from "../grounding/index.ts";
@@ -313,11 +313,48 @@ export const MAX_SAME_VIEW_LIST_READS = 6;
 /** Per-view vs cross-view read progress used to prevent premature batchLimit refutation. */
 export type ViewReadProgress = {
   readonly distinctPagesRead: number;
+  readonly nextBatchHops: number;
+  readonly pagesEntered: number;
   readonly sameViewListsRead: number;
   readonly sameViewReadTargetIds: ReadonlySet<string>;
   readonly unreadListCount: number;
   readonly hasUnreadListOnCurrentView: boolean;
 };
+
+const NEXT_BATCH_ACTION_NAMES = new Set<string>(["next_page", "next_batch"]);
+const NEXT_BATCH_RULE_ID_RE = /(?:^|[._-])next[-_](?:page|batch)(?:$|[._-]|\d)/i;
+
+function isNextBatchActionName(
+  actionName: string,
+  kb: CompiledKnowledgeBase | undefined
+): boolean {
+  if (NEXT_BATCH_ACTION_NAMES.has(actionName.toLowerCase())) return true;
+  if (kb === undefined) return false;
+  return kb.isSubtypeOf(actionName, "next_batch") || kb.isSubtypeOf(actionName, "next_page");
+}
+
+function hasNextBatchDerivationStep(
+  steps: readonly DerivationStep[] | undefined,
+  seen: Set<object>
+): boolean {
+  if (steps === undefined) return false;
+  for (const step of steps) {
+    if (seen.has(step)) continue;
+    seen.add(step);
+    const concept = step.atom.args[1]?.kind === "literal" ? step.atom.args[1].value : undefined;
+    if (
+      step.atom.predicate === "phrase_concept" &&
+      step.truth === "true" &&
+      (concept === "next_batch" || concept === "next_page") &&
+      step.atom.args[2]?.kind === "literal" &&
+      step.atom.args[2].value !== "negative"
+    ) {
+      return true;
+    }
+    if (hasNextBatchDerivationStep(step.children, seen)) return true;
+  }
+  return false;
+}
 
 /**
  * Counts distinct view-epochs read (separating same-view multi-list reads from cross-view
@@ -330,8 +367,9 @@ export function computeViewReadProgress(params: {
   readonly workingMemory: WorkingMemoryState;
   readonly inferenceState: InferenceState;
   readonly environment: Environment | undefined;
+  readonly kb?: CompiledKnowledgeBase | undefined;
 }): ViewReadProgress {
-  const { history, trackingState, readCollectionKeys, workingMemory, inferenceState, environment } = params;
+  const { history, trackingState, readCollectionKeys, workingMemory, inferenceState, environment, kb } = params;
   const isDataAction = (entry: ActionHistoryEntry): boolean => {
     const def = environment?.actions[entry.action];
     if (def !== undefined) return def.returns === "data";
@@ -339,6 +377,7 @@ export function computeViewReadProgress(params: {
   };
 
   let distinctPagesRead = 0;
+  let nextBatchHops = 0;
   let sawAnyHistoryDataRead = false;
   let sawNonDataSinceLastRead = true;
   const sameViewReadTargetIds = new Set<string>();
@@ -355,6 +394,7 @@ export function computeViewReadProgress(params: {
     } else if (!isDataAction(entry)) {
       sawNonDataSinceLastRead = true;
       if (sawAnyHistoryDataRead) sameViewReadTargetIds.clear();
+      if (isNextBatchActionName(entry.action, kb)) nextBatchHops += 1;
     }
   }
 
@@ -380,6 +420,8 @@ export function computeViewReadProgress(params: {
     }
   }
 
+  const pagesEntered = Math.max(distinctPagesRead, nextBatchHops > 0 ? nextBatchHops + 1 : 0);
+
   let unreadListCount = 0;
   if (environment !== undefined) {
     const unavailableNodes = new Set<string>();
@@ -400,6 +442,8 @@ export function computeViewReadProgress(params: {
 
   return {
     distinctPagesRead,
+    nextBatchHops,
+    pagesEntered,
     sameViewListsRead: sameViewReadTargetIds.size,
     sameViewReadTargetIds,
     unreadListCount,
@@ -415,21 +459,18 @@ export function isNextBatchCandidate(
 ): boolean {
   if (
     isNodeGroundedWithConcept(workingMemory, candidate.action.targetNodeId, "next_batch") ||
-    kb.isSubtypeOf(candidate.action.action, "next_batch")
+    isNodeGroundedWithConcept(workingMemory, candidate.action.targetNodeId, "next_page") ||
+    isNextBatchActionName(candidate.action.action, kb) ||
+    NEXT_BATCH_RULE_ID_RE.test(candidate.ruleId)
   ) {
     return true;
   }
-  return (
-    candidate.derivationStep.children?.some(
-      (child) =>
-        child.atom.predicate === "phrase_concept" &&
-        child.truth === "true" &&
-        child.atom.args[1]?.kind === "literal" &&
-        child.atom.args[1].value === "next_batch" &&
-        child.atom.args[2]?.kind === "literal" &&
-        child.atom.args[2].value !== "negative"
-    ) === true
-  );
+  const targetNodeId = candidate.action.targetNodeId;
+  if (targetNodeId !== undefined) {
+    const rel = workingMemory.nodes.get(targetNodeId)?.attributes.rel;
+    if (typeof rel === "string" && rel.trim().toLowerCase() === "next") return true;
+  }
+  return hasNextBatchDerivationStep(candidate.derivationStep.children, new Set<object>());
 }
 
 /** Returns a suppression detail string when `next_batch` progression must be blocked. */
@@ -440,36 +481,54 @@ export function getNextBatchSuppressionReason(params: {
   readonly inferenceState: InferenceState;
   readonly workingMemory: WorkingMemoryState;
   readonly distinctPagesRead: number;
+  readonly pagesEntered?: number | undefined;
+  readonly forEachPhase?: string | undefined;
   readonly inputBindings: Readonly<Record<string, JsonValue>>;
 }): string | undefined {
-  const { activeGoal, forEachTarget, sourcePayloads, inferenceState, workingMemory, distinctPagesRead, inputBindings } = params;
+  const {
+    activeGoal, forEachTarget, sourcePayloads, inferenceState, workingMemory,
+    distinctPagesRead, pagesEntered, forEachPhase, inputBindings
+  } = params;
+  const effectivePagesEntered = Math.max(distinctPagesRead, pagesEntered ?? 0);
   if (activeGoal.kind === "extract_data") {
     const batchLimit = activeGoal.extraction?.batchLimit;
     if (batchLimit !== undefined && batchLimit <= 1) {
       return `Pagination suppressed because batchLimit (${String(batchLimit)}) restricts extraction to a single view.`;
     }
-    if (batchLimit !== undefined && distinctPagesRead >= batchLimit) {
-      return `Pagination suppressed because distinct views read (${String(distinctPagesRead)}) reached batchLimit (${String(batchLimit)}).`;
+    if (batchLimit !== undefined && effectivePagesEntered >= batchLimit) {
+      return `Pagination suppressed because views read/entered (${String(effectivePagesEntered)}) reached batchLimit (${String(batchLimit)}).`;
     }
   }
-  if (forEachTarget?.limit !== undefined && sourcePayloads.length > 0) {
-    const source = forEachTarget.source;
-    const sourceHasFilter = source.filter !== undefined || (source.constraints?.length ?? 0) > 0;
-    const sourceHasVerify = (source.verify?.length ?? 0) > 0;
-    if (!sourceHasFilter && !sourceHasVerify) {
-      if (extractForEachSourceItems(sourcePayloads).length >= forEachTarget.limit) {
-        return `Pagination suppressed because for_each.source already collected at least ${String(forEachTarget.limit)} item(s).`;
+  if (forEachTarget !== undefined && sourcePayloads.length > 0) {
+    const sourceBatchLimit = forEachTarget.source.extraction?.batchLimit;
+    if (sourceBatchLimit !== undefined && forEachPhase !== "run_item_goal") {
+      if (sourceBatchLimit <= 1) {
+        return `Pagination suppressed because for_each.source batchLimit (${String(sourceBatchLimit)}) restricts extraction to a single view.`;
       }
-    } else {
-      const shaped = extractAndShapeRecords({
-        goal: source,
-        payloads: sourcePayloads,
-        inferenceState,
-        workingMemory,
-        inputBindings: { ...inputBindings, ...(source.inputBindings ?? {}) }
-      });
-      if (shaped.rows.length >= forEachTarget.limit) {
-        return `Pagination suppressed because for_each.source already matched at least ${String(forEachTarget.limit)} item(s).`;
+      if (effectivePagesEntered >= sourceBatchLimit) {
+        return `Pagination suppressed because views read/entered (${String(effectivePagesEntered)}) reached for_each.source batchLimit (${String(sourceBatchLimit)}).`;
+      }
+    }
+    const forEachLimit = forEachTarget.limit ?? forEachTarget.source.extraction?.rowLimit;
+    if (forEachLimit !== undefined) {
+      const source = forEachTarget.source;
+      const sourceHasFilter = source.filter !== undefined || (source.constraints?.length ?? 0) > 0;
+      const sourceHasVerify = (source.verify?.length ?? 0) > 0;
+      if (!sourceHasFilter && !sourceHasVerify) {
+        if (extractForEachSourceItems(sourcePayloads).length >= forEachLimit) {
+          return `Pagination suppressed because for_each.source already collected at least ${String(forEachLimit)} item(s).`;
+        }
+      } else {
+        const shaped = extractAndShapeRecords({
+          goal: source,
+          payloads: sourcePayloads,
+          inferenceState,
+          workingMemory,
+          inputBindings: { ...inputBindings, ...(source.inputBindings ?? {}) }
+        });
+        if (shaped.rows.length >= forEachLimit) {
+          return `Pagination suppressed because for_each.source already matched at least ${String(forEachLimit)} item(s).`;
+        }
       }
     }
   }
@@ -492,6 +551,130 @@ export function extractNeedsMoreDataOnView(
     inputBindings
   });
   return shaped.dedupedRecordCount === 0 || shaped.missingRequiredFields.length > 0 || shaped.filteredRows.length === 0;
+}
+
+const READ_ONLY_VIEW_STATES = new Set<string>([
+  "search_results", "sorted_results", "filtered_results", "results", "list_view",
+  "detail_view", "section_view", "category_view", "directory_view", "catalog_view",
+  "article_view", "search_page", "results_page"
+]);
+const READ_ONLY_CONTEXT_KEYS = new Set<string>([
+  "screen", "section", "sorted", "sort", "filter", "filtered", "category",
+  "route", "path", "url", "view", "query", "heading", "mode"
+]);
+const READ_ONLY_GOAL_PREDICATES = new Set<string>([
+  "sort_applied", "filter_applied", "search_applied", "section_opened", "view_opened",
+  "results_visible", "navigated_to", "at_section", "active_section", "active_sort", "active_filter"
+]);
+const WRITE_GOAL_INTENT_RE =
+  /(?:^|[\s._-])(?:purchase|buy|order|cart|basket|checkout|pay|payment|commit|submit|publish|create|update|edit|delete|remove|purge|archive|send|transfer|approve|confirm|triage|save|upload|book|reserve|subscribe|unsubscribe|enroll|register|signup|sign_up|login|log_in|auth|credential|passcode|verify|workflow_status|owned|form_submitted|form_completed)(?:$|[\s._-])/i;
+const WRITE_RULE_OR_ACTION_RE =
+  /(?:^|[\s._-])(?:add[-_]?to[-_]?(?:cart|basket)|order[-_]?from[-_]?(?:product|item)[-_]?card|proceed[-_]?(?:to[-_]?)?checkout|submit[-_]?(?:form|order|post|review|comment|entry|application)|confirm[-_]?order|commit[-_]?order|place[-_]?order|complete[-_]?triage|remove[-_]?item|delete|purge|publish|purchase|buy[-_]?now|checkout|apply[-_]?coupon|transfer[-_]?funds|save[-_]?changes|create[-_]?account|sign[-_]?up|log[-_]?in|sign[-_]?in|register|subscribe|unsubscribe|upload|send[-_]?message|reply|upvote|downvote|bookmark|flag|report)(?:$|[\s._-])/i;
+const WRITE_CONCEPT_NAMES = new Set<string>([
+  "add_to_cart", "add_to_basket", "proceed_checkout", "confirm_order", "commit_order",
+  "submit_form", "triage_flag", "remove_item", "delete_item", "publish", "purchase",
+  "save_changes", "transfer_funds", "approve", "upload", "create_account", "sign_up",
+  "login", "logout", "subscribe", "unsubscribe", "follow", "unfollow", "like", "dislike",
+  "upvote", "downvote", "flag", "report", "reply", "post_comment"
+]);
+
+/** Returns true when a goal represents purely read-only extraction, drill-down, or view navigation. */
+export function isReadOnlyGoal(goal: GoalSpec): boolean {
+  if (goal.kind === "extract_data") return true;
+  if (goal.kind === "for_each") return isReadOnlyGoal(goal.source) && isReadOnlyGoal(goal.itemGoal);
+  if (goal.kind === "sequence") return goal.steps.every(isReadOnlyGoal);
+  if (goal.kind === "any_of") return goal.alternatives.length > 0 && goal.alternatives.every(isReadOnlyGoal);
+  if (goal.id !== undefined && WRITE_GOAL_INTENT_RE.test(goal.id)) return false;
+  for (const key of Object.keys(goal.inputBindings ?? {})) {
+    if (WRITE_GOAL_INTENT_RE.test(key)) return false;
+  }
+  if (goal.facts.length === 0) return false;
+  let sawReadOnlyFact = false;
+  for (const clause of goal.facts) {
+    const pred = clause.atom.predicate;
+    if (WRITE_GOAL_INTENT_RE.test(pred)) return false;
+    if ((clause.expectedTruth ?? "true") !== "true") continue;
+    if (pred === "view_state") {
+      const stateArg = clause.atom.args[0];
+      if (stateArg?.kind !== "literal" || typeof stateArg.value !== "string") return false;
+      if (!READ_ONLY_VIEW_STATES.has(stateArg.value.toLowerCase())) return false;
+      sawReadOnlyFact = true;
+    } else if (pred === "view_context") {
+      const keyArg = clause.atom.args[0];
+      const valArg = clause.atom.args[1];
+      if (keyArg?.kind !== "literal" || typeof keyArg.value !== "string") return false;
+      const lowerKey = keyArg.value.toLowerCase();
+      if (!READ_ONLY_CONTEXT_KEYS.has(lowerKey)) return false;
+      if (lowerKey === "screen" && valArg?.kind === "literal" && typeof valArg.value === "string" && WRITE_GOAL_INTENT_RE.test(valArg.value)) {
+        return false;
+      }
+      sawReadOnlyFact = true;
+    } else if (READ_ONLY_GOAL_PREDICATES.has(pred)) {
+      sawReadOnlyFact = true;
+    } else {
+      return false;
+    }
+  }
+  return sawReadOnlyFact;
+}
+
+function hasPositiveWriteConcept(steps: readonly DerivationStep[] | undefined, seen: Set<object>): boolean {
+  if (steps === undefined) return false;
+  for (const step of steps) {
+    if (seen.has(step)) continue;
+    seen.add(step);
+    const concept = step.atom.args[1]?.kind === "literal" ? step.atom.args[1].value : undefined;
+    const polarity = step.atom.args[2]?.kind === "literal" ? step.atom.args[2].value : undefined;
+    if (
+      step.atom.predicate === "phrase_concept" &&
+      step.truth === "true" &&
+      typeof concept === "string" &&
+      WRITE_CONCEPT_NAMES.has(concept) &&
+      polarity !== "negative"
+    ) {
+      return true;
+    }
+    if (hasPositiveWriteConcept(step.children, seen)) return true;
+  }
+  return false;
+}
+
+function getReadOnlySafetyBlockReason(
+  candidate: ScoredCandidate,
+  activeGoal: GoalSpec,
+  workingMemory: WorkingMemoryState
+): string | undefined {
+  if (candidate.action.safety === "read_only") return undefined;
+  if (candidate.action.safety === "lasting") {
+    return `Lasting action "${candidate.action.action}" blocked during read-only goal.`;
+  }
+  if (activeGoal.kind === "extract_data" && activeGoal.extraction?.sort?.applyInEnvironment !== true) {
+    return `Reversible action "${candidate.action.action}" blocked during read-only extract_data goal.`;
+  }
+  if (
+    WRITE_RULE_OR_ACTION_RE.test(candidate.ruleId) ||
+    WRITE_RULE_OR_ACTION_RE.test(candidate.action.action) ||
+    hasPositiveWriteConcept(candidate.derivationStep.children, new Set<object>())
+  ) {
+    return `Reversible side-effecting rule "${candidate.ruleId}" (${candidate.action.action}) blocked during read-only goal.`;
+  }
+  const targetNodeId = candidate.action.targetNodeId;
+  if (targetNodeId !== undefined) {
+    for (const obs of workingMemory.observationsByNodeId.get(targetNodeId) ?? []) {
+      const concept = obs.args[1]?.kind === "literal" ? obs.args[1].value : undefined;
+      const polarity = obs.args[2]?.kind === "literal" ? obs.args[2].value : undefined;
+      if (
+        obs.predicate === "phrase_concept" &&
+        obs.truth === "true" &&
+        typeof concept === "string" &&
+        WRITE_CONCEPT_NAMES.has(concept) &&
+        polarity !== "negative"
+      ) {
+        return `Reversible side-effecting rule "${candidate.ruleId}" (${candidate.action.action}) blocked during read-only goal.`;
+      }
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -526,7 +709,10 @@ export function filterAndRankSymbolicCandidates(params: {
   const sourcePayloads = sourceDataEndIndex !== undefined ? payloads.slice(0, sourceDataEndIndex) : payloads;
   const suppressNextReason = getNextBatchSuppressionReason({
     activeGoal, forEachTarget, sourcePayloads, inferenceState, workingMemory,
-    distinctPagesRead: viewReadProgress.distinctPagesRead, inputBindings
+    distinctPagesRead: viewReadProgress.distinctPagesRead,
+    pagesEntered: viewReadProgress.pagesEntered,
+    forEachPhase,
+    inputBindings
   });
   let ranked = [...params.candidates];
   if (suppressNextReason !== undefined) {
@@ -536,6 +722,19 @@ export function filterAndRankSymbolicCandidates(params: {
         ruleId: cand.ruleId, ruleKind: cand.ruleKind, layer: cand.layer,
         evidenceGrade: cand.evidenceGrade, reason: "precondition_false",
         scoreBreakdown: cand.scoreBreakdown, detail: suppressNextReason
+      });
+      return false;
+    });
+  }
+  const readOnlyActiveGoal = isReadOnlyGoal(activeGoal);
+  if (readOnlyActiveGoal) {
+    ranked = ranked.filter((cand) => {
+      const blockReason = getReadOnlySafetyBlockReason(cand, activeGoal, workingMemory);
+      if (blockReason === undefined) return true;
+      runnerUps.push({
+        ruleId: cand.ruleId, ruleKind: cand.ruleKind, layer: cand.layer,
+        evidenceGrade: cand.evidenceGrade, reason: "blocked_by_safety",
+        scoreBreakdown: cand.scoreBreakdown, detail: blockReason
       });
       return false;
     });
@@ -553,6 +752,12 @@ export function filterAndRankSymbolicCandidates(params: {
     for (const cand of ranked) dataCollectionScores.set(cand, scoreCandidateDataCollection(cand, activeGoal, workingMemory, environment));
   }
   ranked.sort((left, right) => {
+    if (readOnlyActiveGoal && getLayerRank(left.layer) === getLayerRank(right.layer)) {
+      const leftReadOnly = left.action.safety === "read_only";
+      const rightReadOnly = right.action.safety === "read_only";
+      if (leftReadOnly && !rightReadOnly) return -1;
+      if (rightReadOnly && !leftReadOnly) return 1;
+    }
     if (activeGoal.kind === "extract_data") {
       const leftReads = environment?.actions[left.action.action]?.returns === "data";
       const rightReads = environment?.actions[right.action.action]?.returns === "data";
