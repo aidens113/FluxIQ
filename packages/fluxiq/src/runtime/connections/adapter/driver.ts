@@ -14,7 +14,8 @@ import {
   MAX_PINNED_NEW_VIEW_NODES,
   collectNewlyAddedViewRefs,
   computeEffectiveVisitedIds,
-  resolveRepeatGuardFallback
+  resolveRepeatGuardFallback,
+  resolveSortedResultsDegradeSkippingSuppressed
 } from "./driver-repeat-fallback.ts";
 import {
   advanceSymbolicTrackingState, buildNodeWsdContextMap, decideNextSymbolicStep,
@@ -30,7 +31,7 @@ import {
   type FocusConeCompletenessMask, type WorkingMemoryGroundingCache, type WorkingMemoryState
 } from "../working-memory/index.ts";
 import { buildActionDispatchFailedOutcome, createEmptyInferenceState, isRecoverableReadOnlyDispatchFailure, runOfflineEngineGate } from "./dispatch-recovery.ts";
-import { evaluateSortedResultsSequenceStepDegrade, tryLocalSortFallback } from "./local-sort-fallback.ts";
+import { tryLocalSortFallback } from "./local-sort-fallback.ts";
 import { authorizeSymbolicAction, createSymbolicActScope } from "./permission-gate.ts";
 import { auditAndMaybeRollbackExecution, createExecutionMonitorState, unlatchPriorSequenceStep } from "./execution-monitor.ts";
 import { createSymbolicRepeatGuard, type ProgressAwareSymbolicRepeatGuard } from "./repeat-guard.ts";
@@ -270,6 +271,15 @@ export async function runSymbolicFluxNode(
     currentRawMemory = currentMemory;
   };
 
+  const finishAchieved = async (): Promise<SymbolicFluxNodeRunOutcome> => {
+    const offline = await runOfflineEngineGate(input, recordings, recordingsEnabled, offlineEngineEnabled);
+    if (offline.status === "failed") {
+      return { status: "failed", endingCode: "offline_engine_failed", path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned, offline, reason: offline.reason, finalView: currentView };
+    }
+    if (input.onSaveRecording !== undefined && recordings.length > 0) await input.onSaveRecording(recordings);
+    return { status: "achieved", endingCode: "achieved", path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned, offline, finalView: currentView, ...(trackingState.sourceDataEndIndex !== undefined ? { sourceDataEndIndex: trackingState.sourceDataEndIndex } : {}) };
+  };
+
   while (true) {
     const stepIndex = currentMemory.stepIndex;
     let inferenceState = computeStepInference(input, currentMemory);
@@ -293,25 +303,18 @@ export async function runSymbolicFluxNode(
     if (decision.status === "achieved") {
       consecutiveNoProgressProbes = 0;
       lastStepWasSafeProbe = false;
-      const offline = await runOfflineEngineGate(input, recordings, recordingsEnabled, offlineEngineEnabled);
-      if (offline.status === "failed") {
-        return { status: "failed", endingCode: "offline_engine_failed", path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned, offline, reason: offline.reason, finalView: currentView };
-      }
-      if (input.onSaveRecording !== undefined && recordings.length > 0) await input.onSaveRecording(recordings);
-      return { status: "achieved", endingCode: "achieved", path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned, offline, finalView: currentView, ...(trackingState.sourceDataEndIndex !== undefined ? { sourceDataEndIndex: trackingState.sourceDataEndIndex } : {}) };
+      return await finishAchieved();
     }
 
     if (decision.status === "refuted") {
       return { status: "failed", endingCode: "goal_refuted", path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned, offline: { status: "skipped_run_incomplete", reason: "Goal was refuted before completion." }, reason: decision.goalEvaluation.details, finalView: currentView };
     }
 
-    if (decision.status === "act") {
-      consecutiveNoProgressProbes = 0;
-      lastStepWasSafeProbe = false;
-      lastDisclosureNodeId = undefined;
-      pendingRecoverableDispatchFailureReason = undefined;
-    } else if (decision.status === "knowledge_gap" && lastStepWasSafeProbe) {
-      consecutiveNoProgressProbes = lastProbeChangedState ? 0 : consecutiveNoProgressProbes + 1;
+    const nextNoProgressProbes = lastStepWasSafeProbe
+      ? (lastProbeChangedState ? 0 : consecutiveNoProgressProbes + 1)
+      : consecutiveNoProgressProbes;
+    if (decision.status === "knowledge_gap" && lastStepWasSafeProbe) {
+      consecutiveNoProgressProbes = nextNoProgressProbes;
       lastStepWasSafeProbe = false;
     }
 
@@ -324,32 +327,21 @@ export async function runSymbolicFluxNode(
     if (decision.status === "knowledge_gap" || chosen === undefined) {
       if (pendingRecoverableDispatchFailureReason !== undefined) {
         return buildActionDispatchFailedOutcome({
-          path,
-          reasoningDecisions,
-          llmCalls,
-          teacherCalls,
-          teacherResolutions,
-          recordings,
-          proofTrees,
-          dataReturned,
-          reason: pendingRecoverableDispatchFailureReason,
-          finalView: currentView
+          path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings,
+          proofTrees, dataReturned, reason: pendingRecoverableDispatchFailureReason, finalView: currentView
         });
       }
 
       const localSortAchieved = tryLocalSortFallback({ input, decision, workingMemory: currentMemory, inferenceState, dataReturned, history: plannerHistory, trackingState, suppressed: executionMonitor.suppressedCandidates });
       if (localSortAchieved !== undefined) {
         proofTrees[proofTrees.length - 1] = localSortAchieved.proofTree;
-        const offline = await runOfflineEngineGate(input, recordings, recordingsEnabled, offlineEngineEnabled);
-        if (offline.status === "failed") return { status: "failed", endingCode: "offline_engine_failed", path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned, offline, reason: offline.reason, finalView: currentView };
-        if (input.onSaveRecording !== undefined && recordings.length > 0) await input.onSaveRecording(recordings);
-        return { status: "achieved", endingCode: "achieved", path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned, offline, finalView: currentView, ...(trackingState.sourceDataEndIndex !== undefined ? { sourceDataEndIndex: trackingState.sourceDataEndIndex } : {}) };
+        return await finishAchieved();
       }
 
-      const sortDegrade = evaluateSortedResultsSequenceStepDegrade({
+      const sortDegrade = resolveSortedResultsDegradeSkippingSuppressed({
         input, decision, workingMemory: currentMemory, inferenceState, history: plannerHistory,
         trackingState, suppressed: executionMonitor.suppressedCandidates, triedProbeKeys,
-        triedSortDisclosureNodeIds, consecutiveNoProgressProbes
+        triedSortDisclosureNodeIds, consecutiveNoProgressProbes: nextNoProgressProbes
       });
       if (sortDegrade.status === "degrade") {
         trackingState = { ...trackingState, latchedStepIndices: sortDegrade.latchedStepIndices };
@@ -417,31 +409,25 @@ export async function runSymbolicFluxNode(
         teacherResolutions += 1;
       }
       chosen = {
-        action: gapResolution.action,
-        ...(gapResolution.targetNodeId !== undefined ? { targetNodeId: gapResolution.targetNodeId } : {}),
-        params: gapResolution.params,
-        safety: gapResolution.safety,
-        requiresPermission: gapResolution.safety === "lasting",
-        actionKey: gapResolution.actionKey
+        action: gapResolution.action, ...(gapResolution.targetNodeId !== undefined ? { targetNodeId: gapResolution.targetNodeId } : {}),
+        params: gapResolution.params, safety: gapResolution.safety, requiresPermission: gapResolution.safety === "lasting", actionKey: gapResolution.actionKey
       };
     }
 
     let effectiveVisitedIds = computeEffectiveVisitedIds(trackingState, decision);
     const currentStableSig = computeStableStateSignature(currentMemory, causalTracker);
     const repeatVerdict = repeatGuard.check({
-      environment: input.environment,
-      action: chosen.action,
+      environment: input.environment, action: chosen.action,
       ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
-      params: chosen.params,
-      stateSignature: currentStableSig,
+      params: chosen.params, stateSignature: currentStableSig,
       ...(effectiveVisitedIds !== undefined ? { visitedItemIds: effectiveVisitedIds } : {}),
       ...(decision.forEachAction === "return_to_source" ? { isDrillDownReturn: true } : {})
     });
     if (!repeatVerdict.allowed) {
       const fallback = await resolveRepeatGuardFallback({
-        input, currentMemory, currentStableSig, inferenceState, trackingState,
-        baseSuppressed: executionMonitor.suppressedCandidates, triedProbeKeys,
-        lastDisclosureNodeId, consecutiveNoProgressProbes, repeatGuard,
+        input, currentMemory, currentStableSig, inferenceState, dataReturned, history: plannerHistory, trackingState,
+        baseSuppressed: executionMonitor.suppressedCandidates, triedProbeKeys, triedSortDisclosureNodeIds,
+        lastDisclosureNodeId, consecutiveNoProgressProbes: nextNoProgressProbes, repeatGuard,
         runStepDecision: (suppressed) => runStepDecision({ input, workingMemory: currentMemory, inferenceState, history: plannerHistory, dataReturned, trackingState, suppressed, allowLocalSortFallback }),
         initialDecision: decision, initialChosen: chosen, initialIsSafeProbe: isSafeProbe,
         initialIsDisclosureProbe: isDisclosureProbe, initialProbeKind: probeKind,
@@ -449,6 +435,7 @@ export async function runSymbolicFluxNode(
         initialRefusal: repeatVerdict
       });
       reasoningDecisions += fallback.extraReasoningDecisions;
+      for (const key of fallback.suppressedCycleKeys) executionMonitor.suppressedCandidates.add(key);
       if (!fallback.resolved) {
         return {
           status: "failed", endingCode: fallback.refusal.code, path,
@@ -456,6 +443,17 @@ export async function runSymbolicFluxNode(
           offline: { status: "skipped_run_incomplete", reason: "Run stopped by repeat-policy guard before dispatch." },
           reason: fallback.refusal.reason, repeatGuardRefusal: fallback.refusal, finalView: currentView
         };
+      }
+      if (fallback.outcome === "achieved") {
+        proofTrees[proofTrees.length - 1] = fallback.decision.proofTree;
+        return await finishAchieved();
+      }
+      if (fallback.outcome === "degrade") {
+        trackingState = { ...trackingState, latchedStepIndices: fallback.latchedStepIndices };
+        if (fallback.allowLocalSortFallback) allowLocalSortFallback = true;
+        consecutiveNoProgressProbes = 0;
+        lastStepWasSafeProbe = false;
+        continue;
       }
       decision = fallback.decision;
       chosen = fallback.chosen;
@@ -469,6 +467,15 @@ export async function runSymbolicFluxNode(
         await input.onGapResolution(fallback.gapResolution);
       }
     }
+    if (!isSafeProbe) {
+      consecutiveNoProgressProbes = 0;
+      lastStepWasSafeProbe = false;
+      lastDisclosureNodeId = undefined;
+      pendingRecoverableDispatchFailureReason = undefined;
+    } else if (!repeatVerdict.allowed) {
+      consecutiveNoProgressProbes = nextNoProgressProbes;
+      lastStepWasSafeProbe = false;
+    }
 
     if (chosen.targetNodeId !== undefined && currentMemory.resolveRef(chosen.targetNodeId) === undefined && currentMask.pruned) {
       widenCurrentMemoryToFull(stepIndex);
@@ -478,16 +485,10 @@ export async function runSymbolicFluxNode(
     const targetNode =
       chosen.targetNodeId !== undefined ? currentMemory.nodes.get(chosen.targetNodeId) : undefined;
     const permission = await authorizeSymbolicAction({
-      environment: input.environment,
-      action: chosen.action,
-      ...(targetNode !== undefined ? { targetNode } : {}),
-      ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
-      params: chosen.params,
-      safety: chosen.safety,
-      actScope,
-      ...(input.onLastingPermission !== undefined
-        ? { onLastingPermission: input.onLastingPermission }
-        : {})
+      environment: input.environment, action: chosen.action,
+      ...(targetNode !== undefined ? { targetNode } : {}), ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
+      params: chosen.params, safety: chosen.safety, actScope,
+      ...(input.onLastingPermission !== undefined ? { onLastingPermission: input.onLastingPermission } : {})
     });
 
     if (!permission.allowed) {
@@ -666,12 +667,8 @@ export async function runSymbolicFluxNode(
     }
 
     repeatGuard.record({
-      stepIndex,
-      action: chosen.action,
-      ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
-      params: chosen.params,
-      beforeStateSignature: stableBeforeSig,
-      afterStateSignature: stableAfterSig,
+      stepIndex, action: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
+      params: chosen.params, beforeStateSignature: stableBeforeSig, afterStateSignature: stableAfterSig,
       ...(dispatchResult.data !== undefined ? { dataReturned: dispatchResult.data } : {}),
       ...(effectiveVisitedIds !== undefined ? { visitedItemIds: effectiveVisitedIds } : {})
     });
@@ -684,25 +681,15 @@ export async function runSymbolicFluxNode(
         })()
       : decision;
     trackingState = advanceSymbolicTrackingState({
-      previous: trackingState,
-      decision: trackingDecision,
-      executedOk: dispatchResult.ok && audit?.outcome !== "no_effect",
+      previous: trackingState, decision: trackingDecision, executedOk: dispatchResult.ok && audit?.outcome !== "no_effect",
       actionReturnsData: isSafeProbe ? false : actionDef?.returns === "data",
-      beforeStateSignature: currentMemory.stateSignature,
-      afterStateSignature: nextMemory.stateSignature,
+      beforeStateSignature: currentMemory.stateSignature, afterStateSignature: nextMemory.stateSignature,
       ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
       ...(dispatchResult.data !== undefined ? { dataReturned: dispatchResult.data } : {})
     });
 
     if (actionDef?.returns === "data") {
-      triedProbeKeys.add(
-        buildSafeProbeKey(
-          currentMemory.stateSignature,
-          chosen.action,
-          chosen.targetNodeId,
-          chosen.params
-        )
-      );
+      triedProbeKeys.add(buildSafeProbeKey(currentMemory.stateSignature, chosen.action, chosen.targetNodeId, chosen.params));
     }
 
     // Data-returning actions (e.g. read_list) are tracked per (stateSignature, collection)
