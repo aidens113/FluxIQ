@@ -327,7 +327,13 @@ function areInputArgsBound(atom: FactAtom, boundVars: ReadonlySet<string>): bool
   if (COMPUTE_BUILTIN_PREDICATES.has(predicate)) {
     if (predicate === "math_eval" && args[0]?.kind === "literal") {
       const op = args[0].value;
-      if (op === "gt" || op === "gte" || op === "lt" || op === "lte") {
+      if (
+        op === "gt" ||
+        op === "gte" ||
+        op === "lt" ||
+        op === "lte" ||
+        (op === "within_tolerance" && args.length === 4)
+      ) {
         return args.every((arg) => isArgBound(arg, boundVars));
       }
     }

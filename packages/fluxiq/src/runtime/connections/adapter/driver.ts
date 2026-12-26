@@ -69,34 +69,46 @@ function ingestSanitizedView(params: {
   readonly dataReturned?: JsonValue;
 }): WorkingMemoryState {
   const { input, view, previous, viewSequence, observedAtMs, dataReturned } = params;
-  const nodeWsdContexts = buildNodeWsdContextMap(input.environment, view, input.kb.lexicon);
+  const hasLexicon = input.kb.lexicon.length > 0;
+  const hasRules =
+    input.kb.factRules.length > 0 ||
+    input.kb.transitionRules.length > 0 ||
+    input.kb.methodRules.length > 0;
+  const skipGroundingForCustomDecider = !hasLexicon && !hasRules && input.decideStep !== undefined;
+  const nodeWsdContexts = hasLexicon
+    ? buildNodeWsdContextMap(input.environment, view, input.kb.lexicon)
+    : undefined;
   return ingestEnvironmentView({
     environment: input.environment,
     view,
     ...(previous !== undefined ? { previous } : {}),
     lexicon: input.kb.lexicon,
-    groundText: (groundInput) => {
-      const baseContext = nodeWsdContexts.get(groundInput.nodeId);
-      const wsdContext: LexiconMatchContext = {
-        ...(baseContext?.role !== undefined ? { role: baseContext.role } : {}),
-        ...(baseContext !== undefined && baseContext.offeredActions.length > 0
-          ? { offeredActions: baseContext.offeredActions }
-          : {}),
-        coOccurringConcepts: [
-          groundInput.attribute,
-          ...(baseContext?.coOccurringConcepts ?? [])
-        ]
-      };
-      return groundAttributeText({
-        nodeId: groundInput.nodeId,
-        attribute: groundInput.attribute,
-        text: groundInput.text,
-        lexicon: groundInput.lexicon ?? input.kb.lexicon,
-        stepIndex: groundInput.stepIndex,
-        observedAtMs: groundInput.observedAtMs,
-        wsdContext
-      });
-    },
+    ...(skipGroundingForCustomDecider
+      ? {}
+      : {
+          groundText: (groundInput) => {
+            const base = nodeWsdContexts?.get(groundInput.nodeId);
+            const wsdContext: LexiconMatchContext | undefined =
+              nodeWsdContexts !== undefined
+                ? {
+                    ...(base?.role !== undefined ? { role: base.role } : {}),
+                    ...(base !== undefined && base.offeredActions.length > 0
+                      ? { offeredActions: base.offeredActions }
+                      : {}),
+                    coOccurringConcepts: [groundInput.attribute, ...(base?.coOccurringConcepts ?? [])]
+                  }
+                : undefined;
+            return groundAttributeText({
+              nodeId: groundInput.nodeId,
+              attribute: groundInput.attribute,
+              text: groundInput.text,
+              lexicon: groundInput.lexicon ?? input.kb.lexicon,
+              stepIndex: groundInput.stepIndex,
+              observedAtMs: groundInput.observedAtMs,
+              ...(wsdContext !== undefined ? { wsdContext } : {})
+            });
+          }
+        }),
     viewSequence,
     observedAtMs,
     ...(dataReturned !== undefined ? { dataReturned } : {})
@@ -588,25 +600,34 @@ export async function runSymbolicFluxNode(
       recoverableDispatchFailures += 1;
       pendingRecoverableDispatchFailureReason =
         dispatchResult.error ?? `Dispatch of "${chosen.action}" failed.`;
-      repeatGuard.record({
+      const repeatBase = {
         stepIndex,
         action: chosen.action,
         ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
         params: chosen.params,
-        beforeStateSignature: currentMemory.stateSignature,
-        afterStateSignature: nextMemory.stateSignature,
         ...(effectiveVisitedIds !== undefined ? { visitedItemIds: effectiveVisitedIds } : {})
+      };
+      repeatGuard.record({
+        ...repeatBase,
+        beforeStateSignature: currentMemory.stateSignature,
+        afterStateSignature: nextMemory.stateSignature
       });
       const activeGoalId = decision.proofTree.goalId ?? input.goal.id ?? input.goal.kind;
-      plannerHistory.push({
+      const historyBase = {
         stepIndex,
-        stateSignature: currentMemory.stateSignature,
         goalId: activeGoalId,
         actionKey: chosen.actionKey,
         action: chosen.action,
         ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {})
-      });
+      };
+      plannerHistory.push({ ...historyBase, stateSignature: currentMemory.stateSignature });
       if (stateChanged) {
+        plannerHistory.push({ ...historyBase, stateSignature: nextMemory.stateSignature });
+        repeatGuard.record({
+          ...repeatBase,
+          beforeStateSignature: nextMemory.stateSignature,
+          afterStateSignature: nextMemory.stateSignature
+        });
         currentView = nextView;
         currentMemory = nextMemory;
       }

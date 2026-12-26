@@ -8,6 +8,24 @@ import {
 } from "./metrics.ts";
 import { lemmatizeToken } from "./normalize.ts";
 import { extractRelativeTimeSpans, type ParsedRelativeTimeValue } from "./relative-time.ts";
+import {
+  extractDates,
+  extractIsoDates,
+  extractIsoDateTimes,
+  extractTimes,
+  type ExtractDatesOptions,
+  type ParsedDateValue,
+  type ParsedTimeValue
+} from "./temporal.ts";
+
+export {
+  extractDates,
+  extractIsoDates,
+  extractTimes,
+  type ExtractDatesOptions,
+  type ParsedDateValue,
+  type ParsedTimeValue
+};
 
 export interface ParsedCurrencyValue {
   readonly amount: number;
@@ -29,22 +47,6 @@ export interface ParsedPercentValue {
 export interface ParsedCountValue {
   readonly value: number;
   readonly unit: string;
-  readonly raw: string;
-}
-
-export interface ParsedDateValue {
-  readonly isoDate: string;
-  readonly year: number;
-  readonly month: number;
-  readonly day: number;
-  readonly raw: string;
-}
-
-export interface ParsedTimeValue {
-  readonly isoTime: string;
-  readonly hour: number;
-  readonly minute: number;
-  readonly second?: number;
   readonly raw: string;
 }
 
@@ -78,10 +80,6 @@ export interface ExtractedValues {
   readonly typedValues: readonly TypedValue[];
 }
 
-export interface ExtractDatesOptions {
-  readonly referenceYear?: number;
-}
-
 const CURRENCY_SYMBOL_TO_CODE: Readonly<Record<string, string>> = {
   "$": "USD",
   "\u20AC": "EUR",
@@ -91,7 +89,6 @@ const CURRENCY_SYMBOL_TO_CODE: Readonly<Record<string, string>> = {
 
 const CURRENCY_AMOUNT_SOURCE = "(\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)([kKmMbBtT])?(?![a-zA-Z])";
 const CURRENCY_CODE_PATTERN = /^[A-Z]{3}$/u;
-const OFFSET_ZONE_SIGN_PATTERN = /^[+-]/u;
 const DIGITS_ONLY_PATTERN = /^\d+$/u;
 const SYMBOL_CURRENCY_PATTERN = /([$€£¥])\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)([kKmMbBtT])?(?![a-zA-Z])/g;
 
@@ -109,50 +106,41 @@ const LABEL_SPACE_COUNT_PATTERN =
 const UNIT_COUNT_PATTERN =
   /\b(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)([kKmMbBtT])?\s+(?:(items?|units?|pieces?|pcs?|packs?|boxes?|mugs?|cups?|bottles?|products?|orders?|entries|entry|records?|results?|matches?|reviews?|messages?|alerts?|tasks?|tickets?|cases?|flags?|rows?|batches?|comments?|points?|views?|answers?|upvotes?|votes?|likes?|replies|downloads?|installs?|forks?|issues?|watchers?|followers?|subscribers?|stars?|left|remaining)\b|(\u2605))/gi;
 
-const ISO_DATE_PATTERN = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
-const MONTH_DAY_DATE_PATTERN =
-  /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*(\d{4}))?\b/gi;
-const DAY_MONTH_DATE_PATTERN =
-  /\b(\d{1,2})(?:st|nd|rd|th)?(?:\s+of)?\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?(?:\s*,?\s*(\d{4}))?\b/gi;
-const SLASH_DATE_PATTERN = /(?<![/\d-])(\d{1,2})\/(\d{1,2})\/(\d{4})(?![/\d])/g;
-const TIME_12H_PATTERN =
-  /(?<![\d:.])(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?\s*(a\.?m\.?|p\.?m\.?)(?![\w])/gi;
-const TIME_24H_PATTERN =
-  /(?<![Tt\d:+-])(\d{2}):(\d{2})(?::(\d{2}))?(?![\d:]|\s*(?:a\.?m\.?|p\.?m\.?)(?!\w))/gi;
-const ISO_DATETIME_PATTERN = /\b(\d{4}-\d{2}-\d{2})[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:\d{2})?\b/g;
 const FILE_EXTENSION_PATTERN = /(?<![\w.])([\w-]+)\.([a-z0-9]{1,10})\b/giu;
 const DEFAULT_CURRENCY_CODES = ["USD", "EUR", "GBP", "CAD", "AUD", "JPY", "CHF", "NZD", "INR"] as const;
 const DEFAULT_CURRENCY_CODE_SET: ReadonlySet<string> = new Set(DEFAULT_CURRENCY_CODES);
 
-const MONTH_NAME_TO_NUMBER: Readonly<Record<string, number>> = {
-  jan: 1,
-  january: 1,
-  feb: 2,
-  february: 2,
-  mar: 3,
-  march: 3,
-  apr: 4,
-  april: 4,
-  may: 5,
-  jun: 6,
-  june: 6,
-  jul: 7,
-  july: 7,
-  aug: 8,
-  august: 8,
-  sep: 9,
-  sept: 9,
-  september: 9,
-  oct: 10,
-  october: 10,
-  nov: 11,
-  november: 11,
-  dec: 12,
-  december: 12
-};
+const HAS_DIGIT_PATTERN = /\d/;
+const HAS_LETTER_PATTERN = /[a-zA-Z]/;
+const THREE_ASCII_LETTERS_PATTERN = /[a-zA-Z]{3}/;
+const HAS_WHITESPACE_PATTERN = /\s/;
+const CURRENCY_SYMBOL_CUE = /[$€£¥]/;
+const OUT_OF_CUE_PATTERN = /out\s+of\b/i;
+const STAR_CUE_PATTERN = /stars?\b|\u2605/i;
+const PERCENT_WORD_CUE_PATTERN = /(?:percent|pct)\b/i;
+const COUNT_SEP_CUE_PATTERN = /[:=#]/;
+const NO_DIGIT_REL_TIME_CUE = /\b(?:ago|yesterday|tomorrow|now)\b|\bin\s+a/i;
+const HAS_REL_TIME_CUE = /\b(?:ago|in|yesterday|tomorrow|now)\b/i;
+const DURATION_CUE_PATTERN = /\d\s*[wdhms]|:/i;
+const ABBR_NUM_CUE_PATTERN = /\d[kmbt]/i;
+const MERIDIEM_CUE_PATTERN = /[ap]\.?m\.?/i;
 
-const LEAP_CHECK_YEAR = 2000;
-const HOURS_PER_HALF_DAY = 12;
+const EMPTY_LIST: readonly never[] = Object.freeze([]);
+const EMPTY_EXTRACTED_VALUES: ExtractedValues = Object.freeze({
+  currencies: EMPTY_LIST,
+  ratings: EMPTY_LIST,
+  percents: EMPTY_LIST,
+  counts: EMPTY_LIST,
+  metrics: EMPTY_LIST,
+  abbreviatedNumbers: EMPTY_LIST,
+  durations: EMPTY_LIST,
+  relativeTimes: EMPTY_LIST,
+  dates: EMPTY_LIST,
+  times: EMPTY_LIST,
+  dateTimes: EMPTY_LIST,
+  fileExtensions: EMPTY_LIST,
+  typedValues: EMPTY_LIST
+});
 
 interface CurrencyCodePatterns {
   readonly prefix: RegExp;
@@ -228,7 +216,15 @@ function collectRawSpans(
 }
 
 /** Extracts currency amounts and ISO currency codes deterministically. */
-export function extractCurrencies(text: string, knownCurrencyCodes: readonly string[] = DEFAULT_CURRENCY_CODES): readonly ParsedCurrencyValue[] {
+export function extractCurrencies(
+  text: string,
+  knownCurrencyCodes: readonly string[] = DEFAULT_CURRENCY_CODES
+): readonly ParsedCurrencyValue[] {
+  if (!HAS_DIGIT_PATTERN.test(text)) return EMPTY_LIST;
+  const hasSymbol = CURRENCY_SYMBOL_CUE.test(text);
+  const hasCode = THREE_ASCII_LETTERS_PATTERN.test(text);
+  if (!hasSymbol && !hasCode) return EMPTY_LIST;
+
   const matched: Array<{ readonly start: number; readonly end: number; readonly value: ParsedCurrencyValue }> = [];
 
   const overlapsExisting = (start: number, end: number): boolean =>
@@ -240,75 +236,89 @@ export function extractCurrencies(text: string, knownCurrencyCodes: readonly str
     matched.push({ start, end, value: { amount, currency, raw } });
   };
 
-  for (const match of text.matchAll(SYMBOL_CURRENCY_PATTERN)) {
-    const symbol = match[1];
-    const amountRaw = match[2];
-    const suffixRaw = match[3];
-    const index = match.index;
-    if (symbol === undefined || amountRaw === undefined || index === undefined) continue;
-    const currency = CURRENCY_SYMBOL_TO_CODE[symbol];
-    if (currency === undefined) continue;
-    record(index, match[0], parseNumericLiteral(amountRaw, suffixRaw), currency);
+  if (hasSymbol) {
+    for (const match of text.matchAll(SYMBOL_CURRENCY_PATTERN)) {
+      const symbol = match[1];
+      const amountRaw = match[2];
+      const suffixRaw = match[3];
+      const index = match.index;
+      if (symbol === undefined || amountRaw === undefined || index === undefined) continue;
+      const currency = CURRENCY_SYMBOL_TO_CODE[symbol];
+      if (currency === undefined) continue;
+      record(index, match[0], parseNumericLiteral(amountRaw, suffixRaw), currency);
+    }
   }
 
-  const { prefix: prefixPattern, suffix: suffixPattern } = getCurrencyCodePatterns(knownCurrencyCodes);
+  if (hasCode) {
+    const { prefix: prefixPattern, suffix: suffixPattern } = getCurrencyCodePatterns(knownCurrencyCodes);
 
-  for (const match of text.matchAll(prefixPattern)) {
-    const code = match[1];
-    const amountRaw = match[2];
-    const suffixRaw = match[3];
-    const index = match.index;
-    if (code === undefined || amountRaw === undefined || index === undefined) continue;
-    record(index, match[0], parseNumericLiteral(amountRaw, suffixRaw), code.toUpperCase());
+    for (const match of text.matchAll(prefixPattern)) {
+      const code = match[1];
+      const amountRaw = match[2];
+      const suffixRaw = match[3];
+      const index = match.index;
+      if (code === undefined || amountRaw === undefined || index === undefined) continue;
+      record(index, match[0], parseNumericLiteral(amountRaw, suffixRaw), code.toUpperCase());
+    }
+
+    for (const match of text.matchAll(suffixPattern)) {
+      const amountRaw = match[1];
+      const suffixRaw = match[2];
+      const code = match[3];
+      const index = match.index;
+      if (amountRaw === undefined || code === undefined || index === undefined) continue;
+      record(index, match[0], parseNumericLiteral(amountRaw, suffixRaw), code.toUpperCase());
+    }
   }
 
-  for (const match of text.matchAll(suffixPattern)) {
-    const amountRaw = match[1];
-    const suffixRaw = match[2];
-    const code = match[3];
-    const index = match.index;
-    if (amountRaw === undefined || code === undefined || index === undefined) continue;
-    record(index, match[0], parseNumericLiteral(amountRaw, suffixRaw), code.toUpperCase());
-  }
-
+  if (matched.length === 0) return EMPTY_LIST;
   matched.sort((left, right) => left.start - right.start);
   return matched.map((entry) => entry.value);
 }
 
 /** Extracts numeric ratings and scales (e.g., `4.5/5`, `4.5 stars`, `4 out of 5`). */
 export function extractRatings(text: string): readonly ParsedRatingValue[] {
+  if (!HAS_DIGIT_PATTERN.test(text)) return EMPTY_LIST;
+  const hasFractionCue = text.includes("/") || OUT_OF_CUE_PATTERN.test(text);
+  const hasStarCue = STAR_CUE_PATTERN.test(text);
+  if (!hasFractionCue && !hasStarCue) return EMPTY_LIST;
+
   const results: ParsedRatingValue[] = [];
   const coveredRanges: Array<readonly [number, number]> = [];
 
   const overlapsCovered = (start: number, end: number): boolean =>
     coveredRanges.some(([existingStart, existingEnd]) => start < existingEnd && end > existingStart);
 
-  for (const match of text.matchAll(FRACTION_RATING_PATTERN)) {
-    const valueRaw = match[1];
-    const scaleRaw = match[2];
-    const index = match.index;
-    if (valueRaw === undefined || scaleRaw === undefined || index === undefined) continue;
-    const value = Number(valueRaw);
-    const scale = Number(scaleRaw);
-    if (!Number.isFinite(value) || !Number.isFinite(scale) || value < 0 || value > scale) {
-      continue;
+  if (hasFractionCue) {
+    for (const match of text.matchAll(FRACTION_RATING_PATTERN)) {
+      const valueRaw = match[1];
+      const scaleRaw = match[2];
+      const index = match.index;
+      if (valueRaw === undefined || scaleRaw === undefined || index === undefined) continue;
+      const value = Number(valueRaw);
+      const scale = Number(scaleRaw);
+      if (!Number.isFinite(value) || !Number.isFinite(scale) || value < 0 || value > scale) {
+        continue;
+      }
+      const end = index + match[0].length;
+      coveredRanges.push([index, end]);
+      results.push({ value, scale, raw: match[0] });
     }
-    const end = index + match[0].length;
-    coveredRanges.push([index, end]);
-    results.push({ value, scale, raw: match[0] });
   }
 
-  for (const pattern of [STAR_RATING_PATTERN, STAR_UNICODE_RATING_PATTERN]) {
-    for (const match of text.matchAll(pattern)) {
-      const valueRaw = match[1];
-      const index = match.index;
-      if (valueRaw === undefined || index === undefined) continue;
-      const end = index + match[0].length;
-      if (overlapsCovered(index, end)) continue;
-      const value = parseNumericLiteral(valueRaw);
-      if (!Number.isFinite(value) || value < 0 || value > STANDARD_STAR_SCALE) continue;
-      coveredRanges.push([index, end]);
-      results.push({ value, scale: STANDARD_STAR_SCALE, raw: match[0] });
+  if (hasStarCue) {
+    for (const pattern of [STAR_RATING_PATTERN, STAR_UNICODE_RATING_PATTERN]) {
+      for (const match of text.matchAll(pattern)) {
+        const valueRaw = match[1];
+        const index = match.index;
+        if (valueRaw === undefined || index === undefined) continue;
+        const end = index + match[0].length;
+        if (overlapsCovered(index, end)) continue;
+        const value = parseNumericLiteral(valueRaw);
+        if (!Number.isFinite(value) || value < 0 || value > STANDARD_STAR_SCALE) continue;
+        coveredRanges.push([index, end]);
+        results.push({ value, scale: STANDARD_STAR_SCALE, raw: match[0] });
+      }
     }
   }
 
@@ -317,8 +327,10 @@ export function extractRatings(text: string): readonly ParsedRatingValue[] {
 
 /** Extracts percentage values (e.g., `25%`, `12.5 percent`). */
 export function extractPercents(text: string): readonly ParsedPercentValue[] {
-  const results: ParsedPercentValue[] = [];
+  if (!HAS_DIGIT_PATTERN.test(text)) return EMPTY_LIST;
+  if (!text.includes("%") && !PERCENT_WORD_CUE_PATTERN.test(text)) return EMPTY_LIST;
 
+  const results: ParsedPercentValue[] = [];
   for (const match of text.matchAll(PERCENT_PATTERN)) {
     const valueRaw = match[1];
     if (valueRaw === undefined) continue;
@@ -326,12 +338,16 @@ export function extractPercents(text: string): readonly ParsedPercentValue[] {
     if (!Number.isFinite(value)) continue;
     results.push({ value, raw: match[0] });
   }
-
   return results;
 }
 
 /** Extracts labeled or unit-qualified counts (e.g., `Qty: 2`, `3 items`). */
 export function extractCounts(text: string): readonly ParsedCountValue[] {
+  if (!HAS_DIGIT_PATTERN.test(text)) return EMPTY_LIST;
+  const hasSep = COUNT_SEP_CUE_PATTERN.test(text);
+  const hasSpace = HAS_WHITESPACE_PATTERN.test(text);
+  if (!hasSep && !hasSpace) return EMPTY_LIST;
+
   const results: ParsedCountValue[] = [];
   const coveredRanges: Array<readonly [number, number]> = [];
 
@@ -351,286 +367,42 @@ export function extractCounts(text: string): readonly ParsedCountValue[] {
     results.push({ value, unit: normalizedUnit, raw });
   };
 
-  for (const match of text.matchAll(LABEL_COUNT_PATTERN)) {
-    const label = match[1];
-    const valueRaw = match[2];
-    const suffix = match[3];
-    const index = match.index;
-    if (label === undefined || valueRaw === undefined || index === undefined) continue;
-    pushMatch(index, match[0], valueRaw, label, suffix);
-  }
-
-  for (const match of text.matchAll(LABEL_SPACE_COUNT_PATTERN)) {
-    const label = match[1];
-    const valueRaw = match[2];
-    const suffix = match[3];
-    const index = match.index;
-    if (label === undefined || valueRaw === undefined || index === undefined) continue;
-    pushMatch(index, match[0], valueRaw, label, suffix);
-  }
-
-  for (const match of text.matchAll(UNIT_COUNT_PATTERN)) {
-    const valueRaw = match[1];
-    const suffix = match[2];
-    const unit = match[3] ?? match[4];
-    const index = match.index;
-    if (valueRaw === undefined || unit === undefined || index === undefined) continue;
-    pushMatch(index, match[0], valueRaw, unit, suffix);
-  }
-
-  return results;
-}
-
-function isValidCalendarDate(year: number, month: number, day: number): boolean {
-  if (!Number.isInteger(month) || !Number.isInteger(day) || month < 1 || month > 12 || day < 1 || day > 31) {
-    return false;
-  }
-  const checkYear = year === 0 ? LEAP_CHECK_YEAR : year;
-  if (!Number.isInteger(checkYear) || checkYear < 1000 || checkYear > 9999) {
-    return false;
-  }
-  const candidate = new Date(Date.UTC(checkYear, month - 1, day));
-  return (
-    candidate.getUTCFullYear() === checkYear &&
-    candidate.getUTCMonth() === month - 1 &&
-    candidate.getUTCDate() === day
-  );
-}
-
-function formatTwoDigits(value: number): string {
-  return String(value).padStart(2, "0");
-}
-
-function formatIsoDate(year: number, month: number, day: number): string {
-  const monthPart = formatTwoDigits(month);
-  const dayPart = formatTwoDigits(day);
-  return year === 0 ? `--${monthPart}-${dayPart}` : `${String(year).padStart(4, "0")}-${monthPart}-${dayPart}`;
-}
-
-function resolveOptionalYear(yearRaw: string | undefined, referenceYear: number | undefined): number | undefined {
-  if (yearRaw !== undefined) {
-    const parsed = Number(yearRaw);
-    if (!Number.isInteger(parsed) || parsed < 1000 || parsed > 9999) {
-      return undefined;
+  if (hasSep) {
+    for (const match of text.matchAll(LABEL_COUNT_PATTERN)) {
+      const label = match[1];
+      const valueRaw = match[2];
+      const suffix = match[3];
+      const index = match.index;
+      if (label === undefined || valueRaw === undefined || index === undefined) continue;
+      pushMatch(index, match[0], valueRaw, label, suffix);
     }
-    return parsed;
   }
-  if (referenceYear !== undefined) {
-    if (!Number.isInteger(referenceYear) || referenceYear < 1000 || referenceYear > 9999) {
-      return undefined;
+
+  if (hasSpace) {
+    for (const match of text.matchAll(LABEL_SPACE_COUNT_PATTERN)) {
+      const label = match[1];
+      const valueRaw = match[2];
+      const suffix = match[3];
+      const index = match.index;
+      if (label === undefined || valueRaw === undefined || index === undefined) continue;
+      pushMatch(index, match[0], valueRaw, label, suffix);
     }
-    return referenceYear;
-  }
-  return 0;
-}
 
-/** Extracts calendar-valid ISO-8601 dates (`YYYY-MM-DD`). */
-export function extractIsoDates(text: string): readonly ParsedDateValue[] {
-  const results: ParsedDateValue[] = [];
-
-  for (const match of text.matchAll(ISO_DATE_PATTERN)) {
-    const yearRaw = match[1];
-    const monthRaw = match[2];
-    const dayRaw = match[3];
-    if (yearRaw === undefined || monthRaw === undefined || dayRaw === undefined) continue;
-    const year = Number(yearRaw);
-    const month = Number(monthRaw);
-    const day = Number(dayRaw);
-    if (!isValidCalendarDate(year, month, day)) continue;
-    results.push({
-      isoDate: match[0],
-      year,
-      month,
-      day,
-      raw: match[0]
-    });
-  }
-
-  return results;
-}
-
-/**
- * Extracts calendar-valid ISO-8601 and natural English dates (`March 15, 2026`, `Mar 15`,
- * `15 Mar 2026`, `03/15/2026`). Year-less dates use `options.referenceYear` when provided,
- * or `year: 0` with ISO month-day form `--MM-DD` to remain deterministic across clocks.
- */
-export function extractDates(
-  text: string,
-  options: ExtractDatesOptions = {}
-): readonly ParsedDateValue[] {
-  const matched: Array<{ readonly start: number; readonly end: number; readonly value: ParsedDateValue }> = [];
-
-  const overlapsExisting = (start: number, end: number): boolean =>
-    matched.some((entry) => start < entry.end && end > entry.start);
-
-  const record = (start: number, raw: string, year: number, month: number, day: number): void => {
-    const end = start + raw.length;
-    if (overlapsExisting(start, end) || !isValidCalendarDate(year, month, day)) return;
-    matched.push({
-      start,
-      end,
-      value: {
-        isoDate: formatIsoDate(year, month, day),
-        year,
-        month,
-        day,
-        raw
-      }
-    });
-  };
-
-  for (const match of text.matchAll(ISO_DATE_PATTERN)) {
-    const yearRaw = match[1];
-    const monthRaw = match[2];
-    const dayRaw = match[3];
-    const index = match.index;
-    if (yearRaw === undefined || monthRaw === undefined || dayRaw === undefined || index === undefined) continue;
-    const year = Number(yearRaw);
-    if (year < 1000 || year > 9999) continue;
-    record(index, match[0], year, Number(monthRaw), Number(dayRaw));
-  }
-
-  for (const match of text.matchAll(MONTH_DAY_DATE_PATTERN)) {
-    const monthRaw = match[1];
-    const dayRaw = match[2];
-    const yearRaw = match[3];
-    const index = match.index;
-    if (monthRaw === undefined || dayRaw === undefined || index === undefined) continue;
-    const month = MONTH_NAME_TO_NUMBER[monthRaw.toLowerCase()];
-    const year = resolveOptionalYear(yearRaw, options.referenceYear);
-    if (month === undefined || year === undefined) continue;
-    record(index, match[0], year, month, Number(dayRaw));
-  }
-
-  for (const match of text.matchAll(DAY_MONTH_DATE_PATTERN)) {
-    const dayRaw = match[1];
-    const monthRaw = match[2];
-    const yearRaw = match[3];
-    const index = match.index;
-    if (dayRaw === undefined || monthRaw === undefined || index === undefined) continue;
-    const month = MONTH_NAME_TO_NUMBER[monthRaw.toLowerCase()];
-    const year = resolveOptionalYear(yearRaw, options.referenceYear);
-    if (month === undefined || year === undefined) continue;
-    record(index, match[0], year, month, Number(dayRaw));
-  }
-
-  for (const match of text.matchAll(SLASH_DATE_PATTERN)) {
-    const monthRaw = match[1];
-    const dayRaw = match[2];
-    const yearRaw = match[3];
-    const index = match.index;
-    if (monthRaw === undefined || dayRaw === undefined || yearRaw === undefined || index === undefined) continue;
-    const year = Number(yearRaw);
-    if (year < 1000 || year > 9999) continue;
-    record(index, match[0], year, Number(monthRaw), Number(dayRaw));
-  }
-
-  matched.sort((left, right) => left.start - right.start);
-  return matched.map((entry) => entry.value);
-}
-
-/**
- * Extracts valid 12-hour (`10:30 AM`, `2:45pm`, `5pm`) and 24-hour (`14:30`, `09:05:12`)
- * clock times while ignoring ISO date-time suffixes and numeric timezone offsets.
- */
-export function extractTimes(text: string): readonly ParsedTimeValue[] {
-  const matched: Array<{ readonly start: number; readonly end: number; readonly value: ParsedTimeValue }> = [];
-
-  const overlapsExisting = (start: number, end: number): boolean =>
-    matched.some((entry) => start < entry.end && end > entry.start);
-
-  const record = (
-    start: number,
-    raw: string,
-    hour: number,
-    minute: number,
-    second: number | undefined
-  ): void => {
-    const end = start + raw.length;
-    if (overlapsExisting(start, end)) return;
-    if (
-      !Number.isInteger(hour) ||
-      !Number.isInteger(minute) ||
-      hour < 0 ||
-      hour > 23 ||
-      minute < 0 ||
-      minute > 59
-    ) {
-      return;
+    for (const match of text.matchAll(UNIT_COUNT_PATTERN)) {
+      const valueRaw = match[1];
+      const suffix = match[2];
+      const unit = match[3] ?? match[4];
+      const index = match.index;
+      if (valueRaw === undefined || unit === undefined || index === undefined) continue;
+      pushMatch(index, match[0], valueRaw, unit, suffix);
     }
-    if (second !== undefined && (!Number.isInteger(second) || second < 0 || second > 59)) {
-      return;
-    }
-    const base = `${formatTwoDigits(hour)}:${formatTwoDigits(minute)}`;
-    const isoTime = second !== undefined ? `${base}:${formatTwoDigits(second)}` : base;
-    matched.push({
-      start,
-      end,
-      value: {
-        isoTime,
-        hour,
-        minute,
-        ...(second !== undefined ? { second } : {}),
-        raw
-      }
-    });
-  };
-
-  for (const match of text.matchAll(TIME_12H_PATTERN)) {
-    const hourRaw = match[1];
-    const minuteRaw = match[2];
-    const secondRaw = match[3];
-    const meridiemRaw = match[4];
-    const index = match.index;
-    if (hourRaw === undefined || meridiemRaw === undefined || index === undefined) continue;
-    const rawHour = Number(hourRaw);
-    if (!Number.isInteger(rawHour) || rawHour < 1 || rawHour > HOURS_PER_HALF_DAY) continue;
-    const minute = minuteRaw !== undefined ? Number(minuteRaw) : 0;
-    const second = secondRaw !== undefined ? Number(secondRaw) : undefined;
-    const isPm = meridiemRaw.toLowerCase().startsWith("p");
-    const hour24 = (rawHour % HOURS_PER_HALF_DAY) + (isPm ? HOURS_PER_HALF_DAY : 0);
-    record(index, match[0], hour24, minute, second);
   }
 
-  for (const match of text.matchAll(TIME_24H_PATTERN)) {
-    const hourRaw = match[1];
-    const minuteRaw = match[2];
-    const secondRaw = match[3];
-    const index = match.index;
-    if (hourRaw === undefined || minuteRaw === undefined || index === undefined) continue;
-    const second = secondRaw !== undefined ? Number(secondRaw) : undefined;
-    record(index, match[0], Number(hourRaw), Number(minuteRaw), second);
-  }
-
-  matched.sort((left, right) => left.start - right.start);
-  return matched.map((entry) => entry.value);
-}
-
-function extractIsoDateTimes(text: string): readonly { readonly isoDateTime: string; readonly raw: string }[] {
-  const results: Array<{ readonly isoDateTime: string; readonly raw: string }> = [];
-  for (const match of text.matchAll(ISO_DATETIME_PATTERN)) {
-    const date = match[1];
-    const hourRaw = match[2];
-    const minuteRaw = match[3];
-    const secondRaw = match[4];
-    const fractionRaw = match[5];
-    const zone = match[6] ?? "";
-    const hour = Number(hourRaw);
-    const minute = Number(minuteRaw);
-    const second = secondRaw === undefined ? 0 : Number(secondRaw);
-    if (date === undefined || hourRaw === undefined || minuteRaw === undefined) continue;
-    if (extractIsoDates(date).length === 0 || hour > 23 || minute > 59 || second > 59) continue;
-    if (OFFSET_ZONE_SIGN_PATTERN.test(zone)) {
-      const [offsetHour, offsetMinute] = zone.slice(1).split(":").map(Number);
-      if (offsetHour === undefined || offsetMinute === undefined || offsetHour > 23 || offsetMinute > 59) continue;
-    }
-    const seconds = secondRaw === undefined ? "" : `:${secondRaw}${fractionRaw !== undefined ? `.${fractionRaw}` : ""}`;
-    results.push({ isoDateTime: `${date}T${hourRaw}:${minuteRaw}${seconds}${zone}`, raw: match[0] });
-  }
   return results;
 }
 
 function extractFileExtensions(text: string): readonly { readonly extension: string; readonly raw: string }[] {
+  if (!text.includes(".")) return EMPTY_LIST;
   const seen = new Set<string>();
   const results: Array<{ readonly extension: string; readonly raw: string }> = [];
   for (const match of text.matchAll(FILE_EXTENSION_PATTERN)) {
@@ -644,24 +416,6 @@ function extractFileExtensions(text: string): readonly { readonly extension: str
   return results;
 }
 
-const HAS_DIGIT_PATTERN = /\d/;
-const EMPTY_LIST: readonly never[] = Object.freeze([]);
-const EMPTY_EXTRACTED_VALUES: ExtractedValues = Object.freeze({
-  currencies: EMPTY_LIST,
-  ratings: EMPTY_LIST,
-  percents: EMPTY_LIST,
-  counts: EMPTY_LIST,
-  metrics: EMPTY_LIST,
-  abbreviatedNumbers: EMPTY_LIST,
-  durations: EMPTY_LIST,
-  relativeTimes: EMPTY_LIST,
-  dates: EMPTY_LIST,
-  times: EMPTY_LIST,
-  dateTimes: EMPTY_LIST,
-  fileExtensions: EMPTY_LIST,
-  typedValues: EMPTY_LIST
-});
-
 /** Runs all deterministic typed value and unit extractors over input text. */
 export function extractTypedValues(
   text: string,
@@ -669,7 +423,9 @@ export function extractTypedValues(
 ): ExtractedValues {
   if (!HAS_DIGIT_PATTERN.test(text)) {
     const fileExtensions = text.includes(".") ? extractFileExtensions(text) : EMPTY_LIST;
-    const relativeTimeSpans = extractRelativeTimeSpans(text, EMPTY_LIST);
+    const relativeTimeSpans = NO_DIGIT_REL_TIME_CUE.test(text)
+      ? extractRelativeTimeSpans(text, EMPTY_LIST)
+      : EMPTY_LIST;
     if (fileExtensions.length === 0 && relativeTimeSpans.length === 0) {
       return EMPTY_EXTRACTED_VALUES;
     }
@@ -708,39 +464,78 @@ export function extractTypedValues(
   const dateTimes = extractIsoDateTimes(text);
   const fileExtensions = extractFileExtensions(text);
 
-  const meridiemTimes = times.filter((t) => /[ap]\.?m\.?/i.test(t.raw));
-  const nonDurationExclusions: DurationTextSpan[] = [
-    ...collectRawSpans(text, dateTimes),
-    ...collectRawSpans(text, dates),
-    ...collectRawSpans(text, meridiemTimes),
-    ...collectRawSpans(text, currencies),
-    ...collectRawSpans(text, ratings),
-    ...collectRawSpans(text, percents)
-  ];
+  const needsRelativeTime = HAS_REL_TIME_CUE.test(text);
+  const needsDuration = DURATION_CUE_PATTERN.test(text);
+  const needsAbbreviated = ABBR_NUM_CUE_PATTERN.test(text);
+  const needsMetrics = HAS_LETTER_PATTERN.test(text) || /[\u00B0\u00B5\u03BC\u2126]/u.test(text);
 
-  const relativeTimeSpans = extractRelativeTimeSpans(text, nonDurationExclusions);
-  const relativeTimes: ParsedRelativeTimeValue[] = relativeTimeSpans.map(({ deltaSeconds, raw }) => ({
-    deltaSeconds,
-    raw
-  }));
+  const nonDurationExclusions: DurationTextSpan[] =
+    needsRelativeTime || needsDuration || needsAbbreviated || needsMetrics
+      ? [
+          ...(dateTimes.length > 0 ? collectRawSpans(text, dateTimes) : EMPTY_LIST),
+          ...(dates.length > 0 ? collectRawSpans(text, dates) : EMPTY_LIST),
+          ...(times.length > 0
+            ? collectRawSpans(text, times.filter((t) => MERIDIEM_CUE_PATTERN.test(t.raw)))
+            : EMPTY_LIST),
+          ...(currencies.length > 0 ? collectRawSpans(text, currencies) : EMPTY_LIST),
+          ...(ratings.length > 0 ? collectRawSpans(text, ratings) : EMPTY_LIST),
+          ...(percents.length > 0 ? collectRawSpans(text, percents) : EMPTY_LIST)
+        ]
+      : [];
 
-  const durationSpans = extractDurationSpans(text, [
-    ...nonDurationExclusions,
-    ...relativeTimeSpans
-  ]);
-  const durations: ParsedDurationValue[] = durationSpans.map(({ seconds, raw }) => ({
-    seconds,
-    raw
-  }));
+  const relativeTimeSpans = needsRelativeTime
+    ? extractRelativeTimeSpans(text, nonDurationExclusions)
+    : EMPTY_LIST;
+  const relativeTimes: ParsedRelativeTimeValue[] =
+    relativeTimeSpans.length > 0
+      ? relativeTimeSpans.map(({ deltaSeconds, raw }) => ({ deltaSeconds, raw }))
+      : [];
 
-  const allClaimedForMetrics: DurationTextSpan[] = [
-    ...nonDurationExclusions,
-    ...collectRawSpans(text, times),
-    ...relativeTimeSpans,
-    ...durationSpans
-  ];
-  const abbreviatedNumbers = extractAbbreviatedNumbers(text, allClaimedForMetrics);
-  const metrics = extractMetrics(text, { excludedRanges: allClaimedForMetrics, currencyCodes });
+  const durationSpans = needsDuration
+    ? extractDurationSpans(
+        text,
+        relativeTimeSpans.length > 0
+          ? [...nonDurationExclusions, ...relativeTimeSpans]
+          : nonDurationExclusions
+      )
+    : EMPTY_LIST;
+  const durations: ParsedDurationValue[] =
+    durationSpans.length > 0
+      ? durationSpans.map(({ seconds, raw }) => ({ seconds, raw }))
+      : [];
+
+  const allClaimedForMetrics: DurationTextSpan[] =
+    needsAbbreviated || needsMetrics
+      ? [
+          ...nonDurationExclusions,
+          ...(times.length > 0 ? collectRawSpans(text, times) : EMPTY_LIST),
+          ...relativeTimeSpans,
+          ...durationSpans
+        ]
+      : [];
+  const abbreviatedNumbers = needsAbbreviated
+    ? extractAbbreviatedNumbers(text, allClaimedForMetrics)
+    : EMPTY_LIST;
+  const metrics = needsMetrics
+    ? extractMetrics(text, { excludedRanges: allClaimedForMetrics, currencyCodes })
+    : EMPTY_LIST;
+
+  if (
+    currencies.length === 0 &&
+    ratings.length === 0 &&
+    percents.length === 0 &&
+    counts.length === 0 &&
+    metrics.length === 0 &&
+    abbreviatedNumbers.length === 0 &&
+    durations.length === 0 &&
+    relativeTimes.length === 0 &&
+    dates.length === 0 &&
+    times.length === 0 &&
+    dateTimes.length === 0 &&
+    fileExtensions.length === 0
+  ) {
+    return EMPTY_EXTRACTED_VALUES;
+  }
 
   const typedValues: TypedValue[] = [
     ...currencies.map((entry) => ({ kind: "currency" as const, ...entry })),

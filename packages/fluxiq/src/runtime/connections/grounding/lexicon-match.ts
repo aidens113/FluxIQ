@@ -6,7 +6,7 @@ import type {
   Polarity
 } from "@fluxiq/contracts/connections";
 import { findNegatedTokenIndices, flipPolarity } from "./negation.ts";
-import { analyzeText } from "./normalize.ts";
+import { analyzeText, type NormalizedText } from "./normalize.ts";
 
 /** Optional context signals used for deterministic word sense disambiguation (WSD). */
 export interface LexiconMatchContext {
@@ -117,6 +117,7 @@ interface TokenInvertedIndex {
 
 const entryPhraseCache = new WeakMap<ConceptLexiconEntry, CachedEntryPhrases>();
 const invertedIndexCache = new WeakMap<readonly ConceptLexiconEntry[], TokenInvertedIndex>();
+const EMPTY_MATCHES: readonly LexiconMatch[] = Object.freeze([]);
 
 const ACTIONABLE_ROLE_TOKENS = new Set([
   "button", "action", "control", "trigger", "command", "menuitem",
@@ -473,8 +474,7 @@ function pushHit(map: Map<string, CachedPhraseHit[]>, key: string, hit: CachedPh
   else map.set(key, [hit]);
 }
 
-function getInvertedIndex(lexicon: readonly ConceptLexiconEntry[]): TokenInvertedIndex | undefined {
-  if (lexicon.length <= 32) return undefined;
+function getInvertedIndex(lexicon: readonly ConceptLexiconEntry[]): TokenInvertedIndex {
   const cachedIndex = invertedIndexCache.get(lexicon);
   if (cachedIndex !== undefined) return cachedIndex;
 
@@ -585,11 +585,35 @@ function compareCandidates(left: ScoredCandidate, right: ScoredCandidate): numbe
 export function matchLexicon(
   text: string,
   lexicon: readonly ConceptLexiconEntry[],
-  context?: LexiconMatchContext
+  context?: LexiconMatchContext,
+  precomputedAnalyzed?: NormalizedText
 ): readonly LexiconMatch[] {
-  const analyzed = analyzeText(text);
-  if (analyzed.tokens.length === 0 || lexicon.length === 0) {
-    return [];
+  if (lexicon.length === 0) {
+    return EMPTY_MATCHES;
+  }
+  const analyzed = precomputedAnalyzed ?? analyzeText(text);
+  if (analyzed.tokens.length === 0) {
+    return EMPTY_MATCHES;
+  }
+
+  const index = getInvertedIndex(lexicon);
+  let hasCandidateHit = false;
+  for (let i = 0; i < analyzed.tokens.length; i += 1) {
+    if (index.byToken.has(analyzed.tokens[i]!)) {
+      hasCandidateHit = true;
+      break;
+    }
+  }
+  if (!hasCandidateHit) {
+    for (let i = 0; i < analyzed.lemmas.length; i += 1) {
+      if (index.byLemma.has(analyzed.lemmas[i]!)) {
+        hasCandidateHit = true;
+        break;
+      }
+    }
+  }
+  if (!hasCandidateHit) {
+    return EMPTY_MATCHES;
   }
 
   const negatedIndices = findNegatedTokenIndices(text);
@@ -652,35 +676,25 @@ export function matchLexicon(
     });
   };
 
-  const index = getInvertedIndex(lexicon);
-  if (index === undefined) {
-    for (const entry of lexicon) {
-      const cached = getCachedEntry(entry);
-      for (const phrase of cached.phrases) {
-        evaluatePhrase(cached, phrase);
-      }
+  const visitedPhrases = new Set<CachedPhrase>();
+  const inputTokenSet = new Set(analyzed.tokens);
+  for (const token of inputTokenSet) {
+    const bucket = index.byToken.get(token);
+    if (bucket === undefined) continue;
+    for (const hit of bucket) {
+      if (visitedPhrases.has(hit.phrase)) continue;
+      visitedPhrases.add(hit.phrase);
+      evaluatePhrase(hit.cached, hit.phrase);
     }
-  } else {
-    const visitedPhrases = new Set<CachedPhrase>();
-    const inputTokenSet = new Set(analyzed.tokens);
-    for (const token of inputTokenSet) {
-      const bucket = index.byToken.get(token);
-      if (bucket === undefined) continue;
-      for (const hit of bucket) {
-        if (visitedPhrases.has(hit.phrase)) continue;
-        visitedPhrases.add(hit.phrase);
-        evaluatePhrase(hit.cached, hit.phrase);
-      }
-    }
-    const inputLemmaSet = new Set(analyzed.lemmas);
-    for (const lemma of inputLemmaSet) {
-      const bucket = index.byLemma.get(lemma);
-      if (bucket === undefined) continue;
-      for (const hit of bucket) {
-        if (visitedPhrases.has(hit.phrase)) continue;
-        visitedPhrases.add(hit.phrase);
-        evaluatePhrase(hit.cached, hit.phrase);
-      }
+  }
+  const inputLemmaSet = new Set(analyzed.lemmas);
+  for (const lemma of inputLemmaSet) {
+    const bucket = index.byLemma.get(lemma);
+    if (bucket === undefined) continue;
+    for (const hit of bucket) {
+      if (visitedPhrases.has(hit.phrase)) continue;
+      visitedPhrases.add(hit.phrase);
+      evaluatePhrase(hit.cached, hit.phrase);
     }
   }
 

@@ -261,9 +261,14 @@ export function groundAttributeText(input: GroundAttributeTextInput): SymbolicOb
   });
 
   const lexiconMatches =
-    input.wsdContext !== undefined
-      ? matchLexicon(semanticText, lexicon, input.wsdContext)
-      : matchLexicon(semanticText, lexicon);
+    lexicon.length === 0
+      ? []
+      : matchLexicon(
+          semanticText,
+          lexicon,
+          input.wsdContext,
+          semanticText === text ? analyzed : undefined
+        );
   lexiconMatches.forEach((match, index) => {
     observations.push({
       id: observationId(stepIndex, nodeId, attribute, "phrase_concept", index),

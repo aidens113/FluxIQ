@@ -15,6 +15,8 @@ import type { NativeFxkmStore } from "@fluxiq/fxkm";
 import {
   analyzeText,
   compileKnowledgeBase,
+  isPureAddressString,
+  MAX_PROSE_GROUNDING_CHARS,
   type CompiledKnowledgeBase,
   type ResolveSymbolicStepInput
 } from "../../../../../runtime/connections/index.ts";
@@ -35,6 +37,7 @@ const CURRENCY_TRIGGER_NAMES: ReadonlySet<string> = new Set([
 const MAX_ISA_EXPAND_HOPS = 3;
 const MAX_FALLBACK_FIELD_ALIAS_FACTS = 4096;
 const MAX_FALLBACK_ACTION_POLICY_FACTS = 1024;
+const NON_TRIGGER_STRUCTURAL_ATTRIBUTES = new Set<string>(["kind", "layer"]);
 
 type IndexedLexiconEntry = {
   readonly entry: ConceptLexiconEntry;
@@ -549,27 +552,39 @@ export function buildTriggeredFallbackKb(
   const seenGeneralTexts = new Set<string>();
   const seenSeedTexts = new Set<string>();
   const analyzedTextCache = new Map<string, ReturnType<typeof analyzeText>>();
-  const addText = (raw: string, targetSeeds?: Set<string>): void => {
+  const addText = (raw: string, targetSeeds?: Set<string>, isViewAttribute = false): void => {
     if (raw.length === 0) return;
     if (targetSeeds === undefined && seenGeneralTexts.has(raw)) return;
     const trimmed = raw.trim();
     if (trimmed.length === 0) return;
+    if (isViewAttribute && isPureAddressString(trimmed)) {
+      seenGeneralTexts.add(raw);
+      return;
+    }
+    const effective =
+      isViewAttribute && trimmed.length > MAX_PROSE_GROUNDING_CHARS
+        ? trimmed.slice(0, MAX_PROSE_GROUNDING_CHARS)
+        : trimmed;
     if (targetSeeds === undefined) {
-      if (seenGeneralTexts.has(trimmed)) return;
-      seenGeneralTexts.add(trimmed);
+      if (seenGeneralTexts.has(effective)) {
+        seenGeneralTexts.add(raw);
+        return;
+      }
+      seenGeneralTexts.add(raw);
+      seenGeneralTexts.add(effective);
     } else {
-      if (seenSeedTexts.has(trimmed)) return;
-      seenSeedTexts.add(trimmed);
-      seenGeneralTexts.add(trimmed);
+      if (seenSeedTexts.has(effective)) return;
+      seenSeedTexts.add(effective);
+      seenGeneralTexts.add(effective);
     }
-    if (!/\s/u.test(trimmed)) {
-      concepts.add(trimmed);
-      targetSeeds?.add(trimmed);
+    if (!/\s/u.test(effective)) {
+      concepts.add(effective);
+      targetSeeds?.add(effective);
     }
-    let analyzed = analyzedTextCache.get(trimmed);
+    let analyzed = analyzedTextCache.get(effective);
     if (analyzed === undefined) {
-      analyzed = analyzeText(trimmed);
-      analyzedTextCache.set(trimmed, analyzed);
+      analyzed = analyzeText(effective);
+      analyzedTextCache.set(effective, analyzed);
     }
     for (const tok of analyzed.tokens) {
       tokens.add(tok);
@@ -594,17 +609,17 @@ export function buildTriggeredFallbackKb(
   for (const node of stepInput.workingMemory.nodes.values()) {
     for (const act of node.actions) offeredActions.add(act);
     for (const key in node.attributes) {
-      if (!Object.hasOwn(node.attributes, key)) continue;
+      if (!Object.hasOwn(node.attributes, key) || NON_TRIGGER_STRUCTURAL_ATTRIBUTES.has(key)) continue;
       const val = node.attributes[key];
-      if (typeof val === "string") addText(val);
+      if (typeof val === "string") addText(val, undefined, true);
       else if (Array.isArray(val)) {
         for (const item of val) {
-          if (typeof item === "string") addText(item);
+          if (typeof item === "string") addText(item, undefined, true);
         }
       }
     }
   }
-  for (const val of Object.values(stepInput.workingMemory.context)) addText(val);
+  for (const val of Object.values(stepInput.workingMemory.context)) addText(val, undefined, true);
 
   const joinSorted = (set: ReadonlySet<string>): string => [...set].sort().join("\u0001");
   const triggerKey = `${storeIndex.epochKey}\0${goal.kind}\0${joinSorted(goalPreds)}\0${factPredsKey}\0${joinSorted(offeredActions)}\0${joinSorted(tokens)}\0${joinSorted(concepts)}`;

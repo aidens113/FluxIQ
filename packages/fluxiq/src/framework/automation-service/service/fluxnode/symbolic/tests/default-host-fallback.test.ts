@@ -14,6 +14,7 @@ import { encodeRuleForFxkm } from "../../../../../persistence/automation/connect
 import {
   compileKnowledgeBase,
   ingestEnvironmentView,
+  MAX_PROSE_GROUNDING_CHARS,
   runStratifiedInference
 } from "../../../../../../runtime/connections/index.ts";
 import {
@@ -508,5 +509,120 @@ describe("default-host-fallback lexicon pruning", () => {
     expect(concepts.has("title")).toBe(true);
     expect(concepts.has("quantum")).toBe(true);
     expect(concepts.has("PLN")).toBe(true);
+  });
+
+  it("skips kind/layer and pure addresses and caps long view prose while keeping goal/binding seeds uncapped", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "fxkm-fallback-view-scan-"));
+    const l1Path = path.join(dir, "l1.fxkm");
+    const builder = createFxkmBuilder({ layer: "l1_global" });
+    const makeConceptRule = (id: string, concept: string): ConnectionRule => ({
+      kind: "fact",
+      id,
+      name: `Rule for ${concept}`,
+      stratum: 0,
+      layer: "l1_global",
+      evidenceGrade: "validated",
+      provenance: TEST_PROVENANCE,
+      when: [
+        {
+          atom: {
+            predicate: "phrase_concept",
+            args: [
+              { kind: "variable", name: "node", valueType: "nodeId" },
+              { kind: "literal", value: concept },
+              { kind: "literal", value: "neutral" }
+            ]
+          },
+          expectedTruth: "true"
+        }
+      ],
+      assert: {
+        predicate: `seen_${concept}`,
+        args: [{ kind: "variable", name: "node", valueType: "nodeId" }]
+      }
+    });
+    for (const [concept, surface] of [
+      ["kind_noise", "kindnoiseword"],
+      ["addr_noise", "addrnoiseword"],
+      ["tail_noise", "tailnoiseword"],
+      ["binding_tail", "bindingtailword"]
+    ] as const) {
+      builder.pushLexicon({
+        concept,
+        surfaceForms: [surface],
+        polarity: "neutral",
+        partOfSpeech: "noun",
+        layer: "l1_global",
+        evidenceGrade: "linguistic_hypothesis"
+      });
+      builder.pushRule(encodeRuleForFxkm(makeConceptRule(`l1.rule.${concept}`, concept)));
+    }
+    builder.finish(l1Path);
+    const store = openFxkmLayeredStore({ l1Path });
+    cleanups.push(async () => {
+      store.close();
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    const scanEnv = defineEnvironment({
+      id: "fallback-scan-filter-env",
+      title: "Fallback Scan Filter Env",
+      runtime: "neutral",
+      attributes: {
+        kind: { weight: 2, compare: "exact" },
+        layer: { weight: 1, compare: "exact" },
+        label: { weight: 4, compare: "text" },
+        href: { weight: 2, compare: "exact" }
+      },
+      identity: { idFrom: ["label"] },
+      actions: {
+        activate: { description: "Activate", params: z.object({ target: environmentNodeId() }) }
+      },
+      guidance: { instructions: "Operate controls." }
+    });
+    const filler = "x".repeat(MAX_PROSE_GROUNDING_CHARS + 30);
+    const view: EnvironmentView = {
+      settled: true,
+      nodes: [
+        {
+          ref: "n1",
+          attributes: {
+            kind: "kindnoiseword",
+            layer: "kindnoiseword",
+            href: "https://example.org/addrnoiseword/page",
+            label: `${filler} tailnoiseword`
+          },
+          actions: ["activate"]
+        }
+      ]
+    };
+    const goal: GoalSpec = {
+      kind: "extract_data",
+      fields: ["title"],
+      filter: {
+        kind: "predicate",
+        field: "title",
+        operator: "matches_concept",
+        value: { kind: "variable", name: "topic" }
+      }
+    };
+    const workingMemory = ingestEnvironmentView({ environment: scanEnv, view });
+    const emptyKb = compileKnowledgeBase([], scanEnv);
+    const emptyInf = runStratifiedInference({ kb: emptyKb, workingMemory });
+    const kb = buildTriggeredFallbackKb(
+      store,
+      scanEnv,
+      goal,
+      { kb: emptyKb, inferenceState: emptyInf, environment: scanEnv, workingMemory, goal },
+      { topic: `${filler} bindingtailword` },
+      {}
+    );
+
+    const concepts = new Set(kb.lexicon.map((entry) => entry.concept));
+    expect(concepts.has("kind_noise")).toBe(false);
+    expect(concepts.has("addr_noise")).toBe(false);
+    expect(concepts.has("tail_noise")).toBe(false);
+    // Goal/binding seeds remain uncapped even past MAX_PROSE_GROUNDING_CHARS.
+    expect(kb.rulesById.has("l1.rule.binding_tail")).toBe(true);
   });
 });

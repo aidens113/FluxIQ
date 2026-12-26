@@ -67,12 +67,70 @@ const CONCEPT_STOP_WORDS: ReadonlySet<string> = new Set([
   "is", "are", "was", "were", "be", "been", "being",
   "has", "have", "had", "as", "and", "or"
 ]);
-const CONCEPT_PRE_NEGATION: ReadonlySet<string> = new Set([
-  "no", "not", "never", "without", "aborted", "canceled", "cancelled", "failed"
+const CONCEPT_CLAUSE_SPLIT_RE = /(?:[!?\n;]+|(?<!\d)\.(?!\d))+/;
+
+const CONCEPT_COUNTERFACTUAL_TOKEN_FAMILY: ReadonlyMap<string, string> = new Map<string, string>([
+  // Negation / non-occurrence
+  ["not", "not"],
+  ["never", "never"],
+  ["no", "no"],
+  ["without", "without"],
+  ["cannot", "cannot"],
+  ["unable", "unable"],
+  // Aborted / failed / cancelled
+  ["abort", "abort"],
+  ["aborted", "abort"],
+  ["aborting", "abort"],
+  ["aborts", "abort"],
+  ["cancel", "cancel"],
+  ["canceled", "cancel"],
+  ["cancelled", "cancel"],
+  ["canceling", "cancel"],
+  ["cancelling", "cancel"],
+  ["cancels", "cancel"],
+  ["fail", "fail"],
+  ["failed", "fail"],
+  ["failing", "fail"],
+  ["fails", "fail"],
+  ["failure", "fail"],
+  ["failures", "fail"],
+  ["unsuccessful", "unsuccessful"],
+  ["unsuccessfully", "unsuccessful"],
+  ["scrubbed", "scrubbed"],
+  ["incomplete", "incomplete"],
+  ["uncompleted", "incomplete"],
+  // Rehearsal / attempt / uncompleted / planned
+  ["rehearsal", "rehearsal"],
+  ["rehearsals", "rehearsal"],
+  ["rehearse", "rehearsal"],
+  ["rehearsed", "rehearsal"],
+  ["rehearsing", "rehearsal"],
+  ["practice", "practice"],
+  ["practiced", "practice"],
+  ["practicing", "practice"],
+  ["simulate", "simulate"],
+  ["simulated", "simulate"],
+  ["simulating", "simulate"],
+  ["simulation", "simulate"],
+  ["simulations", "simulate"],
+  ["mock", "mock"],
+  ["mocked", "mock"],
+  ["mocking", "mock"],
+  ["mocks", "mock"],
+  ["attempt", "attempt"],
+  ["attempted", "attempt"],
+  ["attempting", "attempt"],
+  ["attempts", "attempt"],
+  ["planned", "planned"],
+  ["proposed", "proposed"],
+  ["intended", "intended"],
+  ["scheduled", "scheduled"]
 ]);
-const CONCEPT_POST_NEGATION: ReadonlySet<string> = new Set([
-  "aborted", "canceled", "cancelled", "failed"
-]);
+
+const CONCEPT_COUNTERFACTUAL_PHRASES: readonly { readonly family: string; readonly tokens: readonly string[] }[] = [
+  { family: "dry_run", tokens: ["dry", "run"] },
+  { family: "dry_run", tokens: ["dry", "runs"] }
+];
 
 const isPresentValue = (value: JsonValue | undefined): boolean =>
   value !== undefined && value !== null && !(typeof value === "string" && value.trim().length === 0);
@@ -429,22 +487,75 @@ function canonicalConceptLemma(token: string): string {
   return lemmatizeToken(once);
 }
 
-function collectActiveConceptLemmas(text: string): ReadonlySet<string> {
-  const tokens = analyzeText(text).tokens;
+function containsTokenSequence(tokens: readonly string[], sequence: readonly string[]): boolean {
+  if (sequence.length === 0 || sequence.length > tokens.length) return false;
+  const maxStart = tokens.length - sequence.length;
+  for (let start = 0; start <= maxStart; start += 1) {
+    let matched = true;
+    for (let offset = 0; offset < sequence.length; offset += 1) {
+      if (tokens[start + offset] !== sequence[offset]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) return true;
+  }
+  return false;
+}
+
+function collectAllowedCounterfactualFamilies(expectedTokens: readonly string[]): ReadonlySet<string> {
+  const allowed = new Set<string>();
+  for (const token of expectedTokens) {
+    const family = CONCEPT_COUNTERFACTUAL_TOKEN_FAMILY.get(token);
+    if (family !== undefined) allowed.add(family);
+  }
+  for (const phrase of CONCEPT_COUNTERFACTUAL_PHRASES) {
+    if (containsTokenSequence(expectedTokens, phrase.tokens)) {
+      allowed.add(phrase.family);
+    }
+  }
+  return allowed;
+}
+
+function clauseHasCounterfactualCue(
+  clauseTokens: readonly string[],
+  allowedFamilies: ReadonlySet<string>
+): boolean {
+  for (const token of clauseTokens) {
+    const family = CONCEPT_COUNTERFACTUAL_TOKEN_FAMILY.get(token);
+    if (family !== undefined && !allowedFamilies.has(family)) return true;
+  }
+  for (const phrase of CONCEPT_COUNTERFACTUAL_PHRASES) {
+    if (!allowedFamilies.has(phrase.family) && containsTokenSequence(clauseTokens, phrase.tokens)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function collectActiveConceptLemmas(
+  text: string,
+  allowedCounterfactualFamilies: ReadonlySet<string>
+): ReadonlySet<string> {
   const active = new Set<string>();
-  for (let index = 0; index < tokens.length; index += 1) {
-    const token = tokens[index];
-    if (token === undefined) continue;
-    const prev = index > 0 ? tokens[index - 1] : undefined;
-    const next = index + 1 < tokens.length ? tokens[index + 1] : undefined;
-    if (
-      (prev !== undefined && CONCEPT_PRE_NEGATION.has(prev)) ||
-      (next !== undefined && CONCEPT_POST_NEGATION.has(next))
-    ) {
+  const clauses = text.split(CONCEPT_CLAUSE_SPLIT_RE);
+  for (const clause of clauses) {
+    const tokens = analyzeText(clause).tokens;
+    if (tokens.length === 0) continue;
+    if (clauseHasCounterfactualCue(tokens, allowedCounterfactualFamilies)) {
+      // A later counter-factual/negated clause in the same text explicitly retracts concepts it mentions
+      // (e.g. "staging module test; no production deployment") without affecting unrelated earlier clauses
+      // (e.g. "Deployed to production. No issues occurred.").
+      for (const token of tokens) {
+        const lemma = canonicalConceptLemma(token);
+        if (lemma.length > 0) active.delete(lemma);
+      }
       continue;
     }
-    const lemma = canonicalConceptLemma(token);
-    if (lemma.length > 0) active.add(lemma);
+    for (const token of tokens) {
+      const lemma = canonicalConceptLemma(token);
+      if (lemma.length > 0) active.add(lemma);
+    }
   }
   return active;
 }
@@ -475,9 +586,11 @@ function lemmaMatchesActiveSet(
 
 /**
  * Evaluates semantic `matches_concept` across one or more non-address candidate texts.
- * Preserves strictness for single-word concepts and non-prepositional phrases while allowing
- * prepositional verb phrases (e.g. "landed on the Moon") to match records expressing the head
- * action lemma or a taxonomy subtype without repeating an implicit table-level subject.
+ * Splits candidate texts into clauses and excludes negated, aborted, rehearsal, or irrealis
+ * clauses unless the target concept itself requests those cues. Preserves strictness for
+ * single-word concepts and non-prepositional phrases while allowing prepositional verb phrases
+ * (e.g. "deployed to production") to match records expressing the head action lemma or a
+ * taxonomy subtype without repeating an implicit table-level subject.
  */
 export function evaluateConceptMatchAcrossTexts(
   texts: readonly string[],
@@ -506,9 +619,12 @@ export function evaluateConceptMatchAcrossTexts(
   const allContentLemmas = [...headLemmas, ...tailLemmas];
   if (allContentLemmas.length === 0) return false;
 
+  const allowedCounterfactualFamilies = collectAllowedCounterfactualFamilies(expectedAnalyzed.tokens);
   const activeLemmas = new Set<string>();
   for (const text of texts) {
-    for (const lemma of collectActiveConceptLemmas(text)) activeLemmas.add(lemma);
+    for (const lemma of collectActiveConceptLemmas(text, allowedCounterfactualFamilies)) {
+      activeLemmas.add(lemma);
+    }
   }
   if (activeLemmas.size === 0) return false;
 

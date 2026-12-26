@@ -342,5 +342,109 @@ describe("Symbolic FluxNode driver safe-probe isolation", () => {
     expect(hardBlockOutcome.endingCode).toBe("action_dispatch_failed");
     expect(hardBlockOutcome.reason).toContain("captcha_blocked");
     expect(attemptedHardBlock).toEqual(["trigger-a"]);
+
+    // Case 4: Recoverable read-only failure where stateSignature drifts slightly on failure
+    // must NOT retry the dead control a second time (both with fallback and single-candidate).
+    opened = false;
+    let driftTick = 0;
+    const driftingMultiView = () => ({
+      settled: true,
+      nodes: opened
+        ? [{ ref: "result", attributes: { role: "status", label: "Done", view_state: "opened" } }]
+        : [
+            { ref: "trigger-a", attributes: { role: "primary_trigger", label: "Alpha", view_state: "closed" }, actions: ["activate"] },
+            { ref: "trigger-b", attributes: { role: "fallback_trigger", label: "Beta", view_state: "closed" }, actions: ["activate"] },
+            { ref: "volatile", attributes: { role: "status", label: `Tick ${String(driftTick)}`, view_state: "closed" } }
+          ]
+    });
+    const attemptedDriftingMulti: string[] = [];
+    const driftingMultiOutcome = await runSymbolicFluxNode({
+      environment: recoveryEnv,
+      kb,
+      goal,
+      getView: driftingMultiView,
+      verifyOffline: () => ({ ok: true }),
+      dispatch: (req) => {
+        const ref = req.targetRef ?? "";
+        attemptedDriftingMulti.push(ref);
+        if (ref === "trigger-a") {
+          driftTick += 1;
+          return { ok: false, error: "Dead read-only control did not respond.", view: driftingMultiView() };
+        }
+        opened = true;
+        return { ok: true, view: driftingMultiView() };
+      }
+    });
+    expect(driftingMultiOutcome.status).toBe("achieved");
+    expect(attemptedDriftingMulti).toEqual(["trigger-a", "trigger-b"]);
+
+    let singleDriftTick = 0;
+    const driftingSingleView = () => ({
+      settled: true,
+      nodes: [
+        { ref: "only-trigger", attributes: { role: "primary_trigger", label: "Only", view_state: "closed" }, actions: ["activate"] },
+        { ref: "volatile", attributes: { role: "status", label: `Tick ${String(singleDriftTick)}`, view_state: "closed" } }
+      ]
+    });
+    const attemptedDriftingSingle: string[] = [];
+    const driftingSingleOutcome = await runSymbolicFluxNode({
+      environment: recoveryEnv,
+      kb,
+      goal,
+      getView: driftingSingleView,
+      verifyOffline: () => ({ ok: true }),
+      dispatch: (req) => {
+        attemptedDriftingSingle.push(req.targetRef ?? "");
+        singleDriftTick += 1;
+        return { ok: false, error: "Dead read-only control did not respond.", view: driftingSingleView() };
+      }
+    });
+    expect(driftingSingleOutcome.status).toBe("failed");
+    expect(driftingSingleOutcome.endingCode).toBe("action_dispatch_failed");
+    expect(attemptedDriftingSingle).toEqual(["only-trigger"]);
+  });
+
+  it("skips text grounding in ingestSanitizedView when input.kb.lexicon is empty", async () => {
+    const emptyLexEnv = defineEnvironment({
+      id: "empty-lexicon-ingest-env",
+      title: "Empty Lexicon Ingest Env",
+      runtime: "neutral",
+      attributes: {
+        role: { weight: 3, compare: "exact" },
+        label: { weight: 4, compare: "text" }
+      },
+      identity: { idFrom: ["role", "label"], sameNodeAt: 0.7, ambiguousWithin: 0.1 },
+      actions: {},
+      guidance: { instructions: "Observe view." },
+      words: { view: "screen", node: "item" }
+    });
+    const emptyKb = compileKnowledgeBase([], emptyLexEnv);
+    let observedTextTokensCount = -1;
+    let observedPhraseConceptCount = -1;
+
+    const outcome = await runSymbolicFluxNode({
+      environment: emptyLexEnv,
+      kb: emptyKb,
+      goal: {
+        id: "check-present",
+        kind: "achieve_facts",
+        facts: [whenClause(atom("node_attr", v("n", "nodeId"), lit("role"), lit("heading")))]
+      },
+      getView: () => ({
+        settled: true,
+        nodes: [{ ref: "h1", attributes: { role: "heading", label: "Add to cart $19.99" } }]
+      }),
+      dispatch: () => ({ ok: true }),
+      decideStep: (stepInput) => {
+        observedTextTokensCount = stepInput.workingMemory.observationsByPredicate.get("text_tokens")?.length ?? 0;
+        observedPhraseConceptCount = stepInput.workingMemory.observationsByPredicate.get("phrase_concept")?.length ?? 0;
+        return decideNextSymbolicStep(stepInput);
+      },
+      verifyOffline: () => ({ ok: true })
+    });
+
+    expect(outcome.status).toBe("achieved");
+    expect(observedTextTokensCount).toBe(0);
+    expect(observedPhraseConceptCount).toBe(0);
   });
 });

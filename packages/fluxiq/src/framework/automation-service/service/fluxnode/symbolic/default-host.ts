@@ -461,18 +461,31 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
       let recordedHistoryCount = 0;
       let pendingActionKey: string | undefined;
       const fallbackKbCache: FallbackKbCache = {};
+      let fallbackStepCache: {
+        readonly viewStateSignature: string;
+        readonly kbModelDigest: string;
+        readonly activeBindingsKey: string;
+        readonly dataReturnedKey: string;
+        readonly hadStructuralDiff: boolean;
+        readonly groundedWm: WorkingMemoryState;
+        readonly fallbackInf: ReturnType<typeof runStratifiedInference>;
+      } | undefined;
+      const clearFallbackCaches = (): void => {
+        clearFallbackKbCache(fallbackKbCache);
+        fallbackStepCache = undefined;
+      };
       const wrappedTeacherPort: KnowledgeGapTeacherPort | undefined = activeTeacherPort !== undefined
         ? {
             proposeResolution: async (req) => {
               const res = await activeTeacherPort.proposeResolution(req);
-              clearFallbackKbCache(fallbackKbCache);
+              clearFallbackCaches();
               return res;
             }
           }
         : undefined;
       const wrappedOnGapResolution = ports.onGapResolution !== undefined
         ? async (resolution: KnowledgeGapResolution): Promise<void> => {
-            clearFallbackKbCache(fallbackKbCache);
+            clearFallbackCaches();
             await ports.onGapResolution?.(resolution);
           }
         : undefined;
@@ -583,18 +596,86 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
           stepInput.trackingState?.latchedStepIndices, stepInput.trackingState?.activeItemId !== undefined
         );
         const fallbackKb = buildTriggeredFallbackKb(activeDb.getNativeStore(), environment, resolvedGoal, stepInput, activeBindings, fallbackKbCache);
-        const groundedWm = ingestEnvironmentView({
-          environment, view: latestCleanView, lexicon: fallbackKb.lexicon,
-          ...(previousFallbackWm !== undefined ? { previous: previousFallbackWm } : {}),
-          ...(latestDataReturned !== undefined ? { dataReturned: latestDataReturned } : {}),
-          groundText: (g) => groundAttributeText({ ...g, lexicon: fallbackKb.lexicon }),
-          viewSequence: stepInput.workingMemory.stepIndex, observedAtMs: stepInput.workingMemory.observedAtMs
-        });
+        const viewStateSignature = stepInput.workingMemory.stateSignature;
+        const activeBindingsKey = activeBindings !== undefined ? JSON.stringify(activeBindings) : "";
+        const dataReturnedKey = latestDataReturned !== undefined ? JSON.stringify(latestDataReturned) : "";
+        const canReuseGroundedWm =
+          fallbackStepCache !== undefined &&
+          fallbackStepCache.viewStateSignature === viewStateSignature &&
+          fallbackStepCache.kbModelDigest === fallbackKb.modelDigest;
+
+        let groundedWm: WorkingMemoryState;
+        let hadStructuralDiff: boolean;
+        if (canReuseGroundedWm) {
+          const cached = fallbackStepCache!;
+          const needsNewDiff = cached.dataReturnedKey !== dataReturnedKey || cached.hadStructuralDiff;
+          if (needsNewDiff) {
+            groundedWm = {
+              ...cached.groundedWm,
+              stepIndex: stepInput.workingMemory.stepIndex,
+              observedAtMs: stepInput.workingMemory.observedAtMs,
+              snapshotId: stepInput.workingMemory.snapshotId,
+              diffFromPrevious: {
+                ...(previousFallbackWm !== undefined ? { beforeSnapshotId: previousFallbackWm.snapshotId } : {}),
+                afterSnapshotId: stepInput.workingMemory.snapshotId,
+                nodesAdded: [],
+                nodesRemoved: [],
+                attrsChanged: [],
+                contextChanged: [],
+                ...(latestDataReturned !== undefined ? { dataReturned: latestDataReturned } : {}),
+                recordedAtMs: stepInput.workingMemory.observedAtMs
+              }
+            };
+          } else if (
+            cached.groundedWm.stepIndex !== stepInput.workingMemory.stepIndex ||
+            cached.groundedWm.observedAtMs !== stepInput.workingMemory.observedAtMs
+          ) {
+            groundedWm = {
+              ...cached.groundedWm,
+              stepIndex: stepInput.workingMemory.stepIndex,
+              observedAtMs: stepInput.workingMemory.observedAtMs,
+              snapshotId: stepInput.workingMemory.snapshotId
+            };
+          } else {
+            groundedWm = cached.groundedWm;
+          }
+          hadStructuralDiff = false;
+        } else {
+          groundedWm = ingestEnvironmentView({
+            environment, view: latestCleanView, lexicon: fallbackKb.lexicon,
+            ...(previousFallbackWm !== undefined ? { previous: previousFallbackWm } : {}),
+            ...(latestDataReturned !== undefined ? { dataReturned: latestDataReturned } : {}),
+            groundText: (g) => groundAttributeText({ ...g, lexicon: fallbackKb.lexicon }),
+            viewSequence: stepInput.workingMemory.stepIndex, observedAtMs: stepInput.workingMemory.observedAtMs
+          });
+          const diff = groundedWm.diffFromPrevious;
+          hadStructuralDiff =
+            diff !== undefined &&
+            (diff.nodesAdded.length > 0 ||
+              diff.nodesRemoved.length > 0 ||
+              diff.attrsChanged.length > 0 ||
+              diff.contextChanged.length > 0);
+        }
         previousFallbackWm = groundedWm;
-        const fallbackInf = runStratifiedInference({
-          kb: fallbackKb, workingMemory: groundedWm,
-          ...(activeBindings !== undefined ? { inputBindings: activeBindings } : {})
-        });
+        const canReuseInf =
+          canReuseGroundedWm &&
+          !fallbackStepCache!.hadStructuralDiff &&
+          fallbackStepCache!.activeBindingsKey === activeBindingsKey;
+        const fallbackInf = canReuseInf
+          ? fallbackStepCache!.fallbackInf
+          : runStratifiedInference({
+              kb: fallbackKb, workingMemory: groundedWm,
+              ...(activeBindings !== undefined ? { inputBindings: activeBindings } : {})
+            });
+        fallbackStepCache = {
+          viewStateSignature,
+          kbModelDigest: fallbackKb.modelDigest,
+          activeBindingsKey,
+          dataReturnedKey,
+          hadStructuralDiff,
+          groundedWm,
+          fallbackInf
+        };
         return decideNextSymbolicStep({ ...stepInput, kb: fallbackKb, workingMemory: groundedWm, inferenceState: fallbackInf });
       };
 
@@ -641,6 +722,7 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
           fxkmSession = undefined;
         }
         latestCleanView = undefined;
+        fallbackStepCache = undefined;
       };
 
       return {

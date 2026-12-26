@@ -10,6 +10,7 @@ import { rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  EVIDENCE_GRADES,
   computeKnowledgePackDigest,
   knowledgeFactSchema,
   knowledgePackSchema
@@ -17,6 +18,8 @@ import {
 import type {
   ConceptLexiconEntry,
   ConnectionRule,
+  EvidenceGrade,
+  FactAtom,
   KnowledgeFact,
   KnowledgePack,
   KnowledgePackDigestInput
@@ -110,6 +113,48 @@ function factKey(fact: KnowledgeFact): string {
   return `${fact.predicate}|${JSON.stringify(fact.args)}`;
 }
 
+const EVIDENCE_GRADE_PRIORITY: ReadonlyMap<EvidenceGrade, number> = new Map(
+  EVIDENCE_GRADES.map((grade, index) => [grade, index])
+);
+
+function evidenceGradePriority(grade: EvidenceGrade): number {
+  return EVIDENCE_GRADE_PRIORITY.get(grade) ?? EVIDENCE_GRADES.length;
+}
+
+/** Alpha-normalized structural signature for a `FactRule` ignoring rule ID, prose, and provenance. */
+function factRuleStructuralKey(rule: ConnectionRule): string | undefined {
+  if (rule.kind !== "fact") return undefined;
+  const variableNames = new Map<string, string>();
+  let nextVarIndex = 0;
+  const normalizeTerm = (term: FactAtom["args"][number]): unknown => {
+    if (term.kind === "literal") return { kind: "literal", value: term.value };
+    if (term.kind === "nodeId") return { kind: "nodeId", nodeId: term.nodeId };
+    let canonical = variableNames.get(term.name);
+    if (canonical === undefined) {
+      canonical = `v${String(nextVarIndex)}`;
+      nextVarIndex += 1;
+      variableNames.set(term.name, canonical);
+    }
+    return { kind: "variable", name: canonical, valueType: term.valueType ?? null };
+  };
+  const normalizeAtom = (factAtom: FactAtom): unknown => ({
+    predicate: factAtom.predicate,
+    args: factAtom.args.map(normalizeTerm)
+  });
+  return JSON.stringify({
+    kind: rule.kind,
+    layer: rule.layer,
+    stratum: rule.stratum,
+    enabled: rule.enabled ?? true,
+    assertTruth: rule.assertTruth ?? "true",
+    when: rule.when.map((clause) => ({
+      atom: normalizeAtom(clause.atom),
+      expectedTruth: clause.expectedTruth ?? "true"
+    })),
+    assert: normalizeAtom(rule.assert)
+  });
+}
+
 function median(values: readonly number[]): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -161,6 +206,7 @@ function mergeSources(inputs: readonly GlobalModelMergeInput[]): {
   const factKeyById = new Map<string, string>();
   const lexiconIndexById = new Map<string, number>();
   const seenRules = new Set<string>();
+  const ruleIndexByStructure = new Map<string, number>();
   const sources: Record<string, SourceCounts> = {};
   const duplicatesMerged = { facts: 0, lexicon: 0, rules: 0 };
 
@@ -227,6 +273,23 @@ function mergeSources(inputs: readonly GlobalModelMergeInput[]): {
       if (seenRules.has(rule.id)) {
         duplicatesMerged.rules += 1;
         continue;
+      }
+      const structuralKey = factRuleStructuralKey(rule);
+      if (structuralKey !== undefined) {
+        const existingIndex = ruleIndexByStructure.get(structuralKey);
+        if (existingIndex !== undefined) {
+          duplicatesMerged.rules += 1;
+          const existing = rules[existingIndex];
+          if (
+            existing !== undefined &&
+            evidenceGradePriority(rule.evidenceGrade) < evidenceGradePriority(existing.evidenceGrade)
+          ) {
+            rules[existingIndex] = rule;
+            seenRules.add(rule.id);
+          }
+          continue;
+        }
+        ruleIndexByStructure.set(structuralKey, rules.length);
       }
       seenRules.add(rule.id);
       rules.push(rule);

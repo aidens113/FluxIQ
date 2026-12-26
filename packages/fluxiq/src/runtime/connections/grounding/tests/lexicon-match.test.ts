@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ConceptLexiconEntry } from "@fluxiq/contracts/connections";
 import { CORE_LEXICON_ENTRIES } from "../../global-model/index.ts";
-import { matchLexicon } from "../index.ts";
+import { analyzeText, groundAttributeText, matchLexicon } from "../index.ts";
 
 describe("grounding/lexicon-match", () => {
   it("matches exact phrases and synonyms across core concepts", () => {
@@ -142,5 +142,68 @@ describe("grounding/lexicon-match", () => {
     const warmCtx = matchLexicon("Saving", dupLexicon, context);
     expect(coldCtx[0]).toMatchObject({ concept: "save_draft", entryId: "l1.lex.dup" });
     expect(warmCtx).toEqual(coldCtx);
+  });
+
+  it("matches identically with precomputed analyzed text and returns [] on fast-path zero-hit strings", () => {
+    const smallSlice = CORE_LEXICON_ENTRIES.slice(0, 16);
+    const symbolLexicon: readonly ConceptLexiconEntry[] = [
+      ...smallSlice,
+      {
+        id: "l1.lex.symbol-only",
+        concept: "USD",
+        surfaceForms: ["$"],
+        polarity: "neutral",
+        partOfSpeech: "symbol",
+        layer: "l1_global",
+        evidenceGrade: "promoted"
+      }
+    ];
+    const wsdContext = {
+      role: "button",
+      offeredActions: ["activate"],
+      coOccurringConcepts: ["cart", "checkout"]
+    };
+
+    const probes = [
+      "Add to bag",
+      "Add mug to basket",
+      "Not in stock",
+      "Sold out",
+      "Cannot submit",
+      "Submitting",
+      "Unmatched zzzwidget alpha beta",
+      "Not a fictional zzzwidget",
+      "$19.99",
+      "   "
+    ];
+
+    for (const lexicon of [smallSlice, CORE_LEXICON_ENTRIES, symbolLexicon]) {
+      for (const probe of probes) {
+        const precomputed = analyzeText(probe);
+        expect(matchLexicon(probe, lexicon, undefined, precomputed)).toEqual(
+          matchLexicon(probe, lexicon)
+        );
+        expect(matchLexicon(probe, lexicon, wsdContext, precomputed)).toEqual(
+          matchLexicon(probe, lexicon, wsdContext)
+        );
+      }
+    }
+
+    // Zero-hit strings short-circuit cleanly to empty matches for both small and large lexicons.
+    expect(matchLexicon("Not a fictional zzzwidget", CORE_LEXICON_ENTRIES, wsdContext)).toEqual([]);
+    expect(matchLexicon("Not a fictional zzzwidget", smallSlice, wsdContext)).toEqual([]);
+    expect(matchLexicon("$", symbolLexicon)).toEqual([]);
+    expect(matchLexicon("Add to bag", [])).toEqual([]);
+
+    // groundAttributeText respects maxSemanticChars truncation instead of passing full precomputed analysis.
+    const truncatedObs = groundAttributeText({
+      nodeId: "n-trunc",
+      attribute: "label",
+      text: "Plain introductory heading text followed later by Add to cart",
+      lexicon: CORE_LEXICON_ENTRIES,
+      maxSemanticChars: 24
+    });
+    expect(truncatedObs.some((obs) => obs.predicate === "phrase_concept")).toBe(false);
+    expect(truncatedObs.some((obs) => obs.predicate === "text_tokens")).toBe(true);
   });
 });
