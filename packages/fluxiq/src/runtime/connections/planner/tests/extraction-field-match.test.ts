@@ -1,12 +1,15 @@
+import type { JsonObject } from "@fluxiq/contracts/core";
 import { defineEnvironment, z } from "@fluxiq/contracts/environment-nodes";
 import { describe, expect, it } from "vitest";
 import { FLUXIQ_GLOBAL_MODEL_V0 } from "../../global-model/index.ts";
 import { compileKnowledgeBase } from "../../knowledge-base/index.ts";
 import { buildFieldAliasIndex } from "../constraints.ts";
+import { extractAndShapeRecords } from "../extraction-engine.ts";
 import {
   normalizeNumericValueForPredicate,
   resolveRecordFieldValue
 } from "../extraction-field-match.ts";
+import { alignBatchSchema } from "../schema-aligner.ts";
 
 const NEUTRAL_ENV = defineEnvironment({
   id: "test-field-match-env",
@@ -445,5 +448,119 @@ describe("planner/extraction-field-match", () => {
         aliasIndex
       ).found
     ).toBe(false);
+  });
+});
+
+describe("planner/schema-aligner", () => {
+  it("aligns messy aliased columns globally without collisions (title vs brand, price vs rating)", () => {
+    const aliasIndex = buildGlobalAliasIndex();
+    const rows: JsonObject[] = [
+      { brand_name: "Velo", product_heading: "Aero Helmet Pro", item_price_rating: "4.8 out of 5 stars", item_price: "$129.99", item_price_url: "https://example.org/items/aero-helmet" },
+      { brand_name: "Peak", product_heading: "Trail Helmet Light", item_price_rating: "4.5 out of 5 stars", item_price: "$89.50", item_price_url: "https://example.org/items/trail-helmet" },
+      { brand_name: "Velo", product_heading: "Road Helmet Carbon", item_price_rating: "4.9 out of 5 stars", item_price: "$210.00", item_price_url: "https://example.org/items/road-helmet" }
+    ];
+    const alignment = alignBatchSchema(["title", "brand", "price", "rating", "url"], rows, aliasIndex);
+    expect(alignment.fieldToKey.get("title")).toBe("product_heading");
+    expect(alignment.fieldToKey.get("brand")).toBe("brand_name");
+    expect(alignment.fieldToKey.get("price")).toBe("item_price");
+    expect(alignment.fieldToKey.get("rating")).toBe("item_price_rating");
+    expect(alignment.fieldToKey.get("url")).toBe("item_price_url");
+    expect(new Set(alignment.fieldToKey.values()).size).toBe(alignment.fieldToKey.size);
+    for (const [field, confidence] of alignment.confidenceByField) {
+      expect(alignment.fieldToKey.has(field)).toBe(true);
+      expect(confidence).toBeGreaterThan(0);
+      expect(confidence).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("distinguishes opaque columns via batch-wide semantic value-type posteriors", () => {
+    const aliasIndex = buildGlobalAliasIndex();
+    const rows: JsonObject[] = [
+      { col_1: "$24.99", col_2: "4.7 out of 5 stars", col_3: "2026-03-14", col_4: "https://example.org/p/alpha", col_5: "In Stock", col_6: "12.4K downloads", col_7: "3.2K followers", col_8: "A compact travel mug designed with double-wall vacuum insulation for daily commutes." },
+      { col_1: "$39.00", col_2: "4.4 / 5", col_3: "2026-03-19", col_4: "https://example.org/p/beta", col_5: "Out of stock", col_6: "850 downloads", col_7: "1.1K followers", col_8: "A durable ceramic pour-over dripper engineered for steady thermal extraction at home." },
+      { col_1: "$14.50", col_2: "4.9 stars", col_3: "2026-03-22", col_4: "https://example.org/p/gamma", col_5: "Limited stock", col_6: "2.3K downloads", col_7: "940 followers", col_8: "A lightweight stainless kettle offering balanced gooseneck pouring across stove types." }
+    ];
+    const alignment = alignBatchSchema(["price", "rating", "date", "url", "availability", "downloads", "followers", "description"], rows, aliasIndex);
+    expect(Object.fromEntries(alignment.fieldToKey)).toEqual({
+      price: "col_1", rating: "col_2", date: "col_3", url: "col_4",
+      availability: "col_5", downloads: "col_6", followers: "col_7", description: "col_8"
+    });
+  });
+
+  it("handles sparse rows, more fields than columns, mixed prose containers, and action URLs safely", () => {
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0], NEUTRAL_ENV);
+    const aliasIndex = buildFieldAliasIndex({ kb });
+    const rows: JsonObject[] = [
+      { col_action: "https://example.org/vote?id=1", col_item: "https://example.org/items/1", col_price: "$19.99", col_notes: "Launched on schedule after extensive testing. Surface EVA: 2h 31m." },
+      { col_action: "https://example.org/vote?id=2", col_item: "https://example.org/items/2", col_notes: "Second flight completed all checks cleanly. Surface EVA: 7h 45m." },
+      { col_action: "https://example.org/vote?id=3", col_item: "https://example.org/items/3", col_price: "$29.99", col_notes: "Final mission achieved all planned milestones. Surface EVA: 4h 10m." }
+    ];
+    const alignment = alignBatchSchema(["price", "url", "duration", "brand", "sku"], rows, aliasIndex);
+    expect(alignment.fieldToKey.get("price")).toBe("col_price");
+    expect(alignment.fieldToKey.get("url")).toBe("col_item");
+    expect(alignment.fieldToKey.has("duration")).toBe(false);
+    expect(alignment.fieldToKey.has("brand")).toBe(false);
+    expect(alignment.fieldToKey.has("sku")).toBe(false);
+
+    const shaped = extractAndShapeRecords({
+      goal: { kind: "extract_data", fields: ["price", "url", "duration"], extraction: { optionalFields: ["price"] } },
+      payloads: [{ rows }],
+      kb
+    });
+    expect(shaped.rows).toEqual([
+      { price: "$19.99", url: "https://example.org/items/1", duration: "2h 31m" },
+      { price: null, url: "https://example.org/items/2", duration: "7h 45m" },
+      { price: "$29.99", url: "https://example.org/items/3", duration: "4h 10m" }
+    ]);
+  });
+
+  it("caps wide schemas at 64 keys deterministically and ignores noisy data-* keys", () => {
+    const aliasIndex = buildGlobalAliasIndex();
+    const wideRow: Record<string, string> = {};
+    for (let i = 0; i < 80; i += 1) wideRow[`attr_${String(i).padStart(2, "0")}`] = `val_${String(i)}`;
+    wideRow["data-price"] = "$999.00";
+    wideRow["data-title"] = "Noise Title";
+    const rows: JsonObject[] = [
+      { ...wideRow, z_price: "$15.00", z_title: "Real Item One" },
+      { ...wideRow, z_price: "$25.00", z_title: "Real Item Two" },
+      { ...wideRow, z_price: "$35.00", z_title: "Real Item Three" }
+    ];
+    const reversedRows: JsonObject[] = rows.map((row) => Object.fromEntries(Object.entries(row).reverse()));
+    const a = alignBatchSchema(["title", "price"], rows, aliasIndex);
+    const b = alignBatchSchema(["title", "price"], reversedRows, aliasIndex);
+    expect([...a.fieldToKey.entries()]).toEqual([...b.fieldToKey.entries()]);
+    expect([...a.confidenceByField.entries()]).toEqual([...b.confidenceByField.entries()]);
+    expect(a.fieldToKey.get("title")).toBe("z_title");
+    expect(a.fieldToKey.get("price")).toBe("z_price");
+  });
+
+  it("solves non-greedy global assignment, rejects title keys for description, ignores widget tooltip titles, and aligns batches independently", () => {
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0], NEUTRAL_ENV);
+    const aliasIndex = buildFieldAliasIndex({ kb });
+    const metricRows: JsonObject[] = [
+      { downloads: "10.2K downloads", downloads_followers_metric: "4.1K followers", title_label: "Pack Alpha" },
+      { downloads: "20.5K downloads", downloads_followers_metric: "8.3K followers", title_label: "Pack Beta" }
+    ];
+    expect(Object.fromEntries(alignBatchSchema(["downloads", "followers", "title"], metricRows, aliasIndex).fieldToKey)).toEqual({
+      downloads: "downloads", followers: "downloads_followers_metric", title: "title_label"
+    });
+    expect(alignBatchSchema([], [{ title: "A" }], aliasIndex).fieldToKey.size).toBe(0);
+    expect(alignBatchSchema(["title"], [], aliasIndex).fieldToKey.size).toBe(0);
+    expect(alignBatchSchema(["description"], [{ title: "A Long Multi Word Primary Title Exceeding Forty Characters Easily" }], aliasIndex).fieldToKey.has("description")).toBe(false);
+    expect(alignBatchSchema(["title"], [{ buttons_a_btn_title: "View item", "div_ratings-small_a_title": "4.8/5" }], aliasIndex).fieldToKey.has("title")).toBe(false);
+
+    const shaped = extractAndShapeRecords({
+      goal: { kind: "extract_data", fields: ["title", "price", "rating"] },
+      payloads: [
+        { rows: [{ title: "Sidebar Link 1" }, { title: "Sidebar Link 2" }] },
+        { rows: [{ product_title: "Kettle", col_x: "$45.00", col_y: "4.7/5" }, { product_title: "Mug", col_x: "$18.00", col_y: "4.9/5" }] }
+      ],
+      kb
+    });
+    expect(shaped.missingRequiredFields).toEqual([]);
+    expect(shaped.rows).toEqual([
+      { title: "Kettle", price: "$45.00", rating: "4.7/5" },
+      { title: "Mug", price: "$18.00", rating: "4.9/5" }
+    ]);
   });
 });

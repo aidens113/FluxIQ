@@ -5260,6 +5260,16 @@
         "reason": "Maximum recoverable read-only dispatch fallback attempts per run before surfacing action_dispatch_failed; allows trying next-best symbolic candidates without retrying broken controls indefinitely."
       }
     },
+    "packages/fluxiq/src/runtime/connections/adapter/execution-monitor.ts": {
+      "MAX_ROLLBACKS_PER_STATE": {
+        "class": "safety",
+        "reason": "Caps bounded 1-hop reversible rollbacks per stateSignature so counterfactual backtracking can never enter an infinite undo loop."
+      },
+      "maxIndex": {
+        "class": "numeric",
+        "reason": "Running maximum latched sequence step index tracked to unlatch only the most recent sequence step upon reversible rollback."
+      }
+    },
     "packages/fluxiq/src/runtime/connections/benchmarks/extended/closed-loop-dynamic.ts": {
       "maxDurationMs": {
         "class": "timing",
@@ -5452,6 +5462,76 @@
       "evaluateExtractQuality:length:2": {
         "class": "threshold",
         "reason": "Minimum distinct requested fields needed to test pairwise cross-column value collapse; a single-field extraction cannot collide across two columns."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/planner/schema-aligner.ts": {
+      "MAX_BATCH_KEYS": {
+        "class": "numeric",
+        "reason": "Caps bipartite assignment column count K <= 64 for bounded O(M^2 K) runtime; extra keys fall back cleanly to per-row resolution without dropping data."
+      },
+      "MAX_SAMPLE_ROWS": {
+        "class": "numeric",
+        "reason": "Strided row sample size (64) used only to estimate batch-wide column value-type posteriors; all rows are still extracted and projected."
+      },
+      "MIN_ASSIGNMENT_SCORE": {
+        "class": "threshold",
+        "reason": "Minimum combined lexical/semantic/coverage score (260) required to bind a column globally; weaker fields fall back to per-row resolution."
+      },
+      "MAX_PAIR_SCORE": {
+        "class": "numeric",
+        "reason": "Integer upper clamp (1000) for bipartite assignment edge weights to keep Int32Array Hungarian costs bounded and exact."
+      },
+      "CONCISE_VALUE_MAX_CHARS": {
+        "class": "threshold",
+        "reason": "Maximum trimmed length (32) for treating currency/rating matches as pure single-value cells rather than prose containers."
+      },
+      "CONCISE_DATE_MAX_CHARS": {
+        "class": "threshold",
+        "reason": "Maximum trimmed length (40) for treating date/relative-time/duration matches as pure single-value cells."
+      },
+      "CONCISE_AVAIL_MAX_CHARS": {
+        "class": "threshold",
+        "reason": "Maximum trimmed length (48) for treating availability phrases or single-unit counts as pure single-value cells."
+      },
+      "CONCISE_TITLE_MAX_CHARS": {
+        "class": "threshold",
+        "reason": "Maximum trimmed length (120) for classifying a cell as concise title-like text rather than prose."
+      },
+      "CONCISE_TITLE_MAX_WORDS": {
+        "class": "threshold",
+        "reason": "Maximum word count (16) for classifying a cell as concise title-like text rather than prose."
+      },
+      "PROSE_MIN_CHARS": {
+        "class": "threshold",
+        "reason": "Minimum trimmed length (40) for classifying a cell as prose in semantic posterior scoring."
+      },
+      "PROSE_MIN_WORDS": {
+        "class": "threshold",
+        "reason": "Minimum word count (6) for classifying a cell as prose in semantic posterior scoring."
+      },
+      "MIN_DISTINCT_ROWS_FOR_BONUS": {
+        "class": "threshold",
+        "reason": "Minimum non-null sampled rows (4) before applying the distinct-value ratio bonus to title-like columns."
+      },
+      "MIN_PREFIX_MATCH_TOKEN_LEN": {
+        "class": "threshold",
+        "reason": "Minimum single-token length (4) required for prefix/suffix compound-token matching in lexical scoring."
+      },
+      "LABELED_COUNT_SLACK_CHARS": {
+        "class": "threshold",
+        "reason": "Character slack (4) permitting minor trailing punctuation around a single labeled count value without admitting multi-metric strings."
+      },
+      "scoreLexicalMatch:min:20": {
+        "class": "numeric",
+        "reason": "Caps the alias-rank tie-break penalty at 20 points so lower-ranked aliases never invert lexical tier ordering."
+      },
+      "scoreLexicalMatch:min:32": {
+        "class": "numeric",
+        "reason": "Caps the extra-token-length penalty at 32 points in contiguous token matching."
+      },
+      "maxWeight": {
+        "class": "numeric",
+        "reason": "Dynamic matrix maximum used only to invert non-negative weights into non-negative Hungarian costs (maxWeight - w)."
       }
     },
     "packages/fluxiq/src/runtime/connections/planner/scoring.ts": {

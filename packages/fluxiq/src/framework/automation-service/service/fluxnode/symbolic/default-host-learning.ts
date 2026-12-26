@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
-import type { ConnectionRule, FactTerm, KnowledgePack, KnowledgePackDigestInput, TransitionRule } from "@fluxiq/contracts/connections";
-import { computeKnowledgePackDigest } from "@fluxiq/contracts/connections";
+import type { ConnectionRule, FactTerm, KnowledgePack, KnowledgePackDigestInput, SymbolicObservation, TransitionExpectation, TransitionRule, ViewStateDiff } from "@fluxiq/contracts/connections";
+import { computeKnowledgePackDigest, serializeCanonicalJson } from "@fluxiq/contracts/connections";
 import type { JsonValue } from "@fluxiq/contracts/core";
 import {
   environmentActionNodeParams, environmentViewWithoutSecrets, isAttributeExposedToReasoner,
@@ -9,10 +9,11 @@ import {
   type EnvironmentNodeAttributeMap, type EnvironmentNodeAttributeValue, type EnvironmentView
 } from "@fluxiq/contracts/environment-nodes";
 import {
-  compareCodeUnits, evaluateAndPromoteRule, getEvidenceGradeRank, groundAttributeText,
-  induceTransitionRuleFromSamples, ingestEnvironmentView, isSecretAttributeName,
-  type CompiledKnowledgeBase, type ExploratoryProgressSample, type ObservedTransitionSample,
-  type SymbolicFluxNodeTraceRecording
+  checkSingleExpectation, classifyExecutionOutcome, compareCodeUnits, evaluateAndPromoteRule, getEvidenceGradeRank, groundAttributeText,
+  induceTransitionRuleFromSamples, ingestEnvironmentView, isEnvironmentFaultErrorKind, isSecretAttributeName,
+  runStratifiedInference, specializeRuleFromCounterexample, substituteTerm,
+  type Bindings, type CompiledKnowledgeBase, type ExecutionOutcomeClassification, type ExploratoryProgressSample,
+  type ObservedTransitionOutcome, type ObservedTransitionSample, type SymbolicFluxNodeTraceRecording
 } from "../../../../../runtime/connections/index.ts";
 import {
   decodeRuleFromFxkm, encodeRuleForFxkm, resolveWorkspaceDirPath,
@@ -41,6 +42,11 @@ export type LearnExploratoryProgressInput = Omit<LearnToL25FromRecordingsInput, 
 };
 
 type SampleGroup = { readonly groupKey: string; readonly action: string; readonly samples: ObservedTransitionSample[] };
+type SafeSampleEntry = {
+  readonly sample: ObservedTransitionSample;
+  readonly classification: ExecutionOutcomeClassification;
+  readonly winningRuleId?: string;
+};
 
 const ORIGIN_AUTHORITY_RE = /^([a-z][a-z0-9+.-]*):\/\/([^/?#\s\\]+)/iu;
 const PORT_DIGITS_RE = /^\d+$/u;
@@ -288,18 +294,118 @@ function isSafeNonLastingRecording(env: Environment, rec: SymbolicFluxNodeTraceR
   return true;
 }
 
+function isExpectAlreadySatisfiedBefore(
+  expectation: TransitionExpectation,
+  beforeWm: ReturnType<typeof ingestEnvironmentView>,
+  bindings: Bindings,
+  inputBindings: Readonly<Record<string, JsonValue>> | undefined,
+  targetNodeId: string | undefined
+): boolean {
+  const resolveExpected = (term: FactTerm | undefined): JsonValue | undefined => {
+    if (term === undefined) return undefined;
+    const sub = substituteTerm(term, bindings);
+    if (sub.kind === "literal") return sub.value;
+    if (sub.kind === "nodeId") return sub.nodeId;
+    if (inputBindings !== undefined) {
+      if (Object.hasOwn(inputBindings, sub.name)) return inputBindings[sub.name];
+      const stripped = sub.name.startsWith("$") ? sub.name.slice(1) : sub.name;
+      if (Object.hasOwn(inputBindings, stripped)) return inputBindings[stripped];
+    }
+    return undefined;
+  };
+  if (expectation.kind === "context_changed") {
+    const expected = resolveExpected(expectation.expectedValue);
+    const beforeVal = beforeWm.context[expectation.field];
+    return expected !== undefined && beforeVal !== undefined && serializeCanonicalJson(beforeVal) === serializeCanonicalJson(expected);
+  }
+  if (expectation.kind === "attr_changed") {
+    const expected = resolveExpected(expectation.expectedValue);
+    const resolvedTarget = substituteTerm(expectation.target, bindings);
+    const nodeId = resolvedTarget.kind === "nodeId" ? resolvedTarget.nodeId : targetNodeId;
+    const beforeVal = nodeId !== undefined ? beforeWm.nodes.get(nodeId)?.attributes[expectation.attribute] : undefined;
+    return expected !== undefined && beforeVal !== undefined && serializeCanonicalJson(beforeVal) === serializeCanonicalJson(expected);
+  }
+  return false;
+}
+
+function evaluateRecordingOutcome(params: {
+  readonly input: LearnToL25FromRecordingsInput;
+  readonly rec: SymbolicFluxNodeTraceRecording;
+  readonly existingById: ReadonlyMap<string, ConnectionRule>;
+  readonly beforeWm: ReturnType<typeof ingestEnvironmentView>;
+  readonly afterWm: ReturnType<typeof ingestEnvironmentView>;
+  readonly rawDiff: ViewStateDiff;
+  readonly targetNodeId: string | undefined;
+  readonly safeTargetAttrs: Readonly<Record<string, JsonValue>> | undefined;
+  readonly safeParams: Readonly<Record<string, JsonValue>> | undefined;
+  readonly mergedBindings: Readonly<Record<string, JsonValue>> | undefined;
+  readonly contextKey: string;
+}): { readonly outcome: ObservedTransitionOutcome; readonly errorKind?: string; readonly winningRuleId?: string } {
+  const { input, rec, existingById, beforeWm, afterWm, rawDiff, targetNodeId, safeTargetAttrs, safeParams, mergedBindings, contextKey } = params;
+  const winner = rec.proofTree.winner;
+  const winningRuleId = winner?.ruleId;
+  if (!rec.dispatchResult.ok) {
+    const errorKind = rec.dispatchResult.error;
+    return {
+      outcome: isEnvironmentFaultErrorKind(errorKind) ? "transport_error" : "unexpected",
+      ...(errorKind !== undefined ? { errorKind } : {}),
+      ...(winningRuleId !== undefined ? { winningRuleId } : {})
+    };
+  }
+  if (!afterWm.settled) {
+    return { outcome: "transport_error", errorKind: "view_unsettled", ...(winningRuleId !== undefined ? { winningRuleId } : {}) };
+  }
+  if (winner === undefined) {
+    return { outcome: "matched" };
+  }
+  const rule = input.kb.rulesById.get(winner.ruleId) ?? existingById.get(winner.ruleId);
+  if (rule === undefined || rule.kind !== "transition" || rule.expect.length === 0) {
+    return { outcome: "matched", winningRuleId: winner.ruleId };
+  }
+  const evalAfterObs: SymbolicObservation[] = [...afterWm.observations];
+  if (rule.expect.some((exp) => exp.kind === "fact")) {
+    const afterInference = runStratifiedInference({
+      kb: input.kb,
+      workingMemory: afterWm,
+      ...(mergedBindings !== undefined ? { inputBindings: mergedBindings } : {})
+    });
+    for (const fact of afterInference.derivedFacts) {
+      evalAfterObs.push({
+        id: `derived:${fact.id}`, predicate: fact.predicate, args: [...fact.args], truth: fact.truth,
+        stepIndex: afterWm.stepIndex, observedAtMs: afterWm.observedAtMs, evidenceGrade: fact.evidenceGrade, source: fact.ruleId
+      });
+    }
+  }
+  const evalSample: ObservedTransitionSample = {
+    sampleId: `eval:${String(rec.stepIndex)}:${winner.ruleId}`, contextKey,
+    beforeObservations: beforeWm.observations, action: rec.action.action,
+    ...(targetNodeId !== undefined ? { targetNodeId } : {}),
+    ...(safeTargetAttrs !== undefined ? { targetAttributes: safeTargetAttrs } : {}),
+    ...(safeParams !== undefined ? { params: safeParams } : {}),
+    ...(mergedBindings !== undefined ? { inputBindings: mergedBindings } : {}),
+    afterObservations: evalAfterObs, stateDiff: rawDiff, outcome: "matched", observedAtMs: rec.recordedAtMs
+  };
+  const anyExpectFailed = rule.expect.some((expectation) => {
+    if (isExpectAlreadySatisfiedBefore(expectation, beforeWm, winner.bindings, mergedBindings, targetNodeId)) return false;
+    return !checkSingleExpectation(expectation, evalSample, winner.bindings).ok;
+  });
+  return { outcome: anyExpectFailed ? "unexpected" : "matched", winningRuleId: winner.ruleId };
+}
+
 function buildSafeSamples(
   input: LearnToL25FromRecordingsInput,
+  existingById: ReadonlyMap<string, ConnectionRule>,
   secrets: ReadonlySet<string>,
   clientRefs: Set<string>,
   requireNonLasting: boolean
-): ObservedTransitionSample[] {
+): SafeSampleEntry[] {
   const groundText: Parameters<typeof ingestEnvironmentView>[0]["groundText"] =
     input.kb.lexicon.length > 0 ? (g) => groundAttributeText({ ...g, lexicon: input.kb.lexicon }) : undefined;
-  const samples: ObservedTransitionSample[] = [];
+  const entries: SafeSampleEntry[] = [];
   for (const rec of input.recordings) {
-    if (!rec.dispatchResult.ok || !Object.hasOwn(input.environment.actions, rec.action.action)) continue;
+    if (!Object.hasOwn(input.environment.actions, rec.action.action)) continue;
     if (requireNonLasting && !isSafeNonLastingRecording(input.environment, rec)) continue;
+    if (!requireNonLasting && !rec.dispatchResult.ok && rec.proofTree.winner === undefined) continue;
     const beforeView = environmentViewWithoutSecrets(rec.beforeView);
     const afterView = environmentViewWithoutSecrets(rec.afterView);
     collectClientRefs(beforeView, clientRefs);
@@ -335,7 +441,10 @@ function buildSafeSamples(
       attrsChanged: rawDiff.attrsChanged.filter((change) => isSafeAttrKey(input.environment, secrets, change.attribute)),
       contextChanged: rawDiff.contextChanged.filter((change) => change.field !== "url" && !secrets.has(change.field) && !isSecretAttributeName(change.field))
     };
-    samples.push({
+    const evaluated = evaluateRecordingOutcome({
+      input, rec, existingById, beforeWm, afterWm, rawDiff, targetNodeId, safeTargetAttrs, safeParams, mergedBindings, contextKey
+    });
+    const sample: ObservedTransitionSample = {
       sampleId: `l25s_${contextDigest.slice(0, 8)}_${sampleDigest.slice(0, 12)}`, contextKey,
       beforeObservations: filterSafeObs(input.environment, secrets, clientRefs, beforeWm.observations),
       action: rec.action.action,
@@ -344,10 +453,17 @@ function buildSafeSamples(
       ...(safeParams !== undefined ? { params: safeParams } : {}),
       ...(safeInputBindings !== undefined ? { inputBindings: safeInputBindings } : {}),
       afterObservations: filterSafeObs(input.environment, secrets, clientRefs, afterWm.observations),
-      stateDiff: safeDiff, outcome: "matched", observedAtMs: rec.recordedAtMs
+      stateDiff: safeDiff, outcome: evaluated.outcome,
+      ...(evaluated.errorKind !== undefined ? { errorKind: evaluated.errorKind } : {}),
+      observedAtMs: rec.recordedAtMs
+    };
+    entries.push({
+      sample,
+      classification: classifyExecutionOutcome(sample),
+      ...(evaluated.winningRuleId !== undefined ? { winningRuleId: evaluated.winningRuleId } : {})
     });
   }
-  return samples;
+  return entries;
 }
 
 function extractGroupConcepts(sample: ObservedTransitionSample): string {
@@ -444,18 +560,85 @@ async function runL25Learning(
     if (typeof store.upsertRule !== "function") return;
     const secrets = new Set<string>(input.secretInputNames);
     const clientRefs = new Set<string>();
-    const samples = buildSafeSamples(input, secrets, clientRefs, options.exploratory);
-    if (samples.length === 0) return;
-
     const existingRules = store.getAllRules(true).map(decodeRuleFromFxkm);
     const existingById = new Map<string, ConnectionRule>(existingRules.map((rule) => [rule.id, rule]));
+    const sampleEntries = buildSafeSamples(input, existingById, secrets, clientRefs, options.exploratory);
+    if (sampleEntries.length === 0) return;
+
     const persistedRuleIds: string[] = [];
+    const specializedRuleIds = new Set<string>();
     let rulesPromoted = 0;
     const source = options.exploratory ? "default_host.l25_exploratory" : "default_host.l25_learning";
 
-    for (const group of groupSamples(samples)) {
+    // Specialize mutable L2.5 overlay rules from real logical counterexamples (never mutate L1/L2).
+    const counterexamplesByRuleId = new Map<string, SafeSampleEntry[]>();
+    for (const entry of sampleEntries) {
+      if (entry.classification !== "logical_counterexample" || entry.winningRuleId === undefined) continue;
+      const bucket = counterexamplesByRuleId.get(entry.winningRuleId);
+      if (bucket !== undefined) bucket.push(entry);
+      else counterexamplesByRuleId.set(entry.winningRuleId, [entry]);
+    }
+    for (const [ruleId, cexEntries] of counterexamplesByRuleId) {
+      const prior = existingById.get(ruleId);
+      if (prior === undefined || prior.kind !== "transition" || prior.layer !== "l2_5_workspace" || prior.evidenceGrade === "refuted") {
+        continue;
+      }
+      const positiveSamples = sampleEntries
+        .filter((e) => e.classification === "positive" && (e.winningRuleId === ruleId || prior.provenance.supportIds.includes(e.sample.sampleId) || e.sample.action === prior.do.action))
+        .map((e) => e.sample);
+      let currentRule: TransitionRule = prior;
+      let updatedRule: TransitionRule | undefined;
+      for (const cexEntry of cexEntries) {
+        const specNowMs = input.nowMs ?? cexEntry.sample.observedAtMs;
+        const specialized = specializeRuleFromCounterexample({
+          rule: currentRule, positiveSamples, counterexample: cexEntry.sample,
+          environment: input.environment, ...(specNowMs !== undefined ? { nowMs: specNowMs } : {})
+        });
+        if (!specialized.ok) {
+          input.onLog({
+            event: "fallback", engine: "compiled_flow_verifier", flowId: input.flowId, environmentId: input.environment.id,
+            ...(input.goalId !== undefined ? { goalId: input.goalId } : {}),
+            reason: `l25_specialization_skipped: ${specialized.reasons[0] ?? ruleId}`
+          });
+          continue;
+        }
+        const promotion = evaluateAndPromoteRule({
+          candidate: specialized.rule,
+          basePacks: buildExistingWorkspacePack(existingRules, specialized.rule.id, input.environment),
+          environment: input.environment,
+          verificationRecordings: [{ recordingId: `${input.flowId}:spec:${ruleId}`, samples: [...positiveSamples, cexEntry.sample] }],
+          ...(input.nowMs !== undefined ? { nowMs: input.nowMs } : {})
+        });
+        if (!promotion.accepted || promotion.promotedRule === undefined) {
+          input.onLog({
+            event: "fallback", engine: "compiled_flow_verifier", flowId: input.flowId, environmentId: input.environment.id,
+            ...(input.goalId !== undefined ? { goalId: input.goalId } : {}),
+            reason: `l25_specialization_rejected: ${promotion.reasons[0] ?? ruleId}`
+          });
+          continue;
+        }
+        if (ruleHasSecretOrRefLeak(promotion.promotedRule, input.environment, secrets, clientRefs)) continue;
+        if (options.exploratory && promotion.promotedRule.safety === "lasting") continue;
+        currentRule = promotion.promotedRule;
+        updatedRule = promotion.promotedRule;
+      }
+      if (updatedRule !== undefined) {
+        store.upsertRule(encodeRuleForFxkm(updatedRule));
+        existingById.set(updatedRule.id, updatedRule);
+        const replaceIdx = existingRules.findIndex((r) => r.id === updatedRule.id);
+        if (replaceIdx >= 0) existingRules[replaceIdx] = updatedRule;
+        else existingRules.push(updatedRule);
+        specializedRuleIds.add(updatedRule.id);
+        persistedRuleIds.push(updatedRule.id);
+        if (getEvidenceGradeRank(updatedRule.evidenceGrade) > getEvidenceGradeRank("hypothesis")) rulesPromoted += 1;
+      }
+    }
+
+    const inductionSamples = sampleEntries.filter((e) => e.classification === "positive" || e.classification === "environment_fault").map((e) => e.sample);
+    for (const group of groupSamples(inductionSamples)) {
       const groupDigest = createHash("sha256").update(group.groupKey).digest("hex");
       const ruleId = `l25.learned.${sanitizeSegment(input.environment.id)}.${sanitizeSegment(group.action)}.${groupDigest.slice(0, 12)}`;
+      if (specializedRuleIds.has(ruleId)) continue;
       const prior = existingById.get(ruleId);
       if (prior?.evidenceGrade === "refuted") continue;
       const induced = induceTransitionRuleFromSamples({

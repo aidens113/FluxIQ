@@ -79,7 +79,7 @@ function ingestView(kb: ReturnType<typeof compileKnowledgeBase>, view: Environme
 }
 
 describe("planner scoring, goal satisfaction, safety, cycles, and knowledge gaps", () => {
-  it("scores candidate rules transparently across all 8 dimensions and ignores environment faults", () => {
+  it("scores candidate rules transparently across all 9 dimensions including calibrated reliability and ignores environment faults", () => {
     const cleanRule: TransitionRule = {
       kind: "transition",
       id: "l2.test.clean",
@@ -101,10 +101,28 @@ describe("planner scoring, goal satisfaction, safety, cycles, and knowledge gaps
       id: "l2.test.counterexample",
       provenance: makeProvenance({ environmentFaultCount: 0, logicalCounterexampleCount: 2 })
     };
+    const balancedRule: TransitionRule = {
+      ...cleanRule,
+      id: "l2.test.balanced",
+      provenance: makeProvenance({ supportCount: 3, logicalCounterexampleCount: 3 })
+    };
+    const highSupportCleanRule: TransitionRule = {
+      ...cleanRule,
+      id: "l2.test.high-support",
+      provenance: makeProvenance({ supportCount: 30, logicalCounterexampleCount: 0 })
+    };
+    const zeroSupportCounterRule: TransitionRule = {
+      ...cleanRule,
+      id: "l2.test.zero-support-counter",
+      provenance: makeProvenance({ supportCount: 0, logicalCounterexampleCount: 5 })
+    };
 
     const cleanScore = scoreCandidateRule(cleanRule, { nowMs: 5_000 });
     const transportScore = scoreCandidateRule(faultyTransportRule, { nowMs: 5_000 });
     const counterScore = scoreCandidateRule(counterexampleRule, { nowMs: 5_000 });
+    const balancedScore = scoreCandidateRule(balancedRule, { nowMs: 5_000 });
+    const highSupportScore = scoreCandidateRule(highSupportCleanRule, { nowMs: 5_000 });
+    const zeroSupportCounterScore = scoreCandidateRule(zeroSupportCounterRule, { nowMs: 5_000 });
 
     expect(() => scoreBreakdownSchema.parse(cleanScore)).not.toThrow();
     const dims = cleanScore.contributions.map((item) => item.dimension);
@@ -116,7 +134,8 @@ describe("planner scoring, goal satisfaction, safety, cycles, and knowledge gaps
       "specificity",
       "recencyMs",
       "linguisticMatchStrength",
-      "logicalCounterexampleCount"
+      "logicalCounterexampleCount",
+      "reliability"
     ]);
 
     const summed =
@@ -126,6 +145,17 @@ describe("planner scoring, goal satisfaction, safety, cycles, and knowledge gaps
     expect(cleanScore.totalScore).toBe(summed);
     expect(transportScore.totalScore).toBe(cleanScore.totalScore);
     expect(counterScore.totalScore).toBeLessThan(cleanScore.totalScore);
+
+    const rel = (score: typeof cleanScore) =>
+      score.contributions.find((item) => item.dimension === "reliability")!;
+    expect(rel(balancedScore).rawValue).toBe(0);
+    expect(rel(balancedScore).contribution).toBe(0);
+    expect(rel(highSupportScore).contribution).toBeGreaterThan(rel(cleanScore).contribution);
+    expect(rel(cleanScore).contribution).toBeGreaterThan(rel(counterScore).contribution);
+    expect(rel(zeroSupportCounterScore).contribution).toBeLessThan(0);
+    expect(Math.abs(rel(highSupportScore).contribution)).toBeLessThanOrEqual(6);
+    expect(Math.abs(rel(zeroSupportCounterScore).contribution)).toBeLessThanOrEqual(6);
+    expect(rel(transportScore).contribution).toBe(rel(cleanScore).contribution);
   });
 
   it("evaluates achieve_facts, extract_data (with coverage.more), sequence, and any_of under K3", () => {

@@ -260,6 +260,28 @@ export function evaluateCandidateMatchesForRule(params: {
       continue;
     }
 
+    const suppressionKey = buildSuppressedCandidateKey(
+      input.workingMemory.stateSignature,
+      rule.id,
+      resolved.resolved.targetNodeId
+    );
+    if (
+      input.suppressedActionKeys?.has(suppressionKey) === true ||
+      input.suppressedActionKeys?.has(resolved.resolved.actionKey) === true
+    ) {
+      sawCycle = true;
+      runnerUps.push({
+        ruleId: rule.id,
+        ruleKind,
+        layer: rule.layer,
+        evidenceGrade: rule.evidenceGrade,
+        reason: "cycle_detected",
+        scoreBreakdown,
+        detail: `Action "${resolved.resolved.action}" on "${resolved.resolved.targetNodeId ?? "view"}" suppressed in session at state "${input.workingMemory.stateSignature}".`
+      });
+      continue;
+    }
+
     if (
       !skipCycleCheck &&
       isActionCycle(
@@ -383,6 +405,15 @@ const RETURN_ACTION_NAMES = new Set<string>([
   "previous_view",
   "return_back"
 ]);
+
+/** Canonical key suppressing one `(stateSignature, ruleId, targetNodeId)` choice in a session. */
+export function buildSuppressedCandidateKey(
+  stateSignature: string,
+  ruleId: string,
+  targetNodeId: string | undefined
+): string {
+  return `${stateSignature}::${ruleId}::${targetNodeId ?? ""}`;
+}
 
 /** Canonical key tracking whether a collection node was already read on a given state signature. */
 export function buildBatchReadKey(stateSignature: string, targetNodeId: string | undefined): string {

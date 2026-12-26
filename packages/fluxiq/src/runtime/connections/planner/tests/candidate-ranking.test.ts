@@ -10,6 +10,7 @@ import { ingestEnvironmentView } from "../../working-memory/index.ts";
 import { extractAndShapeRecords } from "../extraction-engine.ts";
 import {
   MAX_SAME_VIEW_LIST_READS,
+  buildSuppressedCandidateKey,
   decideNextSymbolicStep,
   evaluateGoalSatisfaction,
   extractForEachSourceItems,
@@ -616,5 +617,59 @@ describe("extract_data batchLimit: 2 completion on single-page result sets", () 
     );
     expect(refuted.truth).toBe("false");
     expect(refuted.details).toContain("No further batches or unread lists remain");
+  });
+});
+
+describe("suppressedActionKeys counterfactual runner-up selection", () => {
+  it("skips a suppressed (stateSignature, ruleId, targetNodeId), pivots to runner-up #2, and does not suppress on a different stateSignature", () => {
+    const env = createTestEnv();
+    const pack = makePack([
+      makeTrans("rule.first", [
+        clause(atom("node_attr", v("n", "nodeId"), lit("role"), lit("link"))),
+        clause(atom("offers_action", v("n", "nodeId"), lit("activate")))
+      ], "activate", v("n", "nodeId"), "read_only", { supportCount: 20 })
+    ]);
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0, pack], env);
+    const view: EnvironmentView = {
+      settled: true, context: { screen: "list" },
+      nodes: [
+        { ref: "item-a", attributes: { role: "link", label: "Alpha" }, actions: ["activate"] },
+        { ref: "item-b", attributes: { role: "link", label: "Beta" }, actions: ["activate"] }
+      ]
+    };
+    const { workingMemory, inferenceState } = ingest(env, kb, view);
+    const goal: GoalSpec = { id: "g", kind: "achieve_facts", facts: [clause(atom("view_context", lit("screen"), lit("done")))] };
+
+    const first = decideNextSymbolicStep({ kb, environment: env, workingMemory, inferenceState, goal, nowMs: 1_000 });
+    expect(first.status).toBe("act");
+    const firstTarget = first.action!.targetNodeId!;
+    const suppressed = new Set([buildSuppressedCandidateKey(workingMemory.stateSignature, "rule.first", firstTarget)]);
+
+    const pivoted = decideNextSymbolicStep({
+      kb, environment: env, workingMemory, inferenceState, goal, suppressedActionKeys: suppressed, nowMs: 1_000
+    });
+    expect(pivoted.status).toBe("act");
+    expect(pivoted.action!.targetNodeId).not.toBe(firstTarget);
+    expect(pivoted.proofTree.runnerUps.some((r) => r.ruleId === "rule.first" && r.reason === "cycle_detected")).toBe(true);
+
+    // Different stateSignature must NOT suppress (rule.first, firstTarget).
+    const otherView: EnvironmentView = {
+      settled: true, context: { screen: "list_v2" }, nodes: view.nodes
+    };
+    const other = ingest(env, kb, otherView);
+    const unsuppressed = decideNextSymbolicStep({
+      kb, environment: env, workingMemory: other.workingMemory, inferenceState: other.inferenceState,
+      goal, suppressedActionKeys: suppressed, nowMs: 1_000
+    });
+    expect(unsuppressed.status).toBe("act");
+    expect(unsuppressed.action!.targetNodeId).toBe(firstTarget);
+
+    // Raw actionKey suppression is also honored.
+    const byActionKey = decideNextSymbolicStep({
+      kb, environment: env, workingMemory, inferenceState, goal,
+      suppressedActionKeys: new Set([first.action!.actionKey]), nowMs: 1_000
+    });
+    expect(byActionKey.status).toBe("act");
+    expect(byActionKey.action!.targetNodeId).not.toBe(firstTarget);
   });
 });

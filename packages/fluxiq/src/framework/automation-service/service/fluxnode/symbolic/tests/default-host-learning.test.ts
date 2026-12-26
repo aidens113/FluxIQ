@@ -27,6 +27,7 @@ import {
 } from "../../../../../../runtime/connections/index.ts";
 import {
   openLayeredModelDatabase,
+  encodeRuleForFxkm,
   writeKnowledgePackToModelDb
 } from "../../../../../persistence/automation/connections/model-db/index.ts";
 import {
@@ -686,6 +687,109 @@ describe("default-host L2.5 self-learning hook", () => {
         expect(serialized).not.toContain("ref_d1");
         expect(serialized).not.toContain("ref_d2");
       }
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("evaluates real rule expect outcomes to specialize L2.5 rules on logical counterexamples while ignoring environment faults and never mutating L2 packs", async () => {
+    const cexEnv = defineEnvironment({
+      id: "l25-cex-env", title: "L2.5 Counterexample Env", runtime: "neutral",
+      attributes: {
+        role: { weight: 3, compare: "exact" }, label: { weight: 4, compare: "text" },
+        locked: { state: true, modelFormat: "flag" }
+      },
+      identity: { idFrom: ["role", "label"], sameNodeAt: 0.7, ambiguousWithin: 0.1 },
+      actions: { activate: { description: "Activate control.", params: z.object({ target: environmentNodeId() }), returns: "view" } },
+      guidance: { instructions: "Activate controls." }, words: { view: "screen", node: "item" }
+    });
+    const baseRule = (id: string, layer: "l2_environment" | "l2_5_workspace"): TransitionRule => ({
+      kind: "transition", id, name: id, layer, evidenceGrade: "validated",
+      provenance: { supportCount: 2, distinctContextCount: 2, logicalCounterexampleCount: 0, environmentFaultCount: 0, specificity: 2, recencyMs: 1_000, linguisticMatchStrength: 1, supportIds: ["seed"], logicalCounterexampleIds: [], source: "test" },
+      when: [whenClause(atom("node_attr", v("$target", "nodeId"), lit("role"), lit("button"))), whenClause(atom("offers_action", v("$target", "nodeId"), lit("activate")))],
+      do: { action: "activate", target: v("$target", "nodeId") },
+      expect: [{ kind: "context_changed", field: "screen", expectedValue: lit("opened") }],
+      safety: "reversible", enabled: true
+    });
+    const l2Rule = baseRule("l2.immutable.open", "l2_environment");
+    const l25Rule = baseRule("l25.mutable.open", "l2_5_workspace");
+    const l2Payload: KnowledgePackDigestInput = {
+      schemaVersion: "1.0.0", id: "test.l25-cex.l2", version: "0.1.0", name: "CEX L2 Pack",
+      layer: "l2_environment", dependsOn: [FLUXIQ_GLOBAL_MODEL_V0.id], facts: [], lexicon: [], rules: [l2Rule]
+    };
+    const l2Pack: KnowledgePack = { ...l2Payload, digest: computeKnowledgePackDigest(l2Payload) };
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0, l2Pack], cexEnv);
+    const { l1Path, l2Path, wsDir } = await createTempFxkmPaths(l2Pack);
+    const db = await openLayeredModelDatabase({ globalPath: l1Path, envPaths: [l2Path], workspacePath: wsDir });
+    const logs: FluxNodeSymbolicEngineLog[] = [];
+    const makeRec = (stepIndex: number, ruleId: string, locked: boolean, afterScreen: string, settled = true, ok = true, error?: string) => {
+      const beforeView: EnvironmentView = {
+        settled: true, context: { screen: "closed" },
+        nodes: [{ ref: `btn_${String(stepIndex)}`, attributes: { role: "button", label: "Open", ...(locked ? { locked: true } : {}) }, actions: ["activate"] }]
+      };
+      const beforeWm = ingestEnvironmentView({ environment: cexEnv, view: beforeView, lexicon: kb.lexicon, viewSequence: stepIndex });
+      const targetNodeId = beforeWm.rootNodeIds[0]!;
+      return {
+        stepIndex, beforeView,
+        afterView: { settled, context: { screen: afterScreen }, nodes: [{ ref: `btn_${String(stepIndex)}`, attributes: { role: "button", label: "Open", ...(locked ? { locked: true } : {}) }, actions: ["activate"] }] },
+        beforeStateSignature: `cb_${String(stepIndex)}`, afterStateSignature: `ca_${String(stepIndex)}`,
+        diff: { afterSnapshotId: `sn_${String(stepIndex)}`, nodesAdded: [], nodesRemoved: [], attrsChanged: [], contextChanged: [], recordedAtMs: 5_000 + stepIndex },
+        action: { action: "activate", targetNodeId, targetNodeAttributes: { role: "button", label: "Open", ...(locked ? { locked: true } : {}) }, params: {}, safety: "reversible" as const, actionKey: `activate:${targetNodeId}` },
+        dispatchResult: { ok, ...(error !== undefined ? { error } : {}) },
+        proofTree: {
+          id: `ptc_${String(stepIndex)}`, snapshotId: `sn_${String(stepIndex)}`, modelDigest: kb.modelDigest, stepIndex, decidedAtMs: 5_000, goalId: "g",
+          winner: {
+            ruleId, ruleKind: "transition" as const,
+            layer: ruleId === l2Rule.id ? "l2_environment" as const : "l2_5_workspace" as const,
+            evidenceGrade: "validated" as const,
+            bindings: { $target: { kind: "nodeId" as const, nodeId: targetNodeId } },
+            scoreBreakdown: {
+              formulaVersion: "1.0.0",
+              layer: ruleId === l2Rule.id ? "l2_environment" as const : "l2_5_workspace" as const,
+              evidenceGrade: "validated" as const, totalScore: 10, tieBreakerId: ruleId, contributions: [],
+              provenance: { supportCount: 2, distinctContextCount: 2, logicalCounterexampleCount: 0, environmentFaultCount: 0, specificity: 2, recencyMs: 1_000, linguisticMatchStrength: 1, supportIds: ["seed"], logicalCounterexampleIds: [], source: "test" }
+            },
+            action: { action: "activate", target: { kind: "nodeId" as const, nodeId: targetNodeId } }
+          },
+          derivation: [], runnerUps: []
+        },
+        recordedAtMs: 5_000 + stepIndex
+      };
+    };
+
+    try {
+      db.getNativeStore().upsertRule(encodeRuleForFxkm(l25Rule));
+      // Transient environment fault (unsettled + timeout) must NOT specialize or alter the L2.5 rule.
+      await learnToL25FromRecordings({
+        activeDb: db, environment: cexEnv, kb,
+        recordings: [
+          makeRec(0, l25Rule.id, true, "closed", false, true),
+          makeRec(1, l25Rule.id, true, "closed", true, false, "network timeout")
+        ],
+        flowId: "flow-fault", goalId: "g", secretInputNames: [], onLog: (e) => logs.push(e), nowMs: 6_000
+      });
+      const afterFault = (await db.getAllRules()).find((r) => r.id === l25Rule.id);
+      expect(afterFault?.kind === "transition" ? afterFault.when.length : 0).toBe(2);
+
+      // Real counterexample on L2 rule MUST NOT mutate L2, while real counterexample on L2.5 rule specializes & verifies it.
+      await learnToL25FromRecordings({
+        activeDb: db, environment: cexEnv, kb,
+        recordings: [
+          makeRec(2, l25Rule.id, false, "opened"),
+          makeRec(3, l25Rule.id, true, "closed"),
+          makeRec(4, l2Rule.id, true, "closed")
+        ],
+        flowId: "flow-cex", goalId: "g", secretInputNames: [], onLog: (e) => logs.push(e), nowMs: 7_000
+      });
+      const allRules = await db.getAllRules();
+      const updatedL25 = allRules.find((r) => r.id === l25Rule.id);
+      expect(updatedL25?.kind).toBe("transition");
+      if (updatedL25?.kind === "transition") {
+        expect(updatedL25.provenance.logicalCounterexampleCount).toBe(1);
+        expect(updatedL25.when.some((c) => c.atom.predicate === "node_attr" && c.atom.args[1]?.kind === "literal" && c.atom.args[1].value === "locked" && c.expectedTruth === "unknown")).toBe(true);
+      }
+      const unchangedL2 = allRules.find((r) => r.id === l2Rule.id);
+      expect(unchangedL2?.kind === "transition" ? unchangedL2.when.length : 0).toBe(2);
     } finally {
       await db.close();
     }

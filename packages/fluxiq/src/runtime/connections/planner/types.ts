@@ -143,6 +143,8 @@ export type ResolveSymbolicStepInput = (
   readonly blockLasting?: boolean;
   readonly environment?: Environment;
   readonly isAtomComplete?: (atom: FactAtom) => boolean;
+  /** Session-scoped suppressed candidate keys (`stateSignature::ruleId::targetNodeId`) or `actionKey`s. */
+  readonly suppressedActionKeys?: ReadonlySet<string>;
 };
 
 /** Step execution result returned by an environment world adapter during benchmark runs. */

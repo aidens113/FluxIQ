@@ -38,6 +38,7 @@ import {
   runOfflineEngineGate
 } from "./dispatch-recovery.ts";
 import { authorizeSymbolicAction, createSymbolicActScope } from "./permission-gate.ts";
+import { auditAndMaybeRollbackExecution, createExecutionMonitorState, unlatchPriorSequenceStep } from "./execution-monitor.ts";
 import { createSymbolicRepeatGuard, type ProgressAwareSymbolicRepeatGuard } from "./repeat-guard.ts";
 import type {
   SymbolicFluxNodeDriver, SymbolicFluxNodeDriverDefaults, SymbolicFluxNodeRunInput,
@@ -151,6 +152,7 @@ export async function runSymbolicFluxNode(
   const plannerHistory: ActionHistoryEntry[] = [];
   const dataReturned: JsonValue[] = [];
   const triedProbeKeys = new Set<string>();
+  const executionMonitor = createExecutionMonitorState();
   let trackingState: SymbolicRunTrackingState = {};
   let reasoningDecisions = 0;
   let llmCalls = 0;
@@ -189,6 +191,7 @@ export async function runSymbolicFluxNode(
     const decision = decideStep({
       kb: input.kb, workingMemory: currentMemory, inferenceState, goal: input.goal,
       history: plannerHistory, dataReturned, trackingState,
+      ...(executionMonitor.suppressedCandidates.size > 0 ? { suppressedActionKeys: executionMonitor.suppressedCandidates } : {}),
       runState: {
         ...(trackingState.latchedStepIndices !== undefined ? { latchedStepIndices: trackingState.latchedStepIndices } : {}),
         ...(trackingState.batchesRead !== undefined ? { batchesRead: trackingState.batchesRead } : {}),
@@ -291,22 +294,10 @@ export async function runSymbolicFluxNode(
 
       if (decision.gap === undefined) {
         return {
-          status: "knowledge_gap",
-          endingCode: decision.cycleDetected === true ? "cycle_detected" : "knowledge_gap",
-          path,
-          reasoningDecisions,
-          llmCalls,
-          teacherCalls,
-          teacherResolutions,
-          recordings,
-          proofTrees,
-          dataReturned,
-          offline: {
-            status: "skipped_run_incomplete",
-            reason: "Run paused at KnowledgeGap before goal completion."
-          },
-          ...(decision.cycleDetected === true ? { cycleDetected: true } : {}),
-          finalView: currentView
+          status: "knowledge_gap", endingCode: decision.cycleDetected === true ? "cycle_detected" : "knowledge_gap", path,
+          reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned,
+          offline: { status: "skipped_run_incomplete", reason: "Run paused at KnowledgeGap before goal completion." },
+          ...(decision.cycleDetected === true ? { cycleDetected: true } : {}), finalView: currentView
         };
       }
 
@@ -344,57 +335,29 @@ export async function runSymbolicFluxNode(
           ? `${gapResolution.question.prompt} (${gapResolution.question.reasonForPause})`
           : gapResolution.question.reasonForPause;
         return {
-          status: "waiting_for_person",
-          endingCode: decision.cycleDetected === true ? "cycle_detected" : "waiting_for_person",
-          path,
-          reasoningDecisions,
-          llmCalls,
-          teacherCalls,
-          teacherResolutions,
-          recordings,
-          proofTrees,
-          dataReturned,
-          offline: {
-            status: "skipped_run_incomplete",
-            reason: "Run paused at KnowledgeGap waiting for person guidance."
-          },
-          gap: decision.gap,
-          ...(decision.cycleDetected === true ? { cycleDetected: true } : {}),
-          reason: pauseReason,
-          finalView: currentView
+          status: "waiting_for_person", endingCode: decision.cycleDetected === true ? "cycle_detected" : "waiting_for_person", path,
+          reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned,
+          offline: { status: "skipped_run_incomplete", reason: "Run paused at KnowledgeGap waiting for person guidance." },
+          gap: decision.gap, ...(decision.cycleDetected === true ? { cycleDetected: true } : {}), reason: pauseReason, finalView: currentView
         };
       }
 
       if (gapResolution.source === "safe_probe") {
         isSafeProbe = true;
         triedProbeKeys.add(gapResolution.probeKey);
-        chosen = {
-          action: gapResolution.action,
-          ...(gapResolution.targetNodeId !== undefined
-            ? { targetNodeId: gapResolution.targetNodeId }
-            : {}),
-          params: gapResolution.params,
-          safety: gapResolution.safety,
-          requiresPermission: gapResolution.safety === "lasting",
-          actionKey: gapResolution.actionKey
-        };
-      } else {
-        if (gapResolution.source === "teacher") {
-          llmCalls += 1;
-          teacherCalls += 1;
-          teacherResolutions += 1;
-        }
-        chosen = {
-          action: gapResolution.action,
-          ...(gapResolution.targetNodeId !== undefined
-            ? { targetNodeId: gapResolution.targetNodeId }
-            : {}),
-          params: gapResolution.params,
-          safety: gapResolution.safety,
-          requiresPermission: gapResolution.safety === "lasting",
-          actionKey: gapResolution.actionKey
-        };
+      } else if (gapResolution.source === "teacher") {
+        llmCalls += 1;
+        teacherCalls += 1;
+        teacherResolutions += 1;
       }
+      chosen = {
+        action: gapResolution.action,
+        ...(gapResolution.targetNodeId !== undefined ? { targetNodeId: gapResolution.targetNodeId } : {}),
+        params: gapResolution.params,
+        safety: gapResolution.safety,
+        requiresPermission: gapResolution.safety === "lasting",
+        actionKey: gapResolution.actionKey
+      };
     }
 
     const effectiveVisitedIds =
@@ -416,23 +379,10 @@ export async function runSymbolicFluxNode(
     });
     if (!repeatVerdict.allowed) {
       return {
-        status: "failed",
-        endingCode: repeatVerdict.code,
-        path,
-        reasoningDecisions,
-        llmCalls,
-        teacherCalls,
-        teacherResolutions,
-        recordings,
-        proofTrees,
-        dataReturned,
-        offline: {
-          status: "skipped_run_incomplete",
-          reason: "Run stopped by repeat-policy guard before dispatch."
-        },
-        reason: repeatVerdict.reason,
-        repeatGuardRefusal: repeatVerdict,
-        finalView: currentView
+        status: "failed", endingCode: repeatVerdict.code, path,
+        reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned,
+        offline: { status: "skipped_run_incomplete", reason: "Run stopped by repeat-policy guard before dispatch." },
+        reason: repeatVerdict.reason, repeatGuardRefusal: repeatVerdict, finalView: currentView
       };
     }
 
@@ -453,23 +403,10 @@ export async function runSymbolicFluxNode(
 
     if (!permission.allowed) {
       return {
-        status: permission.status,
-        endingCode: permission.endingCode,
-        path,
-        reasoningDecisions,
-        llmCalls,
-        teacherCalls,
-        teacherResolutions,
-        recordings,
-        proofTrees,
-        dataReturned,
-        offline: {
-          status: "skipped_run_incomplete",
-          reason: "Run paused/refused by lasting-action permission gate before dispatch."
-        },
-        reason: permission.reason,
-        permissionRefusal: permission,
-        finalView: currentView
+        status: permission.status, endingCode: permission.endingCode, path,
+        reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned,
+        offline: { status: "skipped_run_incomplete", reason: "Run paused/refused by lasting-action permission gate before dispatch." },
+        reason: permission.reason, permissionRefusal: permission, finalView: currentView
       };
     }
 
@@ -638,6 +575,29 @@ export async function runSymbolicFluxNode(
       recordedAtMs
     });
 
+    const audit =
+      !isSafeProbe && dispatchResult.ok && decision.proofTree.winner !== undefined
+        ? await auditAndMaybeRollbackExecution({
+            monitorState: executionMonitor, environment: input.environment, kb: input.kb, goal: input.goal,
+            skipInference: input.decideStep !== undefined && input.kb.rulesById.size === 0, isSafeProbe,
+            beforeMemory: currentMemory, beforeInference: inferenceState, afterMemory: nextMemory, afterView: nextView, afterObservedAtMs: recordedAtMs, diff,
+            action: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}), ...(targetNode !== undefined ? { targetNode } : {}),
+            params: chosen.params, safety: chosen.safety, dispatchResult, proofTree: decision.proofTree,
+            history: plannerHistory, dataReturned, trackingState, dispatch: input.dispatch, getView: input.getView,
+            ingestView: (view, previous, observedAtMs) => ingestSanitizedView({ input, view, previous, viewSequence: previous.stepIndex + 1, observedAtMs, groundingCache }),
+            nextObservedAtMs: () => readObservedTimestamp(input.clock, stepIndex + 2)
+          })
+        : undefined;
+    if (audit?.rolledBack === true) {
+      const activeGoalId = decision.proofTree.goalId ?? input.goal.id ?? input.goal.kind;
+      repeatGuard.record({ stepIndex, action: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}), params: chosen.params, beforeStateSignature: currentMemory.stateSignature, afterStateSignature: currentMemory.stateSignature, ...(effectiveVisitedIds !== undefined ? { visitedItemIds: effectiveVisitedIds } : {}) });
+      plannerHistory.push({ stepIndex, stateSignature: currentMemory.stateSignature, goalId: activeGoalId, actionKey: chosen.actionKey, action: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}) });
+      if (audit.shouldUnlatchPriorSequenceStep) trackingState = unlatchPriorSequenceStep(trackingState, decision);
+      currentView = audit.effectiveView;
+      currentMemory = audit.effectiveMemory;
+      continue;
+    }
+
     const isNoEffectFailedProbe = isSafeProbe && !dispatchResult.ok && !stateChanged;
     if (recordingsEnabled && !isNoEffectFailedProbe) {
       recordings.push({
@@ -687,7 +647,7 @@ export async function runSymbolicFluxNode(
     trackingState = advanceSymbolicTrackingState({
       previous: trackingState,
       decision: trackingDecision,
-      executedOk: dispatchResult.ok,
+      executedOk: dispatchResult.ok && audit?.outcome !== "no_effect",
       actionReturnsData: isSafeProbe ? false : actionDef?.returns === "data",
       beforeStateSignature: currentMemory.stateSignature,
       afterStateSignature: nextMemory.stateSignature,

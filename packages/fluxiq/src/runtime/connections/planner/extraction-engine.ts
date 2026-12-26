@@ -30,15 +30,17 @@ import {
   extractRecordsFromWorkingMemory,
   type ExtractFromWorkingMemoryOptions
 } from "./record-synthesis.ts";
+import { alignBatchSchema, type BatchSchemaAlignment } from "./schema-aligner.ts";
 import { extractViewSummaryRecord } from "./view-summary-record.ts";
 
 export {
+  alignBatchSchema,
   extractRecordsFromWorkingMemory,
   extractViewSummaryRecord,
   resolveRecordFields,
   resolveRecordFieldValue
 };
-export type { ExtractFromWorkingMemoryOptions };
+export type { BatchSchemaAlignment, ExtractFromWorkingMemoryOptions };
 export type { ResolvedRecordField } from "./extraction-field-match.ts";
 
 /** Per-column presence coverage measured over extracted records. */
@@ -82,28 +84,73 @@ const DEFAULT_REQUIRED_COVERAGE = 0.5;
 const MAX_MEMO_ENTRIES_PER_GOAL = 8;
 
 type RowResolutionCache = {
+  readonly registerBatch: (rows: readonly JsonObject[], alignment: BatchSchemaAlignment) => void;
   readonly getField: (record: JsonObject, field: string) => ResolvedRecordField;
   readonly getFields: (record: JsonObject, fields: readonly string[]) => ReadonlyMap<string, ResolvedRecordField>;
   readonly getProjected: (record: JsonObject) => JsonObject;
 };
 
-function createRowResolutionCache(
+const isPresentResolvedValue = (value: JsonValue | undefined): value is JsonValue =>
+  value !== undefined && value !== null && !(typeof value === "string" && value.trim().length === 0);
+
+function resolveViaAlignment(
+  record: JsonObject,
+  field: string,
+  alignment: BatchSchemaAlignment | undefined
+): ResolvedRecordField | undefined {
+  if (Object.hasOwn(record, field) && isPresentResolvedValue(record[field])) {
+    return { found: true, key: field, value: record[field] };
+  }
+  const alignedKey = alignment?.fieldToKey.get(field);
+  if (alignedKey !== undefined && Object.hasOwn(record, alignedKey) && isPresentResolvedValue(record[alignedKey])) {
+    return { found: true, key: alignedKey, value: record[alignedKey] };
+  }
+  return undefined;
+}
+
+function resolveFieldsWithAlignment(
+  record: JsonObject,
+  fields: readonly string[],
   aliasIndex: FieldAliasIndex,
-  goalFields: readonly string[]
-): RowResolutionCache {
+  alignment: BatchSchemaAlignment | undefined
+): ReadonlyMap<string, ResolvedRecordField> {
+  if (alignment === undefined) return resolveRecordFields(record, fields, aliasIndex);
+  const out = new Map<string, ResolvedRecordField>();
+  const usedKeys = new Set<string>();
+  const pending: string[] = [];
+  for (const field of fields) {
+    if (out.has(field)) continue;
+    const hit = resolveViaAlignment(record, field, alignment) ?? resolveRecordFieldValue(record, field, aliasIndex, { skipUnlabeledCountFallback: true });
+    if (hit.found) {
+      out.set(field, hit);
+      if (hit.key !== undefined) usedKeys.add(hit.key);
+    } else pending.push(field);
+  }
+  for (const field of pending) {
+    const hit = resolveRecordFieldValue(record, field, aliasIndex, { excludeKeys: usedKeys });
+    out.set(field, hit);
+    if (hit.found && hit.key !== undefined) usedKeys.add(hit.key);
+  }
+  return out;
+}
+
+function createRowResolutionCache(aliasIndex: FieldAliasIndex, goalFields: readonly string[]): RowResolutionCache {
+  const alignmentByRow = new Map<JsonObject, BatchSchemaAlignment>();
   const singleFieldByRow = new Map<JsonObject, Map<string, ResolvedRecordField>>();
   const multiFieldsByRow = new Map<JsonObject, Map<readonly string[], ReadonlyMap<string, ResolvedRecordField>>>();
   const projectedByRow = new Map<JsonObject, JsonObject>();
 
+  const registerBatch = (rows: readonly JsonObject[], alignment: BatchSchemaAlignment): void => {
+    if (alignment.fieldToKey.size === 0) return;
+    for (const row of rows) alignmentByRow.set(row, alignment);
+  };
+
   const getField = (record: JsonObject, field: string): ResolvedRecordField => {
     let rowMap = singleFieldByRow.get(record);
-    if (rowMap === undefined) {
-      rowMap = new Map<string, ResolvedRecordField>();
-      singleFieldByRow.set(record, rowMap);
-    }
+    if (rowMap === undefined) singleFieldByRow.set(record, (rowMap = new Map()));
     let resolved = rowMap.get(field);
     if (resolved === undefined) {
-      resolved = resolveRecordFieldValue(record, field, aliasIndex);
+      resolved = resolveViaAlignment(record, field, alignmentByRow.get(record)) ?? resolveRecordFieldValue(record, field, aliasIndex);
       rowMap.set(field, resolved);
     }
     return resolved;
@@ -111,13 +158,10 @@ function createRowResolutionCache(
 
   const getFields = (record: JsonObject, fields: readonly string[]): ReadonlyMap<string, ResolvedRecordField> => {
     let rowMap = multiFieldsByRow.get(record);
-    if (rowMap === undefined) {
-      rowMap = new Map<readonly string[], ReadonlyMap<string, ResolvedRecordField>>();
-      multiFieldsByRow.set(record, rowMap);
-    }
+    if (rowMap === undefined) multiFieldsByRow.set(record, (rowMap = new Map()));
     let resolved = rowMap.get(fields);
     if (resolved === undefined) {
-      resolved = resolveRecordFields(record, fields, aliasIndex);
+      resolved = resolveFieldsWithAlignment(record, fields, aliasIndex, alignmentByRow.get(record));
       rowMap.set(fields, resolved);
     }
     return resolved;
@@ -132,12 +176,11 @@ function createRowResolutionCache(
       const resolved = resolvedByField.get(field);
       out[field] = resolved?.found && resolved.value !== undefined ? resolved.value : null;
     }
-    projected = Object.freeze(out);
-    projectedByRow.set(record, projected);
+    projectedByRow.set(record, (projected = Object.freeze(out)));
     return projected;
   };
 
-  return { getField, getFields, getProjected };
+  return { registerBatch, getField, getFields, getProjected };
 }
 
 type CachedExtractionEntry = {
@@ -625,6 +668,10 @@ export function extractAndShapeRecords(input: ExtractAndShapeInput): ShapedExtra
   };
 
   const payloadSummary = collectPayloadData(payloads);
+  const alignmentFields = [...new Set([...goal.fields, ...collectFilterReferencedFields(goal)])];
+  for (const batch of payloadSummary.batches) {
+    rowCache.registerBatch(batch, alignBatchSchema(alignmentFields, batch, aliasIndex));
+  }
   let workingRecords: readonly JsonObject[] = payloadSummary.records;
   let usedWorkingMemoryFallback = false;
   const wmOptions: ExtractFromWorkingMemoryOptions = {
@@ -639,6 +686,7 @@ export function extractAndShapeRecords(input: ExtractAndShapeInput): ShapedExtra
     const synthesized = extractRecordsFromWorkingMemory(workingMemory, inferenceState, synthOptions);
     if (synthesized.length > 0) {
       workingRecords = synthesized;
+      rowCache.registerBatch(synthesized, alignBatchSchema(alignmentFields, synthesized, aliasIndex));
       usedWorkingMemoryFallback = true;
     }
   }

@@ -34,7 +34,8 @@ export const MAX_PROSE_GROUNDING_CHARS = 240;
 export const GROUND_TEXT_CACHE_MAX_ENTRIES = 16_384;
 export const FULL_TEXT_ANALYSIS_CACHE_MAX_ENTRIES = 8_192;
 const NON_GROUNDED_STRUCTURAL_ATTRIBUTES = new Set<string>([
-  "kind", "layer", "zone", "listRole", "regionRole", "controlShape", "vBand", "visualRank", "origin"
+  "kind", "layer", "zone", "listRole", "regionRole", "controlShape", "vBand", "visualRank", "origin",
+  "struck", "prominence", "visualRole", "iconMeaning", "entityType"
 ]);
 const SCHEME_AUTHORITY_ADDRESS_RE = /^https?:\/\/[^\s]+$/i;
 const OPAQUE_SCHEME_ADDRESS_RE = /^(?:mailto:|javascript:)/i;

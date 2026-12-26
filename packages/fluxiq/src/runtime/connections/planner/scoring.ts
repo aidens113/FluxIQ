@@ -62,8 +62,25 @@ export const SCORE_DIMENSION_WEIGHTS = Object.freeze({
   freshness: 5,
   linguisticMatch: 12,
   logicalCounterexample: -30,
+  reliability: 12,
   sourceHintMatch: 40
 });
+
+const BETA_BERNOULLI_PRIOR = 0.5;
+
+/** Computes the centered Laplace-smoothed Beta(1, 1) rule reliability posterior in `[-0.5, +0.5]`. */
+export function computeBetaBernoulliReliability(
+  supportCount: number,
+  logicalCounterexampleCount: number
+): { readonly posterior: number; readonly centered: number } {
+  const successes = Math.max(0, supportCount);
+  const failures = Math.max(0, logicalCounterexampleCount);
+  const posterior = (successes + 1) / (successes + failures + 2);
+  return {
+    posterior: roundScore(posterior),
+    centered: roundScore(posterior - BETA_BERNOULLI_PRIOR)
+  };
+}
 
 function roundScore(value: number): number {
   return Math.round(value * SCORE_PRECISION_FACTOR) / SCORE_PRECISION_FACTOR;
@@ -118,6 +135,10 @@ export function scoreCandidateRule(
     context.linguisticMatchStrength ?? provenance.linguisticMatchStrength
   );
   const counterexampleRaw = provenance.logicalCounterexampleCount;
+  const reliability = computeBetaBernoulliReliability(
+    provenance.supportCount,
+    provenance.logicalCounterexampleCount
+  );
 
   const contributions: ScoreContribution[] = [
     buildContribution("layer", layerRank, SCORE_DIMENSION_WEIGHTS.layer, `layer=${rule.layer}`),
@@ -162,6 +183,12 @@ export function scoreCandidateRule(
       counterexampleRaw,
       SCORE_DIMENSION_WEIGHTS.logicalCounterexample,
       `logicalCounterexamples=${String(counterexampleRaw)}; envFaultsIgnored=${String(provenance.environmentFaultCount)}`
+    ),
+    buildContribution(
+      "reliability",
+      reliability.centered,
+      SCORE_DIMENSION_WEIGHTS.reliability,
+      `betaBernoulli=${String(reliability.posterior)}; prior=0.5`
     )
   ];
 
