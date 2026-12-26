@@ -119,8 +119,10 @@ function propagationRuleSet(config: {
 }
 
 /**
- * Universal domain-neutral stratified L1 FactRules (strata 0-2) shipped in FluxIQ Global Model v0.
+ * Universal domain-neutral stratified L1 FactRules (strata 0-5) shipped in FluxIQ Global Model v0.
  * Strictly acyclic: each stratum reads only base observations or strictly lower-stratum predicates.
+ * Strata 0-3 remain open as headroom for L2 `view_state` producers (e.g. negating S2 predicates);
+ * L1 `view_state` consumers sit at stratum 4 (`view_blocked`) and stratum 5 (`workflow_status`).
  */
 export const GLOBAL_L1_RULES: readonly FactRule[] = [
   // Stratum 0: 1-hop child_of and deep record_owner propagation from grounded observations
@@ -271,7 +273,7 @@ export const GLOBAL_L1_RULES: readonly FactRule[] = [
     assert: atom("view_state", literal("validation_error"))
   }),
 
-  // Stratum 1: derived control availability and blocked-view classification
+  // Stratum 1: derived control availability
   l1FactRule({
     id: "l1.rule.control-unavailable-disabled",
     name: "Flag disabled control as unavailable",
@@ -294,28 +296,8 @@ export const GLOBAL_L1_RULES: readonly FactRule[] = [
     ],
     assert: atom("control_unavailable", variable("control", "nodeId"))
   }),
-  l1FactRule({
-    id: "l1.rule.view-blocked-auth-gate",
-    name: "Classify auth gate as blocked view",
-    description: "Propagates auth_gate view state to view_blocked.",
-    stratum: 1,
-    when: [
-      whenClause(atom("view_state", literal("auth_gate")))
-    ],
-    assert: atom("view_blocked", literal("auth_gate"))
-  }),
-  l1FactRule({
-    id: "l1.rule.view-blocked-validation-error",
-    name: "Classify validation error as blocked view",
-    description: "Propagates validation_error view state to view_blocked.",
-    stratum: 1,
-    when: [
-      whenClause(atom("view_state", literal("validation_error")))
-    ],
-    assert: atom("view_blocked", literal("validation_error"))
-  }),
 
-  // Stratum 2: composite container purchasability and workflow status
+  // Stratum 2: composite container purchasability and actionable submit controls
   l1FactRule({
     id: "l1.rule.container-purchasable-true",
     name: "Derive purchasable container",
@@ -340,26 +322,6 @@ export const GLOBAL_L1_RULES: readonly FactRule[] = [
     assertTruth: "false"
   }),
   l1FactRule({
-    id: "l1.rule.workflow-status-completed",
-    name: "Derive completed workflow status",
-    description: "Marks workflow_status as completed when order_confirmed is observed.",
-    stratum: 2,
-    when: [
-      whenClause(atom("view_state", literal("order_confirmed")))
-    ],
-    assert: atom("workflow_status", literal("completed"))
-  }),
-  l1FactRule({
-    id: "l1.rule.workflow-status-blocked",
-    name: "Derive blocked workflow status",
-    description: "Marks workflow_status as blocked when view_blocked holds for any reason.",
-    stratum: 2,
-    when: [
-      whenClause(atom("view_blocked", variable("reason", "string")))
-    ],
-    assert: atom("workflow_status", literal("blocked"))
-  }),
-  l1FactRule({
     id: "l1.rule.actionable-submit-control",
     name: "Gate submit_form to actionable available controls",
     description: "Marks a node actionable_submit_control only when submit_form is grounded on an available node offering an action.",
@@ -370,5 +332,49 @@ export const GLOBAL_L1_RULES: readonly FactRule[] = [
       whenClause(atom("control_unavailable", variable("node", "nodeId")), "unknown")
     ],
     assert: atom("actionable_submit_control", variable("node", "nodeId"))
+  }),
+
+  // Stratum 4: blocked-view classification (leaves strata 0-3 open for L2 view_state producers)
+  l1FactRule({
+    id: "l1.rule.view-blocked-auth-gate",
+    name: "Classify auth gate as blocked view",
+    description: "Propagates auth_gate view state to view_blocked.",
+    stratum: 4,
+    when: [
+      whenClause(atom("view_state", literal("auth_gate")))
+    ],
+    assert: atom("view_blocked", literal("auth_gate"))
+  }),
+  l1FactRule({
+    id: "l1.rule.view-blocked-validation-error",
+    name: "Classify validation error as blocked view",
+    description: "Propagates validation_error view state to view_blocked.",
+    stratum: 4,
+    when: [
+      whenClause(atom("view_state", literal("validation_error")))
+    ],
+    assert: atom("view_blocked", literal("validation_error"))
+  }),
+
+  // Stratum 5: workflow status (strictly above view_state S0-S3 and view_blocked S4)
+  l1FactRule({
+    id: "l1.rule.workflow-status-completed",
+    name: "Derive completed workflow status",
+    description: "Marks workflow_status as completed when order_confirmed is observed.",
+    stratum: 5,
+    when: [
+      whenClause(atom("view_state", literal("order_confirmed")))
+    ],
+    assert: atom("workflow_status", literal("completed"))
+  }),
+  l1FactRule({
+    id: "l1.rule.workflow-status-blocked",
+    name: "Derive blocked workflow status",
+    description: "Marks workflow_status as blocked when view_blocked holds for any reason.",
+    stratum: 5,
+    when: [
+      whenClause(atom("view_blocked", variable("reason", "string")))
+    ],
+    assert: atom("workflow_status", literal("blocked"))
   })
 ];

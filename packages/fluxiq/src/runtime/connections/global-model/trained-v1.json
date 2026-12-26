@@ -16232,7 +16232,7 @@
       "id": "l1.rule.view-blocked-auth-gate",
       "name": "Classify auth gate as blocked view",
       "description": "Propagates auth_gate view state to view_blocked.",
-      "stratum": 1,
+      "stratum": 4,
       "layer": "l1_global",
       "evidenceGrade": "promoted",
       "provenance": {
@@ -16280,7 +16280,7 @@
       "id": "l1.rule.view-blocked-validation-error",
       "name": "Classify validation error as blocked view",
       "description": "Propagates validation_error view state to view_blocked.",
-      "stratum": 1,
+      "stratum": 4,
       "layer": "l1_global",
       "evidenceGrade": "promoted",
       "provenance": {
@@ -16451,7 +16451,7 @@
       "id": "l1.rule.workflow-status-completed",
       "name": "Derive completed workflow status",
       "description": "Marks workflow_status as completed when order_confirmed is observed.",
-      "stratum": 2,
+      "stratum": 5,
       "layer": "l1_global",
       "evidenceGrade": "promoted",
       "provenance": {
@@ -16499,7 +16499,7 @@
       "id": "l1.rule.workflow-status-blocked",
       "name": "Derive blocked workflow status",
       "description": "Marks workflow_status as blocked when view_blocked holds for any reason.",
-      "stratum": 2,
+      "stratum": 5,
       "layer": "l1_global",
       "evidenceGrade": "promoted",
       "provenance": {
@@ -17238,7 +17238,7 @@
       "id": "l1.v1.rule.workflow-status-delivered",
       "name": "Derive completed workflow status from delivered order",
       "description": "Marks workflow_status as completed when order_delivered is observed.",
-      "stratum": 2,
+      "stratum": 5,
       "layer": "l1_global",
       "evidenceGrade": "promoted",
       "provenance": {
@@ -17286,7 +17286,7 @@
       "id": "l1.v1.rule.workflow-status-cancelled",
       "name": "Derive cancelled workflow status from cancelled order",
       "description": "Marks workflow_status as cancelled when order_cancelled is observed.",
-      "stratum": 2,
+      "stratum": 5,
       "layer": "l1_global",
       "evidenceGrade": "promoted",
       "provenance": {
@@ -17341,5 +17341,5 @@
     "lexiconCount": 129,
     "ruleCount": 46
   },
-  "digest": "8697dce213676c64e69e86702387c20d3847bf6cd4e97e138d36b2572c3bf6c9"
+  "digest": "b88d41bc1c9646462a5aa38bd87ef404fbb6ec5eb1d84b1459f81a49d0d77707"
 }

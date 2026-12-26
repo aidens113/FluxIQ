@@ -54,7 +54,7 @@ function viewBlockedRule(reason: string, name: string): RuleSpec {
     id: `l1.full.rule.view-blocked-${reason.replace(/_/g, "-")}`,
     name,
     description: `Propagates ${reason} view state to view_blocked.`,
-    stratum: 1,
+    stratum: 4,
     when: [when(atom("view_state", lit(reason)))],
     assert: atom("view_blocked", lit(reason))
   };
@@ -206,7 +206,7 @@ const UNIVERSAL_FULL_RULE_SPECS: readonly RuleSpec[] = [
     assert: atom("destructive_control", v("node", "nodeId"))
   },
 
-  // Stratum 1: derived offer comparisons, control unavailability, and blocked/busy classifications
+  // Stratum 1: derived offer comparisons and control unavailability
   {
     id: "l1.full.rule.container-discounted-offer",
     name: "Classify container as discounted offer",
@@ -260,37 +260,8 @@ const UNIVERSAL_FULL_RULE_SPECS: readonly RuleSpec[] = [
     ],
     assert: atom("control_unavailable", v("control", "nodeId"))
   },
-  viewBlockedRule("required_error", "Classify required error as blocked view"),
-  viewBlockedRule("network_error", "Classify network error as blocked view"),
-  viewBlockedRule("server_error", "Classify server error as blocked view"),
-  viewBlockedRule("mfa_verification", "Classify MFA challenge as blocked view"),
-  viewBlockedRule("session_expired", "Classify expired session as blocked view"),
-  {
-    id: "l1.full.rule.view-busy-loading",
-    name: "Classify loading state as busy view",
-    description: "Marks the view busy while loading_state is active.",
-    stratum: 1,
-    when: [when(atom("view_state", lit("loading_state")))],
-    assert: atom("view_busy", lit("loading_state"))
-  },
 
-  // Stratum 2: composite workflow status, offer attractiveness, and confirmation gates
-  {
-    id: "l1.full.rule.workflow-status-success",
-    name: "Derive completed workflow status from success state",
-    description: "Marks workflow_status as completed when success_state is observed.",
-    stratum: 2,
-    when: [when(atom("view_state", lit("success_state")))],
-    assert: atom("workflow_status", lit("completed"))
-  },
-  {
-    id: "l1.full.rule.workflow-status-busy",
-    name: "Derive waiting status when view is busy",
-    description: "Marks workflow_status as waiting_busy while view_busy holds.",
-    stratum: 2,
-    when: [when(atom("view_busy", v("reason", "string")))],
-    assert: atom("workflow_status", lit("waiting_busy"))
-  },
+  // Stratum 2: offer attractiveness and confirmation gates
   {
     id: "l1.full.rule.container-best-value",
     name: "Identify discounted offer with free shipping",
@@ -309,6 +280,39 @@ const UNIVERSAL_FULL_RULE_SPECS: readonly RuleSpec[] = [
     stratum: 2,
     when: [when(atom("destructive_control", v("node", "nodeId")))],
     assert: atom("requires_explicit_confirmation", v("node", "nodeId"))
+  },
+
+  // Stratum 4: blocked/busy view classifications (leaves strata 0-3 open for L2 view_state producers)
+  viewBlockedRule("required_error", "Classify required error as blocked view"),
+  viewBlockedRule("network_error", "Classify network error as blocked view"),
+  viewBlockedRule("server_error", "Classify server error as blocked view"),
+  viewBlockedRule("mfa_verification", "Classify MFA challenge as blocked view"),
+  viewBlockedRule("session_expired", "Classify expired session as blocked view"),
+  {
+    id: "l1.full.rule.view-busy-loading",
+    name: "Classify loading state as busy view",
+    description: "Marks the view busy while loading_state is active.",
+    stratum: 4,
+    when: [when(atom("view_state", lit("loading_state")))],
+    assert: atom("view_busy", lit("loading_state"))
+  },
+
+  // Stratum 5: composite workflow status (strictly above view_state S0-S3 and view_blocked/view_busy S4)
+  {
+    id: "l1.full.rule.workflow-status-success",
+    name: "Derive completed workflow status from success state",
+    description: "Marks workflow_status as completed when success_state is observed.",
+    stratum: 5,
+    when: [when(atom("view_state", lit("success_state")))],
+    assert: atom("workflow_status", lit("completed"))
+  },
+  {
+    id: "l1.full.rule.workflow-status-busy",
+    name: "Derive waiting status when view is busy",
+    description: "Marks workflow_status as waiting_busy while view_busy holds.",
+    stratum: 5,
+    when: [when(atom("view_busy", v("reason", "string")))],
+    assert: atom("workflow_status", lit("waiting_busy"))
   },
 
   // --- Wave 4 Strictly Stratified Non-Recursive STEM L1 Rules (Strata 0–2) ---

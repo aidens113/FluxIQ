@@ -1,7 +1,10 @@
 import {
   computeKnowledgePackDigest,
   knowledgePackSchema,
-  type FactTerm
+  type FactRule,
+  type FactTerm,
+  type KnowledgePack,
+  type KnowledgePackDigestInput
 } from "@fluxiq/contracts/connections";
 import { defineEnvironment, environmentNodeId, z } from "@fluxiq/contracts/environment-nodes";
 import type { Environment, EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
@@ -156,14 +159,14 @@ describe("global-model", () => {
     }
   });
 
-  it("keeps L1 FactRules strictly stratified across strata 0-2 with no cycles", () => {
+  it("keeps L1 FactRules strictly stratified across strata 0-5 with S0-S3 view_state headroom and no cycles", () => {
     const predicateStratum = new Map<string, number>();
 
     for (const rule of GLOBAL_L1_RULES) {
       expect(rule.kind).toBe("fact");
       expect(rule.layer).toBe("l1_global");
       expect(rule.stratum).toBeGreaterThanOrEqual(0);
-      expect(rule.stratum).toBeLessThanOrEqual(2);
+      expect(rule.stratum).toBeLessThanOrEqual(5);
 
       const headPredicate = rule.assert.predicate;
       const existing = predicateStratum.get(headPredicate);
@@ -182,6 +185,169 @@ describe("global-model", () => {
         }
       }
     }
+
+    const stratumOf = (id: string): number | undefined =>
+      GLOBAL_L1_RULES.find((rule) => rule.id === id)?.stratum;
+    expect(stratumOf("l1.rule.view-blocked-auth-gate")).toBe(4);
+    expect(stratumOf("l1.rule.view-blocked-validation-error")).toBe(4);
+    expect(stratumOf("l1.rule.workflow-status-completed")).toBe(5);
+    expect(stratumOf("l1.rule.workflow-status-blocked")).toBe(5);
+  });
+
+  it("allows an L2 view_state rule at stratum 3 (negating a stratum-2 predicate) to verify and drive L1 consumers", () => {
+    const makeL2Rule = (
+      id: string,
+      stratum: number,
+      when: FactRule["when"],
+      assert: FactRule["assert"]
+    ): FactRule => ({
+      kind: "fact",
+      id,
+      name: id,
+      description: id,
+      stratum,
+      layer: "l2_environment",
+      evidenceGrade: "validated",
+      provenance: {
+        supportCount: 2,
+        distinctContextCount: 1,
+        logicalCounterexampleCount: 0,
+        environmentFaultCount: 0,
+        specificity: when.length,
+        recencyMs: 0,
+        linguisticMatchStrength: 1,
+        supportIds: ["test-l2-strata"],
+        logicalCounterexampleIds: [],
+        source: "test-l2-strata"
+      },
+      when,
+      assert,
+      assertTruth: "true",
+      enabled: true
+    });
+
+    const buildPack = (id: string, rules: readonly FactRule[]): KnowledgePack => {
+      const payload: KnowledgePackDigestInput = {
+        schemaVersion: "1.0.0",
+        id,
+        version: "0.1.0",
+        name: id,
+        layer: "l2_environment",
+        dependsOn: [FLUXIQ_GLOBAL_MODEL_V0.id],
+        facts: [],
+        lexicon: [],
+        rules: [...rules]
+      };
+      return { ...payload, digest: computeKnowledgePackDigest(payload) };
+    };
+
+    const env = buildNeutralTestEnvironment();
+    const l2Rules: readonly FactRule[] = [
+      makeL2Rule(
+        "l2.test.overlay-active",
+        1,
+        [{ atom: { predicate: "node_attr", args: [{ kind: "variable", name: "o", valueType: "nodeId" }, { kind: "literal", value: "role" }, { kind: "literal", value: "overlay" }] }, expectedTruth: "true" }],
+        { predicate: "pending_overlay_container", args: [{ kind: "variable", name: "o", valueType: "nodeId" }] }
+      ),
+      makeL2Rule(
+        "l2.test.overlay-apply-control",
+        1,
+        [
+          { atom: { predicate: "child_of", args: [{ kind: "variable", name: "c", valueType: "nodeId" }, { kind: "variable", name: "o", valueType: "nodeId" }] }, expectedTruth: "true" },
+          { atom: { predicate: "node_attr", args: [{ kind: "variable", name: "c", valueType: "nodeId" }, { kind: "literal", value: "label" }, { kind: "literal", value: "Apply" }] }, expectedTruth: "true" }
+        ],
+        { predicate: "overlay_has_apply", args: [{ kind: "variable", name: "o", valueType: "nodeId" }] }
+      ),
+      makeL2Rule(
+        "l2.test.in-pending-apply-overlay",
+        2,
+        [
+          { atom: { predicate: "pending_overlay_container", args: [{ kind: "variable", name: "o", valueType: "nodeId" }] }, expectedTruth: "true" },
+          { atom: { predicate: "overlay_has_apply", args: [{ kind: "variable", name: "o", valueType: "nodeId" }] }, expectedTruth: "true" }
+        ],
+        { predicate: "in_pending_apply_overlay", args: [] }
+      ),
+      makeL2Rule(
+        "l2.test.view-state-confirmed-outside-overlay",
+        3,
+        [
+          { atom: { predicate: "node_attr", args: [{ kind: "variable", name: "s", valueType: "nodeId" }, { kind: "literal", value: "role" }, { kind: "literal", value: "status" }] }, expectedTruth: "true" },
+          { atom: { predicate: "node_attr", args: [{ kind: "variable", name: "s", valueType: "nodeId" }, { kind: "literal", value: "label" }, { kind: "literal", value: "ready" }] }, expectedTruth: "true" },
+          { atom: { predicate: "in_pending_apply_overlay", args: [] }, expectedTruth: "unknown" }
+        ],
+        { predicate: "view_state", args: [{ kind: "literal", value: "order_confirmed" }] }
+      ),
+      makeL2Rule(
+        "l2.test.view-state-auth-outside-overlay",
+        3,
+        [
+          { atom: { predicate: "node_attr", args: [{ kind: "variable", name: "s", valueType: "nodeId" }, { kind: "literal", value: "role" }, { kind: "literal", value: "status" }] }, expectedTruth: "true" },
+          { atom: { predicate: "node_attr", args: [{ kind: "variable", name: "s", valueType: "nodeId" }, { kind: "literal", value: "label" }, { kind: "literal", value: "challenge" }] }, expectedTruth: "true" },
+          { atom: { predicate: "in_pending_apply_overlay", args: [] }, expectedTruth: "unknown" }
+        ],
+        { predicate: "view_state", args: [{ kind: "literal", value: "auth_gate" }] }
+      )
+    ];
+
+    const l2Pack = buildPack("test.l2.view-state-stratum3", l2Rules);
+    const verification = verifyKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0, l2Pack], env, { rejectShadowedRules: true });
+    expect(verification.ok).toBe(true);
+    expect(verification.issues).toEqual([]);
+
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0, l2Pack], env);
+
+    // Case A: Pending-apply overlay suppresses S3 view_state(order_confirmed) and S5 workflow_status(completed).
+    const suppressedView: EnvironmentView = {
+      settled: true,
+      nodes: [
+        { ref: "s1", attributes: { role: "status", label: "ready" } },
+        {
+          ref: "ov1",
+          attributes: { role: "overlay", label: "Options" },
+          children: [{ ref: "btn1", attributes: { role: "control", label: "Apply" }, actions: ["activate"] }]
+        }
+      ]
+    };
+    const suppressedResult = runStratifiedInference({ kb, workingMemory: ingestAndGroundView(suppressedView, env) });
+    expect(hasDerived(suppressedResult.derivedFacts, "in_pending_apply_overlay", [])).toBe(true);
+    expect(hasDerived(suppressedResult.derivedFacts, "view_state", [{ kind: "literal", value: "order_confirmed" }])).toBe(false);
+    expect(hasDerived(suppressedResult.derivedFacts, "workflow_status", [{ kind: "literal", value: "completed" }])).toBe(false);
+
+    // Case B: Without overlay, S3 view_state(order_confirmed) feeds S5 workflow_status(completed).
+    const completedView: EnvironmentView = {
+      settled: true,
+      nodes: [{ ref: "s1", attributes: { role: "status", label: "ready" } }]
+    };
+    const completedResult = runStratifiedInference({ kb, workingMemory: ingestAndGroundView(completedView, env) });
+    expect(hasDerived(completedResult.derivedFacts, "view_state", [{ kind: "literal", value: "order_confirmed" }])).toBe(true);
+    expect(hasDerived(completedResult.derivedFacts, "workflow_status", [{ kind: "literal", value: "completed" }])).toBe(true);
+
+    // Case C: Without overlay, S3 view_state(auth_gate) feeds S4 view_blocked and S5 workflow_status(blocked).
+    const authView: EnvironmentView = {
+      settled: true,
+      nodes: [{ ref: "s1", attributes: { role: "status", label: "challenge" } }]
+    };
+    const authResult = runStratifiedInference({ kb, workingMemory: ingestAndGroundView(authView, env) });
+    expect(hasDerived(authResult.derivedFacts, "view_state", [{ kind: "literal", value: "auth_gate" }])).toBe(true);
+    expect(hasDerived(authResult.derivedFacts, "view_blocked", [{ kind: "literal", value: "auth_gate" }])).toBe(true);
+    expect(hasDerived(authResult.derivedFacts, "workflow_status", [{ kind: "literal", value: "blocked" }])).toBe(true);
+
+    // Boundary check: an L2 view_state producer at stratum 4 is still rejected as invalid_stratum.
+    const tooHighPack = buildPack("test.l2.view-state-stratum4", [
+      makeL2Rule(
+        "l2.test.view-state-s4-collision",
+        4,
+        [{ atom: { predicate: "node_attr", args: [{ kind: "variable", name: "s", valueType: "nodeId" }, { kind: "literal", value: "role" }, { kind: "literal", value: "status" }] }, expectedTruth: "true" }],
+        { predicate: "view_state", args: [{ kind: "literal", value: "auth_gate" }] }
+      )
+    ]);
+    const boundaryResult = verifyKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0, tooHighPack], env, { rejectShadowedRules: true });
+    expect(boundaryResult.ok).toBe(false);
+    expect(
+      boundaryResult.issues.some(
+        (issue) => issue.code === "invalid_stratum" && issue.relatedRuleId === "l2.test.view-state-s4-collision"
+      )
+    ).toBe(true);
   });
 
   it("eliminates open/return false triggers, matches pagination cues, and gates submit_form via actionability", () => {

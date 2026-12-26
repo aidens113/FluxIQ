@@ -196,12 +196,12 @@ export const UNIVERSAL_V1_EXTRA_L1_RULES: readonly FactRule[] = [
     assert: atom("container_discounted_offer", variable("parent", "nodeId"))
   }),
 
-  // Stratum 2: extended workflow completion/cancellation states
+  // Stratum 5: extended workflow completion/cancellation states (strictly above view_state S0-S3 and view_blocked S4)
   buildUniversalV1FactRule({
     id: "l1.v1.rule.workflow-status-delivered",
     name: "Derive completed workflow status from delivered order",
     description: "Marks workflow_status as completed when order_delivered is observed.",
-    stratum: 2,
+    stratum: 5,
     when: [whenClause(atom("view_state", literal("order_delivered")))],
     assert: atom("workflow_status", literal("completed"))
   }),
@@ -209,7 +209,7 @@ export const UNIVERSAL_V1_EXTRA_L1_RULES: readonly FactRule[] = [
     id: "l1.v1.rule.workflow-status-cancelled",
     name: "Derive cancelled workflow status from cancelled order",
     description: "Marks workflow_status as cancelled when order_cancelled is observed.",
-    stratum: 2,
+    stratum: 5,
     when: [whenClause(atom("view_state", literal("order_cancelled")))],
     assert: atom("workflow_status", literal("cancelled"))
   })

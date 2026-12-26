@@ -341,4 +341,87 @@ describe("FLUXIQ_GLOBAL_MODEL_V1", () => {
     expect(passedCount).toBe(5);
     expect(computeMedian(allDecisionTimingsMs)).toBeLessThan(10);
   });
+
+  it("allows an L2 view_state rule at stratum 3 to verify cleanly against FLUXIQ_GLOBAL_MODEL_V1", () => {
+    const stratumOf = (id: string): number | undefined =>
+      FLUXIQ_GLOBAL_MODEL_V1.rules.find((rule) => rule.id === id)?.stratum;
+    expect(stratumOf("l1.rule.view-blocked-auth-gate")).toBe(4);
+    expect(stratumOf("l1.rule.view-blocked-validation-error")).toBe(4);
+    expect(stratumOf("l1.rule.workflow-status-completed")).toBe(5);
+    expect(stratumOf("l1.rule.workflow-status-blocked")).toBe(5);
+    expect(stratumOf("l1.v1.rule.workflow-status-delivered")).toBe(5);
+    expect(stratumOf("l1.v1.rule.workflow-status-cancelled")).toBe(5);
+
+    const payload: KnowledgePackDigestInput = {
+      schemaVersion: "1.0.0",
+      id: "test.v1.l2-view-state-stratum3",
+      version: "0.1.0",
+      name: "test.v1.l2-view-state-stratum3",
+      layer: "l2_environment",
+      dependsOn: [FLUXIQ_GLOBAL_MODEL_V1.id],
+      facts: [],
+      lexicon: [],
+      rules: [
+        {
+          kind: "fact",
+          id: "l2.v1.test.pending-overlay",
+          name: "Derive pending overlay flag",
+          stratum: 2,
+          layer: "l2_environment",
+          evidenceGrade: "validated",
+          provenance: {
+            supportCount: 2,
+            distinctContextCount: 1,
+            logicalCounterexampleCount: 0,
+            environmentFaultCount: 0,
+            specificity: 1,
+            recencyMs: 0,
+            linguisticMatchStrength: 1,
+            supportIds: ["test-v1-s3"],
+            logicalCounterexampleIds: [],
+            source: "test-v1-s3"
+          },
+          when: [whenClause(atom("node_attr", v("n", "nodeId"), lit("role"), lit("dialog")))],
+          assert: atom("pending_overlay"),
+          assertTruth: "true",
+          enabled: true
+        },
+        {
+          kind: "fact",
+          id: "l2.v1.test.view-state-s3",
+          name: "Derive view_state at stratum 3",
+          stratum: 3,
+          layer: "l2_environment",
+          evidenceGrade: "validated",
+          provenance: {
+            supportCount: 2,
+            distinctContextCount: 1,
+            logicalCounterexampleCount: 0,
+            environmentFaultCount: 0,
+            specificity: 2,
+            recencyMs: 0,
+            linguisticMatchStrength: 1,
+            supportIds: ["test-v1-s3"],
+            logicalCounterexampleIds: [],
+            source: "test-v1-s3"
+          },
+          when: [
+            whenClause(atom("node_attr", v("n", "nodeId"), lit("role"), lit("status"))),
+            { atom: atom("pending_overlay"), expectedTruth: "unknown" }
+          ],
+          assert: atom("view_state", lit("auth_gate")),
+          assertTruth: "true",
+          enabled: true
+        }
+      ]
+    };
+    const l2Pack: KnowledgePack = { ...payload, digest: computeKnowledgePackDigest(payload) };
+    const verification = verifyKnowledgeBase(
+      [FLUXIQ_GLOBAL_MODEL_V1, l2Pack],
+      SHARED_BENCHMARK_ENVIRONMENT,
+      { rejectShadowedRules: true }
+    );
+    expect(verification.ok).toBe(true);
+    expect(verification.issues).toEqual([]);
+  });
 });
