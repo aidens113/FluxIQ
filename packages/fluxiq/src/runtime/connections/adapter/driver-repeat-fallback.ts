@@ -1,5 +1,6 @@
 import type { GoalSpec } from "@fluxiq/contracts/connections";
 import type { JsonValue } from "@fluxiq/contracts/core";
+import type { EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import type { InferenceState } from "../inference/index.ts";
 import { buildSafeProbeKey, type KnowledgeGapResolution } from "../knowledge-gap/index.ts";
 import {
@@ -15,6 +16,58 @@ import type { SymbolicFluxNodeRunInput, SymbolicRepeatGuardVerdict } from "./typ
 
 /** Maximum bounded fallback re-selection attempts after repeatGuard refuses a candidate in one step. */
 export const MAX_REPEAT_FALLBACK_ATTEMPTS = 8;
+
+/** Maximum newly revealed visible node refs pinned alongside the acted target during focus-cone pruning. */
+export const MAX_PINNED_NEW_VIEW_NODES = 64;
+
+function collectVisibleNodeRefs(roots: readonly EnvironmentNode[], out: Set<string>): void {
+  const stack: EnvironmentNode[] = [...roots];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (node.hidden === true) continue;
+    out.add(node.ref);
+    const children = node.children;
+    if (children !== undefined) {
+      for (let i = 0; i < children.length; i += 1) {
+        stack.push(children[i]!);
+      }
+    }
+  }
+}
+
+/**
+ * Collects up to `maxRefs` visible node refs present in `afterView` that were not visible in
+ * `beforeView`. Uses breadth-first order so newly revealed containers and their immediate
+ * option nodes are pinned ahead of deeper structural descendants.
+ */
+export function collectNewlyAddedViewRefs(
+  beforeView: EnvironmentView,
+  afterView: EnvironmentView,
+  maxRefs: number = MAX_PINNED_NEW_VIEW_NODES
+): readonly string[] {
+  if (maxRefs <= 0) return [];
+  const beforeRefs = new Set<string>();
+  collectVisibleNodeRefs(beforeView.nodes, beforeRefs);
+  const added: string[] = [];
+  const seenAdded = new Set<string>();
+  const queue: EnvironmentNode[] = [...afterView.nodes];
+  for (let q = 0; q < queue.length; q += 1) {
+    const node = queue[q]!;
+    if (node.hidden === true) continue;
+    if (!beforeRefs.has(node.ref) && !seenAdded.has(node.ref)) {
+      seenAdded.add(node.ref);
+      added.push(node.ref);
+      if (added.length >= maxRefs) break;
+    }
+    const children = node.children;
+    if (children !== undefined) {
+      for (let i = 0; i < children.length; i += 1) {
+        queue.push(children[i]!);
+      }
+    }
+  }
+  return added;
+}
 
 type RepeatRefusalVerdict = Extract<SymbolicRepeatGuardVerdict, { readonly allowed: false }>;
 

@@ -10,7 +10,12 @@ import {
   buildExploratoryProgressSample, evaluateAndMaybeRollbackProbe, mergeActiveSubgoalForProbe, resolveGapWithDisclosureProbe,
   type ExploratoryProgressAssessment, type ExploratoryProgressSample, type SymbolicFluxNodeRunInputWithProgress
 } from "./disclosure-probe.ts";
-import { computeEffectiveVisitedIds, resolveRepeatGuardFallback } from "./driver-repeat-fallback.ts";
+import {
+  MAX_PINNED_NEW_VIEW_NODES,
+  collectNewlyAddedViewRefs,
+  computeEffectiveVisitedIds,
+  resolveRepeatGuardFallback
+} from "./driver-repeat-fallback.ts";
 import {
   advanceSymbolicTrackingState, buildNodeWsdContextMap, decideNextSymbolicStep,
   type ActionHistoryEntry, type SymbolicDecision, type SymbolicLookaheadRanker, type SymbolicRunTrackingState
@@ -484,11 +489,18 @@ export async function runSymbolicFluxNode(
     const nextView = environmentViewWithoutSecrets(dispatchResult.view !== undefined ? dispatchResult.view : await input.getView());
     const recordedAtMs = readObservedTimestamp(input.clock, stepIndex + 1);
     const nextDataReturned = !isSafeProbe && !isRecoverableReadOnlyFailure && dispatchResult.data !== undefined ? dispatchResult.data : undefined;
+    const pinnedNodeIds: string[] = [];
+    if (!forceFullNextStep) {
+      if (targetRef !== undefined) pinnedNodeIds.push(targetRef);
+      for (const ref of collectNewlyAddedViewRefs(currentView, nextView, MAX_PINNED_NEW_VIEW_NODES)) {
+        if (ref !== targetRef) pinnedNodeIds.push(ref);
+      }
+    }
     const nextIngested = pruneAndIngestView({
       input, view: nextView, previous: currentMemory, prevRawMemory: currentRawMemory,
       viewSequence: stepIndex + 1, observedAtMs: recordedAtMs, groundingCache, recordingsEnabled,
       ...(nextDataReturned !== undefined ? { dataReturned: nextDataReturned } : {}),
-      ...(targetRef !== undefined ? { pinnedNodeIds: [targetRef] } : {}), forceFull: forceFullNextStep
+      ...(pinnedNodeIds.length > 0 ? { pinnedNodeIds } : {}), forceFull: forceFullNextStep
     });
     forceFullNextStep = false;
     let nextMemory = nextIngested.memory;

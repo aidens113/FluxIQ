@@ -5265,6 +5265,10 @@
       }
     },
     "packages/fluxiq/src/runtime/connections/adapter/driver-repeat-fallback.ts": {
+      "MAX_PINNED_NEW_VIEW_NODES": {
+        "class": "model-view",
+        "reason": "Bounds how many newly revealed visible node refs are pinned alongside the acted target ref during post-action focus-cone pruning so newly opened disclosures or overlays remain visible without defeating pruning on large appended lists; fail-closed widening still restores the full view when needed."
+      },
       "MAX_REPEAT_FALLBACK_ATTEMPTS": {
         "class": "safety",
         "reason": "Caps bounded repeat-guard candidate re-selection and safe-probe fallback attempts per step so repeat recovery tries untried legal alternatives without weakening repeatGuard or looping indefinitely."
@@ -5292,6 +5296,12 @@
       "maxIndex": {
         "class": "numeric",
         "reason": "Running maximum latched sequence step index tracked to unlatch only the most recent sequence step upon reversible rollback."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/adapter/repeat-guard.ts": {
+      "ALTERNATING_OSCILLATION_WINDOW": {
+        "class": "rule",
+        "reason": "Exact trailing window length (4 recorded transitions: K1 -> K2 -> K1 -> K2) required to recognize a strict alternating 2-target oscillation when proposing K1 a fifth time with no data returned and no visited-item progress."
       }
     },
     "packages/fluxiq/src/runtime/connections/benchmarks/extended/closed-loop-dynamic.ts": {
