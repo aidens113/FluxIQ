@@ -434,7 +434,7 @@ export function computeViewReadProgress(params: {
     for (const node of workingMemory.nodes.values()) {
       if (node.attributes.disabled === true || node.attributes.hidden === true) continue;
       if (unavailableNodes.has(node.nodeId)) continue;
-      if (!node.actions.some((act) => environment.actions[act]?.returns === "data")) continue;
+      if (!node.actions.some((act) => Object.hasOwn(environment.actions, act) && environment.actions[act]?.returns === "data" && environment.actions[act]?.offeredOn !== "shown")) continue;
       const key = buildBatchReadKey(workingMemory.stateSignature, node.nodeId);
       if (readCollectionKeys.has(key) || sameViewReadTargetIds.has(node.nodeId)) continue;
       unreadListCount += 1;

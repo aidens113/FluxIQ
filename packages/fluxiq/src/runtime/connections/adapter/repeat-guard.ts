@@ -87,10 +87,10 @@ function hasVisitedGrowthAcrossWindow(
  *   across the last 4 non-passive transitions even when `stateSignature` changes on each step or
  *   passive observation probes intervene, provided neither action is repeatable, none of the 4
  *   steps returned data, and `visitedItemIds` did not grow.
- * - Detects non-contiguous multi-target no-progress repeats when the same non-repeatable
- *   `actionKey` has already been attempted 3+ times alongside at least one other non-repeatable
- *   action since the last data-returning step or `visitedItemIds` growth (ignoring passive
- *   observation probes).
+ * - Detects non-contiguous or single-key no-progress repeats when the same non-repeatable
+ *   `actionKey` has already been attempted 3+ times since the last data-returning step or
+ *   `visitedItemIds` growth (ignoring passive observation probes), regardless of whether 1 or
+ *   2+ distinct action keys were tried.
  * - Records the exact refusal reason with zero silent symptom caps.
  */
 export function createSymbolicRepeatGuard(
@@ -222,13 +222,15 @@ export function createSymbolicRepeatGuard(
       if (
         !hasNewVisitedItems(baselineVisited, input.visitedItemIds) &&
         sameKeyAttempts >= NON_CONTIGUOUS_REPEAT_LIMIT &&
-        distinctActionKeys.size >= 2 &&
         firstPriorStepIndex !== undefined
       ) {
         return {
           allowed: false,
           code: "short_cycle_detected",
-          reason: `Refused non-contiguous no-progress repeat: "${input.action}" on target "${input.targetNodeId ?? "view"}" already attempted "${actionKey}" ${String(sameKeyAttempts)} times across ${String(distinctActionKeys.size)} non-repeatable action keys (since index ${String(firstPriorStepIndex)}) with no returned data and no visited-item progress.`,
+          reason:
+            distinctActionKeys.size >= 2
+              ? `Refused non-contiguous no-progress repeat: "${input.action}" on target "${input.targetNodeId ?? "view"}" already attempted "${actionKey}" ${String(sameKeyAttempts)} times across ${String(distinctActionKeys.size)} non-repeatable action keys (since index ${String(firstPriorStepIndex)}) with no returned data and no visited-item progress.`
+              : `Refused no-progress repeat: "${input.action}" on target "${input.targetNodeId ?? "view"}" already attempted "${actionKey}" ${String(sameKeyAttempts)} times (since index ${String(firstPriorStepIndex)}) with no returned data and no visited-item progress.`,
           priorStepIndex: firstPriorStepIndex,
           actionKey,
           stateSignature: input.stateSignature

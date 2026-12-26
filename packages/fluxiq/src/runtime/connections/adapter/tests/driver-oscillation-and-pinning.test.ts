@@ -474,19 +474,42 @@ describe("2-step alternating target oscillation guard", () => {
     ).toBe(true);
   });
 
-  it("never blocks 1-target stepping, repeatable actions, data-returning steps, or visitedItemIds growth", () => {
+  it("allows bounded 1-target stepping, repeatable actions, data-returning steps, and visitedItemIds growth while blocking unbounded 1-target non-repeatable loops", () => {
     const env = createEnv();
 
-    // 1-target repeated non-repeatable transitions across changing states (e.g. multi-step advance).
-    const singleTargetGuard = createSymbolicRepeatGuard();
+    // 1-target repeatable transitions across changing states remain allowed indefinitely.
+    const repeatableSingleGuard = createSymbolicRepeatGuard();
     for (let i = 0; i < 4; i += 1) {
+      repeatableSingleGuard.record({
+        stepIndex: i,
+        action: "repeat_step",
+        targetNodeId: "next_ctrl",
+        params: {},
+        beforeStateSignature: `p${String(i)}`,
+        afterStateSignature: `p${String(i + 1)}`
+      });
+    }
+    expect(
+      repeatableSingleGuard.check({
+        environment: env,
+        action: "repeat_step",
+        targetNodeId: "next_ctrl",
+        params: {},
+        stateSignature: "p4"
+      }).allowed
+    ).toBe(true);
+
+    // 1-target non-repeatable transitions remain allowed below NON_CONTIGUOUS_REPEAT_LIMIT (2 prior),
+    // and are blocked once 3+ no-progress repeats accumulate without data or visitedItemIds growth.
+    const singleTargetGuard = createSymbolicRepeatGuard();
+    for (let i = 0; i < 2; i += 1) {
       singleTargetGuard.record({
         stepIndex: i,
         action: "activate",
         targetNodeId: "next_ctrl",
         params: {},
-        beforeStateSignature: `p${String(i)}`,
-        afterStateSignature: `p${String(i + 1)}`
+        beforeStateSignature: `s${String(i)}`,
+        afterStateSignature: `s${String(i + 1)}`
       });
     }
     expect(
@@ -495,9 +518,26 @@ describe("2-step alternating target oscillation guard", () => {
         action: "activate",
         targetNodeId: "next_ctrl",
         params: {},
-        stateSignature: "p4"
+        stateSignature: "s2"
       }).allowed
     ).toBe(true);
+    singleTargetGuard.record({
+      stepIndex: 2,
+      action: "activate",
+      targetNodeId: "next_ctrl",
+      params: {},
+      beforeStateSignature: "s2",
+      afterStateSignature: "s3"
+    });
+    expect(
+      singleTargetGuard.check({
+        environment: env,
+        action: "activate",
+        targetNodeId: "next_ctrl",
+        params: {},
+        stateSignature: "s3"
+      })
+    ).toMatchObject({ allowed: false, code: "short_cycle_detected" });
 
     // Repeatable incoming action (K1 repeatable).
     const repeatableK1Guard = createSymbolicRepeatGuard();

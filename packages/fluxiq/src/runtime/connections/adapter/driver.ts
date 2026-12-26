@@ -168,7 +168,7 @@ function pruneAndIngestView(params: {
 
 function computeStepInference(input: SymbolicFluxNodeRunInput, workingMemory: WorkingMemoryState): InferenceState {
   if (input.decideStep !== undefined && input.kb.rulesById.size === 0) return createEmptyInferenceState(input.kb, workingMemory, input.goal.inputBindings);
-  return runStratifiedInference({ kb: input.kb, workingMemory, ...(input.goal.inputBindings !== undefined ? { inputBindings: input.goal.inputBindings } : {}) });
+  return runStratifiedInference({ kb: input.kb, workingMemory, activeGoalKind: input.goal.kind, ...(input.goal.inputBindings !== undefined ? { inputBindings: input.goal.inputBindings } : {}) });
 }
 
 function runStepDecision(params: {
