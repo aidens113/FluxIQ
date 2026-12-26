@@ -15,6 +15,7 @@ import { compileKnowledgeBase, compilePlainEnglishGoal, compilePlainEnglishGoalA
 import { createFxkmKbQueryProvider, createFxkmRuntimeSession, openLayeredModelDatabase, type FxkmRuntimeDecision, type FxkmRuntimeSessionBridge, type LayeredModelDatabase, type OpenLayeredModelDatabaseInput } from "../../../../persistence/automation/connections/model-db/index.ts";
 import { FLUXNODE_ACT_CONSEQUENCES } from "../act-consequences.ts";
 import { buildFieldAliasKb, buildTriggeredFallbackKb, clearFallbackKbCache, collectActiveInputBindings, type FallbackKbCache } from "./default-host-fallback.ts";
+import { learnToL25FromRecordings } from "./default-host-learning.ts";
 import { createSymbolicGoalTranslatorAdapter } from "./goal-translator-adapter.ts";
 import { resolveSymbolicGoal, type FluxNodeSymbolicGoalTranslationInfo, type FluxNodeSymbolicRuntimeBinding, type FluxNodeSymbolicRuntimePort, type FluxNodeSymbolicRuntimeRequest } from "./symbolic-run.ts";
 import { createSymbolicLlmCostLedger, createSymbolicTeacherAdapter, type SymbolicLlmCompleter } from "./teacher-adapter.ts";
@@ -73,7 +74,7 @@ export type FluxNodeSymbolicEngineKind = "rust_fxkm" | "ts_reference" | "compile
 
 /** Structured engine selection, fallback, and verification log entry. */
 export type FluxNodeSymbolicEngineLog = {
-  readonly event: "engine_selected" | "fallback" | "replay_fallback" | "verify_offline";
+  readonly event: "engine_selected" | "fallback" | "replay_fallback" | "verify_offline" | "l25_learned";
   readonly engine: FluxNodeSymbolicEngineKind;
   readonly flowId: string;
   readonly environmentId: string;
@@ -83,6 +84,9 @@ export type FluxNodeSymbolicEngineLog = {
   readonly stepsExecuted?: number | undefined;
   readonly stepsVerified?: number | undefined;
   readonly reasoningDecisions?: number | undefined;
+  readonly rulesLearned?: number | undefined;
+  readonly rulesPromoted?: number | undefined;
+  readonly ruleIds?: readonly string[] | undefined;
 };
 
 /** Per-request environment and live I/O ports resolved by the host embedding FluxIQ. */
@@ -103,6 +107,7 @@ export type SymbolicHostSessionPorts = {
   readonly onSaveRecording?: (recordings: readonly SymbolicFluxNodeTraceRecording[]) => Promise<void> | void;
   readonly repeatGuardConfig?: SymbolicRepeatGuardConfig | undefined;
   readonly actScope?: SymbolicActScope | undefined;
+  readonly enableL25Learning?: boolean | undefined;
   readonly clock?: (() => number) | undefined;
 };
 
@@ -124,6 +129,7 @@ export type CreateFluxNodeSymbolicHostOptions = {
   readonly teacherPort?: KnowledgeGapTeacherPort | undefined;
   readonly teacherMaxTokens?: number | undefined;
   readonly goalMaxTokens?: number | undefined;
+  readonly enableL25Learning?: boolean | undefined;
   readonly clock?: (() => number) | undefined;
 };
 
@@ -732,6 +738,20 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
 
       const onSaveRecording = async (recordings: readonly SymbolicFluxNodeTraceRecording[]): Promise<void> => {
         if (lastVerifiedFlow !== undefined && flowKey !== undefined) await flowStore.set(flowKey, lastVerifiedFlow);
+        if (lastVerifiedFlow !== undefined && (ports.enableL25Learning ?? options.enableL25Learning) !== false) {
+          await learnToL25FromRecordings({
+            activeDb,
+            environment,
+            kb: callerKb ?? baseKb,
+            recordings,
+            flowId: request.flowId,
+            goalId,
+            secretInputNames: secretNames,
+            onLog: log,
+            onLearned: clearFallbackCaches,
+            ...(clock !== undefined ? { nowMs: clock() } : {})
+          });
+        }
         await ports.onSaveRecording?.(recordings);
         await options.onSaveRecording?.(request, recordings);
       };

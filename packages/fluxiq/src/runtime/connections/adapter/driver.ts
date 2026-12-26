@@ -1,4 +1,4 @@
-import type { ContrastiveProofTree, GoalSpec } from "@fluxiq/contracts/connections";
+import type { ContrastiveProofTree } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import {
   environmentActionNodeParams,
@@ -8,11 +8,8 @@ import type { EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { groundAttributeText } from "../grounding/index.ts";
 import type { LexiconMatchContext } from "../grounding/index.ts";
 import { runStratifiedInference } from "../inference/index.ts";
-import {
-  DEFAULT_MAX_CONSECUTIVE_NO_PROGRESS_PROBES,
-  buildSafeProbeKey,
-  resolveKnowledgeGap
-} from "../knowledge-gap/index.ts";
+import { buildSafeProbeKey } from "../knowledge-gap/index.ts";
+import { mergeActiveSubgoalForProbe, resolveGapWithDisclosureProbe } from "./disclosure-probe.ts";
 import {
   advanceSymbolicTrackingState,
   buildNodeWsdContextMap,
@@ -40,18 +37,6 @@ import type {
 } from "./types.ts";
 
 const DETERMINISTIC_CLOCK_TICK_MS = 1000;
-
-function mergeActiveSubgoalForProbe(rootGoal: GoalSpec, activeSubgoal: GoalSpec | undefined): GoalSpec {
-  if (activeSubgoal === undefined || activeSubgoal === rootGoal) return rootGoal;
-  const mergedInputs: Record<string, JsonValue> = {
-    ...(rootGoal.inputBindings ?? {}),
-    ...(activeSubgoal.inputBindings ?? {})
-  };
-  return {
-    ...activeSubgoal,
-    ...(Object.keys(mergedInputs).length > 0 ? { inputBindings: mergedInputs } : {})
-  };
-}
 
 function readObservedTimestamp(
   clock: (() => number) | undefined,
@@ -173,6 +158,7 @@ export async function runSymbolicFluxNode(
   let consecutiveNoProgressProbes = 0;
   let lastStepWasSafeProbe = false;
   let lastProbeChangedState = false;
+  let lastDisclosureNodeId: string | undefined;
   let recoverableDispatchFailures = 0;
   let pendingRecoverableDispatchFailureReason: string | undefined;
 
@@ -296,6 +282,7 @@ export async function runSymbolicFluxNode(
     if (decision.status === "act") {
       consecutiveNoProgressProbes = 0;
       lastStepWasSafeProbe = false;
+      lastDisclosureNodeId = undefined;
       pendingRecoverableDispatchFailureReason = undefined;
     } else if (decision.status === "knowledge_gap" && lastStepWasSafeProbe) {
       consecutiveNoProgressProbes = lastProbeChangedState ? 0 : consecutiveNoProgressProbes + 1;
@@ -304,6 +291,7 @@ export async function runSymbolicFluxNode(
 
     let chosen = decision.action;
     let isSafeProbe = false;
+    let isDisclosureProbe = false;
     if (decision.status === "knowledge_gap" || chosen === undefined) {
       if (pendingRecoverableDispatchFailureReason !== undefined) {
         return buildActionDispatchFailedOutcome({
@@ -345,20 +333,22 @@ export async function runSymbolicFluxNode(
         input.goal,
         decision.goalEvaluation.activeSubgoal
       );
-      const gapResolution = await resolveKnowledgeGap({
-        gap: decision.gap,
-        environment: input.environment,
-        workingMemory: currentMemory,
-        inferenceState,
-        goal: activeProbeGoal,
-        ...(input.gapRecordings !== undefined ? { recordings: input.gapRecordings } : {}),
-        triedProbeKeys,
-        teacherOnGap: input.options?.teacherOnGap ?? "auto",
-        ...(input.teacherPort !== undefined ? { teacherPort: input.teacherPort } : {}),
-        proofTree: decision.proofTree,
-        consecutiveNoProgressProbes,
-        maxConsecutiveNoProgressProbes: DEFAULT_MAX_CONSECUTIVE_NO_PROGRESS_PROBES
-      });
+      const { resolution: gapResolution, isDisclosureProbe: pickedDisclosureProbe } =
+        await resolveGapWithDisclosureProbe({
+          gap: decision.gap,
+          environment: input.environment,
+          workingMemory: currentMemory,
+          inferenceState,
+          goal: activeProbeGoal,
+          ...(input.gapRecordings !== undefined ? { recordings: input.gapRecordings } : {}),
+          triedProbeKeys,
+          previousDisclosureNodeId: lastDisclosureNodeId,
+          teacherOnGap: input.options?.teacherOnGap ?? "auto",
+          ...(input.teacherPort !== undefined ? { teacherPort: input.teacherPort } : {}),
+          proofTree: decision.proofTree,
+          consecutiveNoProgressProbes
+        });
+      isDisclosureProbe = pickedDisclosureProbe;
       if (input.onGapResolution !== undefined) {
         await input.onGapResolution(gapResolution);
       }
@@ -762,6 +752,9 @@ export async function runSymbolicFluxNode(
     if (isSafeProbe) {
       lastStepWasSafeProbe = true;
       lastProbeChangedState = stateChanged;
+      if (isDisclosureProbe && stateChanged) {
+        lastDisclosureNodeId = chosen.targetNodeId;
+      }
     }
   }
 }
