@@ -1,7 +1,7 @@
 import { k3And, serializeCanonicalJson } from "@fluxiq/contracts/connections";
-import type { ActionSafetyLevel, ConditionClause, ContrastiveRunnerUp, ExtractDataGoalSpec, FactAtom, FactTerm, ForEachGoalSpec, GoalSpec, KnowledgeFact, TransitionRule, TruthValue } from "@fluxiq/contracts/connections";
+import type { ActionSafetyLevel, ConditionClause, ContrastiveRunnerUp, ExtractDataGoalSpec, FactAtom, ForEachGoalSpec, GoalSpec, KnowledgeFact, TruthValue } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
-import { attachInferenceCompleteness, buildUnificationContext, createFactIndex, evaluateConditionClauses, factTermsEqual, runStratifiedInference, substituteAtom, termMatchesValueType, unifyAtomArgs } from "../inference/index.ts";
+import { attachInferenceCompleteness, buildUnificationContext, createFactIndex, evaluateConditionClauses, runStratifiedInference, substituteAtom, unifyAtomArgs } from "../inference/index.ts";
 import type { Bindings, InferenceState, UnificationContext } from "../inference/index.ts";
 import { compareCodeUnits, getLayerRank } from "../knowledge-base/index.ts";
 import type { CompiledKnowledgeBase } from "../knowledge-base/index.ts";
@@ -9,12 +9,18 @@ import type { WorkingMemoryState } from "../working-memory/index.ts";
 import { buildBatchReadContextFacts, collectBatchReadFactKeys, compareScoredCandidates, computeOriginContextKey, evaluateCandidateMatchesForRule, extractForEachSourceItems, hasDataExtractionActionInView, hasNextBatchControlInView, isAtForEachOrigin, isCandidateReturnControl, scoreCandidateForForEachItem } from "./candidate-eval.ts";
 import type { ForEachSourceItem, ScoredCandidate } from "./candidate-eval.ts";
 import { MAX_SAME_VIEW_LIST_READS, computeViewReadProgress, filterAndRankSymbolicCandidates } from "./candidate-ranking.ts";
+import { buildFieldAliasIndex } from "./constraints.ts";
 import { extractAndShapeRecords } from "./extraction-engine.ts";
 import { buildKnowledgeGap } from "./gap-builder.ts";
+import { EMPTY_GOAL_ALIGNMENT, compareCandidatesWithGoalAlignment, evaluateRuleGoalAlignment, type GoalAlignmentResult } from "./goal-alignment.ts";
 import { evaluateGoalSatisfaction, resolveActiveStepInputBindings, type GoalEvaluationRunState } from "./goal-check.ts";
 import { scoreCandidateRule } from "./scoring.ts";
+import { hasApplicableSortTransitionForView, hasEnvironmentSortSatisfied, sortForEachSourceItemsLocally } from "./sort-fallback.ts";
 import type { GoalEvaluationResult, ResolveSymbolicStepInput, SymbolicDecision, SymbolicForEachPhase, SymbolicForEachUpdate, SymbolicSubgoalFrame } from "./types.ts";
 import { buildForEachDetailResultEntry } from "./view-summary-record.ts";
+
+export { evaluateRuleGoalAlignment };
+export type { GoalAlignmentResult };
 
 /** Candidate projection passed to an optional caller-supplied lookahead ranker (avoids a planner -> knowledge-gap cycle). */
 export type SymbolicLookaheadCandidateInput = {
@@ -31,210 +37,6 @@ export type SymbolicLookaheadRanker = (params: {
   readonly activeGoal: GoalSpec; readonly unsatisfiedGoalClauses: readonly ConditionClause[];
   readonly environment?: ResolveSymbolicStepInput["environment"]; readonly allowLasting: boolean; readonly blockLasting: boolean;
 }) => readonly number[] | undefined;
-
-/** Causal goal-alignment metadata computed for one candidate `TransitionRule` without mutating `ScoreBreakdown`. */
-export type GoalAlignmentResult = {
-  readonly aligned: boolean;
-  readonly expectMatchCount: number;
-  readonly frameEffectMatchCount: number;
-  readonly totalMatchCount: number;
-  readonly matchedSources: readonly string[];
-};
-
-const EMPTY_GOAL_ALIGNMENT: GoalAlignmentResult = Object.freeze({
-  aligned: false, expectMatchCount: 0, frameEffectMatchCount: 0, totalMatchCount: 0, matchedSources: Object.freeze([])
-});
-
-function atomsPotentiallyAlign(
-  expectedAtom: FactAtom, goalAtom: FactAtom, isSubtypeOf: (child: string, ancestor: string) => boolean
-): boolean {
-  if (expectedAtom.predicate !== goalAtom.predicate || expectedAtom.args.length !== goalAtom.args.length) return false;
-  const expVarMap = new Map<string, FactTerm>();
-  const goalVarMap = new Map<string, FactTerm>();
-  for (let i = 0; i < expectedAtom.args.length; i += 1) {
-    const expArg = expectedAtom.args[i];
-    const goalArg = goalAtom.args[i];
-    if (expArg === undefined || goalArg === undefined) return false;
-    if (expArg.kind === "variable" && goalArg.kind === "variable") {
-      if (
-        expArg.valueType !== undefined && goalArg.valueType !== undefined &&
-        expArg.valueType !== goalArg.valueType &&
-        !isSubtypeOf(expArg.valueType, goalArg.valueType) &&
-        !isSubtypeOf(goalArg.valueType, expArg.valueType)
-      ) return false;
-      continue;
-    }
-    if (expArg.kind === "variable") {
-      const bound = expVarMap.get(expArg.name);
-      if (bound !== undefined) {
-        if (!factTermsEqual(bound, goalArg)) return false;
-      } else {
-        if (!termMatchesValueType(goalArg, expArg.valueType, isSubtypeOf)) return false;
-        expVarMap.set(expArg.name, goalArg);
-      }
-      continue;
-    }
-    if (goalArg.kind === "variable") {
-      const bound = goalVarMap.get(goalArg.name);
-      if (bound !== undefined) {
-        if (!factTermsEqual(bound, expArg)) return false;
-      } else {
-        if (!termMatchesValueType(expArg, goalArg.valueType, isSubtypeOf)) return false;
-        goalVarMap.set(goalArg.name, expArg);
-      }
-      continue;
-    }
-    if (!factTermsEqual(expArg, goalArg)) return false;
-  }
-  return true;
-}
-
-function resolveActionConceptAliases(actionName: string, context: UnificationContext): ReadonlySet<string> {
-  const concepts = new Set<string>([actionName, actionName.toLowerCase()]);
-  const queue: string[] = [...concepts];
-  const aliasFacts: readonly KnowledgeFact[] = [
-    ...(context.kb.factsByPredicate.get("action_alias") ?? []),
-    ...context.extraFacts.filter((fact) => fact.predicate === "action_alias")
-  ];
-  while (queue.length > 0) {
-    const current = queue.shift();
-    if (current === undefined) break;
-    for (const fact of aliasFacts) {
-      if ((fact.truth ?? "true") !== "true" || fact.args.length !== 2) continue;
-      const [fromArg, toArg] = fact.args;
-      if (fromArg?.kind !== "literal" || typeof fromArg.value !== "string" || toArg?.kind !== "literal" || typeof toArg.value !== "string") continue;
-      if (fromArg.value !== current && fromArg.value.toLowerCase() !== current) continue;
-      for (const next of [toArg.value, toArg.value.toLowerCase()]) {
-        if (!concepts.has(next)) {
-          concepts.add(next);
-          queue.push(next);
-        }
-      }
-    }
-  }
-  return concepts;
-}
-
-function collectVerbNetFrameEffects(
-  actionName: string, context: UnificationContext
-): readonly { readonly frameId: string; readonly predicate: string; readonly truth: TruthValue }[] {
-  const actionConcepts = resolveActionConceptAliases(actionName, context);
-  const frameIds = new Set<string>();
-  const actionFrameFacts = [
-    ...(context.kb.factsByPredicate.get("action_frame") ?? []),
-    ...context.extraFacts.filter((fact) => fact.predicate === "action_frame")
-  ];
-  for (const fact of actionFrameFacts) {
-    if ((fact.truth ?? "true") !== "true" || fact.args.length !== 2) continue;
-    const [conceptArg, frameArg] = fact.args;
-    if (
-      conceptArg?.kind === "literal" && typeof conceptArg.value === "string" &&
-      frameArg?.kind === "literal" && typeof frameArg.value === "string" &&
-      (actionConcepts.has(conceptArg.value) || actionConcepts.has(conceptArg.value.toLowerCase()))
-    ) frameIds.add(frameArg.value);
-  }
-  if (frameIds.size === 0) return [];
-  const effectFacts = [
-    ...(context.kb.factsByPredicate.get("action_frame_effect") ?? []),
-    ...context.extraFacts.filter((fact) => fact.predicate === "action_frame_effect")
-  ];
-  const effects: { readonly frameId: string; readonly predicate: string; readonly truth: TruthValue }[] = [];
-  const seen = new Set<string>();
-  for (const fact of effectFacts) {
-    if ((fact.truth ?? "true") !== "true" || fact.args.length < 2) continue;
-    const [frameArg, predArg] = fact.args;
-    if (
-      frameArg?.kind !== "literal" || typeof frameArg.value !== "string" ||
-      predArg?.kind !== "literal" || typeof predArg.value !== "string" ||
-      !frameIds.has(frameArg.value) || predArg.value.length === 0
-    ) continue;
-    const isNegated = predArg.value.startsWith("!");
-    const predicate = isNegated ? predArg.value.slice(1) : predArg.value;
-    if (predicate.length === 0) continue;
-    const truth: TruthValue = isNegated ? "false" : "true";
-    const dedupeKey = `${frameArg.value}\u0000${truth}\u0000${predicate}`;
-    if (seen.has(dedupeKey)) continue;
-    seen.add(dedupeKey);
-    effects.push({ frameId: frameArg.value, predicate, truth });
-  }
-  return effects;
-}
-
-/**
- * Checks whether a candidate `TransitionRule`'s `expect` clauses or linked L1 VerbNet
- * `action_frame_effect` facts directly align with one or more unsatisfied goal clauses.
- */
-export function evaluateRuleGoalAlignment(
-  rule: TransitionRule, actionName: string, bindings: Bindings,
-  unsatisfiedGoalClauses: readonly ConditionClause[], context: UnificationContext
-): GoalAlignmentResult {
-  if (unsatisfiedGoalClauses.length === 0) return EMPTY_GOAL_ALIGNMENT;
-  const expectMatchedIndices = new Set<number>();
-  const frameMatchedIndices = new Set<number>();
-  const matchedSources = new Set<string>();
-
-  for (const expectation of rule.expect) {
-    let expectedTruth: TruthValue = "true";
-    let candidateAtom: FactAtom | undefined;
-    if (expectation.kind === "fact") {
-      expectedTruth = expectation.truth ?? "true";
-      candidateAtom = expectation.atom;
-    } else if (expectation.kind === "node_added" && expectation.nodePattern !== undefined) {
-      candidateAtom = expectation.nodePattern;
-    } else if (expectation.kind === "attr_changed") {
-      candidateAtom = {
-        predicate: "node_attr",
-        args: [expectation.target, { kind: "literal", value: expectation.attribute }, expectation.expectedValue ?? { kind: "variable", name: "__expected_attr_value" }]
-      };
-    } else if (expectation.kind === "context_changed") {
-      candidateAtom = {
-        predicate: "view_context",
-        args: [{ kind: "literal", value: expectation.field }, expectation.expectedValue ?? { kind: "variable", name: "__expected_context_value" }]
-      };
-    }
-    if (candidateAtom === undefined) continue;
-    const groundedExpect = substituteAtom(candidateAtom, bindings);
-    for (let idx = 0; idx < unsatisfiedGoalClauses.length; idx += 1) {
-      const goalClause = unsatisfiedGoalClauses[idx];
-      if (goalClause === undefined || (goalClause.expectedTruth ?? "true") !== expectedTruth) continue;
-      if (atomsPotentiallyAlign(groundedExpect, goalClause.atom, context.kb.isSubtypeOf)) {
-        expectMatchedIndices.add(idx);
-        matchedSources.add(`expect:${groundedExpect.predicate}`);
-      }
-    }
-  }
-  for (const effect of collectVerbNetFrameEffects(actionName, context)) {
-    for (let idx = 0; idx < unsatisfiedGoalClauses.length; idx += 1) {
-      const goalClause = unsatisfiedGoalClauses[idx];
-      if (goalClause === undefined || (goalClause.expectedTruth ?? "true") !== effect.truth) continue;
-      if (effect.predicate === goalClause.atom.predicate || context.kb.isSubtypeOf(effect.predicate, goalClause.atom.predicate)) {
-        frameMatchedIndices.add(idx);
-        matchedSources.add(`action_frame_effect:${effect.frameId}:${effect.predicate}`);
-      }
-    }
-  }
-  const combined = new Set<number>([...expectMatchedIndices, ...frameMatchedIndices]);
-  if (combined.size === 0) return EMPTY_GOAL_ALIGNMENT;
-  return {
-    aligned: true, expectMatchCount: expectMatchedIndices.size,
-    frameEffectMatchCount: frameMatchedIndices.size, totalMatchCount: combined.size,
-    matchedSources: [...matchedSources].sort(compareCodeUnits)
-  };
-}
-
-function compareCandidatesWithGoalAlignment(
-  left: ScoredCandidate, right: ScoredCandidate,
-  alignmentByCandidate: ReadonlyMap<ScoredCandidate, GoalAlignmentResult>
-): number {
-  if (getLayerRank(left.layer) === getLayerRank(right.layer) && left.ruleKind === "transition" && right.ruleKind === "transition") {
-    const la = alignmentByCandidate.get(left) ?? EMPTY_GOAL_ALIGNMENT;
-    const ra = alignmentByCandidate.get(right) ?? EMPTY_GOAL_ALIGNMENT;
-    if (la.totalMatchCount !== ra.totalMatchCount) return ra.totalMatchCount - la.totalMatchCount;
-    if (la.expectMatchCount !== ra.expectMatchCount) return ra.expectMatchCount - la.expectMatchCount;
-    if (la.frameEffectMatchCount !== ra.frameEffectMatchCount) return ra.frameEffectMatchCount - la.frameEffectMatchCount;
-  }
-  return compareScoredCandidates(left, right);
-}
 
 function mergeActiveGoal<T extends GoalSpec>(parent: GoalSpec, subgoal: T): T;
 function mergeActiveGoal(parent: GoalSpec, subgoal: GoalSpec | undefined): GoalSpec;
@@ -331,21 +133,27 @@ function resolveForEachStepPlan(
   const isAtOrigin = isAtForEachOrigin(input.workingMemory.stateSignature, currentContextKey, originSig, originContextKey);
   const childRunState: GoalEvaluationRunState = { ...runState, latchedStepIndices: undefined, sourceDataEndIndex: undefined, activeItemId: undefined };
   const sourceGoal = mergeActiveGoal(goal, goal.source);
+  const sourceSort = sourceGoal.extraction?.sort;
+  const sourceEnvSortPending = sourceSort?.applyInEnvironment === true && !hasEnvironmentSortSatisfied(input.inferenceState, input.workingMemory, sourceSort);
+  const hasSortCand = sourceEnvSortPending && childRunState.allowLocalSortFallback !== true && hasApplicableSortTransitionForView({
+    kb: input.inferenceState.kb, inferenceState: input.inferenceState, workingMemory: input.workingMemory,
+    inputBindings: { ...input.inferenceState.inputBindings, ...(sourceGoal.inputBindings ?? {}) },
+    allowLasting: input.allowLasting === true, blockLasting: input.blockLasting === true, history: input.history,
+    goalId: sourceGoal.id ?? goal.id ?? sourceGoal.kind, suppressedActionKeys: input.suppressedActionKeys, environment: input.environment, activeGoalKind: sourceGoal.kind
+  });
   let sourceItems = extractForEachSourceItems(sourcePayloads, { requiredFields: sourceGoal.fields });
   const limit = goal.limit ?? goal.source.extraction?.rowLimit;
   const hasEnough = limit !== undefined && sourceItems.length >= limit;
   const sourceEval =
-    activeItemId === undefined && (sourceItems.length === 0 || (!hasEnough && !(visited.size > 0 && sourceEnd !== undefined)))
-      ? evaluateGoalSatisfaction(sourceGoal, input.inferenceState, input.workingMemory, sourcePayloads, childRunState)
+    activeItemId === undefined && (sourceItems.length === 0 || hasSortCand || (!hasEnough && !(visited.size > 0 && sourceEnd !== undefined)))
+      ? evaluateGoalSatisfaction(sourceGoal, input.inferenceState, input.workingMemory, sourcePayloads, { ...childRunState, hasSortTransitionCandidate: hasSortCand })
       : undefined;
   if (sourceItems.length === 0 && activeItemId === undefined && sourceEval?.truth === "true") {
-    const sourceShaped = extractAndShapeRecords({
-      goal: sourceGoal, payloads: sourcePayloads, inferenceState: input.inferenceState,
-      workingMemory: input.workingMemory, inputBindings: { ...input.inferenceState.inputBindings, ...(sourceGoal.inputBindings ?? {}) }
-    });
-    if (sourceShaped.usedWorkingMemoryFallback && sourceShaped.rows.length > 0) {
-      sourceItems = extractForEachSourceItems(sourceShaped.rows);
-    }
+    const sourceShaped = extractAndShapeRecords({ goal: sourceGoal, payloads: sourcePayloads, inferenceState: input.inferenceState, workingMemory: input.workingMemory, inputBindings: { ...input.inferenceState.inputBindings, ...(sourceGoal.inputBindings ?? {}) } });
+    if (sourceShaped.usedWorkingMemoryFallback && sourceShaped.rows.length > 0) sourceItems = extractForEachSourceItems(sourceShaped.rows);
+  }
+  if (sourceSort !== undefined && sourceItems.length > 1 && (!sourceSort.applyInEnvironment || sourceEnvSortPending)) {
+    sourceItems = sortForEachSourceItemsLocally(sourceItems, sourceSort, buildFieldAliasIndex(input.inferenceState));
   }
   const targetItems = limit !== undefined ? sourceItems.slice(0, limit) : sourceItems;
   const evalVerify = (verify: readonly ConditionClause[] | undefined, bindings: Readonly<Record<string, JsonValue>> | undefined): TruthValue =>
@@ -393,7 +201,7 @@ function resolveForEachStepPlan(
     return { phase: needsReturn ? "return_to_source" : "open_next_item", activeGoal: goal, update };
   }
 
-  if (sourceItems.length === 0 || (sourceEval?.truth === "unknown" && !hasEnough)) {
+  if (sourceItems.length === 0 || hasSortCand || (sourceEval?.truth === "unknown" && !hasEnough)) {
     if (sourceItems.length === 0 && sourceEval?.truth === "true") {
       return { phase: "done", achieved: { truth: k3And("true", verifyTruth), details: "for_each source completed with 0 items." } };
     }
@@ -451,7 +259,7 @@ function findActiveForEachTarget(
  * Computes the next deterministic symbolic decision for a working-memory snapshot and goal.
  * Pure and snapshot-replayable: identical inputs always produce bit-for-bit identical output.
  */
-export function decideNextSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker?: SymbolicLookaheadRanker): SymbolicDecision {
+function resolveSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker: SymbolicLookaheadRanker | undefined, allowLocalSortFallback: boolean): SymbolicDecision {
   const kb = input.slice?.kb ?? input.kb;
   if (kb === undefined) throw new Error("planner.resolve.missing_knowledge_base");
   const isAtomComplete = input.isAtomComplete ?? input.slice?.isAtomComplete;
@@ -496,14 +304,21 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput, lookahea
       const stepInference = mergedStep.inputBindings !== undefined
         ? resolveInferenceStateForBindings(inferenceState, kb, workingMemory, mergedStep.inputBindings, isAtomComplete)
         : inferenceState;
-      const stepEval = evaluateGoalSatisfaction(mergedStep, stepInference, workingMemory, payloads, baseRunState);
+      const stepEval = evaluateGoalSatisfaction(
+        mergedStep,
+        stepInference,
+        workingMemory,
+        payloads,
+        allowLocalSortFallback ? { ...baseRunState, allowLocalSortFallback: true } : baseRunState
+      );
       if (stepEval.truth === "true") latchedStepIndices.add(idx);
       else break;
     }
   }
 
   const effectiveRunState: GoalEvaluationRunState = {
-    ...baseRunState, ...(latchedStepIndices.size > 0 ? { latchedStepIndices } : {})
+    ...baseRunState, ...(latchedStepIndices.size > 0 ? { latchedStepIndices } : {}),
+    ...(allowLocalSortFallback ? { allowLocalSortFallback: true } : {})
   };
   let goalEvaluation = evaluateGoalSatisfaction(goal, inferenceState, workingMemory, payloads, effectiveRunState);
   const forEachMatch = goalEvaluation.truth === "unknown"
@@ -587,9 +402,10 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput, lookahea
       predicate: "sort_applied",
       args: [{ kind: "literal", value: activeGoal.extraction.sort.field }, { kind: "literal", value: activeGoal.extraction.sort.direction }]
     };
-    if (evaluateConditionClauses([{ atom: sortAtom }], evalContext).truth !== "true") {
-      targetGoalAtoms.push(sortAtom);
-      unsatisfiedGoalClauses.push({ atom: sortAtom });
+    if (!allowLocalSortFallback && !hasEnvironmentSortSatisfied(activeInferenceState, workingMemory, activeGoal.extraction.sort)) {
+      const sortedStateAtom: FactAtom = { predicate: "view_state", args: [{ kind: "literal", value: "sorted_results" }] };
+      targetGoalAtoms.push(sortAtom, sortedStateAtom);
+      unsatisfiedGoalClauses.push({ atom: sortAtom }, { atom: sortedStateAtom });
     }
   }
 
@@ -753,6 +569,16 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput, lookahea
 
   const winner = rankedCandidates[0];
   if (winner === undefined) {
+    if (
+      !allowLocalSortFallback &&
+      activeGoal.kind === "extract_data" &&
+      activeGoal.extraction?.sort?.applyInEnvironment === true &&
+      payloads.length > 0 &&
+      !hasEnvironmentSortSatisfied(activeInferenceState, workingMemory, activeGoal.extraction.sort)
+    ) {
+      const retried = resolveSymbolicStep(input, lookaheadRanker, true);
+      if (retried.status !== "knowledge_gap") return retried;
+    }
     runnerUps.sort(compareRunnerUps);
     return {
       status: "knowledge_gap", goalEvaluation, ...(sawCycle ? { cycleDetected: true } : {}), latchedStepIndices,
@@ -794,4 +620,9 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput, lookahea
       scoreBreakdown: winner.scoreBreakdown, derivation: [winner.derivationStep], runnerUps
     }
   };
+}
+
+/** Computes the next deterministic symbolic decision for a working-memory snapshot and goal (pure and replayable). */
+export function decideNextSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker?: SymbolicLookaheadRanker): SymbolicDecision {
+  return resolveSymbolicStep(input, lookaheadRanker, false);
 }

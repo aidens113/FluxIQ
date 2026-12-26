@@ -1,6 +1,7 @@
 import type { ExtractDataGoalSpec, ForEachGoalSpec, GoalSpec } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import { getEquivalentFieldKeys, type FieldAliasIndex } from "./constraints.ts";
+import { sortRecordsLocally } from "./sort-fallback.ts";
 
 const isJsonObject = (value: JsonValue | undefined): value is JsonObject =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -96,7 +97,8 @@ export function tryShapeForEachOutputs(params: {
   }
   if (splitIndex === 0 || splitIndex >= dataReturned.length) return undefined;
 
-  const sourceRows = dataReturned.slice(0, splitIndex).flatMap(extractRowsFromPayload);
+  const rawSourceRows = dataReturned.slice(0, splitIndex).flatMap(extractRowsFromPayload);
+  const sourceRows = sortRecordsLocally(rawSourceRows, goal.source.extraction?.sort, aliasIndex);
   const detailPayloads = dataReturned.slice(splitIndex);
   const targetLimit = goal.limit ?? goal.source.extraction?.rowLimit;
   const selectedSourceRows = targetLimit !== undefined ? sourceRows.slice(0, targetLimit) : sourceRows;

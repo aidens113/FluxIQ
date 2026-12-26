@@ -30,6 +30,7 @@ import {
   type FocusConeCompletenessMask, type WorkingMemoryGroundingCache, type WorkingMemoryState
 } from "../working-memory/index.ts";
 import { buildActionDispatchFailedOutcome, createEmptyInferenceState, isRecoverableReadOnlyDispatchFailure, runOfflineEngineGate } from "./dispatch-recovery.ts";
+import { tryLocalSortFallback } from "./local-sort-fallback.ts";
 import { authorizeSymbolicAction, createSymbolicActScope } from "./permission-gate.ts";
 import { auditAndMaybeRollbackExecution, createExecutionMonitorState, unlatchPriorSequenceStep } from "./execution-monitor.ts";
 import { createSymbolicRepeatGuard, type ProgressAwareSymbolicRepeatGuard } from "./repeat-guard.ts";
@@ -330,6 +331,15 @@ export async function runSymbolicFluxNode(
           reason: pendingRecoverableDispatchFailureReason,
           finalView: currentView
         });
+      }
+
+      const localSortAchieved = tryLocalSortFallback({ input, decision, workingMemory: currentMemory, inferenceState, dataReturned, history: plannerHistory, trackingState, suppressed: executionMonitor.suppressedCandidates });
+      if (localSortAchieved !== undefined) {
+        proofTrees[proofTrees.length - 1] = localSortAchieved.proofTree;
+        const offline = await runOfflineEngineGate(input, recordings, recordingsEnabled, offlineEngineEnabled);
+        if (offline.status === "failed") return { status: "failed", endingCode: "offline_engine_failed", path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned, offline, reason: offline.reason, finalView: currentView };
+        if (input.onSaveRecording !== undefined && recordings.length > 0) await input.onSaveRecording(recordings);
+        return { status: "achieved", endingCode: "achieved", path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned, offline, finalView: currentView };
       }
 
       if (decision.gap === undefined) {

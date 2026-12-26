@@ -9,6 +9,7 @@ import { buildFieldAliasIndex, getEquivalentFieldKeys, normalizeFieldKey } from 
 import { extractAndShapeRecords } from "./extraction-engine.ts";
 import { extractForEachSourceItems } from "./for-each-items.ts";
 import { evaluateExtractQuality } from "./quality-critic.ts";
+import { hasEnvironmentSortSatisfied, isExtractPaginationSatisfiedOrExhausted, shouldApplyLocalSortFallback } from "./sort-fallback.ts";
 import type { OutputQualityReport, QualityDefect, QualityDefectKind } from "./quality-critic.ts";
 import type { GoalEvaluationResult } from "./types.ts";
 
@@ -36,25 +37,14 @@ export type GoalEvaluationRunState = {
   readonly sourceDataEndIndex?: number | undefined;
   readonly activeItemId?: string | undefined;
   readonly isForEachItemGoal?: boolean | undefined;
+  readonly hasSortTransitionCandidate?: boolean | undefined;
+  readonly allowLocalSortFallback?: boolean | undefined;
 };
 
 function stripSequenceLatches(runState: GoalEvaluationRunState | undefined): GoalEvaluationRunState | undefined {
   if (runState === undefined) return undefined;
-  return {
-    ...(runState.batchesRead !== undefined ? { batchesRead: runState.batchesRead } : {}),
-    ...(runState.distinctPagesRead !== undefined ? { distinctPagesRead: runState.distinctPagesRead } : {}),
-    ...(runState.sameViewListsRead !== undefined ? { sameViewListsRead: runState.sameViewListsRead } : {}),
-    ...(runState.hasUnreadListOnCurrentView !== undefined ? { hasUnreadListOnCurrentView: runState.hasUnreadListOnCurrentView } : {}),
-    ...(runState.maxSameViewListReads !== undefined ? { maxSameViewListReads: runState.maxSameViewListReads } : {}),
-    ...(runState.hasNextBatchControl !== undefined ? { hasNextBatchControl: runState.hasNextBatchControl } : {}),
-    ...(runState.hasDataExtractionAction !== undefined ? { hasDataExtractionAction: runState.hasDataExtractionAction } : {}),
-    ...(runState.hasPendingFilterOrSearchAction !== undefined ? { hasPendingFilterOrSearchAction: runState.hasPendingFilterOrSearchAction } : {}),
-    ...(runState.visitedItemIds !== undefined ? { visitedItemIds: runState.visitedItemIds } : {}),
-    ...(runState.forEachResults !== undefined ? { forEachResults: runState.forEachResults } : {}),
-    ...(runState.sourceDataEndIndex !== undefined ? { sourceDataEndIndex: runState.sourceDataEndIndex } : {}),
-    ...(runState.activeItemId !== undefined ? { activeItemId: runState.activeItemId } : {}),
-    ...(runState.isForEachItemGoal !== undefined ? { isForEachItemGoal: runState.isForEachItemGoal } : {})
-  };
+  const { latchedStepIndices: _latched, ...rest } = runState;
+  return rest;
 }
 
 function withInheritedInputs<T extends GoalSpec>(step: T, parentInputs: Readonly<Record<string, JsonValue>> | undefined): T {
@@ -280,6 +270,17 @@ function evaluateExtractDataGoal(
   const needsMoreDataFromCurrentView =
     !hasRecords || !fieldsSatisfied || !hasFilteredRows || hasErrorQualityDefect;
   const shouldStop = reachedBatchLimit || reachedRowLimit || noMoreBatches;
+  const sortConfig = goal.extraction?.sort;
+  const envSortPending = sortConfig?.applyInEnvironment === true && !hasEnvironmentSortSatisfied(inferenceState, workingMemory, sortConfig);
+  const waitForEnvSort = envSortPending && runState?.hasSortTransitionCandidate === true && runState?.allowLocalSortFallback !== true;
+  const paginationSettled = isExtractPaginationSatisfiedOrExhausted({
+    batchLimit, effectivePagesRead, explicitCoverageMore: shaped.explicitCoverageMore, hasPendingCoverageMore: shaped.hasPendingCoverageMore,
+    hasNextBatchControl: runState?.hasNextBatchControl, hasUnreadListOnCurrentView: runState?.hasUnreadListOnCurrentView, wmSummarySatisfied, reachedRowLimit
+  });
+  const localSortFallbackApplied = shouldApplyLocalSortFallback({
+    goal, hasCollectedRows: hasRecords, paginationSatisfiedOrExhausted: paginationSettled, inferenceState, workingMemory,
+    hasSortTransitionCandidate: runState?.hasSortTransitionCandidate === true, allowLocalSortFallback: runState?.allowLocalSortFallback
+  });
 
   if (canTryUnreadSameViewList && needsMoreDataFromCurrentView && (!reachedRowLimit || hasErrorQualityDefect)) {
     const defectSummary = qualityDefects
@@ -305,7 +306,7 @@ function evaluateExtractDataGoal(
     };
   }
 
-  if (hasRecords && fieldsSatisfied && hasErrorQualityDefect && !reachedBatchLimit && hasOpenAlternatives) {
+  if (hasRecords && fieldsSatisfied && hasErrorQualityDefect && !reachedBatchLimit && !localSortFallbackApplied && hasOpenAlternatives) {
     const defectSummary = qualityDefects
       .filter((defect) => defect.severity === "error")
       .map((defect) => defect.message)
@@ -317,7 +318,11 @@ function evaluateExtractDataGoal(
     };
   }
 
-  if (hasRecords && fieldsSatisfied && (shouldStop || (viewExhausted && !canTryUnreadSameViewList))) {
+  if (waitForEnvSort && hasRecords && fieldsSatisfied && (shouldStop || viewExhausted)) {
+    return { truth: "unknown", details: "Waiting for applicable in-environment sort transition before completing extraction.", ...qualityField };
+  }
+
+  if (hasRecords && fieldsSatisfied && (!localSortFallbackApplied || hasFilteredRows) && (shouldStop || (viewExhausted && !canTryUnreadSameViewList) || localSortFallbackApplied)) {
     const combinedTruth = k3And("true", verifyTruth);
     const stopReason = wmSummarySatisfied
       ? "satisfied from detail view summary"
@@ -328,11 +333,12 @@ function evaluateExtractDataGoal(
           : noMoreBatches
             ? "no further batches remain"
             : "no next-batch control or unread list remains";
+    const sortNote = localSortFallbackApplied && sortConfig !== undefined ? `; applied local sort fallback (${sortConfig.field} ${sortConfig.direction})` : "";
     return {
       truth: combinedTruth,
       details:
         combinedTruth === "true"
-          ? formatAchievedExtractDetails(shaped, stopReason)
+          ? formatAchievedExtractDetails(shaped, stopReason, sortNote)
           : "Extracted records did not satisfy verification clauses.",
       ...qualityField
     };
@@ -426,8 +432,14 @@ function evaluateForEachGoal(
     !sourceHasFilter && !sourceHasVerify && sourcePayloads.length > 0
       ? extractForEachSourceItems(sourcePayloads, { requiredFields: sourceGoal.fields })
       : [];
+  const sourceSort = sourceGoal.extraction?.sort;
+  const waitForSourceSort =
+    sourceSort?.applyInEnvironment === true &&
+    childRunState?.hasSortTransitionCandidate === true &&
+    childRunState?.allowLocalSortFallback !== true &&
+    !hasEnvironmentSortSatisfied(inferenceState, workingMemory, sourceSort);
   const payloadSatisfiesLimit =
-    effectiveLimit !== undefined && payloadSourceItems.length >= effectiveLimit;
+    !waitForSourceSort && effectiveLimit !== undefined && payloadSourceItems.length >= effectiveLimit;
   const inProgressWithSourcePayloads = visitedCount > 0 && payloadSourceItems.length > 0;
 
   if (payloadSatisfiesLimit || inProgressWithSourcePayloads) {

@@ -157,21 +157,31 @@ export const CORE_LEXICON_ENTRIES: readonly ConceptLexiconEntry[] = [
     id: "l1.lex.auth_gate",
     concept: "auth_gate",
     surfaceForms: [
-      "sign in",
-      "log in",
-      "login",
-      "signin",
-      "authenticate",
       "authentication required",
+      "auth required",
+      "auth gate",
+      "login required",
+      "sign in required",
+      "log in required",
+      "sign in to continue",
+      "log in to continue",
       "please sign in",
       "please log in",
       "enter credentials",
       "enter password",
+      "enter verification code",
+      "two factor authentication",
       "verify identity",
       "session expired",
-      "access denied"
+      "access denied",
+      "credential field"
     ],
-    synonyms: ["account login", "sign in to continue", "log in to continue"],
+    synonyms: [
+      "authentication needed",
+      "sign in to proceed",
+      "log in to proceed",
+      "multi factor authentication"
+    ],
     polarity: "neutral",
     partOfSpeech: "phrase"
   }),

@@ -11746,32 +11746,38 @@
       "id": "l1.lex.auth_gate",
       "concept": "auth_gate",
       "surfaceForms": [
-        "sign in",
-        "log in",
-        "login",
-        "signin",
-        "authenticate",
         "authentication required",
+        "auth required",
+        "auth gate",
+        "login required",
+        "sign in required",
+        "log in required",
+        "sign in to continue",
+        "log in to continue",
         "please sign in",
         "please log in",
         "enter credentials",
         "enter password",
+        "enter verification code",
+        "two factor authentication",
         "verify identity",
         "session expired",
-        "access denied"
+        "access denied",
+        "credential field"
       ],
       "polarity": "neutral",
       "partOfSpeech": "phrase",
       "layer": "l1_global",
       "evidenceGrade": "linguistic_hypothesis",
       "matchWeight": 1,
-      "synonyms": [
-        "account login",
-        "sign in to continue",
-        "log in to continue"
-      ],
       "source": "oewn-curated",
-      "license": "CC-BY-4.0"
+      "license": "CC-BY-4.0",
+      "synonyms": [
+        "authentication needed",
+        "sign in to proceed",
+        "log in to proceed",
+        "multi factor authentication"
+      ]
     },
     {
       "id": "l1.lex.next_batch",
@@ -17341,5 +17347,5 @@
     "lexiconCount": 129,
     "ruleCount": 46
   },
-  "digest": "b88d41bc1c9646462a5aa38bd87ef404fbb6ec5eb1d84b1459f81a49d0d77707"
+  "digest": "cd8d6164fd07541951c3582d65bc0f82697c60bffa3411263ad24d0a17d0fb7a"
 }

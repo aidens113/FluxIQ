@@ -7,6 +7,7 @@ export * from "./action-spec.ts";
 export * from "./candidate-eval.ts";
 export * from "./candidate-ranking.ts";
 export * from "./for-each-shaping.ts";
+export * from "./sort-fallback.ts";
 export * from "./gap-builder.ts";
 export * from "./resolve.ts";
 export * from "./session.ts";
