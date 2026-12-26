@@ -12,7 +12,12 @@ const MAX_BATCH_KEYS = 64;
 const MAX_SAMPLE_ROWS = 64;
 const MIN_ASSIGNMENT_SCORE = 260;
 const CONFIDENCE_NORMALIZER = 700;
-const MAX_PAIR_SCORE = 1_000;
+const MAX_PAIR_SCORE = 1_500;
+const PRICE_ACTIVE_KEY_BONUS = 150;
+const PRICE_ACTIVE_VALUE_BONUS = 160;
+const PRICE_STRONG_COMPARE_PENALTY = 220;
+const PRICE_LIST_COMPARE_PENALTY = 120;
+const PRICE_COMPARE_VALUE_PENALTY = 100;
 const HUNGARIAN_INF = 1_000_000_000;
 const CONCISE_VALUE_MAX_CHARS = 32;
 const CONCISE_DATE_MAX_CHARS = 40;
@@ -34,6 +39,11 @@ const REG_WORD_SPLIT = /\s+/;
 
 const ADDRESS_FIELD_TOKENS = new Set(["url", "href", "link", "src", "uri", "address", "resource_ref", "source", "permalink"]);
 const PRICE_FIELD_TOKENS = new Set(["price", "cost", "fee", "amount", "msrp"]);
+const COMPARE_PRICE_STRONG_TOKENS = new Set("compare was old prev previous orig original msrp rrp regular reg retail struck strike strikethrough crossed before initial suggested".split(" "));
+const COMPARE_PRICE_LIST_TOKENS = new Set(["list", "standard", "base"]);
+const ACTIVE_PRICE_TOKENS = new Set("sale current now discount discounted final offer promo promotional special our member deal net effective actual".split(" "));
+const COMPARE_PRICE_VALUE_RE = /\b(?:was|compare(?:\s+at)?|orig(?:inal)?(?:\s+price)?|list\s+price|msrp|rrp|regular(?:\s+price)?|reg\.?\s+price|strikethrough|struck)\b/i;
+const ACTIVE_PRICE_VALUE_RE = /\b(?:sale|now|current|final|discount(?:ed)?|special|offer|promo)\b/i;
 const RATING_FIELD_TOKENS = new Set(["rating", "ratings", "star_rating"]);
 const DATE_FIELD_TOKENS = new Set("date published publish published_at submitted submitted_date released release release_date launch_date first_published created created_at updated updated_at announced".split(" "));
 const GENERIC_DATE_TOKENS = new Set(["date", "at", "on", "time", "timestamp", "year"]);
@@ -48,6 +58,7 @@ type ColumnProfile = {
   readonly keyTokens: readonly string[]; readonly keyLemmas: readonly string[]; readonly allLines: boolean;
   readonly isDataAttr: boolean; readonly hasAddressSuffix: boolean; readonly tooltipKind: "none" | "generic" | "widget";
   readonly nonNullCount: number; readonly coverage: number; readonly pureCurrencyRatio: number; readonly positiveCurrencyRatio: number;
+  readonly activePriceValueRatio: number; readonly comparePriceValueRatio: number;
   readonly pureRatingRatio: number; readonly plainRatingNumRatio: number; readonly pureDateRatio: number;
   readonly yearRatio: number; readonly pureDurationRatio: number; readonly addressRatio: number;
   readonly nonActionAddressRatio: number; readonly actionAddressRatio: number; readonly pureCountRatio: number;
@@ -60,7 +71,7 @@ type FieldMetadata = {
   readonly rawField: string; readonly primaryNorm: string; readonly primaryCompact: string;
   readonly equivKeys: readonly string[]; readonly equivTokens: readonly (readonly string[])[];
   readonly equivLemmas: readonly (readonly string[])[]; readonly countUnitLemmas: ReadonlySet<string>;
-  readonly explicitDataAttr: boolean; readonly isAddress: boolean; readonly isPrice: boolean;
+  readonly explicitDataAttr: boolean; readonly isAddress: boolean; readonly isPrice: boolean; readonly isGenericPrice: boolean;
   readonly isRating: boolean; readonly isDate: boolean; readonly isCompoundDate: boolean;
   readonly allowYearFallback: boolean; readonly isDuration: boolean; readonly isAvailability: boolean;
   readonly isAuthor: boolean; readonly isCount: boolean; readonly isProse: boolean; readonly isTitleLike: boolean;
@@ -115,7 +126,7 @@ function profileBatchColumn(rawKey: string, sampledRows: readonly JsonObject[]):
   const lastToken = keyTokens.at(-1);
   const hasAddressSuffix = lastToken !== undefined && ADDRESS_SUFFIX_TOKENS.has(lastToken);
   let sampleVal: JsonValue | undefined;
-  const s = { nonNull: 0, curr: 0, posCurr: 0, rate: 0, plainRate: 0, date: 0, year: 0, dur: 0, addr: 0, nonActAddr: 0, actAddr: 0, cnt: 0, num: 0, hasDec: false, avail: 0, byline: 0, colon: 0, prose: 0, title: 0 };
+  const s = { nonNull: 0, curr: 0, posCurr: 0, actPriceVal: 0, cmpPriceVal: 0, rate: 0, plainRate: 0, date: 0, year: 0, dur: 0, addr: 0, nonActAddr: 0, actAddr: 0, cnt: 0, num: 0, hasDec: false, avail: 0, byline: 0, colon: 0, prose: 0, title: 0 };
   const distinct = new Set<string>();
   const labeledUnitCounts = new Map<string, number>();
   for (const row of sampledRows) {
@@ -152,6 +163,8 @@ function profileBatchColumn(rawKey: string, sampledRows: readonly JsonObject[]):
       if (currencies.length > 0) {
         s.curr += 1;
         if (currencies.some((c) => c.amount > 0)) s.posCurr += 1;
+        if (ACTIVE_PRICE_VALUE_RE.test(trimmed)) s.actPriceVal += 1;
+        else if (COMPARE_PRICE_VALUE_RE.test(trimmed)) s.cmpPriceVal += 1;
         typed = true;
       }
       if (extractRatings(trimmed).length > 0) {
@@ -188,7 +201,9 @@ function profileBatchColumn(rawKey: string, sampledRows: readonly JsonObject[]):
     rawKey, normKey, strippedNormKey, compactKey: compactId(normKey), keyTokens, keyLemmas,
     allLines: isAllLinesKey(normKey), isDataAttr, hasAddressSuffix, tooltipKind, nonNullCount: s.nonNull,
     coverage: sampledRows.length > 0 ? s.nonNull / sampledRows.length : 0,
-    pureCurrencyRatio: s.curr / d, positiveCurrencyRatio: s.posCurr / d, pureRatingRatio: s.rate / d, plainRatingNumRatio: s.plainRate / d,
+    pureCurrencyRatio: s.curr / d, positiveCurrencyRatio: s.posCurr / d,
+    activePriceValueRatio: s.actPriceVal / d, comparePriceValueRatio: s.cmpPriceVal / d,
+    pureRatingRatio: s.rate / d, plainRatingNumRatio: s.plainRate / d,
     pureDateRatio: s.date / d, yearRatio: s.year / d, pureDurationRatio: s.dur / d,
     addressRatio: s.addr / d, nonActionAddressRatio: s.nonActAddr / d, actionAddressRatio: s.actAddr / d,
     pureCountRatio: s.cnt / d, numericRatio: s.num / d, hasDecimalNumeric: s.hasDec,
@@ -219,11 +234,14 @@ function buildFieldMetadata(rawField: string, aliasIndex?: FieldAliasIndex): Fie
     primaryTokens.some((tok) => tok.length >= 3 && !GENERIC_DATE_TOKENS.has(tok));
   const isCount = matchesFieldTokenSet(equivKeys, COUNT_FIELD_TOKENS, COUNT_FIELD_TOKENS) ||
     equivKeys.map((k) => tokenizeFieldKey(k)).some((t) => t.length >= 2 && t.at(-1) === "count" && COUNT_FIELD_TOKENS.has(t.at(-2) ?? ""));
+  const isPrice = matchesFieldTokenSet(equivKeys, PRICE_FIELD_TOKENS, PRICE_FIELD_TOKENS);
+  const isGenericPrice = isPrice && !tokenizeFieldKey(primaryNorm).some((tok) => COMPARE_PRICE_STRONG_TOKENS.has(tok) || COMPARE_PRICE_LIST_TOKENS.has(tok));
   return {
     rawField, primaryNorm, primaryCompact: compactId(primaryNorm), equivKeys, equivTokens, equivLemmas, countUnitLemmas,
     explicitDataAttr: equivKeys.some((eq) => eq.startsWith("data_")),
     isAddress: matchesFieldTokenSet(equivKeys, ADDRESS_FIELD_TOKENS, ADDRESS_FIELD_TOKENS),
-    isPrice: matchesFieldTokenSet(equivKeys, PRICE_FIELD_TOKENS, PRICE_FIELD_TOKENS),
+    isPrice,
+    isGenericPrice,
     isRating: matchesFieldTokenSet(equivKeys, RATING_FIELD_TOKENS, RATING_FIELD_TOKENS),
     isDate: matchesFieldTokenSet(equivKeys, DATE_FIELD_TOKENS, DATE_FIELD_TOKENS),
     isCompoundDate,
@@ -348,6 +366,17 @@ function scoreSemanticPosterior(meta: FieldMetadata, col: ColumnProfile, lexical
   return 0;
 }
 
+function scorePricePreference(meta: FieldMetadata, col: ColumnProfile): number {
+  if (!meta.isGenericPrice) return 0;
+  const hasPriceValue = col.pureCurrencyRatio >= 0.5 || (col.numericRatio >= 0.5 && col.yearRatio < 0.5 && col.pureRatingRatio < 0.5);
+  const hasActiveKey = hasPriceValue && col.keyTokens.some((tok) => ACTIVE_PRICE_TOKENS.has(tok));
+  const hasStrongCompare = col.keyTokens.some((tok) => COMPARE_PRICE_STRONG_TOKENS.has(tok));
+  const hasListCompare = col.keyTokens.some((tok) => COMPARE_PRICE_LIST_TOKENS.has(tok));
+  let adj = (hasActiveKey ? PRICE_ACTIVE_KEY_BONUS : 0) - (hasStrongCompare ? PRICE_STRONG_COMPARE_PENALTY : 0) - (hasListCompare ? PRICE_LIST_COMPARE_PENALTY : 0);
+  if (hasPriceValue) adj += Math.round(col.activePriceValueRatio * PRICE_ACTIVE_VALUE_BONUS);
+  return adj - Math.round(col.comparePriceValueRatio * PRICE_COMPARE_VALUE_PENALTY);
+}
+
 function solveHungarianMinCost(cost: readonly Int32Array[], n: number, m: number): Int32Array {
   const u = new Int32Array(n + 1);
   const v = new Int32Array(m + 1);
@@ -441,7 +470,10 @@ export function alignBatchSchema(requestedFields: readonly string[], rows: reado
       const effectiveLexical = Math.max(0, lexical);
       const semantic = scoreSemanticPosterior(meta, col, effectiveLexical);
       if (effectiveLexical === 0 && semantic < 200) continue;
-      const total = Math.min(MAX_PAIR_SCORE, Math.max(0, effectiveLexical + semantic + Math.round(col.coverage * 100)));
+      const rawTotal = effectiveLexical + semantic + Math.round(col.coverage * 100);
+      const priceAdj = scorePricePreference(meta, col);
+      const adjusted = rawTotal >= MIN_ASSIGNMENT_SCORE && priceAdj < 0 ? Math.max(MIN_ASSIGNMENT_SCORE, rawTotal + priceAdj) : rawTotal + priceAdj;
+      const total = Math.min(MAX_PAIR_SCORE, Math.max(0, adjusted));
       if (total >= MIN_ASSIGNMENT_SCORE) rowWeights[j] = total;
     }
     return rowWeights;

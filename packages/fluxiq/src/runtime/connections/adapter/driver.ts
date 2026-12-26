@@ -298,7 +298,7 @@ export async function runSymbolicFluxNode(
         return { status: "failed", endingCode: "offline_engine_failed", path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned, offline, reason: offline.reason, finalView: currentView };
       }
       if (input.onSaveRecording !== undefined && recordings.length > 0) await input.onSaveRecording(recordings);
-      return { status: "achieved", endingCode: "achieved", path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned, offline, finalView: currentView };
+      return { status: "achieved", endingCode: "achieved", path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned, offline, finalView: currentView, ...(trackingState.sourceDataEndIndex !== undefined ? { sourceDataEndIndex: trackingState.sourceDataEndIndex } : {}) };
     }
 
     if (decision.status === "refuted") {
@@ -343,7 +343,7 @@ export async function runSymbolicFluxNode(
         const offline = await runOfflineEngineGate(input, recordings, recordingsEnabled, offlineEngineEnabled);
         if (offline.status === "failed") return { status: "failed", endingCode: "offline_engine_failed", path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned, offline, reason: offline.reason, finalView: currentView };
         if (input.onSaveRecording !== undefined && recordings.length > 0) await input.onSaveRecording(recordings);
-        return { status: "achieved", endingCode: "achieved", path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned, offline, finalView: currentView };
+        return { status: "achieved", endingCode: "achieved", path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned, offline, finalView: currentView, ...(trackingState.sourceDataEndIndex !== undefined ? { sourceDataEndIndex: trackingState.sourceDataEndIndex } : {}) };
       }
 
       const sortDegrade = evaluateSortedResultsSequenceStepDegrade({

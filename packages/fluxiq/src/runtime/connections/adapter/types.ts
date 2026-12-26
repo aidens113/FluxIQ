@@ -320,6 +320,7 @@ export type SymbolicFluxNodeRunOutcome = {
   readonly gap?: KnowledgeGap;
   readonly cycleDetected?: boolean;
   readonly finalView?: EnvironmentView;
+  readonly sourceDataEndIndex?: number;
   readonly repeatGuardRefusal?: Extract<SymbolicRepeatGuardVerdict, { readonly allowed: false }>;
   readonly permissionRefusal?: Extract<
     SymbolicPermissionAuthorizationResult,

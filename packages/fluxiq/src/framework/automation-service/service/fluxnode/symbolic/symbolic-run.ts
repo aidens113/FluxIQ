@@ -573,7 +573,7 @@ async function mapSymbolicOutcomeToResult(given: {
 
   if (outcome.status === "achieved") {
     const rawOutputs = shapeSymbolicOutputs(outcome.dataReturned, {
-      goal: given.goal, finalView: outcome.finalView, environment: given.environment, kb: given.kb, inputBindings: given.strippedInputs
+      goal: given.goal, finalView: outcome.finalView, environment: given.environment, kb: given.kb, inputBindings: given.strippedInputs, sourceDataEndIndex: outcome.sourceDataEndIndex
     });
     const fitsDeclaredType = spec.outputs === undefined || (rawOutputs !== undefined && validateJsonValue(spec.outputs, rawOutputs).length === 0);
     const outputs = fitsDeclaredType ? rawOutputs : undefined;
@@ -645,6 +645,7 @@ function shapeSymbolicOutputs(
     readonly environment?: Environment | undefined;
     readonly kb?: CompiledKnowledgeBase | undefined;
     readonly inputBindings?: JsonObject | undefined;
+    readonly sourceDataEndIndex?: number | undefined;
   }
 ): JsonValue | undefined {
   const needsVm =
@@ -665,7 +666,8 @@ function shapeSymbolicOutputs(
     goal: context?.goal,
     workingMemory,
     kb: context?.kb,
-    inputBindings: context?.inputBindings
+    inputBindings: context?.inputBindings,
+    sourceDataEndIndex: context?.sourceDataEndIndex
   });
 }
 
