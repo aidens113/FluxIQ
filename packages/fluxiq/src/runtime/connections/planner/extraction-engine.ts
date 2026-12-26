@@ -378,6 +378,26 @@ function projectRecord(record: JsonObject, fields: readonly string[], aliasIndex
   return projected;
 }
 
+function collectPayloadBatches(payloads: readonly JsonValue[]): readonly (readonly JsonObject[])[] {
+  const batches: JsonObject[][] = [];
+  for (const payload of payloads) {
+    if (Array.isArray(payload)) {
+      const rows: JsonObject[] = [];
+      for (const entry of payload) if (isJsonObject(entry)) rows.push(entry);
+      if (rows.length > 0) batches.push(rows);
+    } else if (isJsonObject(payload)) {
+      if (Array.isArray(payload.rows)) {
+        const rows: JsonObject[] = [];
+        for (const row of payload.rows) if (isJsonObject(row)) rows.push(remapRowColumns(row, payload.columns));
+        if (rows.length > 0) batches.push(rows);
+      } else {
+        batches.push([payload]);
+      }
+    }
+  }
+  return batches;
+}
+
 /** Runs the full deterministic extraction pipeline: collect/fallback, dedupe, filter, sort, slice, coverage, and projection. */
 export function extractAndShapeRecords(input: ExtractAndShapeInput): ShapedExtractionResult {
   const { goal, inferenceState, workingMemory } = input;
@@ -428,6 +448,44 @@ export function extractAndShapeRecords(input: ExtractAndShapeInput): ShapedExtra
   }
 
   let shaped = shapeRecords(workingRecords);
+
+  if (!usedWorkingMemoryFallback && (input.payloads?.length ?? 0) > 1) {
+    // Heterogeneous multi-list reads on one view (e.g. sidebar TOC + main content) can dilute
+    // coverage or prepend schema-mismatched rows; drop batches with 0 coverage on any required
+    // field whenever the remaining batches satisfy all required fields.
+    const batches = collectPayloadBatches(input.payloads ?? []);
+    if (batches.length > 1) {
+      const optionalSet = new Set<string>();
+      for (const opt of goal.extraction?.optionalFields ?? []) {
+        for (const equiv of getEquivalentFieldKeys(opt, aliasIndex)) optionalSet.add(equiv);
+      }
+      const requiredFields = goal.fields.filter(
+        (field) => !getEquivalentFieldKeys(field, aliasIndex).some((key) => optionalSet.has(key))
+      );
+      if (requiredFields.length > 0) {
+        const nonZeroBatches = batches.filter((batch) => {
+          const batchCoverage = computeFieldCoverage(batch, goal, aliasIndex);
+          return requiredFields.every((reqField) => {
+            const report = batchCoverage.fieldCoverage.find((entry) => entry.field === reqField);
+            return report !== undefined && report.presentCount > 0;
+          });
+        });
+        if (nonZeroBatches.length > 0 && nonZeroBatches.length < batches.length) {
+          const candidateRecords = nonZeroBatches.flat();
+          const candidateShaped = shapeRecords(candidateRecords);
+          const improved =
+            candidateShaped.coverage.missingRequiredFields.length < shaped.coverage.missingRequiredFields.length ||
+            (shaped.coverage.missingRequiredFields.length === 0 &&
+              candidateShaped.coverage.missingRequiredFields.length === 0 &&
+              candidateShaped.matchedRecords.length > 0);
+          if (improved) {
+            workingRecords = candidateRecords;
+            shaped = candidateShaped;
+          }
+        }
+      }
+    }
+  }
 
   if (payloadSummary.records.length > 0 && workingMemory !== undefined) {
     const hasMissingRequired = shaped.coverage.missingRequiredFields.length > 0;

@@ -4,6 +4,7 @@ import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import { buildUnificationContext, evaluateConditionClauses } from "../inference/index.ts";
 import type { InferenceState } from "../inference/index.ts";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
+import { MAX_SAME_VIEW_LIST_READS } from "./candidate-ranking.ts";
 import { extractAndShapeRecords } from "./extraction-engine.ts";
 import { extractForEachSourceItems } from "./for-each-items.ts";
 import type { GoalEvaluationResult } from "./types.ts";
@@ -12,6 +13,10 @@ import type { GoalEvaluationResult } from "./types.ts";
 export type GoalEvaluationRunState = {
   readonly latchedStepIndices?: ReadonlySet<number> | undefined;
   readonly batchesRead?: number | undefined;
+  readonly distinctPagesRead?: number | undefined;
+  readonly sameViewListsRead?: number | undefined;
+  readonly hasUnreadListOnCurrentView?: boolean | undefined;
+  readonly maxSameViewListReads?: number | undefined;
   readonly hasNextBatchControl?: boolean | undefined;
   readonly hasDataExtractionAction?: boolean | undefined;
   readonly visitedItemIds?: ReadonlySet<string> | undefined;
@@ -24,6 +29,10 @@ function stripSequenceLatches(runState: GoalEvaluationRunState | undefined): Goa
   if (runState === undefined) return undefined;
   return {
     ...(runState.batchesRead !== undefined ? { batchesRead: runState.batchesRead } : {}),
+    ...(runState.distinctPagesRead !== undefined ? { distinctPagesRead: runState.distinctPagesRead } : {}),
+    ...(runState.sameViewListsRead !== undefined ? { sameViewListsRead: runState.sameViewListsRead } : {}),
+    ...(runState.hasUnreadListOnCurrentView !== undefined ? { hasUnreadListOnCurrentView: runState.hasUnreadListOnCurrentView } : {}),
+    ...(runState.maxSameViewListReads !== undefined ? { maxSameViewListReads: runState.maxSameViewListReads } : {}),
     ...(runState.hasNextBatchControl !== undefined ? { hasNextBatchControl: runState.hasNextBatchControl } : {}),
     ...(runState.hasDataExtractionAction !== undefined ? { hasDataExtractionAction: runState.hasDataExtractionAction } : {}),
     ...(runState.visitedItemIds !== undefined ? { visitedItemIds: runState.visitedItemIds } : {}),
@@ -99,7 +108,8 @@ function evaluateExtractDataGoal(
   }
   const batchLimit = goal.extraction?.batchLimit;
   const rowLimit = goal.extraction?.rowLimit ?? goal.select?.limit;
-  const reachedBatchLimit = batchLimit !== undefined && effectiveBatchesRead >= batchLimit;
+  const effectivePagesRead = runState?.distinctPagesRead ?? effectiveBatchesRead;
+  const reachedBatchLimit = batchLimit !== undefined && effectivePagesRead >= batchLimit;
   const reachedRowLimit = rowLimit !== undefined && shaped.filteredRows.length >= rowLimit;
   const noMoreBatches =
     shaped.explicitCoverageMore === false
@@ -107,7 +117,20 @@ function evaluateExtractDataGoal(
       : !shaped.hasPendingCoverageMore && runState?.hasNextBatchControl !== true;
   const hasRecords = shaped.dedupedRecordCount > 0;
   const fieldsSatisfied = shaped.missingRequiredFields.length === 0;
+  const hasFilteredRows = shaped.filteredRows.length > 0;
+  const maxSameViewLists = runState?.maxSameViewListReads ?? MAX_SAME_VIEW_LIST_READS;
+  const sameViewListsRead = runState?.sameViewListsRead ?? 0;
+  const canTryUnreadSameViewList =
+    runState?.hasUnreadListOnCurrentView === true && sameViewListsRead < maxSameViewLists;
+  const needsMoreDataFromCurrentView = !hasRecords || !fieldsSatisfied || !hasFilteredRows;
   const shouldStop = reachedBatchLimit || reachedRowLimit || noMoreBatches;
+
+  if (canTryUnreadSameViewList && needsMoreDataFromCurrentView && !reachedRowLimit) {
+    return {
+      truth: "unknown",
+      details: `Read ${String(sameViewListsRead)} list(s) on current view without satisfying required fields or filter matches; unread list container(s) remain.`
+    };
+  }
 
   if (hasRecords && fieldsSatisfied && shouldStop) {
     const combinedTruth = k3And("true", verifyTruth);
@@ -129,7 +152,7 @@ function evaluateExtractDataGoal(
     };
   }
 
-  if (reachedBatchLimit && effectiveBatchesRead > 0) {
+  if (reachedBatchLimit && effectivePagesRead > 0) {
     return {
       truth: "false",
       details: hasRecords

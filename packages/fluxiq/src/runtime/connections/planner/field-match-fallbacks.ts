@@ -43,24 +43,28 @@ const ACTION_ADDRESS_RE =
 const FORMATTED_NUM_SOURCE = "(\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)([kKmMbBtT])?\\+?";
 
 const NON_LABELED_METRIC_FIELDS: ReadonlySet<string> = new Set([
-  "title", "name", "heading", "label", "description", "summary", "abstract", "body", "content",
-  "text", "author", "by", "user", "username", "owner", "creator", "maintainer", "excerpt",
-  "overview", "url", "href", "link", "src", "uri", "address", "resource_ref", "source",
-  "permalink", "id", "identifier", "code", "slug", "status", "category", "type", "kind", "role",
-  "tag", "tags", "version"
-]);
-const CREATOR_FIELD_TOKENS: ReadonlySet<string> = new Set([
-  "author", "owner", "creator", "user", "username", "maintainer", "by"
+  "title", "name", "heading", "label", "description", "summary", "abstract", "synopsis", "body",
+  "content", "text", "author", "by", "user", "username", "owner", "creator", "maintainer",
+  "publisher", "contributor", "editor", "reporter", "writer", "excerpt", "overview", "url",
+  "href", "link", "src", "uri", "address", "resource_ref", "source", "permalink", "id",
+  "identifier", "code", "slug", "status", "category", "type", "kind", "role", "tag", "tags",
+  "version", "ver", "semver", "number", "num", "no"
 ]);
 const CREATOR_SUFFIX_TOKENS: ReadonlySet<string> = new Set([
-  "author", "owner", "creator", "user", "username", "maintainer"
+  "author", "owner", "creator", "user", "username", "maintainer",
+  "publisher", "contributor", "editor", "reporter", "writer"
 ]);
+const CREATOR_FIELD_TOKENS: ReadonlySet<string> = new Set([...CREATOR_SUFFIX_TOKENS, "by"]);
+const AGENTIVE_BY_PREFIX_TOKENS: ReadonlySet<string> = new Set(
+  "posted post written write authored author published publish submitted submit created create edited edit maintained maintain reported report reviewed review shared share discovered discover built build developed develop contributed contribute sent send uploaded upload founded found directed direct composed compose translated translate curated curate pinned pin commented comment replied reply answered answer asked ask started start opened open closed close merged merge committed commit pushed push released release made make produced produce designed design illustrated illustrate photographed narrated hosted presented".split(" ")
+);
 const PROSE_FIELD_TOKENS: ReadonlySet<string> = new Set([
-  "description", "summary", "abstract", "excerpt", "overview"
+  "description", "summary", "abstract", "excerpt", "overview", "synopsis"
 ]);
 const DATE_FIELD_TOKENS: ReadonlySet<string> = new Set([
-  "date", "published_at", "submitted_date", "release_date", "launch_date",
-  "first_published", "created_at", "updated_at"
+  "date", "published", "publish", "published_at", "submitted", "submitted_date",
+  "released", "release", "release_date", "launch_date", "first_published",
+  "created", "created_at", "updated", "updated_at", "announced"
 ]);
 const GENERIC_DATE_TOKENS: ReadonlySet<string> = new Set([
   "date", "at", "on", "time", "timestamp", "year"
@@ -69,6 +73,30 @@ const DURATION_FIELD_TOKENS: ReadonlySet<string> = new Set([
   "duration", "runtime", "elapsed", "length"
 ]);
 const IDENTIFIER_FIELD_TOKENS: ReadonlySet<string> = new Set(["id", "identifier", "code"]);
+const NUMBER_ID_SUFFIX_TOKENS: ReadonlySet<string> = new Set(["number", "num", "no"]);
+const VERSION_FIELD_TOKENS: ReadonlySet<string> = new Set(["version", "ver", "semver"]);
+const TITLE_FALLBACK_FIELD_TOKENS: ReadonlySet<string> = new Set([
+  "title", "name", "heading", "label", "subject", "path"
+]);
+const NON_ID_PREFIX_WORDS: ReadonlySet<string> = new Set(
+  "jan feb mar apr may jun jul aug sep sept oct nov dec mon tue tues wed thu thur thurs fri sat sun in on at by of to for no".split(" ")
+);
+const HEADING_TOKEN_RE = /^h([1-6])$/;
+const SEMVER_RE =
+  /(?<![\w./-])(v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?|v\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)(?![\w./-])/i;
+const DATE_DOTTED_RE =
+  /^(?:\d{1,2}\.\d{1,2}\.(?:19|20)\d{2}|(?:19|20)\d{2}\.\d{1,2}\.\d{1,2})$/;
+const PREFIXED_SPACE_ID_RE =
+  /(?:^|[\s(,;|•·])([A-Z]{2,8}\s+\d[\w.-]*|#\d[\w.-]*)(?=$|[\s),;:|•·])/;
+const LEADING_DOTTED_ID_RE = /^(\d+(?:\.\d+)+\.?)(?=\s|$|[:)-])/;
+const STANDALONE_INT_ID_RE = /^(#?\d{1,8})$/;
+const HASH_ID_VALUE_RE = /^#\d[\w.-]*$/;
+const TRAILING_FRAGMENT_ACTION_RE = /#(?:comments?|reply|replies|discuss|discussion)$/i;
+const TITLE_MAX_CHARS = 200;
+const NON_PERSON_NAME_SHORT_STOP: ReadonlySet<string> = new Set(
+  "jan january feb february mar march apr april may jun june jul july aug august sep sept september oct october nov november dec december mon monday tue tuesday wed wednesday thu thursday fri friday sat saturday sun sunday read more less view all see show hide open close sign login join get started learn try news story stories article post comment latest breaking updated published posted released created".split(" ")
+);
+const QUICK_PERSON_NAME_RE = /^[A-Z][a-z]+(?:\s+[A-Z]\.?)?(?:\s+[A-Z][a-z'-]+){1,2}$/;
 
 const HAS_LETTER_RE = /\p{L}/u;
 const HAS_ALNUM_RE = /[\p{L}\p{N}]/u;
@@ -157,21 +185,111 @@ function isProfileAddress(value: JsonValue | undefined): boolean {
   return PROFILE_PATH_RE.test(trimmed);
 }
 
-function hasCompanionProfileAddress(key: string, indexed: IndexedRecordEntries): boolean {
-  const normBase = normalizeFieldKey(key);
-  const strippedBase = normalizeFieldKey(key.replace(TRAILING_PAREN_RE, ""));
-  for (const suffix of ADDRESS_SUFFIX_TOKENS) {
-    if (isProfileAddress(indexed.rawEntries.get(`${key}_${suffix}`))) return true;
-    if (normBase.length > 0) {
-      const candidates = indexed.normalizedValuesByKey.get(`${normBase}_${suffix}`);
-      if (candidates !== undefined && candidates.some(isProfileAddress)) return true;
-    }
-    if (strippedBase.length > 0 && strippedBase !== normBase) {
-      const strippedCandidates = indexed.normalizedValuesByKey.get(`${strippedBase}_${suffix}`);
-      if (strippedCandidates !== undefined && strippedCandidates.some(isProfileAddress)) return true;
+function isAgentiveByField(equivKeys: readonly string[]): boolean {
+  for (const key of equivKeys) {
+    const tokens = tokenizeFieldKey(key);
+    if (tokens.length === 2 && tokens[1] === "by" && tokens[0] !== undefined) {
+      if (AGENTIVE_BY_PREFIX_TOKENS.has(tokens[0])) return true;
     }
   }
   return false;
+}
+
+function isCreatorLikeField(equivKeys: readonly string[]): boolean {
+  return (
+    matchesFieldTokenSet(equivKeys, CREATOR_FIELD_TOKENS, CREATOR_SUFFIX_TOKENS) ||
+    isAgentiveByField(equivKeys)
+  );
+}
+
+function isCompoundDateWithPrefix(field: string): boolean {
+  const tokens = tokenizeFieldKey(field);
+  if (tokens.length < 2) return false;
+  const last = tokens[tokens.length - 1];
+  if (last !== "date" && last !== "at" && last !== "on") return false;
+  return tokens.some((tok) => tok.length >= 3 && !GENERIC_DATE_TOKENS.has(tok));
+}
+
+function isNonDateOrProseCompoundField(field: string, equivKeys: readonly string[]): boolean {
+  return (
+    !matchesFieldTokenSet(equivKeys, DATE_FIELD_TOKENS, DATE_FIELD_TOKENS) &&
+    !matchesFieldTokenSet(equivKeys, DURATION_FIELD_TOKENS, DURATION_FIELD_TOKENS) &&
+    !matchesFieldTokenSet(equivKeys, PROSE_FIELD_TOKENS, PROSE_FIELD_TOKENS) &&
+    !matchesFieldTokenSet(equivKeys, VERSION_FIELD_TOKENS, VERSION_FIELD_TOKENS) &&
+    !isCompoundDateWithPrefix(field)
+  );
+}
+
+function hasCompanionAddressMatching(
+  key: string,
+  indexed: IndexedRecordEntries,
+  predicate: (value: JsonValue | undefined) => boolean
+): boolean {
+  const normBase = normalizeFieldKey(key);
+  const strippedBase = normalizeFieldKey(key.replace(TRAILING_PAREN_RE, ""));
+  for (const suffix of ADDRESS_SUFFIX_TOKENS) {
+    if (predicate(indexed.rawEntries.get(`${key}_${suffix}`))) return true;
+    if (normBase.length > 0) {
+      const candidates = indexed.normalizedValuesByKey.get(`${normBase}_${suffix}`);
+      if (candidates !== undefined && candidates.some(predicate)) return true;
+    }
+    if (strippedBase.length > 0 && strippedBase !== normBase) {
+      const strippedCandidates = indexed.normalizedValuesByKey.get(`${strippedBase}_${suffix}`);
+      if (strippedCandidates !== undefined && strippedCandidates.some(predicate)) return true;
+    }
+  }
+  return false;
+}
+
+function hasCompanionProfileAddress(key: string, indexed: IndexedRecordEntries): boolean {
+  return hasCompanionAddressMatching(key, indexed, isProfileAddress);
+}
+
+function isNonProfileItemAddress(value: JsonValue | undefined): boolean {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || isActionAddress(trimmed) || isProfileAddress(trimmed)) return false;
+  if (TRAILING_FRAGMENT_ACTION_RE.test(trimmed)) return false;
+  return HTTP_ADDRESS_RE.test(trimmed) || RELATIVE_ADDRESS_RE.test(trimmed);
+}
+
+function hasCompanionNonProfileAddress(key: string, indexed: IndexedRecordEntries): boolean {
+  return hasCompanionAddressMatching(key, indexed, isNonProfileItemAddress);
+}
+
+function isDateLikeText(trimmed: string): boolean {
+  const extracted = extractTypedValues(trimmed);
+  if (extracted.dates.length > 0 || extracted.dateTimes.length > 0 || extracted.relativeTimes.length > 0) {
+    return true;
+  }
+  return MONTH_NAME_DATE_RE.test(trimmed) || STANDALONE_YEAR_RE.test(trimmed);
+}
+
+function isPlainMetricOrDateOrDuration(trimmed: string): boolean {
+  if (isNumericLikeString(trimmed) || isDateLikeText(trimmed)) return true;
+  const extracted = extractTypedValues(trimmed);
+  return (
+    extracted.durations[0]?.raw === trimmed ||
+    extracted.counts[0]?.raw === trimmed ||
+    extracted.metrics[0]?.raw === trimmed ||
+    extracted.ratings[0]?.raw === trimmed
+  );
+}
+
+function isShortTitleFallbackPersonLike(trimmed: string): boolean {
+  if (!QUICK_PERSON_NAME_RE.test(trimmed)) return false;
+  return trimmed.split(WORD_SPLIT_RE).every((w) => !NON_PERSON_NAME_SHORT_STOP.has(w.toLowerCase().replace(/\.$/, "")));
+}
+
+function buildTokenRegexPart(token: string): string {
+  const lemma = lemmatizeToken(token);
+  const escapedToken = escapeRegExp(token);
+  if (lemma === token || lemma.length === 0) return `${escapedToken}s?`;
+  return `(?:${escapedToken}|${escapeRegExp(lemma)}s?)`;
+}
+
+function buildCompoundLabelExpr(tokens: readonly string[]): string {
+  return tokens.map(buildTokenRegexPart).join("[\\s_-]+");
 }
 
 function resolveByCreatorProfileFallback(
@@ -179,9 +297,7 @@ function resolveByCreatorProfileFallback(
   equivKeys: readonly string[],
   thresholds: FallbackThresholds
 ): ResolvedRecordField {
-  if (!matchesFieldTokenSet(equivKeys, CREATOR_FIELD_TOKENS, CREATOR_SUFFIX_TOKENS)) {
-    return { found: false };
-  }
+  if (!isCreatorLikeField(equivKeys)) return { found: false };
   for (const [key, value] of indexed.presentEntries) {
     if (!isNonAddressString(value)) continue;
     const trimmed = value.trim();
@@ -395,60 +511,152 @@ function resolveByDurationValueFallback(
     : { found: false };
 }
 
+function resolveByVersionFallback(
+  indexed: IndexedRecordEntries,
+  equivKeys: readonly string[],
+  getPrimaryTitle: () => PrimaryTitleMatch | undefined
+): ResolvedRecordField {
+  if (!matchesFieldTokenSet(equivKeys, VERSION_FIELD_TOKENS, VERSION_FIELD_TOKENS)) {
+    return { found: false };
+  }
+  const primaryTitle = getPrimaryTitle();
+  let best:
+    | { readonly key: string; readonly value: string; readonly score: number }
+    | undefined;
+  for (const [key, value] of indexed.presentEntries) {
+    if (!isNonAddressString(value)) continue;
+    const trimmed = value.trim();
+    const match = SEMVER_RE.exec(trimmed);
+    if (match === null || match[1] === undefined) continue;
+    const candidate = match[1];
+    if (!candidate.toLowerCase().startsWith("v") && DATE_DOTTED_RE.test(candidate)) continue;
+    const normKey = normalizeFieldKey(key);
+    let score = 100;
+    if (trimmed === candidate) score += 50;
+    if (!isAllLinesKey(normKey)) score += 20;
+    if (
+      primaryTitle !== undefined &&
+      (key === primaryTitle.key || normalizeComparisonText(trimmed) === primaryTitle.normText)
+    ) {
+      score -= 15;
+    }
+    if (best === undefined || score > best.score) {
+      best = { key, value: candidate, score };
+    }
+  }
+  return best !== undefined ? { found: true, key: best.key, value: best.value } : { found: false };
+}
+
+function extractPrefixedOrDottedId(trimmed: string, allowBareInt: boolean): { value: string; rank: number } | undefined {
+  if (STRUCTURED_ID_RE.test(trimmed)) return { value: trimmed, rank: 4 };
+  const prefixed = PREFIXED_SPACE_ID_RE.exec(trimmed);
+  if (prefixed !== null && prefixed[1] !== undefined) {
+    const candidate = prefixed[1];
+    const firstWord = candidate.split(/\s+/)[0]?.toLowerCase() ?? "";
+    if (!firstWord.startsWith("#") && NON_ID_PREFIX_WORDS.has(firstWord)) {
+      // Skip month/day/preposition + digit (e.g. "Oct 6", "May 2026").
+    } else {
+      return { value: candidate, rank: 3 };
+    }
+  }
+  const dotted = LEADING_DOTTED_ID_RE.exec(trimmed);
+  if (dotted !== null && dotted[1] !== undefined) {
+    const stripped = dotted[1].replace(/\.$/, "");
+    if (!DATE_DOTTED_RE.test(stripped)) {
+      return { value: dotted[1], rank: 2 };
+    }
+  }
+  if (allowBareInt && STANDALONE_INT_ID_RE.test(trimmed)) {
+    if (trimmed.startsWith("#") || !STANDALONE_YEAR_RE.test(trimmed)) {
+      return { value: trimmed, rank: 1 };
+    }
+  }
+  return undefined;
+}
+
 function resolveByStructuredIdentifierFallback(
   indexed: IndexedRecordEntries,
   equivKeys: readonly string[]
 ): ResolvedRecordField {
-  if (!matchesFieldTokenSet(equivKeys, IDENTIFIER_FIELD_TOKENS, IDENTIFIER_FIELD_TOKENS)) {
-    return { found: false };
-  }
-
-  let fallbackAllLines: { readonly key: string; readonly value: string } | undefined;
+  const idSuffixes = new Set([...IDENTIFIER_FIELD_TOKENS, ...NUMBER_ID_SUFFIX_TOKENS]);
+  if (!matchesFieldTokenSet(equivKeys, IDENTIFIER_FIELD_TOKENS, idSuffixes)) return { found: false };
+  const allowBareInt = equivKeys.some((key) => {
+    const last = tokenizeFieldKey(key).at(-1);
+    return last !== undefined && (NUMBER_ID_SUFFIX_TOKENS.has(last) || last === "id");
+  });
+  let best: { readonly key: string; readonly value: string; readonly score: number } | undefined;
   for (const [key, value] of indexed.presentEntries) {
-    if (!isNonAddressString(value)) continue;
+    // Allow numeric `#42`-style issue/record identifiers even though `#` also prefixes anchor links.
+    if (typeof value !== "string") continue;
     const trimmed = value.trim();
-    if (!STRUCTURED_ID_RE.test(trimmed)) continue;
-    if (!isAllLinesKey(normalizeFieldKey(key))) {
-      return { found: true, key, value: trimmed };
-    }
-    if (fallbackAllLines === undefined) {
-      fallbackAllLines = { key, value: trimmed };
-    }
+    if (!isNonAddressString(value) && !HASH_ID_VALUE_RE.test(trimmed)) continue;
+    const extracted = extractPrefixedOrDottedId(trimmed, allowBareInt);
+    if (extracted === undefined) continue;
+    const score = extracted.rank * 10 + (isAllLinesKey(normalizeFieldKey(key)) ? 0 : 5);
+    if (best === undefined || score > best.score) best = { key, value: extracted.value, score };
   }
-  return fallbackAllLines !== undefined
-    ? { found: true, key: fallbackAllLines.key, value: fallbackAllLines.value }
-    : { found: false };
+  return best !== undefined ? { found: true, key: best.key, value: best.value } : { found: false };
+}
+
+/** Resolves a likely primary title/headline cell when opaque utility-CSS keys lack explicit labels. */
+export function resolveByTitleFallback(indexed: IndexedRecordEntries): ResolvedRecordField {
+  let best: { readonly key: string; readonly value: string; readonly score: number } | undefined;
+  for (const [key, value] of indexed.presentEntries) {
+    if (!isNonAddressString(value) || isAllLinesKey(normalizeFieldKey(key))) continue;
+    const trimmed = value.trim();
+    if (trimmed.length === 0 || trimmed.length > TITLE_MAX_CHARS) continue;
+    if (hasCompanionProfileAddress(key, indexed) || isPlainMetricOrDateOrDuration(trimmed)) continue;
+    const tokens = tokenizeFieldKey(key);
+    const hasLinkedItemUrl = hasCompanionNonProfileAddress(key, indexed);
+    let keyScore = 0;
+    for (const token of tokens) {
+      const headingMatch = HEADING_TOKEN_RE.exec(token);
+      if (headingMatch !== null) keyScore = Math.max(keyScore, 70 - Number(headingMatch[1]) * 3);
+      else if (token === "heading" || token === "title") keyScore = Math.max(keyScore, 55);
+      else if (token === "a" || token === "link") keyScore = Math.max(keyScore, 40);
+    }
+    if (!hasLinkedItemUrl && keyScore === 0) continue;
+    const score =
+      (hasLinkedItemUrl ? 100 : 0) +
+      keyScore +
+      (!isShortTitleFallbackPersonLike(trimmed) ? 10 : 0) +
+      (trimmed.length >= 4 ? 5 : 0);
+    if (best === undefined || score > best.score) best = { key, value, score };
+  }
+  return best !== undefined ? { found: true, key: best.key, value: best.value } : { found: false };
+}
+
+function resolveClaimedProseKey(
+  indexed: IndexedRecordEntries,
+  getPrimaryTitle: () => PrimaryTitleMatch | undefined,
+  thresholds: FallbackThresholds
+): string | undefined {
+  const prose = resolveByProseColumnFallback(indexed, ["description"], getPrimaryTitle, thresholds);
+  return prose.found ? prose.key : undefined;
 }
 
 function matchValueLabelInText(
   text: string,
   targetSingleLemmas: ReadonlySet<string>,
-  multiTokenTargets: readonly (readonly string[])[]
+  multiTokenTargets: readonly (readonly string[])[],
+  allowLabelBeforeNumber: boolean
 ): string | undefined {
   const trimmed = text.trim();
   if (trimmed.length === 0 || isAddressLikeValue(trimmed)) return undefined;
-
   for (const tokens of multiTokenTargets) {
-    const lastToken = tokens[tokens.length - 1];
-    if (lastToken === undefined) continue;
-    const prefixParts = tokens.slice(0, -1).map(escapeRegExp);
-    const lastEscaped = escapeRegExp(lastToken);
-    const labelExpr = [...prefixParts, `${lastEscaped}s?`].join("[\\s_-]+");
-    const multiRe = new RegExp(`(?<![\\w.-])${FORMATTED_NUM_SOURCE}\\s+${labelExpr}\\b`, "i");
-    const match = multiRe.exec(trimmed);
-    if (match !== null) return match[0];
+    const labelExpr = buildCompoundLabelExpr(tokens);
+    const numBefore = new RegExp(`(?<![\\w.-])${FORMATTED_NUM_SOURCE}\\s+${labelExpr}\\b`, "i").exec(trimmed);
+    if (numBefore !== null) return numBefore[0];
+    if (allowLabelBeforeNumber) {
+      const labelFirst = new RegExp(`\\b${labelExpr}\\s*[:=#-]?\\s*${FORMATTED_NUM_SOURCE}(?![\\w.])`, "i").exec(trimmed);
+      if (labelFirst !== null) return labelFirst[0];
+    }
   }
-
   const extracted = extractTypedValues(trimmed);
-  for (const metric of extracted.metrics) {
-    if (targetSingleLemmas.has(metric.unit)) return metric.raw;
-  }
-  for (const count of extracted.counts) {
-    if (targetSingleLemmas.has(count.unit)) return count.raw;
-  }
+  for (const metric of extracted.metrics) if (targetSingleLemmas.has(metric.unit)) return metric.raw;
+  for (const count of extracted.counts) if (targetSingleLemmas.has(count.unit)) return count.raw;
   if (targetSingleLemmas.has("star") || targetSingleLemmas.has("rating")) {
-    const rating = extracted.ratings[0];
-    if (rating !== undefined) return rating.raw;
+    if (extracted.ratings[0] !== undefined) return extracted.ratings[0].raw;
   }
   return undefined;
 }
@@ -461,7 +669,6 @@ function resolveByValueLabelFallback(
   if (normalizedPrimary === undefined || NON_LABELED_METRIC_FIELDS.has(normalizedPrimary)) {
     return { found: false };
   }
-
   const targetSingleLemmas = new Set<string>();
   const multiTokenTargets: (readonly string[])[] = [];
   for (const key of equivKeys) {
@@ -471,27 +678,22 @@ function resolveByValueLabelFallback(
       targetSingleLemmas.add(tokens[0]);
       targetSingleLemmas.add(lemmatizeToken(tokens[0]));
     } else if (tokens.length > 1) {
-      multiTokenTargets.push(tokens.map(lemmatizeToken));
+      multiTokenTargets.push(tokens);
     }
   }
-  if (targetSingleLemmas.size === 0 && multiTokenTargets.length === 0) {
-    return { found: false };
-  }
-
+  if (targetSingleLemmas.size === 0 && multiTokenTargets.length === 0) return { found: false };
   for (const [key, value] of presentEntries) {
-    if (typeof value !== "string") continue;
-    if (isAddressLikeValue(value)) continue;
-    const matched = matchValueLabelInText(value, targetSingleLemmas, multiTokenTargets);
-    if (matched !== undefined) {
-      return { found: true, key, value: matched };
-    }
+    if (typeof value !== "string" || isAddressLikeValue(value)) continue;
+    const matched = matchValueLabelInText(value, targetSingleLemmas, multiTokenTargets, true);
+    if (matched !== undefined) return { found: true, key, value: matched };
   }
   return { found: false };
 }
 
 /**
  * Runs Tier-4 domain-neutral value/companion fallbacks in deterministic priority order:
- * creator profile, prose summary, date/year, duration, structured identifier, and metric value-label.
+ * creator profile, prose summary, date/year, duration, version, structured/prefixed/dotted
+ * identifier, opaque title, and metric value-label.
  */
 export function resolveTier4FieldFallback(
   indexed: IndexedRecordEntries,
@@ -502,18 +704,35 @@ export function resolveTier4FieldFallback(
 ): ResolvedRecordField {
   const creatorMatch = resolveByCreatorProfileFallback(indexed, equivKeys, thresholds);
   if (creatorMatch.found) return creatorMatch;
-
   const proseMatch = resolveByProseColumnFallback(indexed, equivKeys, getPrimaryTitle, thresholds);
   if (proseMatch.found) return proseMatch;
-
   const dateMatch = resolveByDateValueFallback(indexed, field, equivKeys, getPrimaryTitle, thresholds);
   if (dateMatch.found) return dateMatch;
-
   const durationMatch = resolveByDurationValueFallback(indexed, equivKeys, getPrimaryTitle);
   if (durationMatch.found) return durationMatch;
-
+  const versionMatch = resolveByVersionFallback(indexed, equivKeys, getPrimaryTitle);
+  if (versionMatch.found) return versionMatch;
   const identifierMatch = resolveByStructuredIdentifierFallback(indexed, equivKeys);
   if (identifierMatch.found) return identifierMatch;
-
+  if (matchesFieldTokenSet(equivKeys, TITLE_FALLBACK_FIELD_TOKENS, TITLE_FALLBACK_FIELD_TOKENS)) {
+    const titleMatch = resolveByTitleFallback(indexed);
+    if (titleMatch.found) return titleMatch;
+  }
   return resolveByValueLabelFallback(indexed.presentEntries, equivKeys);
 }
+
+/** Shared compound/heuristic helper bundle consumed by `extraction-field-match.ts`. */
+export const FALLBACK_MATCH_HELPERS = {
+  FORMATTED_NUM_SOURCE,
+  AGENTIVE_BY_PREFIX_TOKENS,
+  IDENTIFIER_FIELD_TOKENS,
+  NUMBER_ID_SUFFIX_TOKENS,
+  isCreatorLikeField,
+  isCompoundDateWithPrefix,
+  isNonDateOrProseCompoundField,
+  isDateLikeText,
+  buildCompoundLabelExpr,
+  resolveClaimedProseKey,
+  matchValueLabelInText,
+  resolveByDateValueFallback
+} as const;

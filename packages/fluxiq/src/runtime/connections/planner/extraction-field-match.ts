@@ -9,6 +9,7 @@ import {
 } from "./constraints.ts";
 import {
   ADDRESS_SUFFIX_TOKENS,
+  FALLBACK_MATCH_HELPERS,
   TRAILING_PAREN_RE,
   isActionAddress,
   isAddressLikeValue,
@@ -17,6 +18,7 @@ import {
   isNonAddressString,
   matchesFieldTokenSet,
   normalizeComparisonText,
+  resolveByTitleFallback,
   resolveTier4FieldFallback,
   tokenizeFieldKey,
   type FallbackThresholds,
@@ -24,6 +26,21 @@ import {
   type PrimaryTitleMatch,
   type ResolvedRecordField
 } from "./field-match-fallbacks.ts";
+
+const {
+  AGENTIVE_BY_PREFIX_TOKENS,
+  FORMATTED_NUM_SOURCE,
+  IDENTIFIER_FIELD_TOKENS,
+  NUMBER_ID_SUFFIX_TOKENS,
+  buildCompoundLabelExpr,
+  isCompoundDateWithPrefix,
+  isCreatorLikeField,
+  isDateLikeText,
+  isNonDateOrProseCompoundField,
+  matchValueLabelInText,
+  resolveByDateValueFallback,
+  resolveClaimedProseKey
+} = FALLBACK_MATCH_HELPERS;
 
 export type { ResolvedRecordField };
 
@@ -39,6 +56,48 @@ const TITLE_FIELD_TOKENS: ReadonlySet<string> = new Set([
   "title", "name", "heading", "label", "subject"
 ]);
 const HEADING_LEVEL_TOKEN_RE = /^h([1-6])$/;
+const PERSON_NAME_RE = /^[A-Z][a-z]+(?:\s+[A-Z]\.?)?(?:\s+[A-Z][a-z'-]+){1,2}$/;
+const WORD_SPLIT_RE = /\s+/;
+const BY_VALUE_CAPTURE_RE_TAIL =
+  "\\s+by\\s+([^\\n|,;·•()]+?)(?=\\s+(?:on|at|in|from|ago|via)\\b|\\s+-\\s|$|[\\n|,;·•()])";
+
+const TITLE_FAMILY_KEYS = ["title", "name", "heading", "label", "subject", "path"] as const;
+const DATE_FAMILY_KEYS = [
+  "date", "published_at", "published", "updated_at", "created_at", "release_date", "launch_date", "submitted_date"
+] as const;
+const ID_FAMILY_KEYS = ["id", "identifier", "code", "number", "num"] as const;
+const AUTHOR_FAMILY_KEYS = ["author", "publisher", "maintainer", "creator", "owner", "username", "user"] as const;
+const PROSE_FAMILY_KEYS = ["description", "summary", "synopsis", "excerpt", "overview", "abstract"] as const;
+
+const SEMANTIC_HEAD_NOUN_EXPANSIONS: Readonly<Record<string, readonly string[]>> = {
+  name: TITLE_FAMILY_KEYS, title: TITLE_FAMILY_KEYS, heading: TITLE_FAMILY_KEYS,
+  label: TITLE_FAMILY_KEYS, subject: TITLE_FAMILY_KEYS, path: TITLE_FAMILY_KEYS,
+  date: DATE_FAMILY_KEYS, published: DATE_FAMILY_KEYS, released: DATE_FAMILY_KEYS,
+  number: ID_FAMILY_KEYS, num: ID_FAMILY_KEYS, no: ID_FAMILY_KEYS,
+  id: ID_FAMILY_KEYS, identifier: ID_FAMILY_KEYS, code: ID_FAMILY_KEYS,
+  author: AUTHOR_FAMILY_KEYS, publisher: AUTHOR_FAMILY_KEYS, maintainer: AUTHOR_FAMILY_KEYS,
+  creator: AUTHOR_FAMILY_KEYS, owner: AUTHOR_FAMILY_KEYS,
+  synopsis: PROSE_FAMILY_KEYS, excerpt: PROSE_FAMILY_KEYS, overview: PROSE_FAMILY_KEYS,
+  summary: PROSE_FAMILY_KEYS, description: PROSE_FAMILY_KEYS, abstract: PROSE_FAMILY_KEYS
+};
+const NUMERIC_BY_PREFIX_TOKENS: ReadonlySet<string> = new Set(
+  "imported import used use referenced reference required require depended depend cited cite called call backed back powered sorted sort grouped group ordered order filtered filter ranked rank downloaded download viewed view liked like starred star forked fork followed follow subscribed subscribe watched watch".split(" ")
+);
+const GENERIC_ID_PREFIX_TOKENS: ReadonlySet<string> = new Set(
+  "item row entry list record the my current primary main".split(" ")
+);
+const NON_PERSON_KEY_TOKENS: ReadonlySet<string> = new Set(
+  "title heading h1 h2 h3 h4 h5 h6 time date desc description summary synopsis excerpt overview abstract body content url href link src price score count tag tags category status badge version".split(" ")
+);
+const PERSON_KEY_HINT_TOKENS: ReadonlySet<string> = new Set(
+  "author byline writer creator user username publisher owner maintainer reporter editor contributor span".split(" ")
+);
+const NON_PERSON_NAME_WORDS: ReadonlySet<string> = new Set(
+  ("jan january feb february mar march apr april may jun june jul july aug august sep sept september oct october nov november dec december " +
+    "mon monday tue tuesday wed wednesday thu thursday fri friday sat saturday sun sunday " +
+    "today yesterday tomorrow ago last next past recent latest new old early late daily weekly monthly yearly annual updated published posted released created modified edited submitted announced morning afternoon evening night hour hours minute minutes day days week weeks month months year years " +
+    "read more less view all see show hide open close sign login logout join get started learn try buy shop save share reply edit delete remove add create update submit search find filter sort back home menu prev previous continue follow subscribe download install upgrade report abuse flag help support contact about privacy policy terms service services cookie cookies settings account profile dashboard overview summary synopsis introduction getting guide guides docs documentation reference tutorial tutorials manual notes note news story stories article articles post posts comment comments thread threads topic topics category categories section sections chapter part version release stable beta alpha deprecated experimental featured popular trending top best free pro enterprise pricing plans plan status error warning info notice alert breaking exclusive sponsored source license security performance system systems data code api sdk cli app mobile desktop cloud server client network database storage memory module package library framework project projects repository file files folder table list index archive archives feed rss newsletter podcast video audio image photo gallery map event events product products company team careers blog press legal copyright rights reserved official community forum wiki changelog roadmap faq here now watch listen explore discover browse check build run start stop use make work works live online offline public private local global general other related similar recommended suggested pinned saved liked bookmarked archived draft pending active inactive enabled disabled required optional default custom advanced basic simple full quick fast easy how what why when where who which the and for with from into onto over under after before between through during without within against toward towards").split(" ")
+);
 
 const CREATOR_LABEL_MAX_CHARS = 60;
 const PROSE_MIN_WORDS = 4;
@@ -293,7 +352,119 @@ function resolvePrimaryTitle(
       return { key: resolved.key, normText: normalizeComparisonText(resolved.value) };
     }
   }
+  const fallbackTitle = resolveByTitleFallback(indexed);
+  if (fallbackTitle.found && fallbackTitle.key !== undefined && typeof fallbackTitle.value === "string") {
+    return { key: fallbackTitle.key, normText: normalizeComparisonText(fallbackTitle.value) };
+  }
   return undefined;
+}
+
+function resolveCompoundValuePhraseFallback(
+  indexed: IndexedRecordEntries,
+  field: string,
+  equivKeys: readonly string[]
+): ResolvedRecordField {
+  const tokens = tokenizeFieldKey(field);
+  if (tokens.length < 2) return { found: false };
+
+  // 1. Compound `<prefix>_by` phrases (numeric first, then authorship handle/name).
+  if (tokens[tokens.length - 1] === "by") {
+    const prefixTokens = tokens.slice(0, -1);
+    const prefixExpr = buildCompoundLabelExpr(prefixTokens);
+    const numericByRe = new RegExp(`\\b${prefixExpr}\\s+by\\s*[:=#-]?\\s*${FORMATTED_NUM_SOURCE}(?![\\w.])`, "i");
+    for (const [key, value] of indexed.presentEntries) {
+      if (!isNonAddressString(value)) continue;
+      const match = numericByRe.exec(value.trim());
+      if (match !== null) return { found: true, key, value: match[0] };
+    }
+    const firstPrefix = prefixTokens[0];
+    if (firstPrefix === undefined || !NUMERIC_BY_PREFIX_TOKENS.has(firstPrefix)) {
+      const valueByRe = new RegExp(`\\b${prefixExpr}${BY_VALUE_CAPTURE_RE_TAIL}`, "i");
+      for (const [key, value] of indexed.presentEntries) {
+        if (!isNonAddressString(value)) continue;
+        const match = valueByRe.exec(value.trim());
+        const captured = match?.[1]?.trim();
+        if (captured !== undefined && captured.length > 0 && captured.length <= CREATOR_LABEL_MAX_CHARS) {
+          return { found: true, key, value: captured };
+        }
+      }
+    }
+  }
+
+  // 2. Compound identifier qualifier prefix (e.g. `rfcNumber` -> "RFC 9110", `sectionNumber` -> "Section 9.1").
+  const lastToken = tokens[tokens.length - 1];
+  if (lastToken !== undefined && (NUMBER_ID_SUFFIX_TOKENS.has(lastToken) || IDENTIFIER_FIELD_TOKENS.has(lastToken))) {
+    const prefixTokens = tokens.slice(0, -1).filter((tok) => tok.length >= 2 && !GENERIC_ID_PREFIX_TOKENS.has(tok));
+    if (prefixTokens.length > 0) {
+      const idPhraseRe = new RegExp(`\\b(${buildCompoundLabelExpr(prefixTokens)}[\\s:#/-]+\\d[\\w.-]*)(?![\\w.-])`, "i");
+      for (const [key, value] of indexed.presentEntries) {
+        if (!isNonAddressString(value)) continue;
+        const match = idPhraseRe.exec(value.trim());
+        if (match?.[1] !== undefined) return { found: true, key, value: match[1] };
+      }
+    }
+  }
+
+  // 3. Multi-token value-label phrases (e.g. `"123 stars today"` / `"stars today: 123"`).
+  if (!isNonDateOrProseCompoundField(field, equivKeys)) return { found: false };
+  const multiTargets = equivKeys.map(tokenizeFieldKey).filter((parts) => parts.length > 1);
+  if (multiTargets.length === 0) return { found: false };
+  for (const [key, value] of indexed.presentEntries) {
+    if (typeof value !== "string" || isAddressLikeValue(value)) continue;
+    const matched = matchValueLabelInText(value, new Set(), multiTargets, true);
+    if (matched !== undefined) return { found: true, key, value: matched };
+  }
+  return { found: false };
+}
+
+function resolveSemanticHeadNounKeyMatch(
+  indexed: IndexedRecordEntries,
+  field: string
+): ResolvedRecordField {
+  const tokens = tokenizeFieldKey(field);
+  const head = tokens[tokens.length - 1];
+  if (head === undefined) return { found: false };
+  let expanded: readonly string[] | undefined = SEMANTIC_HEAD_NOUN_EXPANSIONS[head];
+  if (expanded === undefined && head === "by" && tokens.length === 2 && tokens[0] !== undefined) {
+    if (AGENTIVE_BY_PREFIX_TOKENS.has(tokens[0])) expanded = AUTHOR_FAMILY_KEYS;
+  }
+  if (expanded === undefined) return { found: false };
+  return resolveTiers2And3(indexed, expanded, false);
+}
+
+function isLikelyPersonName(trimmed: string): boolean {
+  if (!PERSON_NAME_RE.test(trimmed)) return false;
+  const words = trimmed.split(WORD_SPLIT_RE);
+  if (words.length < 2 || words.length > 4) return false;
+  return words.every((word) => {
+    const clean = word.toLowerCase().replace(/\.$/, "");
+    return clean.length <= 1 || !NON_PERSON_NAME_WORDS.has(clean);
+  });
+}
+
+function resolveByAuthorPersonNameFallback(
+  indexed: IndexedRecordEntries,
+  equivKeys: readonly string[],
+  getPrimaryTitle: () => PrimaryTitleMatch | undefined
+): ResolvedRecordField {
+  if (!isCreatorLikeField(equivKeys)) return { found: false };
+  const primaryTitle = getPrimaryTitle();
+  const claimedProseKey = resolveClaimedProseKey(indexed, getPrimaryTitle, TIER4_THRESHOLDS);
+  let best: { readonly key: string; readonly value: string; readonly score: number } | undefined;
+  for (const [key, value] of indexed.presentEntries) {
+    if (!isNonAddressString(value) || isAllLinesKey(normalizeFieldKey(key))) continue;
+    if (primaryTitle !== undefined && key === primaryTitle.key) continue;
+    if (claimedProseKey !== undefined && key === claimedProseKey) continue;
+    const keyTokens = tokenizeFieldKey(key);
+    if (keyTokens.some((tok) => NON_PERSON_KEY_TOKENS.has(tok))) continue;
+    const trimmed = value.trim();
+    if (trimmed.length > CREATOR_LABEL_MAX_CHARS) continue;
+    if (primaryTitle !== undefined && normalizeComparisonText(trimmed) === primaryTitle.normText) continue;
+    if (isDateLikeText(trimmed) || !isLikelyPersonName(trimmed)) continue;
+    const hintBonus = keyTokens.some((tok) => PERSON_KEY_HINT_TOKENS.has(tok)) ? 10 : 0;
+    if (best === undefined || hintBonus > best.score) best = { key, value: trimmed, score: hintBonus };
+  }
+  return best !== undefined ? { found: true, key: best.key, value: best.value } : { found: false };
 }
 
 /**
@@ -323,9 +494,36 @@ export function resolveRecordFieldValue(
   const equivKeys = getEquivalentFieldKeys(field, aliasIndex);
   const requestedIsAddress = isAddressRequestedField(equivKeys);
 
+  let cachedPrimaryTitle: PrimaryTitleMatch | undefined;
+  let resolvedPrimaryTitle = false;
+  const getPrimaryTitle = (): PrimaryTitleMatch | undefined => {
+    if (!resolvedPrimaryTitle) {
+      resolvedPrimaryTitle = true;
+      cachedPrimaryTitle = resolvePrimaryTitle(record, indexed, aliasIndex);
+    }
+    return cachedPrimaryTitle;
+  };
+  const compoundDateFirst = isCompoundDateWithPrefix(field);
+
   // Tiers 2 & 3: Normalized/compact identifier and tokenized key matching.
   const directTierMatch = resolveTiers2And3(indexed, equivKeys, requestedIsAddress);
-  if (directTierMatch.found) return directTierMatch;
+  if (directTierMatch.found) {
+    if (
+      compoundDateFirst &&
+      directTierMatch.key !== undefined &&
+      normalizeFieldKey(directTierMatch.key) !== normalizeFieldKey(field)
+    ) {
+      const dateMatch = resolveByDateValueFallback(indexed, field, equivKeys, getPrimaryTitle, TIER4_THRESHOLDS);
+      const prefixTokens = tokenizeFieldKey(field).filter(
+        (tok) => tok.length >= DATE_PREFIX_MIN_TOKEN_LENGTH && tok !== "date" && tok !== "time" && tok !== "timestamp" && tok !== "year"
+      );
+      if (dateMatch.found && typeof dateMatch.value === "string") {
+        const lowerValue = dateMatch.value.toLowerCase();
+        if (prefixTokens.some((tok) => lowerValue.includes(tok))) return dateMatch;
+      }
+    }
+    return directTierMatch;
+  }
 
   // Tier 4a: Non-action address fallback for requested address fields.
   if (requestedIsAddress) {
@@ -337,17 +535,26 @@ export function resolveRecordFieldValue(
     return { found: false };
   }
 
-  let cachedPrimaryTitle: PrimaryTitleMatch | undefined;
-  let resolvedPrimaryTitle = false;
-  const getPrimaryTitle = (): PrimaryTitleMatch | undefined => {
-    if (!resolvedPrimaryTitle) {
-      resolvedPrimaryTitle = true;
-      cachedPrimaryTitle = resolvePrimaryTitle(record, indexed, aliasIndex);
-    }
-    return cachedPrimaryTitle;
-  };
+  // Tier 4b: Compound value-phrase match before semantic head-noun expansion.
+  const compoundPhraseMatch = resolveCompoundValuePhraseFallback(indexed, field, equivKeys);
+  if (compoundPhraseMatch.found) return compoundPhraseMatch;
 
-  return resolveTier4FieldFallback(indexed, field, equivKeys, getPrimaryTitle, TIER4_THRESHOLDS);
+  // Tier 4c: For compound date fields (e.g. publishDate/releaseDate), prefer prefix-hit date cells first.
+  if (compoundDateFirst) {
+    const dateValueMatch = resolveByDateValueFallback(indexed, field, equivKeys, getPrimaryTitle, TIER4_THRESHOLDS);
+    if (dateValueMatch.found) return dateValueMatch;
+  }
+
+  // Tier 4d: Semantic head-noun key expansion (e.g. functionName/packagePath -> title family).
+  const headNounMatch = resolveSemanticHeadNounKeyMatch(indexed, field);
+  if (headNounMatch.found) return headNounMatch;
+
+  // Tier 4e: Domain-neutral type/companion fallbacks.
+  const fallbackMatch = resolveTier4FieldFallback(indexed, field, equivKeys, getPrimaryTitle, TIER4_THRESHOLDS);
+  if (fallbackMatch.found) return fallbackMatch;
+
+  // Tier 4f: Utility-CSS-resilient 2-4 word Title-Cased person name fallback for creator fields.
+  return resolveByAuthorPersonNameFallback(indexed, equivKeys, getPrimaryTitle);
 }
 
 /**
