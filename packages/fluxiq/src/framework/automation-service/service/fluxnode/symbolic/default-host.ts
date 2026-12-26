@@ -11,7 +11,7 @@ import type { JsonValue } from "@fluxiq/contracts/core";
 import { environmentActionNodeParams, environmentViewWithoutSecrets, type Environment, type EnvironmentActions, type EnvironmentNodeAttributeMap, type EnvironmentNodeAttributeValue, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { fluxNodeSecretInputs } from "@fluxiq/contracts/fluxnode";
 import type { FxkmDecodedBreakdown } from "@fluxiq/fxkm";
-import { compileKnowledgeBase, compilePlainEnglishGoal, compilePlainEnglishGoalAsync, compileSymbolicTraceToFlow, computeViewStateDiff, createCachedGoalCompiler, createSymbolicStepIdentityRecord, decideNextSymbolicStep, groundAttributeText, ingestEnvironmentView, replayCompiledSymbolicFlow, runStratifiedInference, verifyCompiledFlowOffline, type CompiledKnowledgeBase, type CompiledSymbolicFlow, type GoalTranslator, type InferenceState, type KnowledgeGapResolution, type KnowledgeGapTeacherPort, type OfflineFlowRecording, type ResolveSymbolicStepInput, type SymbolicActScope, type SymbolicActionDispatchPort, type SymbolicActionDispatchRequest, type SymbolicDecision, type SymbolicFlowDispatchCall, type SymbolicFluxNodeTraceRecording, type SymbolicLastingClass, type SymbolicLastingPermissionPort, type SymbolicOfflineVerificationResult, type SymbolicRecordedStep, type SymbolicRepeatGuardConfig, type SymbolicReplayResult, type WorkingMemoryState } from "../../../../../runtime/connections/index.ts";
+import { compileKnowledgeBase, compilePlainEnglishGoal, compilePlainEnglishGoalAsync, compileSymbolicTraceToFlow, computeViewStateDiff, createCachedGoalCompiler, createSymbolicStepIdentityRecord, createWorkingMemoryGroundingCache, decideNextSymbolicStep, groundAttributeText, ingestEnvironmentView, replayCompiledSymbolicFlow, runStratifiedInference, verifyCompiledFlowOffline, type CompiledKnowledgeBase, type CompiledSymbolicFlow, type GoalTranslator, type InferenceState, type KnowledgeGapResolution, type KnowledgeGapTeacherPort, type OfflineFlowRecording, type ResolveSymbolicStepInput, type SymbolicActScope, type SymbolicActionDispatchPort, type SymbolicActionDispatchRequest, type SymbolicDecision, type SymbolicFlowDispatchCall, type SymbolicFluxNodeTraceRecording, type SymbolicLastingClass, type SymbolicLastingPermissionPort, type SymbolicOfflineVerificationResult, type SymbolicRecordedStep, type SymbolicRepeatGuardConfig, type SymbolicReplayResult, type WorkingMemoryGroundingCache, type WorkingMemoryState } from "../../../../../runtime/connections/index.ts";
 import { createFxkmKbQueryProvider, createFxkmRuntimeSession, openLayeredModelDatabase, type FxkmRuntimeDecision, type FxkmRuntimeSessionBridge, type LayeredModelDatabase, type OpenLayeredModelDatabaseInput } from "../../../../persistence/automation/connections/model-db/index.ts";
 import { FLUXNODE_ACT_CONSEQUENCES } from "../act-consequences.ts";
 import { buildFieldAliasKb, buildTriggeredFallbackKb, clearFallbackKbCache, collectActiveInputBindings, type FallbackKbCache } from "./default-host-fallback.ts";
@@ -25,6 +25,7 @@ const RUST_ACTION_MASK_BITS = 64;
 const RUST_FORMULA_VERSION = "fxkm-v1";
 const FALLBACK_STEP_CACHE_MAX_VIEWS = 8;
 const FALLBACK_STEP_CACHE_MAX_BINDINGS = 4;
+const FALLBACK_GROUNDING_CACHE_MAX_LEXICONS = 4;
 const CAUSAL_DIFF_PREDICATES = new Set(["appeared_node", "disappeared_node", "changed_attr"]);
 const kbUsesCausalDiffCache = new WeakMap<CompiledKnowledgeBase, boolean>();
 type CachedGroundedWmEntry = {
@@ -491,9 +492,15 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
       let pendingActionKey: string | undefined;
       const fallbackKbCache: FallbackKbCache = {};
       const fallbackStepCache = new Map<string, CachedGroundedWmEntry>();
+      const fallbackGroundingCaches = new Map<string, WorkingMemoryGroundingCache>();
+      const clearGroundingCaches = (): void => {
+        for (const cache of fallbackGroundingCaches.values()) cache.clear();
+        fallbackGroundingCaches.clear();
+      };
       const clearFallbackCaches = (): void => {
         clearFallbackKbCache(fallbackKbCache);
         fallbackStepCache.clear();
+        clearGroundingCaches();
       };
       const wrappedTeacherPort: KnowledgeGapTeacherPort | undefined = activeTeacherPort !== undefined
         ? {
@@ -662,8 +669,11 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
             hadStructuralDiff = false;
           }
         } else {
+          const lexiconCacheKey = fallbackKb.lexicon.map((entry) => entry.id).join("\u0000");
+          const groundingCache = fallbackGroundingCaches.get(lexiconCacheKey) ?? createWorkingMemoryGroundingCache();
+          lruSet(fallbackGroundingCaches, lexiconCacheKey, groundingCache, FALLBACK_GROUNDING_CACHE_MAX_LEXICONS);
           groundedWm = ingestEnvironmentView({
-            environment, view: latestCleanView, lexicon: fallbackKb.lexicon,
+            environment, view: latestCleanView, lexicon: fallbackKb.lexicon, groundingCache,
             ...(previousFallbackWm !== undefined ? { previous: previousFallbackWm } : {}),
             ...(latestDataReturned !== undefined ? { dataReturned: latestDataReturned } : {}),
             groundText: (g) => groundAttributeText({ ...g, lexicon: fallbackKb.lexicon }),
@@ -733,6 +743,7 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
         }
         latestCleanView = undefined;
         fallbackStepCache.clear();
+        clearGroundingCaches();
       };
 
       return {

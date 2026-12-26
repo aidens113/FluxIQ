@@ -16,6 +16,7 @@ import {
   type ClauseSegment
 } from "./clause-splitter.ts";
 import { extractSectionTargetDetails } from "./intent-patterns.ts";
+import { consumeOpenRecordPhrases, consumeSafeParentheticals, stripExpandedSearchClause } from "./syntax-coverage.ts";
 import type { ParsedGoalConstraints } from "./types.ts";
 
 export type MultiClauseCompilationOutcome =
@@ -33,22 +34,22 @@ export type MultiClauseCompilationOutcome =
     };
 
 const NAV_CLAUSE_RE =
-  /^\s*(?:please\s+)?(?:open|go\s+to|navigate\s+to|visit|head\s+to|switch\s+to|jump\s+to|take\s+me\s+to|bring\s+me\s+to)\b/iu;
+  /^\s*(?:please\s+)?(?:open|go\s+to|navigate\s+to|visit|head\s+to|switch\s+to|jump\s+to|take\s+me\s+to|bring\s+me\s+to|locate|find)\b/iu;
 
 const SEARCH_CLAUSE_RE =
-  /^\s*(?:please\s+)?(?:search(?:\s+[a-zA-Z0-9.-]{1,24})?\s+for|search(?:\s+for)?|look\s*up|lookup|query)\b/iu;
+  /^\s*(?:please\s+)?(?:run\s+a\s+(?:quick\s+)?search\s+for|search(?:\s+or\s+filter)?(?:\s+(?:the\s+)?(?:[a-zA-Z0-9.-]+\s+){1,4}for|\s+for)?|look\s*up|lookup|query|use\s+(?:the\s+)?[^,;]{1,42}?\s+search\s+(?:box|bar|field|input)\s+to\s+(?:look\s*up|search))/iu;
 
 const FOR_EACH_OPEN_TOP_RE =
-  /\bopen\s+(?:the\s+)?(?:top|first)\s+(\d+)\s+([a-zA-Z][a-zA-Z0-9_\s-]{1,30}?)\s+(?:and(?:\s+then)?|then|,)\s+(?:extract|read|collect|get|grab|return|give|list|scrape|capture|retrieve|pull|fetch)\s+(.+)$/iu;
+  /\bopen\s+(?:the\s+)?(?:top|first)\s+(\d+)\s+([a-zA-Z0-9][a-zA-Z0-9_'\s/#-]{1,56}?)(?:\s+(?:starting\s+from\s+(?:'[^']+'|"[^"]+")|listed\s+under\s+[A-Za-z0-9\s'-]{1,28}|in\s+page\s+order))*\s*(?:,\s*(?:to\s+|(?:and(?:\s+then)?|then)\s+)?|\s+(?:to\s+|(?:and(?:\s+then)?|then)\s+))(?:read|inspect|check|extract|get|fetch|grab|collect|capture|retrieve|pull|return|give|list|scrape)\s+(.+?)(?=\s*(?:,\s*(?:and\s+)?return(?:ing)?\b|;\s*return\b|[.!?]|$))/iu;
 
 const FOR_EACH_PREFIX_RE =
   /\bfor\s+each\s+(?:of\s+the\s+)?(?:(?:top|first)\s+(\d+)\s+)?([a-zA-Z][a-zA-Z0-9_\s-]{1,30}?)\s*(?:,\s*|\s+)(?:open\s+(?:it|each|them|the\s+[a-z0-9_-]+|its\s+[a-z0-9_-]+)\s+(?:and(?:\s+then)?|then)\s+)?(?:extract|read|collect|get|grab|return|give|list|scrape|capture|retrieve|pull|fetch)\s+(.+)$/iu;
 
 const FOR_EACH_COLLECT_OPEN_RETURN_RE =
-  /\b(?:extract|list|collect|get|fetch|find|gather|pull)\s+(?:the\s+)?(?:top|first)\s+(\d+)\s+([a-zA-Z][a-zA-Z0-9_\s-]{1,36}?)\s*(?:,\s*|\s+)(?:and\s+then\s+|then\s+|and\s+)?open\s+each\s+(?:linked|listed|matching|individual\s+)?(?:[a-zA-Z0-9_-]+\s+){0,2}(?:page|entry|item|record|card|detail|article|link|one)?\s*to\s+(?:read|extract|get|fetch|grab|collect|capture|retrieve|pull)\s+(?:its|their|the)\s+([a-zA-Z][a-zA-Z0-9_\s-]{1,36}?)(?=\s*(?:,|;|\.|!|\?|\band\s+(?:return|give|provide|output|report|compile|save|export|email|send)\b|$))/iu;
+  /\b(?:extract|list|collect|get|fetch|find|gather|pull|take|pick)\s+(?:the\s+)?(?:top|first)\s+(\d+)\s+([a-zA-Z][a-zA-Z0-9_'\s-]{1,42}?)(?:\s+(?:whose|where|that|listed\s+under)\s+[^,]{1,84})?\s*(?:,\s*|\s+)(?:and\s+then\s+|then\s+|and\s+)?open\s+each\s+(?:linked|listed|matching|dedicated|individual\s+)?(?:[a-zA-Z0-9.'’_-]+\s+){0,4}(?:page|entry|item|record|card|detail|article|link|profile|one)?\s*(?:page\s+)?to\s+(?:read|inspect|check|extract|get|fetch|grab|collect|capture|retrieve|pull)\s+(.+?)(?=\s*(?:,\s*(?:and\s+)?return(?:ing)?\b|;\s*return\b|[.!?]|$))/iu;
 
 const FOR_EACH_EXTRACT_THEN_OPEN_RE =
-  /\b(?:extract|list|collect|get|fetch|find)\s+(?:the\s+)?(?:top|first)\s+(\d+)\s+([a-zA-Z][a-zA-Z0-9_\s-]{1,30}?)\s*(?:,\s*|\s+)(?:and\s+)?then\s+open\s+(?:each|every|them|those|each\s+one)\s+(?:and(?:\s+then)?|then)\s+(?:extract|read|collect|get|grab|return|give|list|scrape|capture|retrieve|pull|fetch)\s+(.+)$/iu;
+  /\b(?:extract|list|collect|get|fetch|find|take|pick)\s+(?:the\s+)?(?:top|first)\s+(\d+)\s+([a-zA-Z][a-zA-Z0-9_\s-]{1,36}?)\s*(?:,\s*|\s+)(?:and\s+)?then\s+open\s+(?:each|every|them|those|each\s+one)\s+(?:and(?:\s+then)?|then)\s+(?:extract|read|inspect|check|collect|get|grab|return|give|list|scrape|capture|retrieve|pull|fetch)\s+(.+)$/iu;
 
 const EXTRACT_FIELD_STOP_RE =
   /(?:\.|!|\?|;|\b(?:from\s+(?:the\s+)?(?:first|next)|across\s+(?:the\s+)?(?:first|\d+)|deduplicat|dedup|sort(?:ed)?\s+by|order(?:ed)?\s+by|exclud(?:e|ing)|where|whose|and\s+(?:return|save|email|send|compare|compute|calculate|flag|triage|open|sort|filter))\b)/iu;
@@ -66,10 +67,21 @@ const FIELD_INVALID_WORDS = new Set([
 ]);
 
 const DETAIL_FORBIDDEN_WORDS = new Set([
-  "not", "no", "never", "without", "excluding", "email", "send", "notify",
-  "delete", "remove", "publish", "deploy", "submit", "buy", "purchase",
-  "compare", "compute", "calculate", "average", "sum", "exceed", "survived"
+  "email", "send", "notify", "delete", "remove", "publish", "deploy", "submit",
+  "buy", "purchase", "compare", "compute", "calculate", "average", "sum",
+  "exceed", "survived"
 ]);
+
+function hasForbiddenDetailAction(rawTail: string): boolean {
+  const scrubbed = rawTail
+    .replace(/\([^)]*\)/gu, " ")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/u)
+    .filter((w) => w.length > 0);
+  if (scrubbed.some((w) => DETAIL_FORBIDDEN_WORDS.has(w))) return true;
+  if (/\b(?:without|excluding|never)\b/iu.test(rawTail.replace(/\([^)]*\)/gu, " "))) return true;
+  return false;
+}
 
 const DEFAULT_FOR_EACH_SOURCE_FIELDS: readonly string[] = ["id", "title"];
 
@@ -156,20 +168,11 @@ function buildTail(
 function stripSearchPrefixInClause(
   segment: ClauseSegment
 ): { readonly siteHint?: string; readonly query: string; readonly searchScope?: string } | undefined {
-  const m =
-    /^\s*(?:please\s+)?(?:search(?:\s+for|\s+([a-zA-Z0-9.-]{1,24})\s+for)?|look\s*up|lookup|query)\s+(?:"([^"]+)"|'([^']+)'|([a-zA-Z0-9][a-zA-Z0-9\s&+'/-]*?))(?:\s+in\s+(?:the\s+)?(all\s+fields?|any\s+fields?|full\s+text|title|abstract|body|description|summary|subject|author|authors|name|names|tags?|metadata|content|everything)(?:\s+field|\s+scope|\s+mode|\s+only)?)?$/iu.exec(
-      segment.text
-    );
-  if (m === null) return undefined;
-  const query = (m[2] ?? m[3] ?? m[4] ?? "").trim();
-  if (query.length === 0) return undefined;
-  const site = m[1]?.trim();
-  const rawScope = m[5]?.trim();
-  const searchScope = rawScope !== undefined ? rawScope.toLowerCase().replace(/\s+/gu, "_") : undefined;
+  const expanded = stripExpandedSearchClause(segment.text);
+  if (expanded === undefined) return undefined;
   return {
-    ...(site !== undefined && site.length > 0 ? { siteHint: site } : {}),
-    query,
-    ...(searchScope !== undefined ? { searchScope } : {})
+    query: expanded.query,
+    ...(expanded.searchScope !== undefined ? { searchScope: expanded.searchScope } : {})
   };
 }
 
@@ -270,9 +273,8 @@ export function tryCompileForEachGoal(
   let detailHint: string | undefined;
   let consumedEnd: number;
 
-  if (patternKind === "collect_open_return") {
-    const detailWords = tailRaw.trim().toLowerCase().split(/\s+/u);
-    if (detailWords.length === 0 || detailWords.some((w) => DETAIL_FORBIDDEN_WORDS.has(w))) {
+  if (patternKind === "collect_open_return" || (patternKind === "open_top" && parsed.explicitFields !== undefined)) {
+    if (tailRaw.trim().length === 0 || hasForbiddenDetailAction(tailRaw)) {
       return {
         matched: false,
         reason: "Drill-down detail phrase contains unsupported actions or predicates.",
@@ -332,10 +334,10 @@ export function tryCompileForEachGoal(
 
   markRangeConsumed(mask, match.index, consumedEnd);
 
-  if (patternKind === "collect_open_return" && parsed.explicitFields !== undefined) {
+  if ((patternKind === "collect_open_return" || patternKind === "open_top") && parsed.explicitFields !== undefined) {
     const trailingAfter = primaryText.slice(consumedEnd);
     const trailingReturn =
-      /^\s*(?:,\s*)?(?:and\s+)?(?:return|give|provide|output|report)\s+(?:a\s+|the\s+)?(?:table|list|grid)?/iu.exec(
+      /^\s*(?:,\s*)?(?:and\s+)?(?:return|returning|give|provide|output|report)\s+(?:a\s+|the\s+)?(?:table|list|grid)?/iu.exec(
         trailingAfter
       );
     if (trailingReturn !== null) {
@@ -344,6 +346,36 @@ export function tryCompileForEachGoal(
     if (detailHint !== undefined) {
       trace.push(`for_each:detail="${detailHint}"`);
     }
+  }
+
+  // Fallback search step if `constraint-parser.ts` already claimed `targetQuery` before `match.index`.
+  if (
+    typeof parsed.inputBindings.targetQuery === "string" &&
+    parsed.inputBindings.targetQuery.length > 0 &&
+    !intents.includes("search_catalog")
+  ) {
+    const searchBindings: Record<string, JsonValue> = {
+      searchQuery: parsed.inputBindings.targetQuery,
+      targetQuery: parsed.inputBindings.targetQuery
+    };
+    if (parsed.siteHint !== undefined) searchBindings.siteHint = parsed.siteHint;
+    if (typeof parsed.inputBindings.searchScope === "string") {
+      searchBindings.searchScope = parsed.inputBindings.searchScope;
+    }
+    leadingSteps.unshift({
+      id: "english.search_catalog",
+      kind: "achieve_facts",
+      facts: [clause(atom("view_state", lit("search_results")))],
+      inputBindings: searchBindings
+    });
+    intents.unshift("search_catalog");
+    trace.push(`stage:search_catalog("${parsed.inputBindings.targetQuery}")`);
+  }
+
+  if (match.index > 0) {
+    const prefixSegs = splitGoalClauses(primaryText.slice(0, match.index), 0);
+    consumeOpenRecordPhrases(primaryText, prefixSegs, mask, { allowMainFind: true });
+    consumeSafeParentheticals(primaryText, mask);
   }
 
   const residual = computeResidualCoverage(primaryText, mask);

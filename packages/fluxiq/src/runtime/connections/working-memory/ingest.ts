@@ -1,5 +1,5 @@
 import { serializeCanonicalJson } from "@fluxiq/contracts/connections";
-import type { FactTerm, SymbolicObservation } from "@fluxiq/contracts/connections";
+import type { ConceptLexiconEntry, FactTerm, SymbolicObservation } from "@fluxiq/contracts/connections";
 import type { JsonValue } from "@fluxiq/contracts/core";
 import {
   environmentNodeSecretNames,
@@ -19,15 +19,20 @@ import { emitRepeatingGroups } from "./repeating-groups.ts";
 import { computeStateSignature, computeViewStateDiff } from "./state-diff.ts";
 import type {
   IngestEnvironmentViewInput,
+  WorkingMemoryGroundingCache,
   WorkingMemoryNodeSnapshot,
   WorkingMemoryState
 } from "./types.ts";
+
+export type { WorkingMemoryGroundingCache } from "./types.ts";
 
 const ORDER_BEFORE = -1;
 const ORDER_AFTER = 1;
 const ORDER_EQUAL = 0;
 const SNAPSHOT_SIG_PREFIX_CHARS = 8;
 export const MAX_PROSE_GROUNDING_CHARS = 240;
+export const GROUND_TEXT_CACHE_MAX_ENTRIES = 16_384;
+export const FULL_TEXT_ANALYSIS_CACHE_MAX_ENTRIES = 8_192;
 const NON_GROUNDED_STRUCTURAL_ATTRIBUTES = new Set<string>(["kind", "layer"]);
 const SCHEME_AUTHORITY_ADDRESS_RE = /^https?:\/\/[^\s]+$/i;
 const OPAQUE_SCHEME_ADDRESS_RE = /^(?:mailto:|javascript:)/i;
@@ -111,6 +116,74 @@ type GroundedCacheEntry = {
   readonly observations: readonly SymbolicObservation[];
 };
 
+type FullTextAnalysisEntry = { readonly normalized: string; readonly lemmas: string } | null;
+
+type GroundingCacheState = {
+  readonly groundTextCache: Map<string, GroundedCacheEntry>;
+  readonly fullTextAnalysisCache: Map<string, FullTextAnalysisEntry>;
+  lexiconRef: readonly ConceptLexiconEntry[] | undefined;
+  lexiconSignature: string | undefined;
+};
+
+const groundingCacheStates = new WeakMap<WorkingMemoryGroundingCache, GroundingCacheState>();
+const lexiconSignatureCache = new WeakMap<readonly ConceptLexiconEntry[], string>();
+
+function getLexiconSignature(lexicon: readonly ConceptLexiconEntry[] | undefined): string {
+  if (lexicon === undefined) return "undefined";
+  if (lexicon.length === 0) return "[]";
+  const cached = lexiconSignatureCache.get(lexicon);
+  if (cached !== undefined) return cached;
+  const signature = serializeCanonicalJson(lexicon as unknown as JsonValue);
+  lexiconSignatureCache.set(lexicon, signature);
+  return signature;
+}
+
+function setBoundedCacheEntry<V>(map: Map<string, V>, key: string, value: V, maxEntries: number): void {
+  if (map.size >= maxEntries && !map.has(key)) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) map.delete(oldestKey);
+  }
+  map.set(key, value);
+}
+
+function resolveGroundingCache(
+  cache: WorkingMemoryGroundingCache | undefined,
+  lexicon: readonly ConceptLexiconEntry[] | undefined
+): GroundingCacheState | undefined {
+  const state = cache !== undefined ? groundingCacheStates.get(cache) : undefined;
+  if (state === undefined) return undefined;
+  if (state.lexiconSignature === undefined || state.lexiconRef !== lexicon) {
+    const nextSignature = getLexiconSignature(lexicon);
+    if (state.lexiconSignature !== undefined && state.lexiconSignature !== nextSignature) {
+      state.groundTextCache.clear();
+      state.fullTextAnalysisCache.clear();
+    }
+    state.lexiconRef = lexicon;
+    state.lexiconSignature = nextSignature;
+  }
+  return state;
+}
+
+/** Creates a bounded, reusable cross-step grounding cache for `ingestEnvironmentView`. */
+export function createWorkingMemoryGroundingCache(): WorkingMemoryGroundingCache {
+  const state: GroundingCacheState = {
+    groundTextCache: new Map<string, GroundedCacheEntry>(),
+    fullTextAnalysisCache: new Map<string, FullTextAnalysisEntry>(),
+    lexiconRef: undefined,
+    lexiconSignature: undefined
+  };
+  const handle: WorkingMemoryGroundingCache = {
+    clear(): void {
+      state.groundTextCache.clear();
+      state.fullTextAnalysisCache.clear();
+      state.lexiconRef = undefined;
+      state.lexiconSignature = undefined;
+    }
+  };
+  groundingCacheStates.set(handle, state);
+  return handle;
+}
+
 type SeenGroundedEntry = {
   readonly textTokens: SymbolicObservation | null;
   readonly emittedAttr: string;
@@ -159,23 +232,20 @@ function cloneTextTokensForAttribute(
   source: SymbolicObservation,
   nodeId: string,
   attribute: string,
-  stepIndex: number
+  stepIndex: number,
+  observedAtMs: number
 ): SymbolicObservation {
   const nextArgs: FactTerm[] = [...source.args];
-  if (nextArgs.length >= 2) {
-    nextArgs[1] = { kind: "literal", value: attribute };
-  }
-  return {
-    ...source,
-    id: `obs:${String(stepIndex)}:${nodeId}:${attribute}:text_tokens:0`,
-    args: nextArgs
-  };
+  if (nextArgs.length >= 1) nextArgs[0] = { kind: "nodeId", nodeId };
+  if (nextArgs.length >= 2) nextArgs[1] = { kind: "literal", value: attribute };
+  return { ...source, id: `obs:${String(stepIndex)}:${nodeId}:${attribute}:text_tokens:0`, args: nextArgs, stepIndex, observedAtMs, nodeId };
 }
 
 function appendClonedGroundedObservations(
   cached: GroundedCacheEntry,
   targetNodeId: string,
   stepIndex: number,
+  observedAtMs: number,
   out: SymbolicObservation[],
   skipTextTokens = false
 ): void {
@@ -205,6 +275,8 @@ function appendClonedGroundedObservations(
       ...obs,
       id: nextId,
       args: nextArgs,
+      stepIndex,
+      observedAtMs,
       ...(obs.nodeId === sourceNodeId ? { nodeId: targetNodeId } : {})
     });
   }
@@ -288,14 +360,10 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
   const nodeSnapshots = new Map<string, WorkingMemoryNodeSnapshot>();
   const structuralRecords: StructuralNodeRecord[] = [];
   const structuralRecordsById = new Map<string, StructuralNodeRecord>();
-  const groundTextCache =
-    groundText !== undefined ? new Map<string, GroundedCacheEntry>() : undefined;
-  const fullTextAnalysisCache =
-    groundText !== undefined
-      ? new Map<string, { readonly normalized: string; readonly lemmas: string } | null>()
-      : undefined;
-  const seenGroundedTexts =
-    groundText !== undefined ? new Map<string, SeenGroundedEntry>() : undefined;
+  const externalGroundingCache = groundText !== undefined ? resolveGroundingCache(input.groundingCache, lexicon) : undefined;
+  const groundTextCache = groundText !== undefined ? (externalGroundingCache?.groundTextCache ?? new Map<string, GroundedCacheEntry>()) : undefined;
+  const fullTextAnalysisCache = groundText !== undefined ? (externalGroundingCache?.fullTextAnalysisCache ?? new Map<string, FullTextAnalysisEntry>()) : undefined;
+  const seenGroundedTexts = groundText !== undefined ? new Map<string, SeenGroundedEntry>() : undefined;
 
   function appendGroundedText(
     nodeId: string,
@@ -327,7 +395,7 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
         (existing.emittedAttrs !== undefined && existing.emittedAttrs.has(attribute));
       if (!alreadyEmittedForAttr && existing.textTokens !== null) {
         observations.push(
-          cloneTextTokensForAttribute(existing.textTokens, nodeId, attribute, stepIndex)
+          cloneTextTokensForAttribute(existing.textTokens, nodeId, attribute, stepIndex, observedAtMs)
         );
         if (existing.emittedAttrs === undefined) {
           existing.emittedAttrs = new Set<string>([existing.emittedAttr, attribute]);
@@ -357,7 +425,7 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
         sourceIdPrefix: `obs:${String(stepIndex)}:${nodeId}:`,
         observations: freshlyGrounded
       };
-      groundTextCache.set(cacheKey, cached);
+      setBoundedCacheEntry(groundTextCache, cacheKey, cached, GROUND_TEXT_CACHE_MAX_ENTRIES);
     }
 
     if (!isCappedProse) {
@@ -367,7 +435,7 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
           observations.push(obs);
         }
       } else {
-        appendClonedGroundedObservations(cached, nodeId, stepIndex, observations);
+        appendClonedGroundedObservations(cached, nodeId, stepIndex, observedAtMs, observations);
       }
       let firstTextTokens: SymbolicObservation | null = null;
       for (let idx = startIndex; idx < observations.length; idx += 1) {
@@ -391,7 +459,12 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
               lemmas: analyzed.lemmas.join(" ")
             }
           : null;
-      fullTextAnalysisCache.set(trimmed, fullAnalysis);
+      setBoundedCacheEntry(
+        fullTextAnalysisCache,
+        trimmed,
+        fullAnalysis,
+        FULL_TEXT_ANALYSIS_CACHE_MAX_ENTRIES
+      );
     }
 
     const sourceHasTextTokens = cached.observations.some((obs) => obs.predicate === "text_tokens");
@@ -419,7 +492,7 @@ export function ingestEnvironmentView(input: IngestEnvironmentViewInput): Workin
         observations.push(obs);
       }
     } else {
-      appendClonedGroundedObservations(cached, nodeId, stepIndex, observations, true);
+      appendClonedGroundedObservations(cached, nodeId, stepIndex, observedAtMs, observations, true);
     }
     seenGroundedTexts.set(trimmed, { textTokens: emittedFullTextTokens, emittedAttr: attribute });
   }

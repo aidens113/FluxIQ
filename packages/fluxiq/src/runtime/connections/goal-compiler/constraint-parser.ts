@@ -15,6 +15,7 @@ import {
 import { extractLeadingSiteFraming, type TextRange } from "./clause-splitter.ts";
 import { buildExtractionPolicy, parseExtractionDirectives } from "./extraction-parser.ts";
 import { parseFilterExpressions } from "./filter-parser.ts";
+import { stripExpandedSearchClause } from "./syntax-coverage.ts";
 import type { ParsedGoalConstraints } from "./types.ts";
 
 /** Split result separating positive goal instructions from trailing safety exclusion clauses. */
@@ -48,30 +49,32 @@ const PRICE_TRAILING_OK_LOOKAHEAD =
   "(?=\\s*(?:$|[,;.!?)]|(?:and|or|then|that|which|with|in|from|for|to|without|but|if|sorted|sort|ordered|order|under|below|over|above|between|at|rating|rated|not|size|color|colour|qty|quantity|on|after|before|including|excluding)\\b))";
 
 const PRICE_RANGE_RE = new RegExp(
-  `\\b(?:between|from)\\s+(${CURRENCY_TOKEN_SRC})\\s+(?:and|to|through|-)\\s+(${CURRENCY_TOKEN_SRC})\\b|\\b([$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\s*(?:-|to)\\s*([$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\b`,
+  `\\b(?:(?:that\\s+(?:shows?|displays?|has|have)\\s+(?:a\\s+)?)?(?:price|cost|priced)\\s+)?(?:between|from)\\s+(${CURRENCY_TOKEN_SRC})\\s+(?:and|to|through|-)\\s+(${CURRENCY_TOKEN_SRC})(?:\\s*\\(?\\s*inclusive\\s*\\)?)?\\b|\\b([$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\s*(?:-|to)\\s*([$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\b`,
   "giu"
 );
+
+const PRICE_LEAD_SRC = "(?:(?:priced|costing|whose\\s+(?:[a-z]+\\s+){0,3}cost\\s+is)\\s+|(?:price|cost)\\s+)?";
 
 const PRICE_EXPLICIT_TOKEN_SRC =
   "(?:[$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?|(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|NZD|INR)\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:,\\d{3})*(?:\\.\\d+)?\\s*(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|NZD|INR|dollars?|euros?|pounds?))";
 
 const PRICE_LTE_RE = new RegExp(
-  `(?:(?<!rating\\s)(?<!rated\\s)\\b(?:(?:price|cost)\\s+)?(?:under|below|at\\s+most|no\\s+more\\s+than|up\\s+to|within|budget(?:\\s+of)?|max(?:imum)?(?:\\s+price)?(?:\\s+of)?)\\s+|<=\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
+  `(?:(?<!rating\\s)(?<!rated\\s)\\b${PRICE_LEAD_SRC}(?:under|below|at\\s+most|no\\s+more\\s+than|up\\s+to|within|budget(?:\\s+of)?|max(?:imum)?(?:\\s+price)?(?:\\s+of)?)\\s+|<=\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
   "giu"
 );
 
 const PRICE_LT_RE = new RegExp(
-  `(?:(?<!rating\\s)(?<!rated\\s)\\b(?:(?:price|cost)\\s+)?(?:strictly\\s+under|less\\s+than|cheaper\\s+than)\\s+|(?<![<>])<(?!=)\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
+  `(?:(?<!rating\\s)(?<!rated\\s)\\b${PRICE_LEAD_SRC}(?:strictly\\s+under|less\\s+than|cheaper\\s+than)\\s+|(?<![<>])<(?!=)\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
   "giu"
 );
 
 const PRICE_GTE_RE = new RegExp(
-  `(?:(?<!rating\\s)(?<!rated\\s)\\b(?:(?:price|cost)\\s+)?(?:at\\s+least|no\\s+less\\s+than|starting\\s+at|min(?:imum)?(?:\\s+price)?(?:\\s+of)?)\\s+|>=\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
+  `(?:(?<!rating\\s)(?<!rated\\s)\\b${PRICE_LEAD_SRC}(?:at\\s+least|no\\s+less\\s+than|starting\\s+at|min(?:imum)?(?:\\s+price)?(?:\\s+of)?)\\s+|>=\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
   "giu"
 );
 
 const PRICE_GT_RE = new RegExp(
-  `(?:(?<!rating\\s)(?<!rated\\s)\\b(?:(?:price|cost)\\s+)?(?:over|above|more\\s+than|greater\\s+than)\\s+|(?<![<>])>(?!=)\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
+  `(?:(?<!rating\\s)(?<!rated\\s)\\b${PRICE_LEAD_SRC}(?:over|above|more\\s+than|greater\\s+than)\\s+|(?<![<>])>(?!=)\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
   "giu"
 );
 
@@ -80,8 +83,8 @@ const PRICE_EQ_RE = new RegExp(
   "giu"
 );
 
-const PRICE_OR_LESS_RE = new RegExp(`(${PRICE_EXPLICIT_TOKEN_SRC})\\s+or\\s+(?:less|under|below)\\b`, "giu");
-const PRICE_OR_MORE_RE = new RegExp(`(${PRICE_EXPLICIT_TOKEN_SRC})\\s+or\\s+(?:more|above|higher)\\b`, "giu");
+const PRICE_OR_LESS_RE = new RegExp(`(?:priced\\s+at\\s+)?(${PRICE_EXPLICIT_TOKEN_SRC})\\s+or\\s+(?:less|under|below)\\b`, "giu");
+const PRICE_OR_MORE_RE = new RegExp(`(?:priced\\s+at\\s+)?(${PRICE_EXPLICIT_TOKEN_SRC})\\s+or\\s+(?:more|above|higher)\\b`, "giu");
 
 const RATING_RANGE_RE =
   /\b(?:rating|rated)\s+(?:between|from)\s+(\d+(?:\.\d+)?)\s+(?:and|to)\s+(\d+(?:\.\d+)?)(?:\s*(?:stars?|\/\s*5))?\b/giu;
@@ -131,9 +134,10 @@ const SELECT_OPTION_RE =
 const UNQUOTED_FIELD_STOP =
   "(?:,|;|\\.|!|\\?|\\band\\b|\\bthen\\b|\\bchoose\\b|\\bselect\\b|\\bpick\\b|\\baccept\\b|\\bagree\\b|\\bcheck\\b|\\btick\\b|\\bsubmit\\b|\\bsend\\b|\\bregister\\b|\\bsave\\b|\\bemail\\b|\\bphone\\b|\\bdepartment\\b|\\bnotes?\\b|\\bplan\\b|\\btier\\b|\\brole\\b|\\bname\\b|\\brequester\\b|\\bwith\\b|$)";
 const UNQUOTED_FIELD_RE = new RegExp(
-  `\\b(name|full\\s+name|username|requester|department|notes?|company|city|zip|postal|country|passcode)\\s*(?::|=|\\s+)([a-zA-Z0-9][a-zA-Z0-9 ._-]*?)(?=\\s*${UNQUOTED_FIELD_STOP})`,
+  `(?<!\\b(?:whose|where|which|that)\\s+)\\b(name|full\\s+name|username|requester|department|notes?|company|city|zip|postal|country|passcode)\\s*(?::|=|\\s+)([a-zA-Z0-9][a-zA-Z0-9 ._-]*?)(?=\\s*${UNQUOTED_FIELD_STOP})`,
   "giu"
 );
+const PREDICATE_VERB_SKIP = /^(?:starts|begins|ends|contains|mentions|includes|matches|equals|is|are|was|were|has|have|had)\b/iu;
 
 const ACCEPT_TERMS_RE = /\b(?:accept|agree\s+to|tick|check)\s+(?:the\s+)?(?:terms(?:\s+and\s+conditions|\s+of\s+(?:service|use))?|tos)\b/iu;
 const ACCEPT_PRIVACY_RE = /\b(?:accept|agree\s+to|tick|check)\s+(?:the\s+)?privacy(?:\s+policy)?\b/iu;
@@ -144,45 +148,11 @@ const DATE_BEFORE_RE = /\bbefore\s+(\d{4}-\d{2}-\d{2})\b/giu;
 const DATE_AFTER_RE = /\bafter\s+(\d{4}-\d{2}-\d{2})\b/giu;
 const DATE_ON_RE = /\bon\s+(\d{4}-\d{2}-\d{2})\b/giu;
 
-const COLOR_WORDS = new Set([
-  "beige", "black", "blue", "brass", "bronze", "brown", "copper", "cream",
-  "gold", "gray", "green", "grey", "ivory", "navy", "orange", "pink",
-  "purple", "red", "silver", "teal", "white", "yellow"
-]);
-
-const MATERIAL_WORDS = new Set([
-  "acrylic", "aluminum", "aluminium", "bamboo", "canvas", "ceramic", "cotton",
-  "fleece", "glass", "insulated", "iron", "leather", "linen", "matte", "metal",
-  "nylon", "oak", "plastic", "porcelain", "silicone", "stainless", "steel",
-  "stoneware", "titanium", "walnut", "wood", "wooden", "wool"
-]);
-
-const SIZE_ADJECTIVES = new Set([
-  "small", "medium", "large", "xl", "xxl", "xs", "mini", "compact", "oversized"
-]);
-
-const ATTRIBUTE_SKIP_VALUES = new Set([
-  "the", "a", "an", "to", "in", "on", "of", "for", "and", "or", "is", "are",
-  "with", "that", "this", "it", "my", "your", "from", "by", "as", "into"
-]);
-
-const DESCRIPTOR_STOP_WORDS = new Set([
-  "a", "an", "the", "my", "your", "our", "their", "this", "that", "these", "those",
-  "it", "them", "one", "ones", "item", "items", "product", "products", "thing", "things",
-  "something", "anything", "good", "nice", "best", "top", "first", "all", "any", "some",
-  "in", "on", "at", "of", "to", "for", "from", "by", "with", "under", "below", "over",
-  "above", "most", "least", "between", "and", "or", "is", "are", "be", "being",
-  "was", "were", "has", "have", "had", "then", "also", "please", "me", "us", "out",
-  "stock", "available", "unavailable", "sold", "ready", "ship", "price", "priced",
-  "cost", "rating", "rated", "star", "stars", "sort", "sorted", "order", "ordered",
-  "filter", "filtered", "asc", "ascending", "desc", "descending", "low", "high",
-  "cheapest", "expensive", "highest", "lowest", "cart", "bag", "basket", "tote",
-  "add", "put", "buy", "purchase", "find", "pick", "choose", "select", "grab", "get",
-  "search", "look", "up", "query", "category", "department", "color", "colour",
-  "material", "size", "brand", "quantity", "qty", "usd", "eur", "gbp", "cad", "aud",
-  "jpy", "chf", "nzd", "inr", "dollars", "euros", "pounds", "less", "more", "than",
-  "not", "no", "never", "only", "new", "now", "today"
-]);
+const COLOR_WORDS = new Set(["beige","black","blue","brass","bronze","brown","copper","cream","gold","gray","green","grey","ivory","navy","orange","pink","purple","red","silver","teal","white","yellow"]);
+const MATERIAL_WORDS = new Set(["acrylic","aluminum","aluminium","bamboo","canvas","ceramic","cotton","fleece","glass","insulated","iron","leather","linen","matte","metal","nylon","oak","plastic","porcelain","silicone","stainless","steel","stoneware","titanium","walnut","wood","wooden","wool"]);
+const SIZE_ADJECTIVES = new Set(["small","medium","large","xl","xxl","xs","mini","compact","oversized"]);
+const ATTRIBUTE_SKIP_VALUES = new Set(["the","a","an","to","in","on","of","for","and","or","is","are","with","that","this","it","my","your","from","by","as","into"]);
+const DESCRIPTOR_STOP_WORDS = new Set(["a","an","the","my","your","our","their","this","that","these","those","it","them","one","ones","item","items","product","products","thing","things","something","anything","good","nice","best","top","first","all","any","some","in","on","at","of","to","for","from","by","with","under","below","over","above","most","least","between","and","or","is","are","be","being","was","were","has","have","had","then","also","please","me","us","out","stock","available","unavailable","sold","ready","ship","price","priced","cost","rating","rated","star","stars","sort","sorted","order","ordered","filter","filtered","asc","ascending","desc","descending","low","high","cheapest","expensive","highest","lowest","cart","bag","basket","tote","add","put","buy","purchase","find","pick","choose","select","grab","get","search","look","up","query","category","department","color","colour","material","size","brand","quantity","qty","usd","eur","gbp","cad","aud","jpy","chf","nzd","inr","dollars","euros","pounds","less","more","than","not","no","never","only","new","now","today"]);
 
 function literal(value: string | number | boolean | null): FactTerm {
   return { kind: "literal", value };
@@ -432,12 +402,13 @@ export function parseGoalConstraints(
 
   const placeholders = extractPlaceholders(primaryText);
 
-  // 0. Leading site framing ("On Hacker News, ...").
+  // 0. Leading site framing ("On Hacker News, ...", "On npm (npmjs.com), ...", preserving `(page 1)`).
   const siteFraming = extractLeadingSiteFraming(primaryText);
-  if (siteFraming.siteHint !== undefined && siteFraming.consumedRange !== undefined) {
+  if (siteFraming.siteHint !== undefined) {
     inputBindings.siteHint = siteFraming.siteHint;
     trace.push(`context:siteHint="${siteFraming.siteHint}"`);
-    claim(siteFraming.consumedRange[0], siteFraming.consumedRange[1]);
+    const ranges = siteFraming.consumedRanges ?? (siteFraming.consumedRange !== undefined ? [siteFraming.consumedRange] : []);
+    for (const [s, e] of ranges) claim(s, e);
   }
 
   // 1. Extraction directives (sourceHint, fields, batchLimit, rowLimit, dedupeBy, preserveOrder, sort).
@@ -571,6 +542,11 @@ export function parseGoalConstraints(
   for (const match of primaryText.matchAll(POSITIVE_AVAIL_RE)) {
     const start = match.index;
     if (start === undefined || isClaimed(start, start + match[0].length)) continue;
+    // Never turn UI-control availability checks ("if a sort control is available") into product stock constraints!
+    const before = primaryText.slice(Math.max(0, start - 32), start);
+    if (/\b(?:control|option|feature|filter|sort|button|menu|toggle|link|dropdown|tab)\s+is\s+$/iu.test(before)) {
+      continue;
+    }
     sawPositiveAvail = true;
     claim(start, start + match[0].length);
   }
@@ -619,14 +595,30 @@ export function parseGoalConstraints(
     trace.push("binding:phone");
     claim(phoneMatch.index, phoneMatch.index + phoneMatch[0].length);
   }
-  const searchQuoted = SEARCH_QUOTED_RE.exec(primaryText);
-  if (searchQuoted?.index !== undefined && !isClaimed(searchQuoted.index, searchQuoted.index + searchQuoted[0].length)) {
-    const query = (searchQuoted[1] ?? searchQuoted[2] ?? "").trim();
-    if (query.length > 0) {
-      inputBindings.targetQuery = query;
-      trace.push(`binding:targetQuery="${query}"`);
-      for (const word of query.toLowerCase().split(/\s+/u)) excludedDescriptorWords.add(word);
-      claim(searchQuoted.index, searchQuoted.index + searchQuoted[0].length);
+  const expandedSearch = stripExpandedSearchClause(primaryText);
+  if (expandedSearch !== undefined && !isClaimed(expandedSearch.matchStart, expandedSearch.matchEnd) && /['"]|\bsearch\s+box\b|\brun\s+a\s+(?:quick\s+)?search\b|\bsearch\s+the\b|\bsearch\s+journals?\b|\bsearch\s+legislation\b/iu.test(primaryText.slice(expandedSearch.matchStart, expandedSearch.matchEnd))) {
+    inputBindings.targetQuery = expandedSearch.query;
+    if (expandedSearch.searchScope !== undefined) {
+      inputBindings.searchScope = expandedSearch.searchScope;
+      trace.push(`stage:searchScope=${expandedSearch.searchScope}`);
+    }
+    if (expandedSearch.filterHint !== undefined) {
+      inputBindings.filterHint = expandedSearch.filterHint;
+      trace.push(`stage:filterHint="${expandedSearch.filterHint}"`);
+    }
+    trace.push(`binding:targetQuery="${expandedSearch.query}"`);
+    for (const word of expandedSearch.query.toLowerCase().split(/\s+/u)) excludedDescriptorWords.add(word);
+    claim(expandedSearch.matchStart, expandedSearch.matchEnd);
+  } else {
+    const searchQuoted = SEARCH_QUOTED_RE.exec(primaryText);
+    if (searchQuoted?.index !== undefined && !isClaimed(searchQuoted.index, searchQuoted.index + searchQuoted[0].length)) {
+      const query = (searchQuoted[1] ?? searchQuoted[2] ?? "").trim();
+      if (query.length > 0) {
+        inputBindings.targetQuery = query;
+        trace.push(`binding:targetQuery="${query}"`);
+        for (const word of query.toLowerCase().split(/\s+/u)) excludedDescriptorWords.add(word);
+        claim(searchQuoted.index, searchQuoted.index + searchQuoted[0].length);
+      }
     }
   }
   const typeQuoted = TYPE_QUOTED_RE.exec(primaryText);
@@ -673,7 +665,7 @@ export function parseGoalConstraints(
     const rawKey = match[1];
     const value = match[2]?.trim();
     if (rawKey === undefined || value === undefined || value.length === 0) continue;
-    if (ATTRIBUTE_SKIP_VALUES.has(value.toLowerCase())) continue;
+    if (ATTRIBUTE_SKIP_VALUES.has(value.toLowerCase()) || PREDICATE_VERB_SKIP.test(value)) continue;
     const key = normalizeFieldKey(rawKey);
     if (inputBindings[key] === undefined) {
       inputBindings[key] = value;

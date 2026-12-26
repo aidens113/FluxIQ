@@ -12,7 +12,7 @@ const ADD_TO_CART_RE =
   /\b(?:add|put|drop|place)\b.{0,48}\b(?:to|in|into)\s+(?:my\s+|the\s+|a\s+)?(?:cart|bag|basket|tote|order)\b/iu;
 const PURCHASE_VERB_RE = /\b(?:buy|order|purchase|acquire)\b/iu;
 const NON_PURCHASE_ORDER_RE =
-  /\b(?:in\s+(?:the\s+)?(?:(?:page|batch|slice|source|original|list|ranked|display|reverse|alphabetical|chronological|same|ascending|descending|sort|result|results|search|default|current|existing|given|shown|returned|collected|extracted|table|row|record|card|listing|entry|item|numeric|natural|reading|appearance)\s+)*order|order(?:ed|ing)?\s+(?:by|from|asc|ascending|desc|descending|newest|oldest|highest|lowest|a\s+to\s+z|z\s+to\s+a)|(?:sort|display|list|return|keep|preserv(?:e|ing)|page|batch|slice|rank|source|original|alphabetical|chronological|reverse|ascending|descending|result|search|default|reading|appearance)\s+order|order\s+(?:of|to|id|number|date|history|status|total|summary|details?)|in\s+order\s+to|(?:put|place)\s+(?:them|it|these|results?|items?)?\s*in\s+order|my\s+orders?)\b/giu;
+  /\b(?:in\s+(?:the\s+)?(?:(?:page|batch|slice|source|original|list|ranked|rank|display|reverse|alphabetical|chronological|same|ascending|descending|sort|result|results|search|default|current|existing|given|shown|returned|collected|extracted|table|row|record|card|listing|entry|item|numeric|natural|reading|appearance)\s+)*order|order(?:ed|ing)?\s+(?:by|from|asc|ascending|desc|descending|newest|oldest|highest|lowest|a\s+to\s+z|z\s+to\s+a)|(?:sort|display|list|return|keep|preserv(?:e|ing)|maintain(?:ing)?|retain(?:ing)?)(?:\s+(?:the|its))?(?:\s+(?:page|batch|slice|source|original|list|ranked|rank|display|reverse|alphabetical|chronological|same|result|results|search|default|table|row|record|card|listing|entry|item|numeric|natural|reading|appearance))*\s+order|(?:page|batch|slice|rank|source|original|alphabetical|chronological|reverse|ascending|descending|result|search|default|reading|appearance|table)\s+order|order\s+(?:of|to|id|number|date|history|status|total|summary|details?)|in\s+order\s+to|(?:put|place)\s+(?:them|it|these|results?|items?)?\s*in\s+order|my\s+orders?)\b/giu;
 const CONFIRM_ORDER_RE =
   /\b(?:place|complete|confirm|finalize|commit|submit)\s+(?:the\s+|my\s+|this\s+|an?\s+)?(?:order|purchase|transaction|payment)\b|\b(?:pay\s+now|checkout|check\s+out|complete\s+checkout)\b/iu;
 
@@ -23,7 +23,7 @@ const REMOVE_FROM_CART_RE = /\b(?:from\s+(?:my\s+|the\s+)?(?:cart|bag|basket|tot
 
 const PUBLISH_VERB_RE = /\b(?:publish|deploy|release|broadcast)\b|\bgo\s+live\b/iu;
 const NON_PUBLISH_NOUN_PHRASE_RE =
-  /\brelease\s+(?:dates?|notes?|history|versions?|cycles?|tags?|pages?|schedules?|candidates?|years?|months?|days?|times?|numbers?|branch(?:es)?|status(?:es)?|logs?|info|information|metadata|summary|summaries|id|ids)\b|\b(?:the|a|an|this|that|its|their|latest|new|first|last|next|each|every|by|of|for)\s+release\b/giu;
+  /\brelease\s+(?:groups?|search(?:es)?|tables?|lists?|catalogs?|entries|items?|cards?|listings?|records?|rows?|types?|formats?|dates?|notes?|history|versions?|cycles?|tags?|pages?|schedules?|candidates?|years?|months?|days?|times?|numbers?|branch(?:es)?|status(?:es)?|logs?|info|information|metadata|summary|summaries|id|ids)\b|\b(?:vinyl|album|music|audio|software|package|app|product|press|official|the|a|an|this|that|its|their|latest|new|first|last|next|each|every|by|of|for)\s+release\b/giu;
 const PUBLISH_TARGET_RE =
   /\b(?:post|article|draft|page|site|app|application|release|update|changes?|content|document|entry|report|video|announcement|production|live)\b/iu;
 
@@ -36,7 +36,7 @@ const RESTRICTED_NOUN_RE = /\b(?:restricted|protected|verified|dossier|ledger|co
 const NAVIGATE_VERB_RE =
   /\b(?:open|go\s+to|navigate\s+to|visit|head\s+to|switch\s+to|jump\s+to|take\s+me\s+to|bring\s+me\s+to|view|show\s+me)\b/iu;
 const SECTION_TARGET_RE =
-  /\b(?:open|go\s+to|navigate\s+to|visit|head\s+to|switch\s+to|jump\s+to|take\s+me\s+to|bring\s+me\s+to|view|show\s+me)\s+(?:the\s+|my\s+)?(?:([a-z0-9-]+(?:\.[a-z0-9-]+)+)\s+)?(?:'([^']+)'|"([^"]+)"|([a-z][a-z0-9\s-]{1,48}?))(?:\s*\(\s*([^)]{1,32})\s*\))?(?:\s+(?:section|page|screen|view|panel|tab))?(?=\s*(?:,|;|\.|!|\?|\band\b|\bthen\b|\bwith\b|\bwhere\b|\bwhose\b|\bfrom\b|\breturn|\bgive|\bprovide|\bextract|\blist|\bcollect|\bscrape|\bsort|\border|\bfilter|$))/iu;
+  /\b(?:open|go\s+to|navigate\s+to|visit|head\s+to|switch\s+to|jump\s+to|take\s+me\s+to|bring\s+me\s+to|view|show\s+me|locate|find)\s+(?:the\s+|my\s+)?(?:([a-z0-9-]+(?:\.[a-z0-9-]+)+)\s+)?(?:letter\s+)?(?:'([^']+)'|"([^"]+)"|([a-zA-Z][a-zA-Z0-9\s'’&-]{1,56}?))(?:\s*\(\s*([^)]{1,32})\s*\))?(?:\s+(?:topics?|subject|recipes?|jobs?|travel\s+guide)\s+(?:section|page|view|category|article)|\s+(?:section|page|screen|view|panel|tab|module|link|category|leaderboard|chapter|list|hub|guide|article|table))?(?=\s*(?:,|;|\.|!|\?|\band\b|\bthen\b|\bwith\b|\bwhere\b|\bwhose\b|\bfrom\b|\breturn|\bgive|\bprovide|\bextract|\blist|\bcollect|\bscrape|\bsort|\border|\bfilter|$))/iu;
 
 const KNOWN_SECTION_WORDS = new Set([
   "settings", "account", "profile", "signup", "sign-up", "login", "sign-in",
@@ -156,28 +156,40 @@ export type ParsedSectionTarget = {
 };
 
 const TRAILING_CONTAINER_NOUNS_RE =
-  /(?:\s+(?:article|section|page|screen|view|panel|tab|listing))+$/iu;
+  /(?:\s+(?:topics?|subject|recipes?|jobs?|travel\s+guide))?(?:\s+(?:article|section|page|screen|view|panel|tab|listing|module|link|category|leaderboard|chapter|list|hub|guide|table))+$/iu;
 
 /** Extracts normalized section identifier, clean display label, optional site host, and optional alias label. */
 export function extractSectionTargetDetails(text: string): ParsedSectionTarget | undefined {
   const match = SECTION_TARGET_RE.exec(text);
   if (match === null || match.index === undefined) return undefined;
   const fullMatch = match[0];
+  const isFindOrLocate = /^(?:find|locate)\b/iu.test(fullMatch.trim());
   const siteHint = match[1]?.trim();
   const quoted = (match[2] ?? match[3])?.trim();
   const unquoted = match[4]?.trim();
   const aliasLabel = match[5]?.trim();
-  const rawDisplay = (quoted ?? unquoted ?? "").trim();
+  const rawDisplayRaw = (quoted ?? unquoted ?? "").trim();
+  const rawDisplay = quoted === undefined
+    ? rawDisplayRaw.replace(/^(?:the\s+)?['"]([^'"]+)['"](?:\s+[a-zA-Z]+)?$/u, "$1").trim()
+    : rawDisplayRaw;
   if (rawDisplay.length === 0) return undefined;
   const strippedDisplay = rawDisplay.replace(TRAILING_CONTAINER_NOUNS_RE, "").trim();
   const displayLabel = strippedDisplay.length > 0 ? strippedDisplay : rawDisplay;
   const rawLower = rawDisplay.toLowerCase();
   const cleanedLower = displayLabel.toLowerCase();
-  const explicitlyMarkedSection =
-    quoted !== undefined ||
-    /\b(?:section|page|screen|view|panel|tab|listing|dashboard|settings|account|profile|billing|signup|login|portal|console|overview|directory|article)\b/iu.test(
+  const hasExplicitContainerWord =
+    /\b(?:section|page|screen|view|panel|tab|listing|dashboard|settings|account|profile|billing|signup|login|portal|console|overview|directory|article|module|link|category|leaderboard|chapter|list|hub|guide|table)\b/iu.test(
       fullMatch
     );
+  const isNonNavObject =
+    /^(?:the\s+)?(?:first|top|main|summary|table\s+of|matching|listed)\b/iu.test(rawDisplay) ||
+    /\b(?:table|list)\s+of\b/iu.test(rawDisplay);
+  if (isFindOrLocate && (isNonNavObject || (quoted === undefined && !/\b(?:section|category|leaderboard|chapter|module|hub|view|tab)\b/iu.test(fullMatch)))) {
+    return undefined;
+  }
+  const explicitlyMarkedSection =
+    quoted !== undefined ||
+    hasExplicitContainerWord;
   if (!KNOWN_SECTION_WORDS.has(rawLower) && !KNOWN_SECTION_WORDS.has(cleanedLower) && !explicitlyMarkedSection) {
     return undefined;
   }

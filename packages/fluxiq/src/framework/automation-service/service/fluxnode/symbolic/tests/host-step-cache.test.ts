@@ -1,12 +1,13 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConnectionRule, GoalSpec, RuleProvenance } from "@fluxiq/contracts/connections";
 import {
   defineEnvironment,
   environmentNodeId,
   z,
+  type EnvironmentNode,
   type EnvironmentView
 } from "@fluxiq/contracts/environment-nodes";
 import { parseFluxNodeSpec } from "@fluxiq/contracts/fluxnode";
@@ -16,11 +17,22 @@ import {
   openLayeredModelDatabase
 } from "../../../../../persistence/automation/connections/model-db/index.ts";
 import {
+  groundAttributeText,
   ingestEnvironmentView,
   runStratifiedInference
 } from "../../../../../../runtime/connections/index.ts";
 import { createFluxNodeSymbolicHost } from "../default-host.ts";
 import type { FluxNodeSymbolicRuntimeRequest } from "../symbolic-run.ts";
+
+vi.mock("../../../../../../runtime/connections/index.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../../runtime/connections/index.ts")>();
+  return {
+    ...actual,
+    groundAttributeText: vi.fn((input: Parameters<typeof actual.groundAttributeText>[0]) =>
+      actual.groundAttributeText(input)
+    )
+  };
+});
 
 const TEST_PROVENANCE: RuleProvenance = {
   supportCount: 1,
@@ -57,6 +69,132 @@ const TEST_ENV = defineEnvironment({
 
 const cleanups: (() => Promise<void>)[] = [];
 
+const SELECT_BY_QUERY_RULE: ConnectionRule = {
+  kind: "transition",
+  id: "l1.trans.select-by-query",
+  name: "Activate node matching targetQuery binding",
+  layer: "l1_global",
+  evidenceGrade: "validated",
+  provenance: TEST_PROVENANCE,
+  when: [
+    {
+      atom: {
+        predicate: "input_binding",
+        args: [
+          { kind: "literal", value: "targetQuery" },
+          { kind: "variable", name: "q", valueType: "string" }
+        ]
+      },
+      expectedTruth: "true"
+    },
+    {
+      atom: {
+        predicate: "node_attr",
+        args: [
+          { kind: "variable", name: "ctrl", valueType: "nodeId" },
+          { kind: "literal", value: "label" },
+          { kind: "variable", name: "q", valueType: "string" }
+        ]
+      },
+      expectedTruth: "true"
+    },
+    {
+      atom: {
+        predicate: "offers_action",
+        args: [
+          { kind: "variable", name: "ctrl", valueType: "nodeId" },
+          { kind: "literal", value: "activate" }
+        ]
+      },
+      expectedTruth: "true"
+    }
+  ],
+  do: { action: "activate", target: { kind: "variable", name: "ctrl", valueType: "nodeId" } },
+  expect: [],
+  safety: "read_only",
+  enabled: true
+};
+
+async function openSelectByQueryDb(prefix: string) {
+  const dir = await mkdtemp(path.join(tmpdir(), prefix));
+  const l1Path = path.join(dir, "l1.fxkm");
+  const builder = createFxkmBuilder({ layer: "l1_global" });
+  builder.pushRule(encodeRuleForFxkm(SELECT_BY_QUERY_RULE));
+  builder.finish(l1Path);
+  const modelDb = await openLayeredModelDatabase({ globalPath: l1Path });
+  cleanups.push(async () => {
+    await modelDb.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  return modelDb;
+}
+
+function makeAchieveDoneStep(id: string, targetQuery: string) {
+  return {
+    id,
+    kind: "achieve_facts" as const,
+    inputBindings: { targetQuery },
+    facts: [
+      {
+        atom: {
+          predicate: "node_attr",
+          args: [
+            { kind: "variable" as const, name: "n", valueType: "nodeId" as const },
+            { kind: "literal" as const, value: "label" },
+            { kind: "literal" as const, value: "Done" }
+          ]
+        }
+      }
+    ]
+  };
+}
+
+function createTestRequest(slug: string, name: string, goalText: string): FluxNodeSymbolicRuntimeRequest {
+  const parsedSpec = parseFluxNodeSpec({
+    name,
+    start: "about:blank",
+    runtime: "neutral",
+    scope: { acts: [] },
+    goal: goalText
+  });
+  if (!parsedSpec.ok) {
+    throw new Error(`Invalid test spec: ${parsedSpec.issues.map((i) => i.message).join("; ")}`);
+  }
+  const spec = parsedSpec.value;
+  return {
+    registered: {
+      name: spec.name,
+      flowId: `flow.${slug}`,
+      projectId: `proj.${slug}`,
+      specHash: `hash-${slug}`,
+      flowPath: `flows/${slug}.json`,
+      spec,
+      registeredAt: 0
+    },
+    spec,
+    runId: `run.${slug}`,
+    flowId: `flow.${slug}`,
+    projectId: `proj.${slug}`,
+    actScope: `scope.${slug}`,
+    goalText: spec.goal,
+    inputs: {},
+    options: {
+      mode: "explore",
+      reasoner: "symbolic",
+      offlineEngine: false,
+      recordings: false,
+      teacherOnGap: "off",
+      retries: 0,
+      judge: "off",
+      budgetUsd: 0,
+      prediction: "off"
+    },
+    repeatPolicy: { mode: "strict" },
+    permittedConsequences: [],
+    permittedActs: []
+  };
+}
+
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) {
     await cleanup();
@@ -65,62 +203,7 @@ afterEach(async () => {
 
 describe("default-host fallback step cache reuse", () => {
   it("reuses groundedWm and fallbackInf on same-view decideStep calls, handles binding/data updates, and clears on gap resolution", async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), "fxkm-host-step-cache-"));
-    const l1Path = path.join(dir, "l1.fxkm");
-    const builder = createFxkmBuilder({ layer: "l1_global" });
-    const selectByQueryRule: ConnectionRule = {
-      kind: "transition",
-      id: "l1.trans.select-by-query",
-      name: "Activate node matching targetQuery binding",
-      layer: "l1_global",
-      evidenceGrade: "validated",
-      provenance: TEST_PROVENANCE,
-      when: [
-        {
-          atom: {
-            predicate: "input_binding",
-            args: [
-              { kind: "literal", value: "targetQuery" },
-              { kind: "variable", name: "q", valueType: "string" }
-            ]
-          },
-          expectedTruth: "true"
-        },
-        {
-          atom: {
-            predicate: "node_attr",
-            args: [
-              { kind: "variable", name: "ctrl", valueType: "nodeId" },
-              { kind: "literal", value: "label" },
-              { kind: "variable", name: "q", valueType: "string" }
-            ]
-          },
-          expectedTruth: "true"
-        },
-        {
-          atom: {
-            predicate: "offers_action",
-            args: [
-              { kind: "variable", name: "ctrl", valueType: "nodeId" },
-              { kind: "literal", value: "activate" }
-            ]
-          },
-          expectedTruth: "true"
-        }
-      ],
-      do: { action: "activate", target: { kind: "variable", name: "ctrl", valueType: "nodeId" } },
-      expect: [],
-      safety: "read_only",
-      enabled: true
-    };
-    builder.pushRule(encodeRuleForFxkm(selectByQueryRule));
-    builder.finish(l1Path);
-
-    const modelDb = await openLayeredModelDatabase({ globalPath: l1Path });
-    cleanups.push(async () => {
-      await modelDb.close();
-      await rm(dir, { recursive: true, force: true });
-    });
+    const modelDb = await openSelectByQueryDb("fxkm-host-step-cache-");
 
     let attrAccessCount = 0;
     const trackedAttributes = new Proxy(TEST_ENV.attributes, {
@@ -142,42 +225,7 @@ describe("default-host fallback step cache reuse", () => {
       id: "seq-cached-step",
       kind: "sequence",
       latchCompleted: true,
-      steps: [
-        {
-          id: "step-alpha",
-          kind: "achieve_facts",
-          inputBindings: { targetQuery: "Alpha" },
-          facts: [
-            {
-              atom: {
-                predicate: "node_attr",
-                args: [
-                  { kind: "variable", name: "n", valueType: "nodeId" },
-                  { kind: "literal", value: "label" },
-                  { kind: "literal", value: "Done" }
-                ]
-              }
-            }
-          ]
-        },
-        {
-          id: "step-beta",
-          kind: "achieve_facts",
-          inputBindings: { targetQuery: "Beta" },
-          facts: [
-            {
-              atom: {
-                predicate: "node_attr",
-                args: [
-                  { kind: "variable", name: "n", valueType: "nodeId" },
-                  { kind: "literal", value: "label" },
-                  { kind: "literal", value: "Done" }
-                ]
-              }
-            }
-          ]
-        }
-      ]
+      steps: [makeAchieveDoneStep("step-alpha", "Alpha"), makeAchieveDoneStep("step-beta", "Beta")]
     };
 
     const host = createFluxNodeSymbolicHost({
@@ -193,49 +241,7 @@ describe("default-host fallback step cache reuse", () => {
     });
     cleanups.push(() => host.close());
 
-    const parsedSpec = parseFluxNodeSpec({
-      name: "test.step-cache-host",
-      start: "about:blank",
-      runtime: "neutral",
-      scope: { acts: [] },
-      goal: "Complete step alpha then step beta"
-    });
-    if (!parsedSpec.ok) {
-      throw new Error(`Invalid test spec: ${parsedSpec.issues.map((i) => i.message).join("; ")}`);
-    }
-    const spec = parsedSpec.value;
-    const request: FluxNodeSymbolicRuntimeRequest = {
-      registered: {
-        name: spec.name,
-        flowId: "flow.cache-test",
-        projectId: "proj.cache-test",
-        specHash: "hash-cache-test",
-        flowPath: "flows/cache-test.json",
-        spec,
-        registeredAt: 0
-      },
-      spec,
-      runId: "run.cache-test",
-      flowId: "flow.cache-test",
-      projectId: "proj.cache-test",
-      actScope: "scope.cache-test",
-      goalText: spec.goal,
-      inputs: {},
-      options: {
-        mode: "explore",
-        reasoner: "symbolic",
-        offlineEngine: false,
-        recordings: false,
-        teacherOnGap: "off",
-        retries: 0,
-        judge: "off",
-        budgetUsd: 0,
-        prediction: "off"
-      },
-      repeatPolicy: { mode: "strict" },
-      permittedConsequences: [],
-      permittedActs: []
-    };
+    const request = createTestRequest("cache-test", "test.step-cache-host", "Complete step alpha then step beta");
 
     const binding = await host.prepare(request);
     cleanups.push(async () => {
@@ -331,62 +337,7 @@ describe("default-host fallback step cache reuse", () => {
   });
 
   it("reuses groundedWm across viewA -> viewB -> viewA toggles with 0 re-ingest and evicts LRU entries beyond 8 views", async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), "fxkm-host-step-lru-"));
-    const l1Path = path.join(dir, "l1.fxkm");
-    const builder = createFxkmBuilder({ layer: "l1_global" });
-    const selectByQueryRule: ConnectionRule = {
-      kind: "transition",
-      id: "l1.trans.select-by-query",
-      name: "Activate node matching targetQuery binding",
-      layer: "l1_global",
-      evidenceGrade: "validated",
-      provenance: TEST_PROVENANCE,
-      when: [
-        {
-          atom: {
-            predicate: "input_binding",
-            args: [
-              { kind: "literal", value: "targetQuery" },
-              { kind: "variable", name: "q", valueType: "string" }
-            ]
-          },
-          expectedTruth: "true"
-        },
-        {
-          atom: {
-            predicate: "node_attr",
-            args: [
-              { kind: "variable", name: "ctrl", valueType: "nodeId" },
-              { kind: "literal", value: "label" },
-              { kind: "variable", name: "q", valueType: "string" }
-            ]
-          },
-          expectedTruth: "true"
-        },
-        {
-          atom: {
-            predicate: "offers_action",
-            args: [
-              { kind: "variable", name: "ctrl", valueType: "nodeId" },
-              { kind: "literal", value: "activate" }
-            ]
-          },
-          expectedTruth: "true"
-        }
-      ],
-      do: { action: "activate", target: { kind: "variable", name: "ctrl", valueType: "nodeId" } },
-      expect: [],
-      safety: "read_only",
-      enabled: true
-    };
-    builder.pushRule(encodeRuleForFxkm(selectByQueryRule));
-    builder.finish(l1Path);
-
-    const modelDb = await openLayeredModelDatabase({ globalPath: l1Path });
-    cleanups.push(async () => {
-      await modelDb.close();
-      await rm(dir, { recursive: true, force: true });
-    });
+    const modelDb = await openSelectByQueryDb("fxkm-host-step-lru-");
 
     let attrAccessCount = 0;
     const trackedAttributes = new Proxy(TEST_ENV.attributes, {
@@ -413,25 +364,7 @@ describe("default-host fallback step cache reuse", () => {
       id: "seq-lru-toggle",
       kind: "sequence",
       latchCompleted: true,
-      steps: [
-        {
-          id: "step-alpha",
-          kind: "achieve_facts",
-          inputBindings: { targetQuery: "Alpha" },
-          facts: [
-            {
-              atom: {
-                predicate: "node_attr",
-                args: [
-                  { kind: "variable", name: "n", valueType: "nodeId" },
-                  { kind: "literal", value: "label" },
-                  { kind: "literal", value: "Done" }
-                ]
-              }
-            }
-          ]
-        }
-      ]
+      steps: [makeAchieveDoneStep("step-alpha", "Alpha")]
     };
 
     const host = createFluxNodeSymbolicHost({
@@ -446,49 +379,7 @@ describe("default-host fallback step cache reuse", () => {
     });
     cleanups.push(() => host.close());
 
-    const parsedSpec = parseFluxNodeSpec({
-      name: "test.step-lru-host",
-      start: "about:blank",
-      runtime: "neutral",
-      scope: { acts: [] },
-      goal: "Toggle between views with LRU cache reuse"
-    });
-    if (!parsedSpec.ok) {
-      throw new Error(`Invalid test spec: ${parsedSpec.issues.map((i) => i.message).join("; ")}`);
-    }
-    const spec = parsedSpec.value;
-    const request: FluxNodeSymbolicRuntimeRequest = {
-      registered: {
-        name: spec.name,
-        flowId: "flow.lru-test",
-        projectId: "proj.lru-test",
-        specHash: "hash-lru-test",
-        flowPath: "flows/lru-test.json",
-        spec,
-        registeredAt: 0
-      },
-      spec,
-      runId: "run.lru-test",
-      flowId: "flow.lru-test",
-      projectId: "proj.lru-test",
-      actScope: "scope.lru-test",
-      goalText: spec.goal,
-      inputs: {},
-      options: {
-        mode: "explore",
-        reasoner: "symbolic",
-        offlineEngine: false,
-        recordings: false,
-        teacherOnGap: "off",
-        retries: 0,
-        judge: "off",
-        budgetUsd: 0,
-        prediction: "off"
-      },
-      repeatPolicy: { mode: "strict" },
-      permittedConsequences: [],
-      permittedActs: []
-    };
+    const request = createTestRequest("lru-test", "test.step-lru-host", "Toggle between views with LRU cache reuse");
 
     const binding = await host.prepare(request);
     cleanups.push(async () => {
@@ -557,5 +448,148 @@ describe("default-host fallback step cache reuse", () => {
     const rAMiss = await decideOnView(viewA, 21);
     expect(rAMiss.decision.status).toBe("act");
     expect(rAMiss.accesses).toBeGreaterThan(0);
+  });
+
+  it("reuses cross-step groundingCache across viewA -> viewB -> viewA_drifted so only changed strings re-run groundAttributeText", async () => {
+    const modelDb = await openSelectByQueryDb("fxkm-host-grounding-cache-");
+
+    const sharedNavNodes: EnvironmentNode[] = Array.from({ length: 80 }, (_, i) => ({
+      ref: `nav-${i}`,
+      attributes: { label: `Sidebar Reference Item ${i}` },
+      actions: ["activate"]
+    }));
+    const listOnlyNodes: EnvironmentNode[] = Array.from({ length: 40 }, (_, i) => ({
+      ref: `method-${i}`,
+      attributes: { label: i === 0 ? "Alpha" : `Array.prototype.method${i}()` },
+      actions: ["activate"]
+    }));
+    const makeBannerNodes = (version: string): EnvironmentNode[] =>
+      Array.from({ length: 12 }, (_, i) => ({
+        ref: `banner-${i}`,
+        attributes: { label: `Ad slot ${version} unit ${i}` }
+      }));
+    const detailOnlyNodes: EnvironmentNode[] = Array.from({ length: 25 }, (_, i) => ({
+      ref: `detail-${i}`,
+      attributes: { label: i === 0 ? "Alpha" : `Detail paragraph ${i} for method at()` },
+      actions: ["activate"]
+    }));
+
+    const viewA: EnvironmentView = {
+      settled: true,
+      context: { location: "app://mdn/Array" },
+      nodes: [...sharedNavNodes, ...listOnlyNodes, ...makeBannerNodes("v1")]
+    };
+    const viewB: EnvironmentView = {
+      settled: true,
+      context: { location: "app://mdn/Array/at" },
+      nodes: [...sharedNavNodes, ...detailOnlyNodes]
+    };
+    const viewADrifted: EnvironmentView = {
+      settled: true,
+      context: { location: "app://mdn/Array" },
+      nodes: [...sharedNavNodes, ...listOnlyNodes, ...makeBannerNodes("v2")]
+    };
+
+    let currentView: EnvironmentView = viewA;
+    const goal: GoalSpec = {
+      id: "seq-drifted-return",
+      kind: "sequence",
+      latchCompleted: true,
+      steps: [makeAchieveDoneStep("step-alpha", "Alpha")]
+    };
+
+    const host = createFluxNodeSymbolicHost({
+      modelDb,
+      onEngineLog: () => {},
+      resolveEnvironment: () => ({
+        environment: TEST_ENV,
+        goal,
+        getView: () => currentView,
+        dispatch: () => ({ ok: true, view: currentView }),
+        onGapResolution: () => {}
+      })
+    });
+    cleanups.push(() => host.close());
+
+    const request = createTestRequest("drifted-test", "test.drifted-grounding-host", "Reuse grounding across drifted back transitions");
+
+    const binding = await host.prepare(request);
+    cleanups.push(async () => {
+      await binding.close?.();
+    });
+
+    const groundSpy = vi.mocked(groundAttributeText);
+    const decideOnView = async (view: EnvironmentView, stepIndex: number) => {
+      currentView = view;
+      await binding.getView();
+      const wm = ingestEnvironmentView({
+        environment: TEST_ENV,
+        view,
+        viewSequence: stepIndex,
+        observedAtMs: stepIndex * 1_000
+      });
+      const emptyInf = runStratifiedInference({ kb: binding.kb, workingMemory: wm });
+      groundSpy.mockClear();
+      const decision = binding.decideStep!({
+        kb: binding.kb,
+        workingMemory: wm,
+        inferenceState: emptyInf,
+        goal,
+        environment: TEST_ENV
+      });
+      return { decision, wm, groundCalls: groundSpy.mock.calls.length };
+    };
+
+    // Step 0: cold viewA grounds all 132 distinct labels.
+    const rA0 = await decideOnView(viewA, 0);
+    expect(rA0.decision.status).toBe("act");
+    expect(rA0.wm.nodes.get(rA0.decision.action!.targetNodeId!)?.attributes.label).toBe("Alpha");
+    expect(rA0.groundCalls).toBe(132);
+
+    // Step 1: detail viewB shares 80 sidebar items + "Alpha" -> only 24 new detail strings ground!
+    const rB1 = await decideOnView(viewB, 1);
+    expect(rB1.decision.status).toBe("act");
+    expect(rB1.groundCalls).toBe(24);
+
+    // Step 2: back() to drifted viewA (stateSignature differs so fallbackStepCache misses,
+    // but 120 of 132 nodes are unchanged) -> ONLY the 12 changed banner strings ground!
+    const rADrifted = await decideOnView(viewADrifted, 2);
+    expect(rADrifted.decision.status).toBe("act");
+    expect(rADrifted.wm.stateSignature).not.toBe(rA0.wm.stateSignature);
+    expect(rADrifted.wm.nodes.get(rADrifted.decision.action!.targetNodeId!)?.attributes.label).toBe("Alpha");
+    expect(rADrifted.groundCalls).toBe(12);
+
+    // Gap resolution clears grounding caches so next drifted view re-grounds all 132 strings.
+    await binding.onGapResolution!({
+      status: "waiting_for_person",
+      teacherAttempted: false,
+      gap: {
+        id: "g2",
+        kind: "unknown_action_effect",
+        stepIndex: 2,
+        snapshotId: "snap_2",
+        detectedAtMs: 2000,
+        summary: "Clarify",
+        proofTreeId: "p2"
+      },
+      question: {
+        gapId: "g2",
+        gapKind: "unknown_action_effect",
+        stepIndex: 2,
+        summary: "Clarify",
+        explanation: "Need guidance",
+        prompt: "Clarify",
+        options: [],
+        reasonForPause: "test"
+      }
+    });
+    const viewADriftedV3: EnvironmentView = {
+      settled: true,
+      context: { location: "app://mdn/Array" },
+      nodes: [...sharedNavNodes, ...listOnlyNodes, ...makeBannerNodes("v3")]
+    };
+    const rAfterClear = await decideOnView(viewADriftedV3, 3);
+    expect(rAfterClear.decision.status).toBe("act");
+    expect(rAfterClear.groundCalls).toBe(132);
   });
 });

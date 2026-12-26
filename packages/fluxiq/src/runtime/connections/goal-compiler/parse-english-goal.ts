@@ -418,7 +418,12 @@ export function compilePlainEnglishGoal(
     ((forbidConfirmOrder || forbidPurchase) && hasPurchaseVerb(primaryText)) ||
     hasPurchaseVerb(primaryText);
   const isExplicitFormAction =
-    P.formSubmitVerb.test(primaryText) && (P.formNoun.test(primaryText) || parsed.hasCheckClause || hasFormFieldBindings(parsed.inputBindings));
+    parsed.explicitFields === undefined &&
+    P.formSubmitVerb.test(primaryText) &&
+    (P.formNoun.test(primaryText) || parsed.hasCheckClause || hasFormFieldBindings(parsed.inputBindings)) &&
+    !/\btype\s+(?:checking|script|safety|inference|system|aliases?|definitions?|annotations?|errors?|parameters?|arguments?|guards?|narrowing|operators?)\b/iu.test(
+      primaryText
+    );
   if (!isShoppingAction && !isExplicitFormAction) {
     const multiOutcome = tryCompileMultiClauseGoal(primaryText, parsed, input.goalHash);
     if (multiOutcome !== undefined) {

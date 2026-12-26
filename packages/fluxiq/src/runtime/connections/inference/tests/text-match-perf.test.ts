@@ -2,13 +2,24 @@ import { performance } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
 import { computeKnowledgePackDigest } from "@fluxiq/contracts/connections";
 import type { FactAtom, FactTerm, KnowledgeFact, KnowledgePack } from "@fluxiq/contracts/connections";
-import type { EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
+import {
+  defineEnvironment,
+  environmentNodeId,
+  z,
+  type EnvironmentNode,
+  type EnvironmentView
+} from "@fluxiq/contracts/environment-nodes";
 import { SHARED_BENCHMARK_ENVIRONMENT } from "../../benchmarks/index.ts";
 import { FLUXIQ_GLOBAL_MODEL_V0 } from "../../global-model/index.ts";
 import { groundAttributeText } from "../../grounding/index.ts";
 import { compileKnowledgeBase, type CompiledKnowledgeBase } from "../../knowledge-base/index.ts";
 import { ingestEnvironmentView } from "../../working-memory/index.ts";
-import { buildUnificationContext, resolveMatchesQuery, runStratifiedInference } from "../index.ts";
+import {
+  buildUnificationContext,
+  resolveMatchesQuery,
+  resolveTextContains,
+  runStratifiedInference
+} from "../index.ts";
 
 function lit(value: string): FactTerm {
   return { kind: "literal", value };
@@ -199,5 +210,223 @@ describe("resolveMatchesQuery inverted index, subtype memo, and O(1) bound looku
     for (const [pair, count] of subtypeCalls.entries()) {
       expect(count, `isSubtypeOf called ${count} times for pair ${pair}`).toBe(1);
     }
+  });
+
+  it("builds NodeTextIndex and answers first resolveMatchesQuery over 5,429 MDN-like nodes (with URLs, kind, layer, text_tokens) in < 150ms", () => {
+    const webDocEnv = defineEnvironment({
+      id: "synthetic-web-docs",
+      title: "Synthetic Web Docs Environment",
+      runtime: "synthetic-web-docs",
+      attributes: {
+        kind: { weight: 2, compare: "exact" },
+        layer: { weight: 1, compare: "exact" },
+        role: { weight: 2, compare: "exact" },
+        label: { weight: 4, compare: "text" },
+        text: { weight: 3, compare: "text" },
+        href: { weight: 1, compare: "exact" }
+      },
+      identity: {
+        idFrom: ["kind", "role", "label"],
+        sameNodeAt: 0.7,
+        ambiguousWithin: 0.1
+      },
+      actions: {
+        activate: {
+          description: "Activate a link or control.",
+          params: z.object({ target: environmentNodeId() }),
+          returns: "view"
+        },
+        read: {
+          description: "Read node text.",
+          params: z.object({ target: environmentNodeId() }),
+          returns: "data"
+        }
+      },
+      guidance: { instructions: "Inspect web documentation nodes.", examples: [] },
+      words: { view: "page", node: "element" }
+    });
+
+    const kinds = ["link", "text", "heading", "button", "listitem"];
+    const longProseBase =
+      "The Array object, as with arrays in other programming languages, enables storing a collection of multiple items under a single variable name, and has members for performing common array operations including iteration, transformation, filtering, slicing, concatenation, and reduction across typed and untyped collections in modern ECMAScript engines ";
+
+    const nodes: EnvironmentNode[] = [];
+    for (let i = 0; i < 5_429; i += 1) {
+      const kind = i === 5_000 ? "dialog" : kinds[i % kinds.length]!;
+      const layer = i === 5_000 ? "dialog" : "page";
+      let label: string;
+      if (i === 1_234) {
+        label = "Array.prototype.at()";
+      } else if (i === 2_345) {
+        label = "Array.prototype.concat()";
+      } else if (i === 3_456) {
+        label = "Array.prototype.slice()";
+      } else {
+        label = `Array.prototype.entry${i}()`;
+      }
+
+      const href =
+        i % 5 === 0
+          ? `/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/method_${i}`
+          : i % 5 === 1
+            ? `https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/method_${i}?lang=en#syntax`
+            : i % 5 === 2
+              ? `http://example.org/wiki/Reference_Section_${i}`
+              : i % 5 === 3
+                ? `mailto:docs-entry-${i}@example.org`
+                : `javascript:void(${i})`;
+
+      const attributes: Record<string, string> = {
+        kind,
+        layer,
+        role: kind === "link" ? "link" : "text",
+        label,
+        href
+      };
+      if (i % 10 === 0) {
+        attributes.text = `${longProseBase}section ${i} details.`;
+      }
+
+      nodes.push({
+        ref: `mdn-node-${i}`,
+        attributes,
+        actions: kind === "link" || kind === "button" ? ["activate"] : ["read"]
+      });
+    }
+
+    const kb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0], webDocEnv);
+    const workingMemory = ingestEnvironmentView({
+      environment: webDocEnv,
+      view: { settled: true, context: { location: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array" }, nodes },
+      lexicon: kb.lexicon,
+      groundText: (input) =>
+        groundAttributeText({
+          nodeId: input.nodeId,
+          attribute: input.attribute,
+          text: input.text,
+          lexicon: input.lexicon ?? kb.lexicon,
+          stepIndex: input.stepIndex,
+          observedAtMs: input.observedAtMs
+        }),
+      viewSequence: 0,
+      observedAtMs: 1_000
+    });
+    expect(workingMemory.nodes.size).toBe(5_429);
+
+    const infState = runStratifiedInference({ kb, workingMemory });
+    const ctx = buildUnificationContext(infState, workingMemory);
+
+    // First resolveMatchesQuery builds NodeTextIndex + GroupedBucketIndex (byAttr = true).
+    const firstStarted = performance.now();
+    const atMatches = resolveMatchesQuery(
+      { predicate: "matches_query", args: [v("n", "nodeId"), lit("label"), lit("Array.prototype.at()")] },
+      ctx
+    );
+    const firstElapsedMs = performance.now() - firstStarted;
+
+    const atRefs = atMatches.map((a) =>
+      a.atom.args[0]?.kind === "nodeId" ? workingMemory.resolveRef(a.atom.args[0].nodeId) : undefined
+    );
+    expect(atRefs).toEqual(["mdn-node-1234"]);
+    expect(firstElapsedMs).toBeLessThan(150);
+
+    // Second query reuses the index.
+    const secondStarted = performance.now();
+    const concatMatches = resolveMatchesQuery(
+      { predicate: "matches_query", args: [v("n", "nodeId"), lit("label"), lit("Array.prototype.concat()")] },
+      ctx
+    );
+    const secondElapsedMs = performance.now() - secondStarted;
+    expect(
+      concatMatches.map((a) =>
+        a.atom.args[0]?.kind === "nodeId" ? workingMemory.resolveRef(a.atom.args[0].nodeId) : undefined
+      )
+    ).toEqual(["mdn-node-2345"]);
+    expect(secondElapsedMs).toBeLessThan(50);
+
+    // 2-arg matches_query (no attr arg) also completes fast and finds exact node without scanning URLs.
+    const twoArgStarted = performance.now();
+    const sliceMatches = resolveMatchesQuery(
+      { predicate: "matches_query", args: [v("n", "nodeId"), lit("Array.prototype.slice()")] },
+      ctx
+    );
+    const twoArgElapsedMs = performance.now() - twoArgStarted;
+    expect(
+      sliceMatches.map((a) =>
+        a.atom.args[0]?.kind === "nodeId" ? workingMemory.resolveRef(a.atom.args[0].nodeId) : undefined
+      )
+    ).toEqual(["mdn-node-3456"]);
+    expect(twoArgElapsedMs).toBeLessThan(150);
+
+    // Structural single-word attributes (kind, layer) remain queryable.
+    const dialogKind = resolveMatchesQuery(
+      { predicate: "matches_query", args: [v("n", "nodeId"), lit("kind"), lit("dialog")] },
+      ctx
+    );
+    expect(
+      dialogKind.map((a) =>
+        a.atom.args[0]?.kind === "nodeId" ? workingMemory.resolveRef(a.atom.args[0].nodeId) : undefined
+      )
+    ).toEqual(["mdn-node-5000"]);
+
+    const dialogLayer = resolveMatchesQuery(
+      { predicate: "matches_query", args: [v("n", "nodeId"), lit("layer"), lit("dialog")] },
+      ctx
+    );
+    expect(
+      dialogLayer.map((a) =>
+        a.atom.args[0]?.kind === "nodeId" ? workingMemory.resolveRef(a.atom.args[0].nodeId) : undefined
+      )
+    ).toEqual(["mdn-node-5000"]);
+
+    // Pure URLs are skipped by default 2-arg matches_query, but remain queryable with explicit attrFilter.
+    const urlDefault = resolveMatchesQuery(
+      { predicate: "matches_query", args: [v("n", "nodeId"), lit("method_4200")] },
+      ctx
+    );
+    expect(urlDefault).toHaveLength(0);
+
+    const urlExplicit = resolveMatchesQuery(
+      { predicate: "matches_query", args: [v("n", "nodeId"), lit("href"), lit("method_4200")] },
+      ctx
+    );
+    expect(
+      urlExplicit.map((a) =>
+        a.atom.args[0]?.kind === "nodeId" ? workingMemory.resolveRef(a.atom.args[0].nodeId) : undefined
+      )
+    ).toEqual(["mdn-node-4200"]);
+
+    const urlTextContains = resolveTextContains(
+      { predicate: "text_contains", args: [v("n", "nodeId"), lit("href"), lit("method_4200")] },
+      ctx
+    );
+    expect(
+      urlTextContains.map((a) =>
+        a.atom.args[0]?.kind === "nodeId" ? workingMemory.resolveRef(a.atom.args[0].nodeId) : undefined
+      )
+    ).toEqual(["mdn-node-4200"]);
+
+    // Ungrounded fallback (no groundText / no text_tokens) over 5,429 nodes with URLs, kind, layer, and long prose
+    // must also skip URLs, fast-path kind/layer, cap prose fallback at 240 chars, and answer quickly.
+    const ungroundedWm = ingestEnvironmentView({
+      environment: webDocEnv,
+      view: { settled: true, context: { location: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array" }, nodes },
+      viewSequence: 0,
+      observedAtMs: 1_000
+    });
+    const ungroundedInf = runStratifiedInference({ kb, workingMemory: ungroundedWm });
+    const ungroundedCtx = buildUnificationContext(ungroundedInf, ungroundedWm);
+    const ungroundedStarted = performance.now();
+    const ungroundedMatches = resolveMatchesQuery(
+      { predicate: "matches_query", args: [v("n", "nodeId"), lit("label"), lit("Array.prototype.at()")] },
+      ungroundedCtx
+    );
+    const ungroundedElapsedMs = performance.now() - ungroundedStarted;
+    expect(
+      ungroundedMatches.map((a) =>
+        a.atom.args[0]?.kind === "nodeId" ? ungroundedWm.resolveRef(a.atom.args[0].nodeId) : undefined
+      )
+    ).toEqual(["mdn-node-1234"]);
+    expect(ungroundedElapsedMs).toBeLessThan(350);
   });
 });

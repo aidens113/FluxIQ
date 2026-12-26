@@ -4,7 +4,11 @@ import type { ConceptLexiconEntry } from "@fluxiq/contracts/connections";
 import { defineEnvironment, environmentNodeId, z } from "@fluxiq/contracts/environment-nodes";
 import type { EnvironmentNode, EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { groundAttributeText } from "../../grounding/index.ts";
-import { MAX_PROSE_GROUNDING_CHARS, ingestEnvironmentView } from "../index.ts";
+import {
+  MAX_PROSE_GROUNDING_CHARS,
+  createWorkingMemoryGroundingCache,
+  ingestEnvironmentView
+} from "../index.ts";
 import type { GroundTextInput } from "../index.ts";
 
 function buildProseTestEnvironment() {
@@ -394,5 +398,218 @@ describe("working-memory ingest grounding deduplication and prose capping", () =
     expect(state.observationsByPredicate.get("parsed_date") ?? []).toHaveLength(0);
     // Every node still has full text_tokens for both label and text (plus role).
     expect(state.observationsByPredicate.get("text_tokens") ?? []).toHaveLength(600);
+  });
+
+  it("reuses cross-step groundingCache with bit-for-bit identical observations and 0 re-grounding on unchanged strings when stateSignature drifts", () => {
+    const environment = buildProseTestEnvironment();
+    const longProse = `Submit 12 kg summary ${"plain word ".repeat(24)} Cancel 99 km $420 unique_cached_tail`;
+    expect(longProse.length).toBeGreaterThan(MAX_PROSE_GROUNDING_CHARS);
+
+    const buildView = (bannerSuffix: string): EnvironmentView => {
+      const nodes: EnvironmentNode[] = [
+        {
+          ref: "control-dup",
+          attributes: {
+            role: "control",
+            label: "Submit $42.50 on 2026-03-15",
+            text: "Submit $42.50 on 2026-03-15",
+            title: "  Submit $42.50 on 2026-03-15  "
+          },
+          actions: ["activate"]
+        },
+        {
+          ref: "prose-long",
+          attributes: {
+            role: "paragraph",
+            label: longProse,
+            text: longProse
+          },
+          actions: ["read"]
+        }
+      ];
+      for (let i = 0; i < 48; i += 1) {
+        nodes.push({
+          ref: `stable-${i}`,
+          attributes: {
+            role: "link",
+            label: `Array.prototype.method${i}()`,
+            text: `Method ${i} documentation entry`
+          },
+          actions: ["activate"]
+        });
+      }
+      for (let i = 0; i < 12; i += 1) {
+        nodes.push({
+          ref: `drifted-${i}`,
+          attributes: {
+            role: "banner",
+            label: `Promo ${bannerSuffix} slot ${i}`,
+            text: `Dynamic ${bannerSuffix} message ${i}`
+          },
+          actions: ["read"]
+        });
+      }
+      return { settled: true, nodes };
+    };
+
+    const viewStep0 = buildView("v1");
+    const viewStep2 = buildView("v2");
+    const groundingCache = createWorkingMemoryGroundingCache();
+
+    const step0GroundedTexts: string[] = [];
+    const state0 = ingestEnvironmentView({
+      environment,
+      view: viewStep0,
+      lexicon: TEST_LEXICON,
+      groundingCache,
+      viewSequence: 0,
+      observedAtMs: 1_000,
+      groundText: (input) => {
+        step0GroundedTexts.push(`${input.attribute}:${input.text}`);
+        return groundWithTestLexicon(input);
+      }
+    });
+    expect(step0GroundedTexts.length).toBeGreaterThan(100);
+
+    // Step 2: 50 nodes identical, 12 drifted (so stateSignature differs), different stepIndex & observedAtMs,
+    // and a cloned lexicon array with identical entries.
+    const step2GroundedTexts: string[] = [];
+    const clonedLexicon = [...TEST_LEXICON];
+    const cachedStep2 = ingestEnvironmentView({
+      environment,
+      view: viewStep2,
+      previous: state0,
+      lexicon: clonedLexicon,
+      groundingCache,
+      viewSequence: 2,
+      observedAtMs: 5_432,
+      groundText: (input) => {
+        step2GroundedTexts.push(`${input.attribute}:${input.text}`);
+        return groundWithTestLexicon(input);
+      }
+    });
+
+    const uncachedStep2 = ingestEnvironmentView({
+      environment,
+      view: viewStep2,
+      previous: state0,
+      lexicon: TEST_LEXICON,
+      viewSequence: 2,
+      observedAtMs: 5_432,
+      groundText: groundWithTestLexicon
+    });
+
+    expect(cachedStep2.stateSignature).not.toBe(state0.stateSignature);
+    expect(cachedStep2.stateSignature).toBe(uncachedStep2.stateSignature);
+    expect(cachedStep2.observations).toEqual(uncachedStep2.observations);
+    expect(JSON.stringify(cachedStep2.observations)).toBe(JSON.stringify(uncachedStep2.observations));
+
+    // Every observation carries step 2's stepIndex & observedAtMs and validates against schema.
+    for (const obs of cachedStep2.observations) {
+      expect(obs.stepIndex).toBe(2);
+      expect(obs.observedAtMs).toBe(5_432);
+      expect(() => symbolicObservationSchema.parse(obs)).not.toThrow();
+    }
+
+    // 0 groundText calls for unchanged strings: only the 12 drifted nodes' label + text (24 strings) run.
+    expect(step2GroundedTexts).toHaveLength(24);
+    for (const entry of step2GroundedTexts) {
+      expect(entry).toContain("v2");
+    }
+  });
+
+  it("invalidates groundingCache when lexicon contents change and resets on clear()", () => {
+    const environment = buildProseTestEnvironment();
+    const view: EnvironmentView = {
+      settled: true,
+      nodes: [
+        {
+          ref: "btn-archive",
+          attributes: { role: "control", label: "Archive item" },
+          actions: ["activate"]
+        }
+      ]
+    };
+
+    const groundingCache = createWorkingMemoryGroundingCache();
+    let groundCalls = 0;
+    const trackedGround = (input: GroundTextInput) => {
+      groundCalls += 1;
+      return groundWithTestLexicon(input);
+    };
+
+    const s0 = ingestEnvironmentView({
+      environment,
+      view,
+      lexicon: TEST_LEXICON,
+      groundingCache,
+      viewSequence: 0,
+      observedAtMs: 100,
+      groundText: trackedGround
+    });
+    expect(groundCalls).toBe(2);
+    expect(s0.observationsByPredicate.get("phrase_concept") ?? []).toHaveLength(0);
+
+    // Same lexicon -> 0 groundText calls.
+    groundCalls = 0;
+    const s1 = ingestEnvironmentView({
+      environment,
+      view,
+      lexicon: TEST_LEXICON,
+      groundingCache,
+      viewSequence: 1,
+      observedAtMs: 200,
+      groundText: trackedGround
+    });
+    expect(groundCalls).toBe(0);
+    expect(s1.observationsByPredicate.get("phrase_concept") ?? []).toHaveLength(0);
+
+    // Updated lexicon adds "archive" -> cache clears and re-grounds, emitting phrase_concept("archive").
+    const expandedLexicon: readonly ConceptLexiconEntry[] = [
+      ...TEST_LEXICON,
+      {
+        id: "lex.archive",
+        concept: "archive",
+        surfaceForms: ["archive"],
+        polarity: "positive",
+        layer: "l1_global",
+        evidenceGrade: "validated"
+      }
+    ];
+    groundCalls = 0;
+    const s2 = ingestEnvironmentView({
+      environment,
+      view,
+      lexicon: expandedLexicon,
+      groundingCache,
+      viewSequence: 2,
+      observedAtMs: 300,
+      groundText: trackedGround
+    });
+    const uncachedS2 = ingestEnvironmentView({
+      environment,
+      view,
+      lexicon: expandedLexicon,
+      viewSequence: 2,
+      observedAtMs: 300,
+      groundText: groundWithTestLexicon
+    });
+    expect(groundCalls).toBe(2);
+    expect(s2.observations).toEqual(uncachedS2.observations);
+    expect(s2.observationsByPredicate.get("phrase_concept") ?? []).toHaveLength(1);
+
+    // Explicit clear() forces re-grounding on next step.
+    groundingCache.clear();
+    groundCalls = 0;
+    ingestEnvironmentView({
+      environment,
+      view,
+      lexicon: expandedLexicon,
+      groundingCache,
+      viewSequence: 3,
+      observedAtMs: 400,
+      groundText: trackedGround
+    });
+    expect(groundCalls).toBe(2);
   });
 });

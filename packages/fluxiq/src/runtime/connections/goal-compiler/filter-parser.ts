@@ -7,6 +7,7 @@ import type {
 } from "@fluxiq/contracts/connections";
 import { extractDurations, parseFormattedNumber } from "../grounding/index.ts";
 import type { TextRange } from "./clause-splitter.ts";
+import { alignPredicateField, parseExtendedPredicates } from "./predicate-grammar.ts";
 
 export type ParsedFilterResult = {
   readonly predicates: readonly GoalFilterPredicate[];
@@ -18,7 +19,7 @@ export type ParsedFilterResult = {
   readonly trace: readonly string[];
 };
 
-const FORMATTED_NUM_SRC = "(\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)([kKmMbBtT])?";
+const FORMATTED_NUM_SRC = "((?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?|\\.\\d+)([kKmMbBtT])?";
 
 const DURATION_UNITS = new Set([
   "second", "seconds", "sec", "secs", "minute", "minutes", "min", "mins",
@@ -62,17 +63,26 @@ const CASE_MODE_SUFFIX_SRC = "(?:\\s*\\(\\s*case[- ]?(in)?sensitive\\s*\\))?";
 const COMPARATOR_SRC =
   "(>=|<=|!=|>|<|=|at\\s+least|at\\s+most|no\\s+less\\s+than|no\\s+more\\s+than|more\\s+than|greater\\s+than|strictly\\s+over|strictly\\s+under|over|above|less\\s+than|fewer\\s+than|under|below|equals?|equal\\s+to|min(?:imum)?(?:\\s+of)?|max(?:imum)?(?:\\s+of)?)";
 
-// Multi-field & multi-value text predicate:
-// "whose title or abstract mentions 'web' or 'browser' (case-insensitive)"
+// Multi-field & multi-value text predicate (supports 3+ quoted terms separated by commas):
+// "whose title or abstract mentions 'web', 'agent', or 'browser' (case-insensitive)"
+const TERM_VALUE_LIST_SRC =
+  "(?:(?:the\\s+(?:word|term|phrase|text|substring|letter|prefix)s?\\s+)?(?:'[^']*'|\"[^\"]*\"|[^,;.!?()])+(?:\\s*,\\s*(?:(?:or|and)\\s+)?(?:'[^']*'|\"[^\"]*\"|[A-Za-z0-9_-]+))*)";
+
 const MULTI_TEXT_MATCH_RE = new RegExp(
-  `\\b(?:whose|where)\\s+([a-zA-Z][a-zA-Z0-9_ ]{0,48}?)\\s+(does\\s+not|doesn't|do\\s+not|don't)?\\s*(?:mentions?|contains?|includes?|matches?|has|have)\\s+(.+?)${CASE_MODE_SUFFIX_SRC}(?=\\s*(?:[,;.!?()]|\\bwith\\s+(?:columns?|fields?|at\\s+least|at\\s+most|over|under|more|less)\\b|\\bfrom\\s+(?:the\\s+)?(?:first|next|those)\\b|\\bsort(?:ed)?\\b|\\bdedup|\\bexclud(?:e|ing)\\b|\\bas\\s+a\\b|\\band\\s+(?:return|give|provide|extract|list|collect|sort|filter|open|at\\s+least|at\\s+most|more\\s+than|over|under)\\b|$))`,
+  `\\b(?:whose|where)\\s+([a-zA-Z][a-zA-Z0-9_ ]{0,48}?)\\s+(does\\s+not|doesn't|do\\s+not|don't)?\\s*(?:mentions?|contains?|includes?|matches?|has|have)\\s+(${TERM_VALUE_LIST_SRC})${CASE_MODE_SUFFIX_SRC}(?=\\s*(?:[,;.!?()]|\\bwith\\s+(?:columns?|fields?|at\\s+least|at\\s+most|over|under|more|less)\\b|\\bfrom\\s+(?:the\\s+)?(?:first|next|those)\\b|\\bsort(?:ed)?\\b|\\bdedup|\\bexclud(?:e|ing)\\b|\\bin\\s+(?:page|table|rank|result|chronological)\\s+order\\b|\\bas\\s+a\\b|\\band\\s+(?:return|give|provide|extract|list|collect|sort|filter|open|at\\s+least|at\\s+most|more\\s+than|over|under)\\b|$))`,
   "giu"
 );
 
 const STANDALONE_MENTION_RE = new RegExp(
-  `\\b(?:not\\s+)?(?:mentioning|mentions?|containing|contains?|including|includes?|matching|matches?)\\s+(.+?)${CASE_MODE_SUFFIX_SRC}(?=\\s*(?:[,;.!?()]|\\bwith\\s+(?:columns?|fields?)\\b|\\bfrom\\s+(?:the\\s+)?(?:first|next|those)\\b|\\bsort(?:ed)?\\b|\\bdedup|\\bexclud(?:e|ing)\\b|\\bas\\s+a\\b|\\band\\s+(?:return|give|provide|extract|list|collect|sort|filter|open)\\b|$))`,
+  `\\b(?:not\\s+)?(?:mentioning|mentions?|containing|contains?|including|includes?|matching|matches?)\\s+(${TERM_VALUE_LIST_SRC})${CASE_MODE_SUFFIX_SRC}(?=\\s*(?:[,;.!?()]|\\bwith\\s+(?:columns?|fields?)\\b|\\bfrom\\s+(?:the\\s+)?(?:first|next|those)\\b|\\bsort(?:ed)?\\b|\\bdedup|\\bexclud(?:e|ing)\\b|\\bin\\s+(?:page|table|rank|result|chronological)\\s+order\\b|\\bas\\s+a\\b|\\band\\s+(?:return|give|provide|extract|list|collect|sort|filter|open)\\b|$))`,
   "giu"
 );
+
+const EQ_VALUE_SKIP_WORDS = new Set([
+  "at", "more", "less", "fewer", "greater", "over", "above", "under", "below",
+  "no", "strictly", "between", "positive", "negative", "not", "equal", "equals",
+  "roughly", "about", "around", "approximately", "minimum", "maximum", "min", "max"
+]);
 
 // Equality text filter: "where language is TypeScript", "where status is open"
 const FIELD_EQ_TEXT_RE =
@@ -137,9 +147,9 @@ const NUM_PLUS_METRIC_RE = new RegExp(
   "giu"
 );
 
-// High-count stars (GitHub repos etc.): "at least 1000 stars", "> 10k stars"
+// High-count stars (GitHub repos etc.): "at least 1000 stars", "at least 500 total stars", "> 10k stars"
 const HIGH_STAR_COUNT_RE = new RegExp(
-  `\\b${COMPARATOR_SRC}\\s+${FORMATTED_NUM_SRC}\\s+stars?\\b`,
+  `\\b${COMPARATOR_SRC}\\s+${FORMATTED_NUM_SRC}\\s+(?:(?:total|unique|active|net)\\s+)?stars?\\b`,
   "giu"
 );
 
@@ -198,7 +208,11 @@ function mapComparator(raw: string): GoalConstraintOperator {
 }
 
 function parseTermList(raw: string): { readonly op: "and" | "or"; readonly values: readonly string[] } | undefined {
-  const trimmed = raw.trim().replace(/[.!?]+$/u, "").trim();
+  const trimmed = raw
+    .trim()
+    .replace(/^(?:the\s+(?:word|term|phrase|text|substring|letter|prefix)s?\s+)/iu, "")
+    .replace(/[.!?]+$/u, "")
+    .trim();
   if (trimmed.length === 0) return undefined;
 
   // Reject bare safety verbs or unparsed prose clauses.
@@ -256,12 +270,7 @@ function canonicalSingularKey(name: string): string {
 }
 
 function alignFieldWithKnownColumns(rawField: string, knownFields?: readonly string[]): string {
-  if (knownFields === undefined || knownFields.length === 0) return rawField;
-  const targetKey = canonicalSingularKey(rawField);
-  for (const col of knownFields) {
-    if (canonicalSingularKey(col) === targetKey) return col;
-  }
-  return rawField;
+  return alignPredicateField(rawField, knownFields);
 }
 
 function stripTrailingHeadRecordNoun(rawTerm: string): string {
@@ -430,6 +439,21 @@ export function parseFilterExpressions(
   }
   }
 
+  // 1b. Extended numeric, year, percent, signed polarity, starts-with, status/designation, and semantic predicates
+  // MUST run BEFORE generic `FIELD_EQ_TEXT_RE` so "is at least 4.0%" never parses as `eq "at"`.
+  parseExtendedPredicates({
+    text,
+    ...(knownFields !== undefined ? { knownFields } : {}),
+    isClaimed,
+    claim,
+    addPredicate: addSimplePredicate,
+    addExpr: (expr, label) => {
+      exprs.push(expr);
+      if (expr.kind === "predicate") conjunctivePredicates.push(expr);
+      trace.push(label);
+    }
+  });
+
   // 2. Field equality (`where language is TypeScript`).
   if (hasWhereOrWhose) {
   for (const match of text.matchAll(FIELD_EQ_TEXT_RE)) {
@@ -440,6 +464,9 @@ export function parseFilterExpressions(
     const field = normalizeIdentifier(match[1] ?? "");
     const rawVal = (match[4] ?? match[5] ?? match[6] ?? "").trim();
     if (!/^[a-z][a-z0-9_]*$/u.test(field) || METRIC_FIELD_STOP_WORDS.has(field) || rawVal.length === 0) {
+      continue;
+    }
+    if (match[4] === undefined && match[5] === undefined && EQ_VALUE_SKIP_WORDS.has(rawVal.toLowerCase())) {
       continue;
     }
     if (field === "price" || field === "rating") continue;
@@ -546,12 +573,17 @@ export function parseFilterExpressions(
   }
 
   // 5. Standalone mentions/contains (`mentioning rust`, `containing 'browser' or 'agent'`).
+  // Never match adjectival `matching` in "the first 3 matching product pages".
   if (/\b(?:mention|contain|includ|match)/iu.test(text)) {
   for (const match of text.matchAll(STANDALONE_MENTION_RE)) {
     const start = match.index;
     if (start === undefined) continue;
     const end = start + match[0].length;
     if (isClaimed([start, end])) continue;
+    if (/^matching\b/iu.test(match[0])) {
+      const before = text.slice(Math.max(0, start - 24), start);
+      if (/\b(?:the|first|top|next|last|all|every|each|only|these|those|any|some|\d+)\s+$/iu.test(before)) continue;
+    }
     const negated = /^not\s+/iu.test(match[0]);
     const terms = parseTermList(match[1] ?? "");
     if (terms === undefined) continue;

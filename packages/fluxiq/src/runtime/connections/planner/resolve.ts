@@ -328,11 +328,16 @@ function resolveForEachStepPlan(
   const currentContextKey = computeOriginContextKey(input.workingMemory.context);
   const hasOrigin = originSig !== undefined || originContextKey !== undefined;
   const isAtOrigin = isAtForEachOrigin(input.workingMemory.stateSignature, currentContextKey, originSig, originContextKey);
-  const childRunState: GoalEvaluationRunState = { ...runState, latchedStepIndices: undefined };
+  const childRunState: GoalEvaluationRunState = { ...runState, latchedStepIndices: undefined, sourceDataEndIndex: undefined, activeItemId: undefined };
   const sourceGoal = mergeActiveGoal(goal, goal.source);
-  const sourceEval = evaluateGoalSatisfaction(sourceGoal, input.inferenceState, input.workingMemory, sourcePayloads, childRunState);
   let sourceItems = extractForEachSourceItems(sourcePayloads);
-  if (sourceItems.length === 0 && activeItemId === undefined && sourceEval.truth === "true") {
+  const limit = goal.limit ?? goal.source.extraction?.rowLimit;
+  const hasEnough = limit !== undefined && sourceItems.length >= limit;
+  const sourceEval =
+    activeItemId === undefined && (sourceItems.length === 0 || (!hasEnough && !(visited.size > 0 && sourceEnd !== undefined)))
+      ? evaluateGoalSatisfaction(sourceGoal, input.inferenceState, input.workingMemory, sourcePayloads, childRunState)
+      : undefined;
+  if (sourceItems.length === 0 && activeItemId === undefined && sourceEval?.truth === "true") {
     const sourceShaped = extractAndShapeRecords({
       goal: sourceGoal, payloads: sourcePayloads, inferenceState: input.inferenceState,
       workingMemory: input.workingMemory, inputBindings: { ...input.inferenceState.inputBindings, ...(sourceGoal.inputBindings ?? {}) }
@@ -341,7 +346,6 @@ function resolveForEachStepPlan(
       sourceItems = extractForEachSourceItems(sourceShaped.rows);
     }
   }
-  const limit = goal.limit ?? goal.source.extraction?.rowLimit;
   const targetItems = limit !== undefined ? sourceItems.slice(0, limit) : sourceItems;
   const evalVerify = (verify: readonly ConditionClause[] | undefined, bindings: Readonly<Record<string, JsonValue>> | undefined): TruthValue =>
     verify === undefined || verify.length === 0
@@ -393,9 +397,8 @@ function resolveForEachStepPlan(
     return { phase: needsReturn ? "return_to_source" : "open_next_item", activeGoal: goal, update };
   }
 
-  const hasEnough = limit !== undefined && sourceItems.length >= limit;
-  if (sourceItems.length === 0 || (sourceEval.truth === "unknown" && !hasEnough)) {
-    if (sourceItems.length === 0 && sourceEval.truth === "true") {
+  if (sourceItems.length === 0 || (sourceEval?.truth === "unknown" && !hasEnough)) {
+    if (sourceItems.length === 0 && sourceEval?.truth === "true") {
       return { phase: "done", achieved: { truth: k3And("true", verifyTruth), details: "for_each source completed with 0 items." } };
     }
     return { phase: "extract_source", activeGoal: sourceGoal };
@@ -457,7 +460,9 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
   const baseRunState: GoalEvaluationRunState = {
     batchesRead, hasNextBatchControl, hasDataExtractionAction,
     ...(visitedItemIds !== undefined ? { visitedItemIds } : {}),
-    ...(forEachResults !== undefined ? { forEachResults } : {})
+    ...(forEachResults !== undefined ? { forEachResults } : {}),
+    ...(input.trackingState?.sourceDataEndIndex !== undefined ? { sourceDataEndIndex: input.trackingState.sourceDataEndIndex } : {}),
+    ...(input.trackingState?.activeItemId !== undefined ? { activeItemId: input.trackingState.activeItemId } : {})
   };
 
   // Latch contiguous newly completed prefix steps for `sequence` (default latchCompleted !== false).

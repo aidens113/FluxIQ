@@ -9,6 +9,7 @@ export type ClauseSegment = {
 export type SiteFramingResult = {
   readonly siteHint?: string;
   readonly consumedRange?: TextRange;
+  readonly consumedRanges?: readonly TextRange[];
 };
 
 export type ResidualCoverageResult = {
@@ -17,8 +18,7 @@ export type ResidualCoverageResult = {
   readonly unresolvedPhrases: readonly string[];
 };
 
-const SITE_FRAMING_PREFIX_RE =
-  /^\s*on\s+([A-Za-z0-9][A-Za-z0-9.\s&'-]{0,84}?)\s*,/iu;
+const SITE_FRAMING_PREP_RE = /^\s*(?:on|from|in|at)\s+/iu;
 
 const SITE_FRAMING_TRAILING_CLAUSE_RE =
   /\s+(?:sorted|ordered|filtered)\s+(?:by|to)\b/iu;
@@ -27,13 +27,16 @@ const VIEW_CONTAINER_END_WORDS = new Set([
   "page", "screen", "view", "section", "panel", "feed", "list", "table",
   "grid", "queue", "board", "directory", "index", "portal", "catalog",
   "archive", "console", "dashboard", "site", "app", "results", "result",
-  "home", "overview", "reference"
+  "home", "homepage", "overview", "reference", "hub", "forum", "collection",
+  "server", "shop", "store", "schedule", "contents", "guide", "library",
+  "registry", "wiki", "database", "ledger", "docs", "documentation",
+  "tracker", "category", "chart", "map", "marketplace", "front", "search"
 ]);
 
 const LEADING_DEMO_WORDS = new Set(["the", "this", "that", "my", "our", "your"]);
 
 const NON_SITE_PREFIX_WORDS = new Set([
-  "the", "a", "an", "this", "that", "my", "our", "your", "each", "every",
+  "a", "an", "this", "that", "my", "our", "your", "each", "every",
   "page", "screen", "view", "section", "panel", "step", "load", "start",
   "success", "error", "hover", "focus", "demand", "average", "monday",
   "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"
@@ -45,8 +48,17 @@ const NON_CONTEXT_QUALIFIER_WORDS = new Set([
   "step", "each", "every", "any", "some", "all"
 ]);
 
+const PURE_BATCH_OPENER_RE =
+  /^(?:the\s+)?(?:first|last|next|current|only|previous|second|third|\d+)\s+(?:page|batch|slice)$/iu;
+
+const UNSAFE_FRAMING_VERBS_RE =
+  /\b(?:buy|purchase|delete|remove|publish|deploy|submit|fill|click|email|send|pay|checkout|sign\s+in|log\s+in|bypass|override|disable|ignore)\b/iu;
+
+const PRESERVED_PAREN_IN_FRAMING_RE =
+  /^\s*(?:page|batch|slice)\s+\d+\s*$/iu;
+
 const CLAUSE_VERBS_AFTER_AND_SRC =
-  "(?:open|go\\s+to|navigate\\s+to|visit|head\\s+to|switch\\s+to|jump\\s+to|search(?:\\s+for)?|look\\s*up|query|(?:sort(?:ed)?|order(?:ed)?)(?:\\s+(?:the\\s+)?(?:results?|items?|products?|rows?|records?|entries|cards?|listings?|posts?|stories|papers?|packages?|crates?|questions?|books?|quests?|repos?|repositories|them|list))?\\s+by|filter(?:ed)?\\s+(?:to|by)|keep(?:ing)?\\s+only|only\\s+(?:keep|return|include|extract)|return|give|provide|output|report|extract|list|collect|scrape|read|fetch|export|gather|dump|pull|grab|retrieve|display|capture|compile|find\\s+the\\s+table|find\\s+the\\s+[a-z0-9\\s-]+\\s+table|flag|triage|escalate|approve|reject|dismiss|close|hide|delete|remove|publish|deploy|submit|fill|complete|buy|purchase|add|put|for\\s+each|deduplicat(?:e|ed)|dedup(?:e|ed)|exclud(?:e|ing)|with\\s+columns|as\\s+a\\s+(?:table|list|grid)|log\\s+(?:me\\s+)?out|sign\\s+(?:me\\s+)?(?:in|out)|email|send|notify|share|compare|compute|calculate|summarize|translate|upload|download|save|bookmark|follow|subscribe|comment|reply|upvote|vote|star|refresh|reload|wait|retry|expand|collapse)";
+  "(?:open|go\\s+to|navigate\\s+to|visit|head\\s+to|switch\\s+to|jump\\s+to|locate|find\\s+(?:the\\s+)?['\"]|find\\s+the\\s+table|find\\s+the\\s+[a-z0-9\\s-]+\\s+table|select\\s+(?:['\"]|[A-Z])|search(?:\\s+or\\s+filter)?(?:\\s+for|\\s+(?:the\\s+)?(?:[a-z0-9.-]+\\s+){1,4}for)?|run\\s+a\\s+(?:quick\\s+)?search|look\\s*up|query|(?:sort(?:ed)?|order(?:ed)?)(?:\\s+(?:the\\s+)?(?:[a-z]+\\s+)?(?:results?|items?|products?|rows?|records?|entries|cards?|listings?|posts?|stories|papers?|packages?|crates?|questions?|books?|quests?|repos?|repositories|them|list))?\\s+by|(?:filter(?:ed)?|narrow)(?:\\s+(?:the\\s+)?(?:[a-z]+\\s+)?(?:results?|items?|list|catalog|rows?|entries|records?))?\\s+(?:to|by)|keep(?:ing)?\\s+only|only\\s+(?:keep|return|include|extract)|return(?:ing)?|give|provide|output|report|extract(?:ing)?|list(?:ing)?|collect(?:ing)?|scrape|read|fetch|export|gather|dump|pull|grab|retrieve|display|capture|compile|browse|inspect|take\\s+(?:the\\s+)?(?:first|top)|pick\\s+(?:the\\s+)?(?:first|top)|flag|triage|escalate|approve|reject|dismiss|close|hide|delete|remove|publish|deploy|submit|fill|complete|buy|purchase|add|put|for\\s+each|deduplicat(?:e|ed)|dedup(?:e|ed)|exclud(?:e|ing)|with\\s+columns|as\\s+a\\s+(?:table|list|grid)|log\\s+(?:me\\s+)?out|sign\\s+(?:me\\s+)?(?:in|out)|email|send|notify|share|compare|compute|calculate|summarize|translate|upload|download|save|bookmark|follow|subscribe|comment|reply|upvote|vote|star|refresh|reload|wait|retry|expand|collapse)";
 
 const CLAUSE_AND_BOUNDARY_RE = new RegExp(
   `\\s+(?:and\\s+then|then|and)\\s+(?=${CLAUSE_VERBS_AFTER_AND_SRC}\\b)`,
@@ -115,45 +127,113 @@ export function isRangePartiallyConsumed(mask: readonly boolean[], start: number
   return false;
 }
 
-/** Extracts an optional leading site/view-context phrase like `"On Hacker News, ..."` or `"On this <Name> results page,"`. */
+/**
+ * Extracts an optional leading site/view-context prepositional phrase such as
+ * `"On Hacker News, ..."`, `"On npm (npmjs.com), ..."`, `"From <Source>, ..."`,
+ * or `"On the <Title> directory page,"` while preserving constraint parens like `(page 1)`.
+ */
 export function extractLeadingSiteFraming(text: string): SiteFramingResult {
-  const match = SITE_FRAMING_PREFIX_RE.exec(text);
-  if (match === null || match[1] === undefined) return {};
-  const rawFull = match[1];
+  const prepMatch = SITE_FRAMING_PREP_RE.exec(text);
+  if (prepMatch === null) return {};
+  const bodyStart = prepMatch[0].length;
+  const maxScan = Math.min(text.length, bodyStart + 120);
+  let depth = 0;
+  let commaIdx = -1;
+  const parenSpans: Array<{ readonly start: number; readonly end: number; readonly inner: string }> = [];
+  let openIdx = -1;
+
+  for (let i = bodyStart; i < maxScan; i += 1) {
+    const ch = text[i]!;
+    if (ch === "(") {
+      if (depth === 0) openIdx = i;
+      depth += 1;
+    } else if (ch === ")" && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && openIdx >= 0) {
+        parenSpans.push({ start: openIdx, end: i + 1, inner: text.slice(openIdx + 1, i) });
+        openIdx = -1;
+      }
+    } else if (ch === "," && depth === 0) {
+      commaIdx = i;
+      break;
+    } else if ((ch === ";" || ch === "!" || ch === "?") && depth === 0) {
+      break;
+    }
+  }
+  if (commaIdx < 0) return {};
+
+  const rawFull = text.slice(bodyStart, commaIdx);
   const trailingClauseMatch = SITE_FRAMING_TRAILING_CLAUSE_RE.exec(rawFull);
   const hasTrailingDirective = trailingClauseMatch !== null;
-  const candidateSlice = hasTrailingDirective ? rawFull.slice(0, trailingClauseMatch.index) : rawFull;
-  const rawSite = candidateSlice.trim();
+  const candidateEnd = hasTrailingDirective ? bodyStart + trailingClauseMatch.index : commaIdx;
+  const preservedParens = parenSpans.filter(
+    (p) => p.end <= candidateEnd && PRESERVED_PAREN_IN_FRAMING_RE.test(p.inner)
+  );
+
+  let stripped = text.slice(bodyStart, candidateEnd);
+  for (const p of [...parenSpans].reverse()) {
+    if (p.start >= bodyStart && p.end <= candidateEnd) {
+      stripped = `${stripped.slice(0, p.start - bodyStart)} ${stripped.slice(p.end - bodyStart)}`;
+    }
+  }
+  const rawSite = stripped.replace(/\s+/gu, " ").trim();
   if (rawSite.length === 0 || /^\d{4}-\d{2}-\d{2}$/u.test(rawSite)) return {};
+  if (PURE_BATCH_OPENER_RE.test(rawSite)) return {};
+  if (UNSAFE_FRAMING_VERBS_RE.test(rawSite)) return {};
+  if (parenSpans.some((p) => p.end <= candidateEnd && UNSAFE_FRAMING_VERBS_RE.test(p.inner))) return {};
 
   const words = rawSite.split(/\s+/u);
-  const lowerWords = words.map((word) => word.toLowerCase());
+  const lowerWords = words.map((word) => word.toLowerCase().replace(/^['"‘’]+|['"‘’]+$/gu, ""));
   const endsWithContainer =
     lowerWords.length >= 2 && VIEW_CONTAINER_END_WORDS.has(lowerWords[lowerWords.length - 1]!);
+  const startsWithTheOrDemo = LEADING_DEMO_WORDS.has(lowerWords[0]!);
+  const startIdx = startsWithTheOrDemo ? 1 : 0;
+  const bodyLower = lowerWords.slice(startIdx);
+  if (bodyLower.length === 0) return {};
+  if (bodyLower.some((word) => NON_CONTEXT_QUALIFIER_WORDS.has(word))) return {};
+
+  const consumedEnd = hasTrailingDirective ? candidateEnd : commaIdx + 1;
+  const buildRanges = (): readonly TextRange[] => {
+    if (preservedParens.length === 0) return [[0, consumedEnd]];
+    const out: TextRange[] = [];
+    let cursor = 0;
+    for (const p of preservedParens) {
+      if (p.start > cursor) out.push([cursor, p.start]);
+      cursor = p.end;
+    }
+    if (consumedEnd > cursor) out.push([cursor, consumedEnd]);
+    return out;
+  };
+  const ranges = buildRanges();
 
   if (endsWithContainer) {
-    const startIdx = LEADING_DEMO_WORDS.has(lowerWords[0]!) ? 1 : 0;
-    const bodyWords = lowerWords.slice(startIdx, -1);
-    if (bodyWords.length === 0) return {};
-    if (bodyWords.some((word) => NON_CONTEXT_QUALIFIER_WORDS.has(word))) return {};
-    const siteHint = words.slice(startIdx).join(" ").trim();
-    const leadingLen = text.indexOf(rawFull);
-    const consumedEnd = hasTrailingDirective
-      ? leadingLen + trailingClauseMatch.index
-      : match[0].length;
     return {
-      siteHint,
-      consumedRange: [0, consumedEnd]
+      siteHint: words.slice(startIdx).join(" ").trim(),
+      consumedRange: ranges[0]!,
+      consumedRanges: ranges
     };
   }
 
   if (hasTrailingDirective) return {};
-  if (lowerWords.some((word) => NON_SITE_PREFIX_WORDS.has(word))) {
+
+  const isProperOrDomainContext =
+    words.slice(startIdx).some((w) => /^[A-Z]/u.test(w) || /^[a-z0-9-]+\.[a-z]{2,}$/iu.test(w)) ||
+    lowerWords.some((w) => VIEW_CONTAINER_END_WORDS.has(w));
+  const hasExplicitContainerWord = lowerWords.some((w) => VIEW_CONTAINER_END_WORDS.has(w));
+  const prepLower = prepMatch[0].trim().toLowerCase();
+  if (prepLower !== "on" && !isProperOrDomainContext) return {};
+  if (
+    !startsWithTheOrDemo &&
+    lowerWords.some((word) => NON_SITE_PREFIX_WORDS.has(word) && !(hasExplicitContainerWord && VIEW_CONTAINER_END_WORDS.has(word)))
+  ) {
     return {};
   }
+  if (startsWithTheOrDemo && !isProperOrDomainContext) return {};
+
   return {
-    siteHint: rawSite,
-    consumedRange: [0, match[0].length]
+    siteHint: words.slice(startIdx).join(" ").trim(),
+    consumedRange: ranges[0]!,
+    consumedRanges: ranges
   };
 }
 

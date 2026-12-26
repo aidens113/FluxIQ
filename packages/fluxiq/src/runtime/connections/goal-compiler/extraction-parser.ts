@@ -5,6 +5,7 @@ import type {
   GoalSelectionDirection
 } from "@fluxiq/contracts/connections";
 import type { TextRange } from "./clause-splitter.ts";
+import { SHARED_SORT_DIR_SRC, parseSortDirectionHint } from "./syntax-coverage.ts";
 
 export type ParsedExtractionDirectives = {
   readonly batchLimit?: number;
@@ -41,7 +42,7 @@ const NUMBER_WORDS: Readonly<Record<string, number>> = {
 const NUM_TOKEN_SRC = "(\\d+|one|two|three|four|five|six|seven|eight|nine|ten)";
 
 const ADVANCE_ONCE_RE = new RegExp(
-  `\\(?\\s*\\b(?:clicking|pressing|activating|following|loading|hitting|using|selecting)\\s+(?:the\\s+)?["']?(?:more|next|older|show\\s+more|load\\s+more|next\\s+page)["']?\\s+(once|twice|${NUM_TOKEN_SRC}\\s+times?)(?:\\s+to\\s+(?:reach|get\\s+to|load|view|fetch)\\s+(?:page|batch|slice)\\s+${NUM_TOKEN_SRC})?(?:,?\\s*(?:and\\s+)?stopping\\s+after\\s+(?:page|batch|slice)\\s+${NUM_TOKEN_SRC})?\\b\\s*\\)?`,
+  `\\(?\\s*\\b(?:(?:clicking|pressing|activating|following|loading|hitting|using|selecting|advancing(?:\\s+or\\s+loading\\s+more)?)\\s+(?:the\\s+)?(?:["']?(?:more|next|older|show\\s+more|load\\s+more|next\\s+page)["']?\\s+)?)(once|twice|${NUM_TOKEN_SRC}\\s+times?)(?:\\s+to\\s+(?:reach|get\\s+to|load|view|fetch)\\s+(?:page|batch|slice)\\s+${NUM_TOKEN_SRC})?(?:,?\\s*(?:and\\s+)?stopping\\s+after\\s+(?:page|batch|slice)\\s+${NUM_TOKEN_SRC})?\\b\\s*\\)?`,
   "giu"
 );
 
@@ -51,12 +52,12 @@ const STOPPING_AFTER_BATCH_RE = new RegExp(
 );
 
 const BATCH_LIMIT_RE = new RegExp(
-  `\\b(?:(?:(?:go|step|walk|browse|traverse|read|scan|paginate|iterate|loop|look|check|cycle|page)\\s+through|across|from|over|for|through|on|in)\\s+)?(?:the\\s+)?(?:first|next|those|these|up\\s+to|at\\s+most|last|only\\s+(?:the\\s+)?first)?\\s*${NUM_TOKEN_SRC}\\s+(?:batches?|slices?|pages?)(?:\\s+of\\s+(?:search\\s+)?(?:results?|entries|records?|items?|rows?|listings?|cards?|posts?|stories|papers?|repos?|repositories|packages?|crates?|questions?|books?|quests?|missions?))?\\b`,
+  `\\b(?:(?:(?:go|step|walk|browse|traverse|read|scan|paginate|iterate|loop|look|check|cycle|page)\\s+through|across|from|over|for|through|on|in)\\s+)?(?:the\\s+)?(?:first|next|those|these|up\\s+to|at\\s+most|last|only\\s+(?:the\\s+)?first)?\\s*${NUM_TOKEN_SRC}\\s+(?:batches?|slices?|pages?)(?:\\s+of\\s+(?:(?:search|matching|catalog|listed|visible|journal|recipe|job|result|results|product|article|story|data)\\s+){0,2}(?:results?|entries|records?|items?|rows?|listings?|cards?|posts?|stories|papers?|repos?|repositories|packages?|crates?|questions?|books?|quests?|missions?|specifications?|places?|listings?|series|videos?|documents?|publications?|journals?|articles?|movies?|shows?|courses?|postings?|tutorials?|parks?|recipes?|reports?|records?|ebooks?|audiobooks?|objects?|artworks?|works?|events?|releases?))?(?:\\s+if\\s+paginated)?\\b`,
   "giu"
 );
 
 const BATCH_PAGES_OF_PREFIX_RE = new RegExp(
-  `\\b(?:(?:go|step|walk|browse|traverse|read|scan|paginate|iterate|loop|look|check|cycle|page)\\s+through|across|from|over|for|through|on|in)\\s+(?:the\\s+)?(?:first|next|those|these|up\\s+to|at\\s+most|last|only\\s+(?:the\\s+)?first)?\\s*${NUM_TOKEN_SRC}\\s+(?:batches?|slices?|pages?)\\s+of\\s+([A-Za-z0-9][A-Za-z0-9_-]*(?:\\s+[A-Za-z0-9][A-Za-z0-9_-]*){0,2})\\s+(results?|entries|records?|items?|rows?|listings?|cards?|posts?|stories|papers?|repos?|repositories|packages?|crates?|questions?|books?|quests?|missions?)\\b`,
+  `\\b(?:(?:go|step|walk|browse|traverse|read|scan|paginate|iterate|loop|look|check|cycle|page)\\s+through|across|from|over|for|through|on|in)\\s+(?:the\\s+)?(?:first|next|those|these|up\\s+to|at\\s+most|last|only\\s+(?:the\\s+)?first)?\\s*${NUM_TOKEN_SRC}\\s+(?:batches?|slices?|pages?)\\s+of\\s+([A-Za-z0-9][A-Za-z0-9_-]*(?:\\s+[A-Za-z0-9][A-Za-z0-9_-]*){0,2})\\s+([a-zA-Z][a-zA-Z0-9_-]{2,24})\\b`,
   "giu"
 );
 
@@ -68,7 +69,7 @@ const BATCH_QUALIFIER_FORBIDDEN_WORDS = new Set([
 ]);
 
 const SINGLE_CURRENT_BATCH_RE =
-  /\b(?:from|on|in)\s+(?:the\s+)?(?:current|first|only\s+the\s+first)\s+(?:batch|slice|page)\b|\bonly\s+(?:the\s+)?first\s+(?:batch|slice|page)\b/giu;
+  /\b(?:from|on|in)\s+(?:the\s+)?(?:current|first|only\s+the\s+first)\s+(?:batch|slice|page)(?:\s+of\s+(?:search\s+)?(?:results?|entries|records?|items?|rows?|listings?|cards?|products?|posts?|stories|papers?|packages?))?\b|\bonly\s+(?:the\s+)?first\s+(?:batch|slice|page)\b|\(?\s*(?:(?:from|on|in)\s+)?(?:page|batch|slice)\s+1(?:\s+of\s+(?:search\s+)?(?:results?|entries|records?|items?|rows?|listings?|cards?|products?|posts?|stories|papers?|packages?))?\s*\)?/giu;
 
 const UNBOUNDED_BATCH_RE =
   /\b(?:(?:(?:go|step|walk|browse|traverse|read|scan|paginate|iterate|loop|look|check|cycle|page)\s+through|across|from|over|for|through|on|in)\s+)?(?:all|every|each|multiple|several|remaining|subsequent)\s+(?:the\s+)?(?:batches?|slices?|pages?)(?:\s+of\s+(?:search\s+)?(?:results?|entries|records?|items?|rows?|listings?|cards?|posts?|stories|papers?|repos?|repositories|packages?|crates?|questions?|books?|quests?|missions?))?\b|\b(?:across|through|over)\s+(?:batches?|slices?|pages?)\b|\b(?:paginate|paginating|pagination)(?:\s+through(?:\s+(?:all|every|the))?(?:\s+(?:batches?|slices?|pages?|results?))?)?\b|\b(?:(?:follow|click(?:ing)?|press(?:ing)?|activate|activating|use|using|go\s+to)\s+)?(?:the\s+)?next\s+(?:batch|slice|page)\b|\b(?:scroll(?:ing)?\s+(?:for\s+more|to\s+load\s+more|through(?:\s+all)?)|load\s+more|show\s+more)\b/giu;
@@ -119,7 +120,7 @@ const DEDUPE_ONLY_RE =
   /\b(?:deduplicat(?:e|ed)|dedup(?:e|ed)|no\s+duplicates|without\s+duplicates|remove\s+duplicates|unique\s+(?:results?|items?|rows?|records?|posts?|stories|entries|cards?))\b/giu;
 
 const PRESERVE_ORDER_RE =
-  /\b(?:in\s+(?:the\s+)?(?:(?:page|batch|slice|source|original|list|ranked|display|same|result|results|search|default|table|listing|card|record|entry|item|natural|reading|appearance|reverse\s+chronological|chronological|alphabetical|reverse)\s+)?order|preserv(?:e|ing)\s+(?:the\s+)?(?:page|batch|slice|source|original|list|result|results)?\s*order|keep(?:ing)?\s+(?:the\s+)?original\s+order)\b/giu;
+  /\b(?:in\s+(?:the\s+)?(?:(?:page|batch|slice|source|original|list|ranked|rank|display|same|result|results|search|default|table|listing|card|record|entry|item|natural|reading|appearance|reverse\s+chronological|chronological|alphabetical|reverse)\s+)?order|preserv(?:e|ing)\s+(?:the\s+)?(?:page|batch|slice|source|original|list|ranked|rank|table|result|results)?\s*order|keep(?:ing)?\s+(?:the\s+)?original\s+order)\b/giu;
 
 const CHEAPEST_RE = /\b(?:cheapest|lowest[- ]pric(?:e|ed)|least\s+expensive|most\s+affordable|lowest\s+cost)\b/giu;
 const MOST_EXPENSIVE_RE = /\b(?:most\s+expensive|highest[- ]pric(?:e|ed)|priciest)\b/giu;
@@ -127,23 +128,23 @@ const HIGHEST_RATED_RE = /\b(?:highest[- ]rated|best[- ]rated|top[- ]rated|best[
 const LOWEST_RATED_RE = /\b(?:lowest[- ]rated|worst[- ]rated|lowest\s+rating)\b/giu;
 
 const SORT_TARGET_NOUN_SRC =
-  "(?:the\\s+)?(?:results?|items?|products?|rows?|records?|entries|cards?|listings?|posts?|stories|papers?|packages?|crates?|questions?|books?|quests?|repos?|repositories|them|list)";
+  "(?:the\\s+)?(?:[a-zA-Z]+\\s+)?(?:results?|items?|products?|rows?|records?|entries|cards?|listings?|posts?|stories|papers?|packages?|crates?|questions?|books?|quests?|repos?|repositories|them|list)";
 
-const SORT_DIR_SRC =
-  "(?:newest\\s+first|oldest\\s+first|latest\\s+first|most\\s+recent\\s+first|earliest\\s+first|highest\\s+first|lowest\\s+first|largest\\s+first|smallest\\s+first|most\\s+first|least\\s+first|longest\\s+first|shortest\\s+first|high\\s+to\\s+low|low\\s+to\\s+high|ascending|descending|asc|desc|newest|oldest|latest|most\\s+recent|earliest|highest|lowest|largest|smallest|a\\s*(?:to|-)\\s*z|z\\s*(?:to|-)\\s*a)";
+const OPT_SORT_TAIL_SRC =
+  "(?:\\s*\\(\\s*or\\s+[^()]{1,36}\\)|\\s+or\\s+[A-Za-z][A-Za-z0-9\\s]{0,28}(?:\\s*\\([^()]{1,28}\\))?)?(?:\\s+if\\s+(?:a|the)\\s+(?:sort\\s+)?control\\s+is\\s+(?:available|present))?";
 
 const SORT_WITH_PAREN_DIR_RE = new RegExp(
-  `\\b(?:sort(?:ed)?|order(?:ed)?)\\s+(?:${SORT_TARGET_NOUN_SRC}\\s+)?(?:by\\s+)?([a-zA-Z][a-zA-Z0-9_ -]{0,36}?)\\s*\\(\\s*(${SORT_DIR_SRC})\\s*\\)`,
+  `\\b(?:sort(?:ed)?|order(?:ed)?)\\s+(?:${SORT_TARGET_NOUN_SRC}\\s+)?(?:by\\s+)?((?!by\\s+)[a-zA-Z][a-zA-Z0-9_ -]{0,36}?)\\s*\\(\\s*(${SHARED_SORT_DIR_SRC})\\s*\\)${OPT_SORT_TAIL_SRC}`,
   "giu"
 );
 
 const SORT_WITH_INLINE_DIR_RE = new RegExp(
-  `\\b(?:sort(?:ed)?|order(?:ed)?)\\s+(?:${SORT_TARGET_NOUN_SRC}\\s+)?(?:by\\s+)?([a-zA-Z][a-zA-Z0-9_ -]{0,36}?)\\s*,?\\s+(?:from\\s+)?(${SORT_DIR_SRC})\\b`,
+  `\\b(?:sort(?:ed)?|order(?:ed)?)\\s+(?:${SORT_TARGET_NOUN_SRC}\\s+)?(?:by\\s+)?((?!by\\s+)[a-zA-Z][a-zA-Z0-9_ -]{0,36}?)\\s*(?:,|:)?\\s+(?:from\\s+)?(${SHARED_SORT_DIR_SRC})${OPT_SORT_TAIL_SRC}`,
   "giu"
 );
 
 const SORT_FIELD_ONLY_RE = new RegExp(
-  `\\b(?:sort(?:ed)?|order(?:ed)?)\\s+(?:${SORT_TARGET_NOUN_SRC}\\s+)?by\\s+([a-zA-Z][a-zA-Z0-9_]{0,32}(?:\\s+(?!and\\b|then\\b|from\\b|with\\b|where\\b|whose\\b|in\\b|to\\b|for\\b|that\\b|only\\b|return\\b|give\\b|provide\\b|extract\\b|list\\b|collect\\b|limit\\b|top\\b|first\\b|up\\b|at\\b|dedup|exclud|go\\b)[a-zA-Z0-9_]{0,24}){0,2})\\b`,
+  `\\b(?:sort(?:ed)?|order(?:ed)?)\\s+(?:${SORT_TARGET_NOUN_SRC}\\s+)?by\\s+([a-zA-Z][a-zA-Z0-9_]{0,32}(?:\\s+(?!and\\b|or\\b|then\\b|from\\b|with\\b|where\\b|whose\\b|in\\b|to\\b|for\\b|that\\b|only\\b|return\\b|give\\b|provide\\b|extract\\b|list\\b|collect\\b|limit\\b|top\\b|first\\b|up\\b|at\\b|if\\b|dedup|exclud|go\\b)[a-zA-Z0-9_]{0,24}){0,2})${OPT_SORT_TAIL_SRC}`,
   "giu"
 );
 
@@ -160,14 +161,14 @@ const INLINE_OPTIONAL_MARKER_RE =
   /\s*(?:\(\s*(?:optional|(?:if|when|where)\s+(?:shown|present|available|listed|displayed|visible|any))\s*\)|\b(?:if|when|where)\s+(?:shown|present|available|listed|displayed|visible|any)\b)\s*$/iu;
 
 const SOURCE_HINT_RE =
-  /\b(?:find|locate|read|use|from|in)\s+(?:the\s+)?(?:table|grid|list|section)\s+(?:of|for|about|titled|named|called)\s+(?:"([^"]+)"|'([^']+)'|([a-zA-Z0-9][a-zA-Z0-9\s-]{1,48}?))(?=\s*(?:,|;|\.|!|\?|\band\b|\bthen\b|\bwith\b|\bwhere\b|\bwhose\b|\breturning\b|\breturn\b|\bgive\b|\bprovide\b|\bextract\b|$))/giu;
+  /\b(?:find|locate|read|use|from|in|look\s+at)\s+(?:the\s+)?(?:(?:'([^']+)'|"([^"]+)")\s+(?:table|grid|list|section)|(?:[a-zA-Z0-9-]+\s+){0,2}(?:table|grid|list|section)\s+(?:of|for|about|titled|named|called)\s+(?:"([^"]+)"|'([^']+)'|([a-zA-Z0-9][a-zA-Z0-9\s-]{1,48}?)))(?=\s*(?:,|;|\.|!|\?|\band\b|\bthen\b|\bwith\b|\bwhere\b|\bwhose\b|\breturning\b|\breturn\b|\bgive\b|\bprovide\b|\bextract\b|$))/giu;
 
 const FROM_SOURCE_CONTAINER_RE =
   /\bfrom\s+(?:the|this|that)\s+([a-zA-Z0-9][a-zA-Z0-9\s-]{0,36}?\s+(?:(?:table|grid|list|feed|queue|directory|catalog|board|index|stream|collection)\b(?:\s+(?:table|grid|list|feed|queue|directory|catalog|board|index|stream|collection)\b)?))/giu;
 
 const SOURCE_CONTAINER_FORBIDDEN_WORDS = new Set([
   "nav", "navigation", "page", "pages", "batch", "batches", "slice", "slices",
-  "first", "last", "next", "those", "these", "and", "or", "with", "without",
+  "first", "last", "next", "those", "these", "and", "or", "as", "with", "without",
   "where", "whose", "that", "which", "email", "send", "delete", "publish"
 ]);
 
@@ -225,24 +226,7 @@ function normalizeSortField(raw: string): string {
   return normalizeIdentifier(raw);
 }
 
-function parseSortDirection(rawDir: string): GoalSelectionDirection {
-  const lower = rawDir.toLowerCase().replace(/\s+/gu, " ").trim();
-  if (
-    lower.includes("high to low") ||
-    lower.includes("desc") ||
-    lower.includes("largest") ||
-    lower.includes("highest") ||
-    lower.includes("newest") ||
-    lower.includes("latest") ||
-    lower.includes("most recent") ||
-    lower.includes("longest") ||
-    lower === "most first" ||
-    lower.startsWith("z")
-  ) {
-    return "desc";
-  }
-  return "asc";
-}
+const parseSortDirection = parseSortDirectionHint;
 
 function rangesOverlap(a: TextRange, b: TextRange): boolean {
   return a[0] < b[1] && b[0] < a[1];
@@ -344,7 +328,7 @@ export function parseExtractionDirectives(text: string): ParsedExtractionDirecti
       if (start === undefined) continue;
       const end = start + match[0].length;
       if (isClaimed([start, end])) continue;
-      const hint = (match[1] ?? match[2] ?? match[3] ?? "").trim();
+      const hint = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5] ?? "").trim();
       if (hint.length === 0) continue;
       sourceHint = hint;
       trace.push(`extract:sourceHint="${hint}"`);
@@ -627,23 +611,8 @@ export function parseExtractionDirectives(text: string): ParsedExtractionDirecti
     claim(start, end);
   };
 
-  if (hasSuperlativeCue) {
-    for (const [pattern, field, direction] of [
-      [CHEAPEST_RE, "price", "asc"],
-      [MOST_EXPENSIVE_RE, "price", "desc"],
-      [HIGHEST_RATED_RE, "rating", "desc"],
-      [LOWEST_RATED_RE, "rating", "asc"]
-    ] as const) {
-      for (const match of text.matchAll(pattern)) {
-        const start = match.index;
-        if (start === undefined) continue;
-        const end = start + match[0].length;
-        if (isClaimed([start, end])) continue;
-        pushSort({ field, direction }, start, end);
-      }
-    }
-  }
-
+  // Run explicit `sort by ...` BEFORE superlatives so "sort the results by Highest rated"
+  // claims the entire clause instead of leaving "sort the results by" unconsumed.
   if (hasSortWord) {
   for (const match of text.matchAll(SORT_WITH_PAREN_DIR_RE)) {
     const start = match.index;
@@ -684,6 +653,23 @@ export function parseExtractionDirectives(text: string): ParsedExtractionDirecti
       pushSort({ field, direction: "asc", applyInEnvironment: true }, start, end);
     }
   }
+  }
+
+  if (hasSuperlativeCue) {
+    for (const [pattern, field, direction] of [
+      [CHEAPEST_RE, "price", "asc"],
+      [MOST_EXPENSIVE_RE, "price", "desc"],
+      [HIGHEST_RATED_RE, "rating", "desc"],
+      [LOWEST_RATED_RE, "rating", "asc"]
+    ] as const) {
+      for (const match of text.matchAll(pattern)) {
+        const start = match.index;
+        if (start === undefined) continue;
+        const end = start + match[0].length;
+        if (isClaimed([start, end])) continue;
+        pushSort({ field, direction }, start, end);
+      }
+    }
   }
 
   for (let i = 0; i < sortOrders.length; i += 1) {

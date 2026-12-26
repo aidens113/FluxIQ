@@ -16,23 +16,27 @@ import {
 } from "./clause-splitter.ts";
 import { requestsUnboundedBatches } from "./extraction-parser.ts";
 import { tryCompileForEachGoal, type MultiClauseCompilationOutcome } from "./for-each-compiler.ts";
+import { extractSectionTargetDetails, DEFAULT_EXTRACTION_FIELDS, ENGLISH_GOAL_PATTERNS as P } from "./intent-patterns.ts";
 import {
-  DEFAULT_EXTRACTION_FIELDS,
-  ENGLISH_GOAL_PATTERNS as P,
-  extractSectionTargetDetails
-} from "./intent-patterns.ts";
+  consumeOpenRecordPhrases,
+  consumeSafeParentheticals,
+  parseFacetFilterClause,
+  parseImperativeSortOption,
+  parseSelectToViewClause,
+  stripExpandedSearchClause
+} from "./syntax-coverage.ts";
 import type { ParsedGoalConstraints } from "./types.ts";
 
 export type { MultiClauseCompilationOutcome } from "./for-each-compiler.ts";
 
 const EXTRACT_STAGE_VERB_RE =
-  /\b(?:extract|list|collect|read|fetch|export|gather|scrape|dump|pull|grab|show|retrieve|display|get|return|give|provide|output|report|capture|compile)\b/giu;
+  /\b(?:extract(?:ing)?|list(?:ing)?|collect(?:ing)?|read(?:ing)?|fetch(?:ing)?|export(?:ing)?|gather(?:ing)?|scrape|dump|pull|grab|show|retrieve|display|get|return(?:ing)?|give|provide|output(?:ting)?|report(?:ing)?|capture|capturing|compile|compiling|browse|browsing|inspect(?:ing)?|keep(?:ing)?)\b/giu;
 
 const RECORD_STAGE_NOUN_RE =
   /\b(?:records?|items?|products?|entries|entry|rows?|listings?|cards?|tiles?|blocks?|results?|table|grid|directory|catalog|incidents?|orders?|users?|members?|accounts?|articles?|posts?|stories|story|papers?|missions?|repos?|repositories|repository|packages?|crates?|questions?|books?|methods?|quests?|threads?|topics?|submissions?|links?|projects?|releases?|issues?|comments?|reviews?|offers?|deals?|guides?|libraries|library|files?|data)\b/giu;
 
 const NAV_SOURCE_MODIFIER_RE =
-  /\bfrom\s+(?:the\s+)?(?:(?:top|bottom|left|right|side|sidebar|main|primary|secondary|header|footer|global|site|local|upper|lower)\s+)?nav(?:igation)?(?:\s+(?:bar|menu|rail|list|strip|header|panel|area))?\b/giu;
+  /\bfrom\s+(?:the\s+)?(?:(?:top|bottom|left|right|side|sidebar|main|primary|secondary|header|footer|global|site|local|upper|lower)\s+)?(?:nav(?:igation)?|[A-Z][a-zA-Z0-9_-]*)(?:\s+(?:bar|menu|rail|list|strip|header|panel|area|page))?\b/gu;
 
 const SEARCH_SCOPE_MODIFIER_RE =
   /\bin\s+(?:the\s+)?(all\s+fields?|any\s+fields?|full\s+text|title|abstract|body|description|summary|subject|author|authors|name|names|tags?|metadata|content|everything)(?:\s+field|\s+scope|\s+mode|\s+only)?\b/iu;
@@ -69,10 +73,10 @@ const RECORD_NOUN_TOKEN_SET = new Set([
 ]);
 
 const NAV_CLAUSE_RE =
-  /^\s*(?:please\s+)?(?:open|go\s+to|navigate\s+to|visit|head\s+to|switch\s+to|jump\s+to|take\s+me\s+to|bring\s+me\s+to)\b/iu;
+  /^\s*(?:please\s+)?(?:open|go\s+to|navigate\s+to|visit|head\s+to|switch\s+to|jump\s+to|take\s+me\s+to|bring\s+me\s+to|locate|find)\b/iu;
 
 const SEARCH_CLAUSE_RE =
-  /^\s*(?:please\s+)?(?:search(?:\s+[a-zA-Z0-9.-]{1,24})?\s+for|search(?:\s+for)?|look\s*up|lookup|query)\b/iu;
+  /^\s*(?:please\s+)?(?:run\s+a\s+(?:quick\s+)?search\s+for|search(?:\s+or\s+filter)?(?:\s+(?:the\s+)?(?:[a-zA-Z0-9.-]+\s+){1,4}for|\s+for)?|look\s*up|lookup|query|use\s+(?:the\s+)?[^,;]{1,42}?\s+search\s+(?:box|bar|field|input)\s+to\s+(?:look\s*up|search))/iu;
 
 const TABLE_FIND_CLAUSE_RE =
   /\b(?:find|locate)\s+(?:the\s+)?(?:([a-zA-Z0-9][a-zA-Z0-9\s-]{1,40}?)\s+)?(?:table|grid)\b/giu;
@@ -81,82 +85,10 @@ const FILTER_PREFIX_RE = /\bfilter(?:ing|ed)?(?:\s+(?:to|by|for|only))?\b/giu;
 
 const TRIAGE_CLAUSE_RE = /\b(?:flag|triage|escalate)\b(?:\s+(?:urgent|critical|flagged|matching|high[- ]priority|these|those|the|all))?(?:\s+(?:incidents?|items?|records?|entries|rows?|alerts?|issues?|cases?))?/giu;
 
-const SORT_TARGET_NOUN_SRC =
-  "(?:the\\s+)?(?:results?|items?|products?|rows?|records?|entries|cards?|listings?|posts?|stories|papers?|packages?|crates?|questions?|books?|quests?|repos?|repositories|them|list)";
-
-const SORT_DIR_EXPR_SRC =
-  "(?:newest\\s+first|oldest\\s+first|latest\\s+first|most\\s+recent\\s+first|earliest\\s+first|highest\\s+first|lowest\\s+first|largest\\s+first|smallest\\s+first|most\\s+first|least\\s+first|longest\\s+first|shortest\\s+first|high\\s+to\\s+low|low\\s+to\\s+high|ascending|descending|asc|desc|newest|oldest|latest|most\\s+recent|earliest|highest|lowest|largest|smallest|a\\s*(?:to|-)\\s*z|z\\s*(?:to|-)\\s*a)";
-
-const IMPERATIVE_SORT_CLAUSE_RE = new RegExp(
-  `^\\s*(?:please\\s+)?(?:sort|order)\\s+(?:(${SORT_TARGET_NOUN_SRC})\\s+)?by\\s+(.+)$`,
-  "iu"
-);
-
-const SORT_OPTION_PAREN_DIR_RE = new RegExp(
-  `^(.+?)\\s*\\(\\s*(${SORT_DIR_EXPR_SRC})\\s*\\)\\s*$`,
-  "iu"
-);
-
-const SORT_OPTION_INLINE_DIR_RE = new RegExp(
-  `^(.+?)\\s*,?\\s+(?:from\\s+)?(${SORT_DIR_EXPR_SRC})\\s*$`,
-  "iu"
-);
-
-const SORT_OPTION_FORBIDDEN_RE =
-  /\b(?:and|or|then|email|send|notify|delete|remove|publish|deploy|submit|buy|purchase)\b/iu;
-
 const VAGUE_COLUMNS_ON_RE =
   /\b(?:provide|give|return|extract|include|show|output)\s+columns?\s+(?:of\s+data\s+)?(?:on|for|about)\s+[^:;\n.,]+/giu;
 
-type ParsedImperativeSort = {
-  readonly rawOption: string;
-  readonly direction?: "asc" | "desc";
-  readonly hasExplicitTarget: boolean;
-};
-
-function parseSortDirectionHint(rawDir: string): "asc" | "desc" {
-  const lower = rawDir.toLowerCase().replace(/\s+/gu, " ").trim();
-  if (
-    lower.includes("high to low") ||
-    lower.includes("desc") ||
-    lower.includes("largest") ||
-    lower.includes("highest") ||
-    lower.includes("newest") ||
-    lower.includes("latest") ||
-    lower.includes("most recent") ||
-    lower.includes("longest") ||
-    lower === "most first" ||
-    lower.startsWith("z")
-  ) {
-    return "desc";
-  }
-  return "asc";
-}
-
-function parseImperativeSortClause(text: string): ParsedImperativeSort | undefined {
-  const match = IMPERATIVE_SORT_CLAUSE_RE.exec(text);
-  if (match === null || match[2] === undefined) return undefined;
-  const hasExplicitTarget = match[1] !== undefined;
-  const rawOption = match[2].trim().replace(/[.!?]+$/u, "").trim();
-  if (rawOption.length === 0 || SORT_OPTION_FORBIDDEN_RE.test(rawOption)) return undefined;
-  const parenMatch = SORT_OPTION_PAREN_DIR_RE.exec(rawOption);
-  if (parenMatch !== null && parenMatch[2] !== undefined) {
-    return {
-      rawOption,
-      direction: parseSortDirectionHint(parenMatch[2]),
-      hasExplicitTarget
-    };
-  }
-  const inlineMatch = SORT_OPTION_INLINE_DIR_RE.exec(rawOption);
-  if (inlineMatch !== null && inlineMatch[2] !== undefined) {
-    return {
-      rawOption,
-      direction: parseSortDirectionHint(inlineMatch[2]),
-      hasExplicitTarget
-    };
-  }
-  return { rawOption, hasExplicitTarget };
-}
+const parseImperativeSortClause = parseImperativeSortOption;
 
 function buildSearchStep(params: {
   readonly query: string;
@@ -246,23 +178,30 @@ function buildTail(
   };
 }
 
+function buildFilterStep(params: {
+  readonly facet: string;
+  readonly optional: boolean;
+}): GoalSpec {
+  return {
+    id: "english.filter_results",
+    kind: "achieve_facts",
+    facts: [clause(atom("view_state", lit("filtered_results")))],
+    inputBindings: {
+      filterOption: params.facet,
+      ...(params.optional ? { optional: true } : {})
+    }
+  };
+}
+
 function stripSearchPrefixInClause(
   segment: ClauseSegment
-): { readonly siteHint?: string; readonly query: string; readonly searchScope?: string } | undefined {
-  const m =
-    /^\s*(?:please\s+)?(?:search(?:\s+for|\s+([a-zA-Z0-9.-]{1,24})\s+for)?|look\s*up|lookup|query)\s+(?:"([^"]+)"|'([^']+)'|([a-zA-Z0-9][a-zA-Z0-9\s&+'/-]*?))(?:\s+in\s+(?:the\s+)?(all\s+fields?|any\s+fields?|full\s+text|title|abstract|body|description|summary|subject|author|authors|name|names|tags?|metadata|content|everything)(?:\s+field|\s+scope|\s+mode|\s+only)?)?$/iu.exec(
-      segment.text
-    );
-  if (m === null) return undefined;
-  const query = (m[2] ?? m[3] ?? m[4] ?? "").trim();
-  if (query.length === 0) return undefined;
-  const site = m[1]?.trim();
-  const rawScope = m[5]?.trim();
-  const searchScope = rawScope !== undefined ? rawScope.toLowerCase().replace(/\s+/gu, "_") : undefined;
+): { readonly siteHint?: string; readonly query: string; readonly searchScope?: string; readonly filterHint?: string } | undefined {
+  const expanded = stripExpandedSearchClause(segment.text);
+  if (expanded === undefined) return undefined;
   return {
-    ...(site !== undefined && site.length > 0 ? { siteHint: site } : {}),
-    query,
-    ...(searchScope !== undefined ? { searchScope } : {})
+    query: expanded.query,
+    ...(expanded.searchScope !== undefined ? { searchScope: expanded.searchScope } : {}),
+    ...(expanded.filterHint !== undefined ? { filterHint: expanded.filterHint } : {})
   };
 }
 
@@ -404,7 +343,7 @@ export function tryCompileMultiClauseGoal(
 
   const segments = splitGoalClauses(primaryText, 0);
   const steps: GoalSpec[] = [];
-  const pendingSorts: ParsedImperativeSort[] = [];
+  const pendingSorts: ReturnType<typeof parseImperativeSortClause>[] = [];
   const intents: string[] = [];
   const trace: string[] = [...parsed.trace];
   const extraContextPhrases: string[] = [];
@@ -425,7 +364,7 @@ export function tryCompileMultiClauseGoal(
     const segRangeUnconsumed = mask.slice(seg.start, seg.end).some((v) => !v);
     if (!segRangeUnconsumed) continue;
 
-    // 1. Search clause (e.g. `search for 'agent framework' in All fields`).
+    // 1. Search clause (e.g. `search for 'agent framework' in All fields`, `search journals for 'ml'`).
     if (SEARCH_CLAUSE_RE.test(seg.text)) {
       const searchParsed = stripSearchPrefixInClause(seg);
       if (searchParsed !== undefined) {
@@ -439,6 +378,11 @@ export function tryCompileMultiClauseGoal(
           ...(searchParsed.searchScope !== undefined ? { searchScope: searchParsed.searchScope } : {})
         }));
         intents.push("search_catalog");
+        if (searchParsed.filterHint !== undefined) {
+          steps.push(buildFilterStep({ facet: searchParsed.filterHint, optional: false }));
+          intents.push("filter_results");
+          trace.push(`stage:filter_results("${searchParsed.filterHint}")`);
+        }
         extraContextPhrases.push(searchParsed.query);
         trace.push(`stage:search_catalog("${searchParsed.query}")`);
         markRangeConsumed(mask, seg.start, seg.end);
@@ -463,7 +407,42 @@ export function tryCompileMultiClauseGoal(
           extraContextPhrases.push(parsed.inputBindings.targetQuery);
           trace.push(`stage:search_catalog("${parsed.inputBindings.targetQuery}")`);
         }
+        const trailingLeftover = seg.text.slice(0).trim();
+        const expandedHere = stripExpandedSearchClause(trailingLeftover);
+        if (expandedHere !== undefined) {
+          markRangeConsumed(mask, seg.start + expandedHere.matchStart, seg.start + expandedHere.matchEnd);
+        }
       }
+      continue;
+    }
+
+    // 1b. Facet filter / narrow clause (`filter to Public Domain artworks if the filter control is available`).
+    // Skip stock/availability phrases already compiled into structured `available == true/false` constraints.
+    const facetClause = parseFacetFilterClause(seg.text);
+    if (
+      facetClause !== undefined &&
+      !/\b(?:in[- ]stock|out[- ]of[- ]stock|available|unavailable)\b/iu.test(facetClause.facet)
+    ) {
+      steps.push(buildFilterStep({ facet: facetClause.facet, optional: facetClause.optional }));
+      intents.push("filter_results");
+      sawFilterStep = true;
+      trace.push(`stage:filter_results("${facetClause.facet}"${facetClause.optional ? ",optional" : ""})`);
+      markRangeConsumed(mask, seg.start + facetClause.matchStart, seg.start + facetClause.matchEnd);
+      continue;
+    }
+
+    // 1c. Select-to-view clause (`select California to view its parks`).
+    const selectClause = parseSelectToViewClause(seg.text);
+    if (selectClause !== undefined) {
+      steps.push(buildNavigateStep({
+        section: selectClause.section,
+        label: selectClause.target,
+        ...(parsed.siteHint !== undefined ? { siteHint: parsed.siteHint } : {})
+      }));
+      intents.push("navigate_section");
+      extraContextPhrases.push(selectClause.target);
+      trace.push(`stage:navigate_section(${selectClause.section},"${selectClause.target}")`);
+      markRangeConsumed(mask, seg.start + selectClause.matchStart, seg.start + selectClause.matchEnd);
       continue;
     }
 
@@ -563,11 +542,14 @@ export function tryCompileMultiClauseGoal(
       }
     }
 
-    // 6. Triage follow-up clause (`and flag urgent incidents`).
+    // 6. Triage follow-up clause (`and flag urgent incidents`), never matching an already-consumed column name like `flag`.
     for (const m of seg.text.matchAll(TRIAGE_CLAUSE_RE)) {
       if (m.index === undefined) continue;
+      const start = seg.start + m.index;
+      const end = start + m[0].length;
+      if (mask.slice(start, end).every(Boolean)) continue;
       sawTriage = true;
-      markRangeConsumed(mask, seg.start + m.index, seg.start + m.index + m[0].length);
+      markRangeConsumed(mask, start, end);
     }
   }
 
@@ -577,18 +559,27 @@ export function tryCompileMultiClauseGoal(
     parsed.inputBindings.targetQuery.length > 0 &&
     !intents.includes("search_catalog")
   ) {
+    const scopeFromBindings =
+      typeof parsed.inputBindings.searchScope === "string" ? parsed.inputBindings.searchScope : undefined;
     steps.unshift(buildSearchStep({
       query: parsed.inputBindings.targetQuery,
-      ...(parsed.siteHint !== undefined ? { siteHint: parsed.siteHint } : {})
+      ...(parsed.siteHint !== undefined ? { siteHint: parsed.siteHint } : {}),
+      ...(scopeFromBindings !== undefined ? { searchScope: scopeFromBindings } : {})
     }));
     intents.unshift("search_catalog");
     trace.push(`stage:search_catalog("${parsed.inputBindings.targetQuery}")`);
+    if (typeof parsed.inputBindings.filterHint === "string" && parsed.inputBindings.filterHint.length > 0 && !intents.includes("filter_results")) {
+      steps.splice(1, 0, buildFilterStep({ facet: parsed.inputBindings.filterHint, optional: false }));
+      intents.splice(1, 0, "filter_results");
+      trace.push(`stage:filter_results("${parsed.inputBindings.filterHint}")`);
+    }
   }
 
   // Emit latched UI sort steps after search/nav and before extract_data.
   const hasPrecedingNavOrSearch =
-    intents.includes("search_catalog") || intents.includes("navigate_section");
+    intents.includes("search_catalog") || intents.includes("navigate_section") || intents.includes("filter_results");
   for (const sortSpec of pendingSorts) {
+    if (sortSpec === undefined) continue;
     if (hasPrecedingNavOrSearch || sortSpec.hasExplicitTarget) {
       steps.push(buildSortStep({
         sortOption: sortSpec.rawOption,
@@ -596,7 +587,7 @@ export function tryCompileMultiClauseGoal(
       }));
       intents.push("sort_results");
       trace.push(
-        `stage:sort_results("${sortSpec.rawOption}"${sortSpec.direction !== undefined ? `,${sortSpec.direction}` : ""})`
+        `stage:sort_results("${sortSpec.rawOption}"${sortSpec.direction !== undefined ? `,${sortSpec.direction}` : ""}${sortSpec.optional ? ",optional" : ""})`
       );
     }
   }
@@ -606,6 +597,21 @@ export function tryCompileMultiClauseGoal(
     sawExtract = true;
   }
   if (!sawExtract) return undefined;
+
+  // Consume open-vocabulary record noun phrases, container phrases, and safe parentheticals
+  // ONLY when anchored to a valid extraction target (explicit columns, filter, policy, or sort).
+  const hasExtractionAnchor =
+    parsed.explicitFields !== undefined ||
+    parsed.filterExpr !== undefined ||
+    parsed.extractionPolicy !== undefined ||
+    parsed.sortSpec !== undefined ||
+    parsed.rowLimit !== undefined ||
+    parsed.batchLimit !== undefined;
+  if (hasExtractionAnchor) {
+    consumeOpenRecordPhrases(primaryText, segments, mask);
+  } else {
+    consumeSafeParentheticals(primaryText, mask);
+  }
 
   // FAIL-CLOSED RESIDUAL COVERAGE GATE: refuse to silently return `ok: true` with dropped clauses!
   const residual = computeResidualCoverage(primaryText, mask);
@@ -672,6 +678,8 @@ export function tryCompileMultiClauseGoal(
       steps.length > 1 &&
       (key === "targetQuery" ||
         key === "searchQuery" ||
+        key === "searchScope" ||
+        key === "filterHint" ||
         key === "targetSection" ||
         key === "sectionLabel" ||
         key === "navCategory" ||

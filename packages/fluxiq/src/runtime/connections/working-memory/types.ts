@@ -25,6 +25,12 @@ export type GroundTextInput = {
 /** Optional text grounding callback returning grounded symbolic observations for a string attribute. */
 export type GroundTextCallback = (input: GroundTextInput) => readonly SymbolicObservation[];
 
+/** Opaque bounded cross-step cache reusing deterministic text grounding across `ingestEnvironmentView` calls. */
+export interface WorkingMemoryGroundingCache {
+  /** Clears all cached grounding and full-text analysis entries. */
+  clear(): void;
+}
+
 /** Inputs required to ingest an EnvironmentView into transient symbolic working memory. */
 export type IngestEnvironmentViewInput = {
   readonly environment: Environment;
@@ -32,6 +38,7 @@ export type IngestEnvironmentViewInput = {
   readonly previous?: WorkingMemoryState;
   readonly lexicon?: readonly ConceptLexiconEntry[];
   readonly groundText?: GroundTextCallback;
+  readonly groundingCache?: WorkingMemoryGroundingCache;
   readonly viewSequence?: number;
   readonly observedAtMs?: number;
   readonly dataReturned?: JsonValue;
