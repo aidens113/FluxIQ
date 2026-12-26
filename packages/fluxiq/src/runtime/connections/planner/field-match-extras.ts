@@ -5,6 +5,12 @@ import type {
   PrimaryTitleMatch,
   ResolvedRecordField
 } from "./field-match-fallbacks.ts";
+import {
+  resolveEmbeddedRecordProseField,
+  withEmbeddedRecordProseFallbacks
+} from "./record-prose-match.ts";
+
+export { resolveEmbeddedRecordProseField, withEmbeddedRecordProseFallbacks };
 
 export const AVAILABILITY_PRIMARY_KEYS = [
   "availability",
@@ -353,7 +359,13 @@ export function resolveEmbeddedControlledVocabField(params: {
   readonly resolveTitle?: (() => ResolvedRecordField) | undefined;
 }): ResolvedRecordField {
   const spec = findEmbeddedVocabSpec(params.equivKeys);
-  if (spec === undefined) return { found: false };
+  if (spec === undefined) {
+    return resolveEmbeddedRecordProseField({
+      record: params.record,
+      equivKeys: params.equivKeys,
+      resolveTitle: params.resolveTitle
+    });
+  }
   const primaryHit = scanDescriptorSet(params.record, PRIMARY_DESCRIPTOR_KEYS, spec, params.resolvedFields);
   if (primaryHit.found) return primaryHit;
   const secondaryHit = scanDescriptorSet(params.record, SECONDARY_DESCRIPTOR_KEYS, spec, params.resolvedFields);
@@ -405,5 +417,5 @@ export function withEmbeddedControlledVocabFallbacks(
     out ??= new Map(base);
     out.set(field, hit);
   }
-  return out ?? base;
+  return withEmbeddedRecordProseFallbacks(record, fields, out ?? base, getEquivKeys, lazyTitle);
 }

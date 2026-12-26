@@ -27,7 +27,7 @@ const COLLAPSE_MATCH_RATIO_THRESHOLD = 0.8;
 const RATIO_PRECISION = 10_000;
 
 const SYNONYM_GROUPS: readonly (readonly string[])[] = [
-  ["title", "name", "heading", "label"],
+  ["title", "name", "heading", "label", "model"],
   ["url", "href", "link", "address"],
   ["description", "summary", "snippet", "excerpt"],
   ["price", "cost", "amount"],

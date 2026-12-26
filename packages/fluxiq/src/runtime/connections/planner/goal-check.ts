@@ -1,10 +1,11 @@
 import { k3And, k3OrAll } from "@fluxiq/contracts/connections";
-import type { ConditionClause, ExtractDataGoalSpec, ForEachGoalSpec, GoalSpec, TruthValue } from "@fluxiq/contracts/connections";
+import type { ConditionClause, ExtractDataGoalSpec, ForEachGoalSpec, GoalFilterExpr, GoalSpec, TruthValue } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import { buildUnificationContext, evaluateConditionClauses } from "../inference/index.ts";
 import type { InferenceState } from "../inference/index.ts";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
 import { MAX_SAME_VIEW_LIST_READS } from "./candidate-ranking.ts";
+import { buildFieldAliasIndex, getEquivalentFieldKeys, normalizeFieldKey } from "./constraints.ts";
 import { extractAndShapeRecords } from "./extraction-engine.ts";
 import { extractForEachSourceItems } from "./for-each-items.ts";
 import { evaluateExtractQuality } from "./quality-critic.ts";
@@ -71,6 +72,83 @@ function evaluateVerifyClauses(
   if (verify === undefined || verify.length === 0) return "true";
   const context = buildUnificationContext(inferenceState, workingMemory, inputBindings);
   return evaluateConditionClauses(verify, context).truth;
+}
+
+const PRIMARY_IDENTITY_FIELD_KEYS: ReadonlySet<string> = new Set([
+  "title", "name", "label", "heading", "subject"
+]);
+const OPTIONAL_METADATA_FIELD_KEYS: ReadonlySet<string> = new Set(
+  "salary compensation pay wage wages stipend rating ratings stars star_rating reviews review_count review sku upc ean isbn asin mileage year beds bedrooms baths bathrooms sqft square_feet url href link permalink".split(" ")
+);
+
+function collectFilterExprFieldKeys(expr: GoalFilterExpr, out: Set<string>): void {
+  if (expr.kind === "and" || expr.kind === "or") {
+    for (const child of expr.exprs) collectFilterExprFieldKeys(child, out);
+    return;
+  }
+  if (expr.kind === "not") {
+    collectFilterExprFieldKeys(expr.expr, out);
+    return;
+  }
+  const targets = expr.targetFields !== undefined && expr.targetFields.length > 0 ? expr.targetFields : [expr.field];
+  for (const field of targets) out.add(normalizeFieldKey(field));
+}
+
+function isOptionalMetadataFieldKey(field: string): boolean {
+  const norm = normalizeFieldKey(field);
+  if (norm.length === 0) return false;
+  if (OPTIONAL_METADATA_FIELD_KEYS.has(norm)) return true;
+  const parts = norm.split("_");
+  const last = parts[parts.length - 1] ?? "";
+  const lastTwo = parts.length >= 2 ? `${parts[parts.length - 2]}_${last}` : "";
+  return OPTIONAL_METADATA_FIELD_KEYS.has(last) || (lastTwo.length > 0 && OPTIONAL_METADATA_FIELD_KEYS.has(lastTwo));
+}
+
+function findSatisfiableAbsentOptionalColumns(
+  goal: ExtractDataGoalSpec,
+  shaped: ReturnType<typeof extractAndShapeRecords>,
+  inferenceState: InferenceState
+): readonly string[] | undefined {
+  if (shaped.missingRequiredFields.length === 0 || shaped.filteredRows.length === 0) return undefined;
+  if (goal.extraction?.minFieldCoverage !== undefined) return undefined;
+  const aliasIndex = buildFieldAliasIndex(inferenceState);
+  const constrainedKeys = new Set<string>();
+  for (const constraint of goal.constraints ?? []) {
+    const targets = constraint.targetFields !== undefined && constraint.targetFields.length > 0 ? constraint.targetFields : [constraint.field];
+    for (const field of targets) for (const equiv of getEquivalentFieldKeys(field, aliasIndex)) constrainedKeys.add(equiv);
+  }
+  if (goal.filter !== undefined) {
+    const rawFilterKeys = new Set<string>();
+    collectFilterExprFieldKeys(goal.filter, rawFilterKeys);
+    for (const key of rawFilterKeys) for (const equiv of getEquivalentFieldKeys(key, aliasIndex)) constrainedKeys.add(equiv);
+  }
+  const missingSet = new Set(shaped.missingRequiredFields);
+  if (goal.fields.some((field) => PRIMARY_IDENTITY_FIELD_KEYS.has(normalizeFieldKey(field)) && missingSet.has(field))) return undefined;
+  if (!shaped.fieldCoverage.some((entry) => !entry.optional && !missingSet.has(entry.field) && entry.presentCount > 0)) return undefined;
+  for (const missingField of shaped.missingRequiredFields) {
+    if (PRIMARY_IDENTITY_FIELD_KEYS.has(normalizeFieldKey(missingField)) || !isOptionalMetadataFieldKey(missingField)) return undefined;
+    if (getEquivalentFieldKeys(missingField, aliasIndex).some((key) => constrainedKeys.has(key))) return undefined;
+  }
+  return shaped.missingRequiredFields;
+}
+
+function formatOptionalColumnNote(shaped: ReturnType<typeof extractAndShapeRecords>, columns: readonly string[]): string {
+  const coverageByField = new Map(shaped.fieldCoverage.map((entry) => [entry.field, entry]));
+  const absent = columns.filter((field) => (coverageByField.get(field)?.presentCount ?? 0) === 0);
+  const sparse = columns.filter((field) => (coverageByField.get(field)?.presentCount ?? 0) > 0);
+  const parts: string[] = [];
+  if (absent.length > 0) parts.push(`absent optional column(s): ${absent.join(", ")}`);
+  if (sparse.length > 0) parts.push(`sparse optional column(s): ${sparse.join(", ")}`);
+  return `; ${parts.join("; ")}`;
+}
+
+function formatAchievedExtractDetails(
+  shaped: ReturnType<typeof extractAndShapeRecords>,
+  stopReason: string,
+  extraSuffix = ""
+): string {
+  const dedupeNote = shaped.dedupedRemoved > 0 ? `, deduplicated ${String(shaped.dedupedRemoved)} duplicate(s)` : "";
+  return `Extracted ${String(shaped.rows.length)} row(s) (${String(shaped.filteredRows.length)} matched, ${String(shaped.dedupedRecordCount)} unique${dedupeNote}); ${stopReason}${extraSuffix}.`;
 }
 
 function evaluateExtractDataGoal(
@@ -250,21 +328,30 @@ function evaluateExtractDataGoal(
           : noMoreBatches
             ? "no further batches remain"
             : "no next-batch control or unread list remains";
-    const dedupeNote =
-      shaped.dedupedRemoved > 0
-        ? `, deduplicated ${String(shaped.dedupedRemoved)} duplicate(s)`
-        : "";
     return {
       truth: combinedTruth,
       details:
         combinedTruth === "true"
-          ? `Extracted ${String(shaped.rows.length)} row(s) (${String(shaped.filteredRows.length)} matched, ${String(shaped.dedupedRecordCount)} unique${dedupeNote}); ${stopReason}.`
+          ? formatAchievedExtractDetails(shaped, stopReason)
           : "Extracted records did not satisfy verification clauses.",
       ...qualityField
     };
   }
 
   if ((reachedBatchLimit || (viewExhausted && !shaped.hasPendingCoverageMore && hasRecords)) && effectivePagesRead > 0) {
+    const satisfiableOptional = hasRecords ? findSatisfiableAbsentOptionalColumns(goal, shaped, inferenceState) : undefined;
+    if (satisfiableOptional !== undefined) {
+      const combinedTruth = k3And("true", verifyTruth);
+      const stopReason = reachedBatchLimit ? `reached batchLimit (${String(batchLimit)})` : "no next-batch control or unread list remains";
+      return {
+        truth: combinedTruth,
+        details:
+          combinedTruth === "true"
+            ? formatAchievedExtractDetails(shaped, stopReason, formatOptionalColumnNote(shaped, satisfiableOptional))
+            : "Extracted records did not satisfy verification clauses.",
+        ...qualityField
+      };
+    }
     return {
       truth: "false",
       details: hasRecords

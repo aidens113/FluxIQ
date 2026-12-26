@@ -5642,6 +5642,40 @@
         "reason": "Minimum distinct requested fields needed to test pairwise cross-column value collapse; a single-field extraction cannot collide across two columns."
       }
     },
+    "packages/fluxiq/src/runtime/connections/planner/record-prose-match.ts": {
+      "MAX_TITLE_FOR_EMBEDDED_CHARS": {
+        "class": "threshold",
+        "reason": "Upper character threshold (160) distinguishing concise titles from prose paragraphs when inferring a leading brand token; drops no data."
+      },
+      "MAX_ENTITY_CHARS": {
+        "class": "threshold",
+        "reason": "Upper character threshold (80) for an embedded organization/employer segment so full sentences are not misclassified as entity names; drops no data."
+      },
+      "MAX_ENTITY_WORDS": {
+        "class": "threshold",
+        "reason": "Upper word count threshold (8) for an embedded organization/employer segment so prose clauses are not misclassified as entity names; drops no data."
+      },
+      "MAX_LOCATION_CHARS": {
+        "class": "threshold",
+        "reason": "Upper character threshold (80) for an embedded city/region/work-mode location segment so long descriptions are not misclassified as locations; drops no data."
+      },
+      "MIN_BRAND_WORD_COUNT": {
+        "class": "threshold",
+        "reason": "Minimum word count (2) required in a title before treating its leading token as a brand name so single-word generic titles are left unresolved."
+      },
+      "MIN_BRAND_CHARS": {
+        "class": "threshold",
+        "reason": "Minimum character length (2) for an inferred leading brand token so single-letter prefixes are not mistaken for brands."
+      },
+      "MIN_DELIMITED_SEGMENTS": {
+        "class": "threshold",
+        "reason": "Minimum segment count (2) required to split a compound delimiter-separated or multi-line title into head title plus trailing metadata."
+      },
+      "MIN_K_SALARY_FLOOR": {
+        "class": "threshold",
+        "reason": "Minimum lower bound (10) for symbol-less K-suffixed compensation ranges (e.g. 120K-215K) so non-salary tokens like 1K-2K resolutions are excluded."
+      }
+    },
     "packages/fluxiq/src/runtime/connections/planner/schema-aligner.ts": {
       "MAX_BATCH_KEYS": {
         "class": "numeric",
