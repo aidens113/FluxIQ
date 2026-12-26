@@ -2,6 +2,7 @@ import type { GoalConstraintOperator, GoalFilterValueKind } from "@fluxiq/contra
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import { analyzeText, extractTypedValues, lemmatizeToken, parseFormattedNumber } from "../grounding/index.ts";
 import {
+  classifyConceptClauses,
   getEquivalentFieldKeys,
   normalizeFieldKey,
   type FieldAliasIndex
@@ -67,70 +68,6 @@ const CONCEPT_STOP_WORDS: ReadonlySet<string> = new Set([
   "is", "are", "was", "were", "be", "been", "being",
   "has", "have", "had", "as", "and", "or"
 ]);
-const CONCEPT_CLAUSE_SPLIT_RE = /(?:[!?\n;]+|(?<!\d)\.(?!\d))+/;
-
-const CONCEPT_COUNTERFACTUAL_TOKEN_FAMILY: ReadonlyMap<string, string> = new Map<string, string>([
-  // Negation / non-occurrence
-  ["not", "not"],
-  ["never", "never"],
-  ["no", "no"],
-  ["without", "without"],
-  ["cannot", "cannot"],
-  ["unable", "unable"],
-  // Aborted / failed / cancelled
-  ["abort", "abort"],
-  ["aborted", "abort"],
-  ["aborting", "abort"],
-  ["aborts", "abort"],
-  ["cancel", "cancel"],
-  ["canceled", "cancel"],
-  ["cancelled", "cancel"],
-  ["canceling", "cancel"],
-  ["cancelling", "cancel"],
-  ["cancels", "cancel"],
-  ["fail", "fail"],
-  ["failed", "fail"],
-  ["failing", "fail"],
-  ["fails", "fail"],
-  ["failure", "fail"],
-  ["failures", "fail"],
-  ["unsuccessful", "unsuccessful"],
-  ["unsuccessfully", "unsuccessful"],
-  ["scrubbed", "scrubbed"],
-  ["incomplete", "incomplete"],
-  ["uncompleted", "incomplete"],
-  // Rehearsal / attempt / uncompleted / planned
-  ["rehearsal", "rehearsal"],
-  ["rehearsals", "rehearsal"],
-  ["rehearse", "rehearsal"],
-  ["rehearsed", "rehearsal"],
-  ["rehearsing", "rehearsal"],
-  ["practice", "practice"],
-  ["practiced", "practice"],
-  ["practicing", "practice"],
-  ["simulate", "simulate"],
-  ["simulated", "simulate"],
-  ["simulating", "simulate"],
-  ["simulation", "simulate"],
-  ["simulations", "simulate"],
-  ["mock", "mock"],
-  ["mocked", "mock"],
-  ["mocking", "mock"],
-  ["mocks", "mock"],
-  ["attempt", "attempt"],
-  ["attempted", "attempt"],
-  ["attempting", "attempt"],
-  ["attempts", "attempt"],
-  ["planned", "planned"],
-  ["proposed", "proposed"],
-  ["intended", "intended"],
-  ["scheduled", "scheduled"]
-]);
-
-const CONCEPT_COUNTERFACTUAL_PHRASES: readonly { readonly family: string; readonly tokens: readonly string[] }[] = [
-  { family: "dry_run", tokens: ["dry", "run"] },
-  { family: "dry_run", tokens: ["dry", "runs"] }
-];
 
 const isPresentValue = (value: JsonValue | undefined): boolean =>
   value !== undefined && value !== null && !(typeof value === "string" && value.trim().length === 0);
@@ -487,74 +424,20 @@ function canonicalConceptLemma(token: string): string {
   return lemmatizeToken(once);
 }
 
-function containsTokenSequence(tokens: readonly string[], sequence: readonly string[]): boolean {
-  if (sequence.length === 0 || sequence.length > tokens.length) return false;
-  const maxStart = tokens.length - sequence.length;
-  for (let start = 0; start <= maxStart; start += 1) {
-    let matched = true;
-    for (let offset = 0; offset < sequence.length; offset += 1) {
-      if (tokens[start + offset] !== sequence[offset]) {
-        matched = false;
-        break;
-      }
-    }
-    if (matched) return true;
-  }
-  return false;
-}
-
-function collectAllowedCounterfactualFamilies(expectedTokens: readonly string[]): ReadonlySet<string> {
-  const allowed = new Set<string>();
-  for (const token of expectedTokens) {
-    const family = CONCEPT_COUNTERFACTUAL_TOKEN_FAMILY.get(token);
-    if (family !== undefined) allowed.add(family);
-  }
-  for (const phrase of CONCEPT_COUNTERFACTUAL_PHRASES) {
-    if (containsTokenSequence(expectedTokens, phrase.tokens)) {
-      allowed.add(phrase.family);
-    }
-  }
-  return allowed;
-}
-
-function clauseHasCounterfactualCue(
-  clauseTokens: readonly string[],
-  allowedFamilies: ReadonlySet<string>
-): boolean {
-  for (const token of clauseTokens) {
-    const family = CONCEPT_COUNTERFACTUAL_TOKEN_FAMILY.get(token);
-    if (family !== undefined && !allowedFamilies.has(family)) return true;
-  }
-  for (const phrase of CONCEPT_COUNTERFACTUAL_PHRASES) {
-    if (!allowedFamilies.has(phrase.family) && containsTokenSequence(clauseTokens, phrase.tokens)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function collectActiveConceptLemmas(
   text: string,
-  allowedCounterfactualFamilies: ReadonlySet<string>
+  expectedTokens: readonly string[]
 ): ReadonlySet<string> {
   const active = new Set<string>();
-  const clauses = text.split(CONCEPT_CLAUSE_SPLIT_RE);
-  for (const clause of clauses) {
-    const tokens = analyzeText(clause).tokens;
-    if (tokens.length === 0) continue;
-    if (clauseHasCounterfactualCue(tokens, allowedCounterfactualFamilies)) {
+  for (const clause of classifyConceptClauses(text, expectedTokens)) {
+    for (const token of clause.tokens) {
+      const lemma = canonicalConceptLemma(token);
+      if (lemma.length === 0) continue;
       // A later counter-factual/negated clause in the same text explicitly retracts concepts it mentions
       // (e.g. "staging module test; no production deployment") without affecting unrelated earlier clauses
       // (e.g. "Deployed to production. No issues occurred.").
-      for (const token of tokens) {
-        const lemma = canonicalConceptLemma(token);
-        if (lemma.length > 0) active.delete(lemma);
-      }
-      continue;
-    }
-    for (const token of tokens) {
-      const lemma = canonicalConceptLemma(token);
-      if (lemma.length > 0) active.add(lemma);
+      if (clause.counterfactual) active.delete(lemma);
+      else active.add(lemma);
     }
   }
   return active;
@@ -619,10 +502,9 @@ export function evaluateConceptMatchAcrossTexts(
   const allContentLemmas = [...headLemmas, ...tailLemmas];
   if (allContentLemmas.length === 0) return false;
 
-  const allowedCounterfactualFamilies = collectAllowedCounterfactualFamilies(expectedAnalyzed.tokens);
   const activeLemmas = new Set<string>();
   for (const text of texts) {
-    for (const lemma of collectActiveConceptLemmas(text, allowedCounterfactualFamilies)) {
+    for (const lemma of collectActiveConceptLemmas(text, expectedAnalyzed.tokens)) {
       activeLemmas.add(lemma);
     }
   }

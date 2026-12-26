@@ -139,6 +139,7 @@ type SessionLoopAccumulator = {
   readonly dataReturned: JsonValue[];
   readonly decisionTimings: number[];
   previousMemory: WorkingMemoryState | undefined;
+  pendingView: EnvironmentView | undefined;
   lastStepData: JsonValue | undefined;
   trackingState: SymbolicRunTrackingState;
   stepIndex: number;
@@ -517,12 +518,26 @@ function executeSingleSessionStep(
   const actionDef = Object.hasOwn(environment.actions, chosen.action)
     ? environment.actions[chosen.action]
     : undefined;
+  const actionReturnsData = actionDef?.returns === "data";
+  let afterStateSignature: string | undefined;
+  if (executionResult.ok && actionReturnsData && executionResult.data !== undefined) {
+    const afterView = executionResult.view ?? world.currentView();
+    acc.pendingView = afterView;
+    const nextMemory = ingestEnvironmentView({
+      environment,
+      view: afterView,
+      viewSequence: stepIndex + 1,
+      observedAtMs: (stepIndex + 1) * 1000
+    });
+    afterStateSignature = nextMemory.stateSignature;
+  }
   acc.trackingState = advanceSymbolicTrackingState({
     previous: acc.trackingState,
     decision,
     executedOk: executionResult.ok,
-    actionReturnsData: actionDef?.returns === "data",
+    actionReturnsData,
     beforeStateSignature: workingMemory.stateSignature,
+    ...(afterStateSignature !== undefined ? { afterStateSignature } : {}),
     ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
     ...(executionResult.data !== undefined ? { dataReturned: executionResult.data } : {})
   });
@@ -597,13 +612,15 @@ export function runSymbolicBenchmarkLoop(
     dataReturned: [],
     decisionTimings: [],
     previousMemory: undefined,
+    pendingView: undefined,
     lastStepData: undefined,
     trackingState: {},
     stepIndex: 0
   };
 
   while (true) {
-    const view = acc.world.currentView();
+    const view = acc.pendingView ?? acc.world.currentView();
+    acc.pendingView = undefined;
     const stepSlice = input.resolveSlice?.(view, acc.stepIndex) ?? input.slice;
     const stepKb = stepSlice?.kb ?? input.kb;
     if (stepKb === undefined) {
@@ -644,13 +661,15 @@ export async function runSymbolicSliceLoop(
     dataReturned: [],
     decisionTimings: [],
     previousMemory: undefined,
+    pendingView: undefined,
     lastStepData: undefined,
     trackingState: {},
     stepIndex: 0
   };
 
   while (true) {
-    const view = acc.world.currentView();
+    const view = acc.pendingView ?? acc.world.currentView();
+    acc.pendingView = undefined;
     const matInputs = extractMaterializationInputs(acc.environment, view);
     const stepSlice = await input.provider.materializeWorkingSet({
       environment: acc.environment,

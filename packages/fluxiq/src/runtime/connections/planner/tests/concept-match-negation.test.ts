@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { ExtractDataGoalSpec } from "@fluxiq/contracts/connections";
+import { evaluateGoalPredicateValue } from "../constraints.ts";
+import { extractAndShapeRecords } from "../extraction-engine.ts";
 import { evaluateConceptMatchAcrossTexts } from "../extraction-field-match.ts";
 
 describe("planner/concept-match-negation", () => {
@@ -150,5 +153,96 @@ describe("planner/concept-match-negation", () => {
     expect(
       evaluateConceptMatchAcrossTexts(["Attempted 1.5 hour deployment."], "deployed to staging")
     ).toBe(false);
+  });
+
+  it("rejects verbatim negated and counter-factual substrings in evaluateGoalPredicateValue", () => {
+    const pred = { operator: "matches_concept" as const };
+
+    expect(evaluateGoalPredicateValue(pred, "Never landed on the Moon", "landed on the Moon")).toBe(false);
+    expect(evaluateGoalPredicateValue(pred, "Did not deploy to production", "deploy to production")).toBe(false);
+    expect(evaluateGoalPredicateValue(pred, "Didn't deploy to production", "deploy to production")).toBe(false);
+    expect(evaluateGoalPredicateValue(pred, "Aborted deployment to staging", "deployment to staging")).toBe(false);
+    expect(evaluateGoalPredicateValue(pred, "Failed to deploy to production", "deploy to production")).toBe(false);
+    expect(evaluateGoalPredicateValue(pred, "Planned lunar landing; cancelled before flight.", "lunar landing")).toBe(false);
+    expect(evaluateGoalPredicateValue(pred, "Prepared for lunar landing; did not land.", "lunar landing")).toBe(false);
+    expect(evaluateGoalPredicateValue(pred, "Deployment was not aborted.", "aborted")).toBe(false);
+
+    // Subtype matching must also ignore lemmas from negated/counter-factual clauses.
+    const isSubtypeOf = (child: string, ancestor: string) =>
+      child === ancestor || (child === "land" && ancestor === "touchdown");
+    expect(evaluateGoalPredicateValue(pred, "Never landed on the Moon", "touchdown", isSubtypeOf)).toBe(false);
+    expect(evaluateGoalPredicateValue(pred, "Landed on the Moon successfully", "touchdown", isSubtypeOf)).toBe(true);
+
+    // Affirmative clauses (and explicitly requested counter-factual concepts) still match.
+    expect(evaluateGoalPredicateValue(pred, "Landed on the Moon successfully", "landed on the Moon")).toBe(true);
+    expect(evaluateGoalPredicateValue(pred, "Landed on the Moon. No issues occurred.", "landed on the Moon")).toBe(true);
+    expect(
+      evaluateGoalPredicateValue(pred, "Dry run completed yesterday. Deployed to production today.", "deployed to production")
+    ).toBe(true);
+    expect(evaluateGoalPredicateValue(pred, "Deployment aborted due to timeout.", "Deployment aborted")).toBe(true);
+  });
+
+  it("filters out verbatim negated strings in extractAndShapeRecords with matches_concept", () => {
+    const goal: ExtractDataGoalSpec = {
+      id: "extract-moon-landings",
+      kind: "extract_data",
+      fields: ["mission", "notes"],
+      filter: {
+        kind: "predicate",
+        field: "notes",
+        operator: "matches_concept",
+        value: { kind: "literal", value: "landed on the Moon" }
+      }
+    };
+
+    const shaped = extractAndShapeRecords({
+      goal,
+      payloads: [
+        {
+          rows: [
+            { mission: "M1", notes: "Never landed on the Moon" },
+            { mission: "M2", notes: "Did not land on the Moon" },
+            { mission: "M3", notes: "Aborted before it landed on the Moon" },
+            { mission: "M4", notes: "Landed on the Moon successfully" },
+            { mission: "M5", notes: "Landed on the Moon. No issues occurred." }
+          ]
+        }
+      ]
+    });
+
+    expect(shaped.rows).toEqual([
+      { mission: "M4", notes: "Landed on the Moon successfully" },
+      { mission: "M5", notes: "Landed on the Moon. No issues occurred." }
+    ]);
+
+    const deployGoal: ExtractDataGoalSpec = {
+      id: "extract-prod-deploys",
+      kind: "extract_data",
+      fields: ["release", "summary"],
+      constraints: [
+        {
+          field: "summary",
+          operator: "matches_concept",
+          value: { kind: "literal", value: "deploy to production" }
+        }
+      ]
+    };
+
+    const deployShaped = extractAndShapeRecords({
+      goal: deployGoal,
+      payloads: [
+        {
+          rows: [
+            { release: "v1", summary: "Did not deploy to production" },
+            { release: "v2", summary: "Aborted deploy to production" },
+            { release: "v3", summary: "Completed deploy to production cleanly" }
+          ]
+        }
+      ]
+    });
+
+    expect(deployShaped.rows).toEqual([
+      { release: "v3", summary: "Completed deploy to production cleanly" }
+    ]);
   });
 });

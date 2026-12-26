@@ -1,31 +1,18 @@
 import type {
-  FactTerm,
-  GoalConstraint,
-  GoalConstraintOperator,
-  GoalFilterValueKind,
-  GoalSelection,
-  KnowledgeFact,
-  KnowledgeLayer,
-  TruthValue
+  FactTerm, GoalConstraint, GoalConstraintOperator, GoalFilterValueKind,
+  GoalSelection, KnowledgeFact, KnowledgeLayer, TruthValue
 } from "@fluxiq/contracts/connections";
 import type { JsonValue } from "@fluxiq/contracts/core";
 import { analyzeText, extractTypedValues, lemmatizeToken, parseFormattedNumber } from "../grounding/index.ts";
-import { substituteTerm } from "../inference/index.ts";
-import type { Bindings, DerivedFact, InferenceState } from "../inference/index.ts";
-import type { CompiledKnowledgeBase } from "../knowledge-base/index.ts";
-import { compareCodeUnits } from "../knowledge-base/index.ts";
+import { substituteTerm, type Bindings, type DerivedFact, type InferenceState } from "../inference/index.ts";
+import { compareCodeUnits, type CompiledKnowledgeBase } from "../knowledge-base/index.ts";
 import type { WorkingMemoryNodeSnapshot, WorkingMemoryState } from "../working-memory/index.ts";
 
 export const FIELD_PROJECTION_PREDICATE = "field_projection";
 export const FIELD_ALIAS_PREDICATE = "field_alias";
 
 export const FIELD_PROJECTION_MODES = [
-  "truth",
-  "truth_or_phrase",
-  "number",
-  "string",
-  "boolean",
-  "literal"
+  "truth", "truth_or_phrase", "number", "string", "boolean", "literal"
 ] as const;
 
 export type FieldProjectionMode = (typeof FIELD_PROJECTION_MODES)[number];
@@ -84,6 +71,97 @@ const PLAIN_NUMBER_RE = /^([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)([kKmMbBtT]
 const BARE_YEAR_RE = /^(\d{4})$/;
 const DURATION_HINT_RE = /(?::|\b(?:weeks?|wks?|days?|hours?|hrs?|minutes?|mins?|seconds?|secs?)\b|\d\s*[wdhms](?![a-z]))/i;
 const TRAILING_PAREN_RE = /\s*\([^)]*\)\s*$/;
+const CONCEPT_CLAUSE_SPLIT_RE = /(?:[!?\n;]+|(?<!\d)\.(?!\d))+/;
+const CONCEPT_RETRACT_STOP_WORDS: ReadonlySet<string> = new Set([
+  "on", "in", "at", "to", "from", "into", "onto", "for", "with", "by",
+  "under", "over", "through", "across", "near", "within", "about", "of",
+  "the", "a", "an", "that", "which", "who", "this", "these", "those",
+  "is", "are", "was", "were", "be", "been", "being", "has", "have", "had", "as", "and", "or"
+]);
+const COUNTERFACTUAL_FAMILY_WORDS: readonly string[] = [
+  "not", "never", "no", "without", "cannot", "unable", "scrubbed", "planned", "proposed", "intended", "scheduled",
+  "abort aborted aborting aborts",
+  "cancel canceled cancelled canceling cancelling cancels",
+  "fail failed failing fails failure failures",
+  "unsuccessful unsuccessfully",
+  "incomplete uncompleted",
+  "rehearsal rehearsals rehearse rehearsed rehearsing",
+  "practice practiced practicing",
+  "simulate simulated simulating simulation simulations",
+  "mock mocked mocking mocks",
+  "attempt attempted attempting attempts"
+];
+const COUNTERFACTUAL_TOKEN_FAMILY: ReadonlyMap<string, string> = new Map(
+  COUNTERFACTUAL_FAMILY_WORDS.flatMap((group) => {
+    const words = group.split(" ");
+    return words.map((word): readonly [string, string] => [word, words[0]!]);
+  })
+);
+const COUNTERFACTUAL_PHRASES: readonly { readonly family: string; readonly tokens: readonly string[] }[] = [
+  { family: "dry_run", tokens: ["dry", "run"] },
+  { family: "dry_run", tokens: ["dry", "runs"] }
+];
+
+/** Clause-level analysis output marking negated, aborted, rehearsal, or irrealis clauses. */
+export type ClassifiedConceptClause = {
+  readonly normalized: string;
+  readonly tokens: readonly string[];
+  readonly lemmas: readonly string[];
+  readonly counterfactual: boolean;
+};
+
+function containsTokenSequence(tokens: readonly string[], sequence: readonly string[]): boolean {
+  if (sequence.length === 0 || sequence.length > tokens.length) return false;
+  for (let start = 0; start <= tokens.length - sequence.length; start += 1) {
+    if (sequence.every((tok, offset) => tokens[start + offset] === tok)) return true;
+  }
+  return false;
+}
+
+function collectAllowedCounterfactualFamilies(expectedTokens: readonly string[]): ReadonlySet<string> {
+  const allowed = new Set<string>();
+  for (const token of expectedTokens) {
+    const family = COUNTERFACTUAL_TOKEN_FAMILY.get(token);
+    if (family !== undefined) allowed.add(family);
+  }
+  for (const phrase of COUNTERFACTUAL_PHRASES) {
+    if (containsTokenSequence(expectedTokens, phrase.tokens)) allowed.add(phrase.family);
+  }
+  return allowed;
+}
+
+function clauseHasCounterfactualCue(
+  clauseTokens: readonly string[],
+  allowedFamilies: ReadonlySet<string>
+): boolean {
+  for (const token of clauseTokens) {
+    const family = COUNTERFACTUAL_TOKEN_FAMILY.get(token);
+    if (family !== undefined && !allowedFamilies.has(family)) return true;
+  }
+  return COUNTERFACTUAL_PHRASES.some(
+    (phrase) => !allowedFamilies.has(phrase.family) && containsTokenSequence(clauseTokens, phrase.tokens)
+  );
+}
+
+/** Splits candidate text into clauses and flags negated, aborted, rehearsal, or irrealis clauses. */
+export function classifyConceptClauses(
+  text: string,
+  expectedTokens: readonly string[]
+): readonly ClassifiedConceptClause[] {
+  const allowed = collectAllowedCounterfactualFamilies(expectedTokens);
+  const out: ClassifiedConceptClause[] = [];
+  for (const rawClause of text.split(CONCEPT_CLAUSE_SPLIT_RE)) {
+    const analyzed = analyzeText(rawClause);
+    if (analyzed.tokens.length === 0) continue;
+    out.push({
+      normalized: analyzed.normalized,
+      tokens: analyzed.tokens,
+      lemmas: analyzed.lemmas,
+      counterfactual: clauseHasCounterfactualCue(analyzed.tokens, allowed)
+    });
+  }
+  return out;
+}
 
 type ProjectionCandidateFact = {
   readonly args: readonly FactTerm[];
@@ -122,12 +200,9 @@ export function buildFieldAliasIndex(source?: FieldAliasSource): FieldAliasIndex
 
   if (source !== undefined) {
     const connect = (a: string, b: string): void => {
-      let set = adjacency.get(a);
-      if (set === undefined) {
-        set = new Set<string>();
-        adjacency.set(a, set);
-      }
+      const set = adjacency.get(a) ?? new Set<string>();
       set.add(b);
+      adjacency.set(a, set);
     };
     const considerArgs = (args: readonly FactTerm[], truth: TruthValue | undefined): void => {
       if ((truth !== undefined && truth !== "true") || args.length < 2) return;
@@ -141,7 +216,6 @@ export function buildFieldAliasIndex(source?: FieldAliasSource): FieldAliasIndex
       connect(canonical, alias);
       connect(alias, canonical);
     };
-
     for (const derived of source.derivedFactsByPredicate?.get(FIELD_ALIAS_PREDICATE) ?? []) {
       considerArgs(derived.args, derived.truth);
     }
@@ -275,26 +349,15 @@ export function resolveFieldProjections(
   for (const derived of inferenceState.derivedFactsByPredicate.get(FIELD_PROJECTION_PREDICATE) ?? []) {
     pushIfMatches(derived.args, derived.truth);
   }
-
   for (const extra of inferenceState.extraFacts) {
-    if (extra.predicate !== FIELD_PROJECTION_PREDICATE) continue;
-    pushIfMatches(extra.args, extra.truth);
+    if (extra.predicate === FIELD_PROJECTION_PREDICATE) pushIfMatches(extra.args, extra.truth);
   }
-
   const kbProjections = inferenceState.kb.factsByPredicate.get(FIELD_PROJECTION_PREDICATE) ?? [];
   if (kbProjections.length > 0) {
-    const ordered = [...kbProjections].sort(
-      (a, b) => LAYER_PRECEDENCE[b.layer] - LAYER_PRECEDENCE[a.layer]
-    );
-    for (const fact of ordered) {
-      pushIfMatches(fact.args, fact.truth);
-    }
+    const ordered = [...kbProjections].sort((a, b) => LAYER_PRECEDENCE[b.layer] - LAYER_PRECEDENCE[a.layer]);
+    for (const fact of ordered) pushIfMatches(fact.args, fact.truth);
   }
-
-  if (declarative.length > 0) {
-    return declarative;
-  }
-
+  if (declarative.length > 0) return declarative;
   const fallback = DEFAULT_FIELD_PROJECTIONS.get(field);
   return fallback === undefined ? [] : [fallback];
 }
@@ -307,9 +370,7 @@ function collectPredicateFacts(
   const derived = inferenceState.derivedFactsByPredicate.get(predicate) ?? [];
   const extras = inferenceState.extraFacts.filter((fact) => fact.predicate === predicate);
   const observations = workingMemory.observationsByPredicate.get(predicate) ?? [];
-  if (extras.length === 0 && observations.length === 0) {
-    return derived;
-  }
+  if (extras.length === 0 && observations.length === 0) return derived;
   return [
     ...derived,
     ...extras.map((fact) => ({ args: fact.args, truth: fact.truth ?? ("true" as const) })),
@@ -322,9 +383,8 @@ function resolvePhraseConceptTruth(
   conceptName: string,
   workingMemory: WorkingMemoryState
 ): boolean | undefined {
-  const observations = workingMemory.observationsByNodeId.get(nodeId) ?? [];
   let sawPositive = false;
-  for (const obs of observations) {
+  for (const obs of workingMemory.observationsByNodeId.get(nodeId) ?? []) {
     if (obs.predicate !== "phrase_concept") continue;
     const conceptArg = obs.args[1];
     const polarityArg = obs.args[2];
@@ -342,32 +402,23 @@ function evaluateFieldProjection(
   workingMemory: WorkingMemoryState
 ): JsonValue | undefined {
   const facts = collectPredicateFacts(spec.derivedPredicate, inferenceState, workingMemory);
-
-  if (spec.mode === "truth" || spec.mode === "truth_or_phrase") {
+  const isUnaryTruth =
+    spec.mode === "truth" ||
+    spec.mode === "truth_or_phrase" ||
+    (spec.mode === "boolean" && spec.argIndex === 0);
+  if (isUnaryTruth) {
+    const checkIndex = spec.mode === "boolean" ? 0 : spec.argIndex;
     for (const fact of facts) {
-      const targetArg = fact.args[spec.argIndex];
+      const targetArg = fact.args[checkIndex];
       if (targetArg?.kind === "nodeId" && targetArg.nodeId === nodeId) {
         if (fact.truth === "false") return false;
         if (fact.truth === "true") return true;
       }
     }
-    if (spec.mode === "truth_or_phrase") {
-      return resolvePhraseConceptTruth(nodeId, spec.fieldName, workingMemory);
-    }
-    return undefined;
+    return spec.mode === "truth_or_phrase"
+      ? resolvePhraseConceptTruth(nodeId, spec.fieldName, workingMemory)
+      : undefined;
   }
-
-  if (spec.mode === "boolean" && spec.argIndex === 0) {
-    for (const fact of facts) {
-      const targetArg = fact.args[0];
-      if (targetArg?.kind === "nodeId" && targetArg.nodeId === nodeId) {
-        if (fact.truth === "false") return false;
-        if (fact.truth === "true") return true;
-      }
-    }
-    return undefined;
-  }
-
   for (const fact of facts) {
     if (fact.truth !== "true") continue;
     const nodeArg = fact.args[0];
@@ -380,7 +431,6 @@ function evaluateFieldProjection(
     if (spec.mode === "boolean" && typeof value === "boolean") return value;
     if (spec.mode === "literal") return value;
   }
-
   return undefined;
 }
 
@@ -421,18 +471,12 @@ export function resolveFieldValueForCandidate(
   workingMemory: WorkingMemoryState
 ): JsonValue | undefined {
   const direct = bindings[field];
-  if (direct?.kind === "literal") {
-    return direct.value;
-  }
+  if (direct?.kind === "literal") return direct.value;
 
   const aliasIndex = buildFieldAliasIndex(inferenceState);
   const candidateNodeIds: string[] = [];
-  if (select !== undefined) {
-    const selectedTerm = bindings[select.targetVar];
-    if (selectedTerm?.kind === "nodeId") {
-      candidateNodeIds.push(selectedTerm.nodeId);
-    }
-  }
+  const selectedTerm = select !== undefined ? bindings[select.targetVar] : undefined;
+  if (selectedTerm?.kind === "nodeId") candidateNodeIds.push(selectedTerm.nodeId);
   const itemTerm = bindings.item;
   if (itemTerm?.kind === "nodeId" && !candidateNodeIds.includes(itemTerm.nodeId)) {
     candidateNodeIds.push(itemTerm.nodeId);
@@ -446,7 +490,6 @@ export function resolveFieldValueForCandidate(
     if (node === undefined) continue;
     const directAttr = resolveNodeFieldValue(node, field, inferenceState, workingMemory, aliasIndex);
     if (directAttr !== undefined) return directAttr;
-
     if (node.parentId !== undefined) {
       const parent = workingMemory.nodes.get(node.parentId);
       if (parent !== undefined) {
@@ -455,7 +498,6 @@ export function resolveFieldValueForCandidate(
       }
     }
   }
-
   return undefined;
 }
 
@@ -506,15 +548,12 @@ function parseComparableDuration(value: JsonValue, requireHint: boolean): number
 function parseComparableDate(value: JsonValue, allowBareYear: boolean): ParsedDateComparable | undefined {
   if (typeof value === "number") {
     if (!Number.isFinite(value) || !allowBareYear) return undefined;
-    if (Number.isInteger(value) && value >= 1000 && value <= 9999) {
-      return { kind: "epoch", value: Date.UTC(value, 0, 1) };
-    }
-    return { kind: "epoch", value };
+    const isYear = Number.isInteger(value) && value >= 1000 && value <= 9999;
+    return { kind: "epoch", value: isYear ? Date.UTC(value, 0, 1) : value };
   }
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   if (trimmed.length === 0) return undefined;
-
   const extracted = extractTypedValues(trimmed);
   const dt = extracted.dateTimes[0];
   if (dt !== undefined) {
@@ -532,18 +571,14 @@ function parseComparableDate(value: JsonValue, allowBareYear: boolean): ParsedDa
   }
   if (allowBareYear) {
     const yearMatch = BARE_YEAR_RE.exec(trimmed);
-    if (yearMatch !== null && yearMatch[1] !== undefined) {
-      return { kind: "epoch", value: Date.UTC(Number(yearMatch[1]), 0, 1) };
-    }
+    if (yearMatch?.[1] !== undefined) return { kind: "epoch", value: Date.UTC(Number(yearMatch[1]), 0, 1) };
   }
   return undefined;
 }
 
 function compareDatePair(left: ParsedDateComparable, right: ParsedDateComparable): number | undefined {
   if (left.kind !== right.kind) return undefined;
-  if (left.kind === "yearless" && right.kind === "yearless") {
-    return compareCodeUnits(left.value, right.value);
-  }
+  if (left.kind === "yearless" && right.kind === "yearless") return compareCodeUnits(left.value, right.value);
   if (left.kind !== "yearless" && right.kind !== "yearless") {
     return left.value === right.value ? 0 : left.value < right.value ? -1 : 1;
   }
@@ -551,10 +586,7 @@ function compareDatePair(left: ParsedDateComparable, right: ParsedDateComparable
 }
 
 function compareTypedOrder(
-  left: JsonValue,
-  right: JsonValue,
-  valueKind?: GoalFilterValueKind,
-  unit?: string
+  left: JsonValue, right: JsonValue, valueKind?: GoalFilterValueKind, unit?: string
 ): number | undefined {
   if (valueKind === "text") {
     return typeof left === "string" && typeof right === "string"
@@ -564,32 +596,24 @@ function compareTypedOrder(
   if (valueKind === "date" || valueKind === undefined) {
     const lDate = parseComparableDate(left, valueKind === "date");
     const rDate = parseComparableDate(right, valueKind === "date");
-    if (lDate !== undefined && rDate !== undefined) {
-      const cmp = compareDatePair(lDate, rDate);
-      if (cmp !== undefined) return cmp;
-    }
+    const cmp = lDate !== undefined && rDate !== undefined ? compareDatePair(lDate, rDate) : undefined;
+    if (cmp !== undefined) return cmp;
     if (valueKind === "date") return undefined;
   }
   if (valueKind === "duration" || valueKind === undefined) {
-    const requireHint =
-      valueKind !== "duration" &&
-      !(typeof left === "string" && DURATION_HINT_RE.test(left)) &&
-      !(typeof right === "string" && DURATION_HINT_RE.test(right));
-    if (valueKind === "duration" || !requireHint) {
+    const hasHint =
+      (typeof left === "string" && DURATION_HINT_RE.test(left)) ||
+      (typeof right === "string" && DURATION_HINT_RE.test(right));
+    if (valueKind === "duration" || hasHint) {
       const lDur = parseComparableDuration(left, false);
       const rDur = parseComparableDuration(right, false);
-      if (lDur !== undefined && rDur !== undefined) {
-        return lDur === rDur ? 0 : lDur < rDur ? -1 : 1;
-      }
+      if (lDur !== undefined && rDur !== undefined) return lDur === rDur ? 0 : lDur < rDur ? -1 : 1;
     }
     if (valueKind === "duration") return undefined;
   }
   const lNum = parseComparableNumeric(left, unit);
   const rNum = parseComparableNumeric(right, unit);
-  if (lNum !== undefined && rNum !== undefined) {
-    return lNum === rNum ? 0 : lNum < rNum ? -1 : 1;
-  }
-  return undefined;
+  return lNum !== undefined && rNum !== undefined ? (lNum === rNum ? 0 : lNum < rNum ? -1 : 1) : undefined;
 }
 
 /**
@@ -597,24 +621,16 @@ function compareTypedOrder(
  * understanding dates, relative ages, durations, formatted numbers/metrics, and text.
  */
 export function compareFieldValues(
-  left: JsonValue,
-  right: JsonValue,
-  valueKind?: GoalFilterValueKind,
-  unit?: string
+  left: JsonValue, right: JsonValue, valueKind?: GoalFilterValueKind, unit?: string
 ): number {
   const ordered = compareTypedOrder(left, right, valueKind, unit);
   if (ordered !== undefined) return ordered;
-  if (typeof left === "boolean" && typeof right === "boolean") {
-    return Number(left) - Number(right);
-  }
+  if (typeof left === "boolean" && typeof right === "boolean") return Number(left) - Number(right);
   return compareCodeUnits(String(left).trim().toLowerCase(), String(right).trim().toLowerCase());
 }
 
 function valuesEqual(
-  actual: JsonValue,
-  expected: JsonValue,
-  valueKind?: GoalFilterValueKind,
-  unit?: string
+  actual: JsonValue, expected: JsonValue, valueKind?: GoalFilterValueKind, unit?: string
 ): boolean {
   if (actual === expected) return true;
   if (valueKind === "date" || valueKind === "duration" || valueKind === "number") {
@@ -623,9 +639,7 @@ function valuesEqual(
   if (typeof actual === "string" && typeof expected === "string") {
     const lDate = parseComparableDate(actual, false);
     const rDate = parseComparableDate(expected, false);
-    if (lDate !== undefined && rDate !== undefined && compareDatePair(lDate, rDate) === 0) {
-      return true;
-    }
+    if (lDate !== undefined && rDate !== undefined && compareDatePair(lDate, rDate) === 0) return true;
     return actual.trim().toLowerCase() === expected.trim().toLowerCase();
   }
   if (typeof actual === "number" || typeof expected === "number") {
@@ -637,9 +651,7 @@ function valuesEqual(
 }
 
 function resolveExpectedConstraintValue(
-  term: FactTerm,
-  bindings: Bindings,
-  inputBindings: Readonly<Record<string, JsonValue>>
+  term: FactTerm, bindings: Bindings, inputBindings: Readonly<Record<string, JsonValue>>
 ): JsonValue | undefined {
   const substituted = substituteTerm(term, bindings);
   if (substituted.kind === "literal") return substituted.value;
@@ -659,21 +671,15 @@ export function evaluateGoalPredicateValue(
       return valuesEqual(actual, expected, predicate.valueKind, predicate.unit);
     case "neq":
       return !valuesEqual(actual, expected, predicate.valueKind, predicate.unit);
-    case "lt": {
-      const cmp = compareTypedOrder(actual, expected, predicate.valueKind, predicate.unit);
-      return cmp !== undefined && cmp < 0;
-    }
-    case "lte": {
-      const cmp = compareTypedOrder(actual, expected, predicate.valueKind, predicate.unit);
-      return cmp !== undefined && cmp <= 0;
-    }
-    case "gt": {
-      const cmp = compareTypedOrder(actual, expected, predicate.valueKind, predicate.unit);
-      return cmp !== undefined && cmp > 0;
-    }
+    case "lt":
+    case "lte":
+    case "gt":
     case "gte": {
       const cmp = compareTypedOrder(actual, expected, predicate.valueKind, predicate.unit);
-      return cmp !== undefined && cmp >= 0;
+      if (cmp === undefined) return false;
+      if (predicate.operator === "lt") return cmp < 0;
+      if (predicate.operator === "lte") return cmp <= 0;
+      return predicate.operator === "gt" ? cmp > 0 : cmp >= 0;
     }
     case "contains": {
       if (typeof actual === "string" && typeof expected === "string") {
@@ -696,9 +702,41 @@ export function evaluateGoalPredicateValue(
       if (typeof actual !== "string" || typeof expected !== "string") return false;
       const expectedLower = expected.toLowerCase();
       if (isSubtypeOf !== undefined && isSubtypeOf(actual.toLowerCase(), expectedLower)) return true;
-      const analyzed = analyzeText(actual);
-      if (isSubtypeOf !== undefined && analyzed.lemmas.some((lemma) => isSubtypeOf(lemma, expectedLower))) return true;
-      return analyzed.normalized.includes(analyzeText(expected).normalized);
+      const expectedAnalyzed = analyzeText(expected);
+      const expectedNormalized = expectedAnalyzed.normalized;
+      const expectedContentLemmas = expectedAnalyzed.tokens
+        .filter((token) => !CONCEPT_RETRACT_STOP_WORDS.has(token))
+        .map((token) => lemmatizeToken(lemmatizeToken(token)))
+        .filter((lemma) => lemma.length > 0);
+      const activeLemmas = new Set<string>();
+      let matchedVerbatim = false;
+      for (const clause of classifyConceptClauses(actual, expectedAnalyzed.tokens)) {
+        if (clause.counterfactual) {
+          const retracted = new Set<string>();
+          for (const lemma of clause.lemmas) {
+            activeLemmas.delete(lemma);
+            retracted.add(lemmatizeToken(lemma));
+          }
+          if (
+            matchedVerbatim &&
+            ((expectedNormalized.length > 0 && clause.normalized.includes(expectedNormalized)) ||
+              expectedContentLemmas.some((lemma) => retracted.has(lemma)))
+          ) {
+            matchedVerbatim = false;
+          }
+          continue;
+        }
+        for (const lemma of clause.lemmas) activeLemmas.add(lemma);
+        if (expectedNormalized.length > 0 && clause.normalized.includes(expectedNormalized)) {
+          matchedVerbatim = true;
+        }
+      }
+      if (isSubtypeOf !== undefined) {
+        for (const lemma of activeLemmas) {
+          if (isSubtypeOf(lemma, expectedLower)) return true;
+        }
+      }
+      return matchedVerbatim;
     }
   }
 }
@@ -716,71 +754,37 @@ export function evaluateGoalConstraintsForCandidate(
   workingMemory: WorkingMemoryState,
   inputBindings: Readonly<Record<string, JsonValue>>
 ): { readonly passed: boolean; readonly detail?: string } {
-  if (constraints === undefined || constraints.length === 0) {
-    return { passed: true };
-  }
-
+  if (constraints === undefined || constraints.length === 0) return { passed: true };
   const targetVarBound = select !== undefined && bindings[select.targetVar] !== undefined;
-  if (select !== undefined && !targetVarBound) {
-    return { passed: true };
-  }
+  if (select !== undefined && !targetVarBound) return { passed: true };
 
   for (const constraint of constraints) {
     const expected = resolveExpectedConstraintValue(constraint.value, bindings, inputBindings);
     if (expected === undefined) {
-      return {
-        passed: false,
-        detail: `Constraint "${constraint.field} ${constraint.operator}" has unresolved expected value.`
-      };
+      return { passed: false, detail: `Constraint "${constraint.field} ${constraint.operator}" has unresolved expected value.` };
     }
-
     const fields =
       constraint.targetFields !== undefined && constraint.targetFields.length > 0
         ? constraint.targetFields
         : [constraint.field];
-
     const resolvedValues: { readonly field: string; readonly value: JsonValue }[] = [];
     for (const candidateField of fields) {
-      const value = resolveFieldValueForCandidate(
-        candidateField,
-        bindings,
-        targetNodeId,
-        select,
-        inferenceState,
-        workingMemory
-      );
-      if (value !== undefined) {
-        resolvedValues.push({ field: candidateField, value });
-      }
+      const value = resolveFieldValueForCandidate(candidateField, bindings, targetNodeId, select, inferenceState, workingMemory);
+      if (value !== undefined) resolvedValues.push({ field: candidateField, value });
     }
-
     if (resolvedValues.length === 0) {
       if (targetVarBound) {
-        return {
-          passed: false,
-          detail: `Constraint "${constraint.field} ${constraint.operator}" missing value on target "${select.targetVar}".`
-        };
+        return { passed: false, detail: `Constraint "${constraint.field} ${constraint.operator}" missing value on target "${select.targetVar}".` };
       }
       continue;
     }
-
-    const matches =
-      constraint.operator === "neq"
-        ? resolvedValues.every((entry) =>
-            evaluateGoalPredicateValue(constraint, entry.value, expected, inferenceState.kb.isSubtypeOf)
-          )
-        : resolvedValues.some((entry) =>
-            evaluateGoalPredicateValue(constraint, entry.value, expected, inferenceState.kb.isSubtypeOf)
-          );
-
+    const evalEntry = (entry: { readonly value: JsonValue }) =>
+      evaluateGoalPredicateValue(constraint, entry.value, expected, inferenceState.kb.isSubtypeOf);
+    const matches = constraint.operator === "neq" ? resolvedValues.every(evalEntry) : resolvedValues.some(evalEntry);
     if (!matches) {
       const sample = resolvedValues[0];
-      return {
-        passed: false,
-        detail: `Constraint failed: ${sample?.field ?? constraint.field} (${String(sample?.value)}) ${constraint.operator} ${String(expected)}.`
-      };
+      return { passed: false, detail: `Constraint failed: ${sample?.field ?? constraint.field} (${String(sample?.value)}) ${constraint.operator} ${String(expected)}.` };
     }
   }
-
   return { passed: true };
 }

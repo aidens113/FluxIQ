@@ -639,6 +639,7 @@ export function advanceSymbolicTrackingState(params: {
   readonly executedOk: boolean;
   readonly actionReturnsData: boolean;
   readonly beforeStateSignature: string;
+  readonly afterStateSignature?: string;
   readonly targetNodeId?: string;
   readonly dataReturned?: JsonValue;
 }): SymbolicRunTrackingState {
@@ -648,6 +649,7 @@ export function advanceSymbolicTrackingState(params: {
     executedOk,
     actionReturnsData,
     beforeStateSignature,
+    afterStateSignature,
     targetNodeId,
     dataReturned
   } = params;
@@ -666,6 +668,10 @@ export function advanceSymbolicTrackingState(params: {
     const isNewCollectionRead = !readCollectionKeys.has(key);
     readCollectionKeys.add(key);
     batchReadStateKeys.add(beforeStateSignature);
+    if (afterStateSignature !== undefined && afterStateSignature !== beforeStateSignature) {
+      readCollectionKeys.add(buildBatchReadKey(afterStateSignature, targetNodeId));
+      batchReadStateKeys.add(afterStateSignature);
+    }
     if (isNewCollectionRead && decision.forEachAction !== "run_item_goal") {
       batchesRead += 1;
     }

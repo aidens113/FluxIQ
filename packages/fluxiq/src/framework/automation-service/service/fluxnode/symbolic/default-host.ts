@@ -11,7 +11,7 @@ import type { JsonValue } from "@fluxiq/contracts/core";
 import { environmentActionNodeParams, environmentViewWithoutSecrets, type Environment, type EnvironmentActions, type EnvironmentNodeAttributeMap, type EnvironmentNodeAttributeValue, type EnvironmentView } from "@fluxiq/contracts/environment-nodes";
 import { fluxNodeSecretInputs } from "@fluxiq/contracts/fluxnode";
 import type { FxkmDecodedBreakdown } from "@fluxiq/fxkm";
-import { compileKnowledgeBase, compilePlainEnglishGoal, compilePlainEnglishGoalAsync, compileSymbolicTraceToFlow, createCachedGoalCompiler, createSymbolicStepIdentityRecord, decideNextSymbolicStep, groundAttributeText, ingestEnvironmentView, replayCompiledSymbolicFlow, runStratifiedInference, verifyCompiledFlowOffline, type CompiledKnowledgeBase, type CompiledSymbolicFlow, type GoalTranslator, type KnowledgeGapResolution, type KnowledgeGapTeacherPort, type OfflineFlowRecording, type ResolveSymbolicStepInput, type SymbolicActScope, type SymbolicActionDispatchPort, type SymbolicActionDispatchRequest, type SymbolicDecision, type SymbolicFlowDispatchCall, type SymbolicFluxNodeTraceRecording, type SymbolicLastingClass, type SymbolicLastingPermissionPort, type SymbolicOfflineVerificationResult, type SymbolicRecordedStep, type SymbolicRepeatGuardConfig, type SymbolicReplayResult, type WorkingMemoryState } from "../../../../../runtime/connections/index.ts";
+import { compileKnowledgeBase, compilePlainEnglishGoal, compilePlainEnglishGoalAsync, compileSymbolicTraceToFlow, computeViewStateDiff, createCachedGoalCompiler, createSymbolicStepIdentityRecord, decideNextSymbolicStep, groundAttributeText, ingestEnvironmentView, replayCompiledSymbolicFlow, runStratifiedInference, verifyCompiledFlowOffline, type CompiledKnowledgeBase, type CompiledSymbolicFlow, type GoalTranslator, type InferenceState, type KnowledgeGapResolution, type KnowledgeGapTeacherPort, type OfflineFlowRecording, type ResolveSymbolicStepInput, type SymbolicActScope, type SymbolicActionDispatchPort, type SymbolicActionDispatchRequest, type SymbolicDecision, type SymbolicFlowDispatchCall, type SymbolicFluxNodeTraceRecording, type SymbolicLastingClass, type SymbolicLastingPermissionPort, type SymbolicOfflineVerificationResult, type SymbolicRecordedStep, type SymbolicRepeatGuardConfig, type SymbolicReplayResult, type WorkingMemoryState } from "../../../../../runtime/connections/index.ts";
 import { createFxkmKbQueryProvider, createFxkmRuntimeSession, openLayeredModelDatabase, type FxkmRuntimeDecision, type FxkmRuntimeSessionBridge, type LayeredModelDatabase, type OpenLayeredModelDatabaseInput } from "../../../../persistence/automation/connections/model-db/index.ts";
 import { FLUXNODE_ACT_CONSEQUENCES } from "../act-consequences.ts";
 import { buildFieldAliasKb, buildTriggeredFallbackKb, clearFallbackKbCache, collectActiveInputBindings, type FallbackKbCache } from "./default-host-fallback.ts";
@@ -23,6 +23,35 @@ const EMPTY_KB: CompiledKnowledgeBase = compileKnowledgeBase([]);
 const FX10K_SCALE = 10_000;
 const RUST_ACTION_MASK_BITS = 64;
 const RUST_FORMULA_VERSION = "fxkm-v1";
+const FALLBACK_STEP_CACHE_MAX_VIEWS = 8;
+const FALLBACK_STEP_CACHE_MAX_BINDINGS = 4;
+const CAUSAL_DIFF_PREDICATES = new Set(["appeared_node", "disappeared_node", "changed_attr"]);
+const kbUsesCausalDiffCache = new WeakMap<CompiledKnowledgeBase, boolean>();
+type CachedGroundedWmEntry = {
+  groundedWm: WorkingMemoryState;
+  hadStructuralDiff: boolean;
+  dataReturnedKey: string;
+  readonly infByBindings: Map<string, InferenceState>;
+};
+function kbUsesCausalDiff(kb: CompiledKnowledgeBase): boolean {
+  const cached = kbUsesCausalDiffCache.get(kb);
+  if (cached !== undefined) return cached;
+  const uses = kb.factRules.some((r) => r.when.some((c) => CAUSAL_DIFF_PREDICATES.has(c.atom.predicate)));
+  kbUsesCausalDiffCache.set(kb, uses);
+  return uses;
+}
+function lruSet<K, V>(map: Map<K, V>, key: K, value: V, maxSize: number): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > maxSize) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+function hasStructuralDiff(diff: WorkingMemoryState["diffFromPrevious"]): boolean {
+  return diff !== undefined && (diff.nodesAdded.length > 0 || diff.nodesRemoved.length > 0 || diff.attrsChanged.length > 0 || diff.contextChanged.length > 0);
+}
 const ZERO_PROVENANCE: RuleProvenance = Object.freeze({
   supportCount: 0, distinctContextCount: 0, logicalCounterexampleCount: 0, environmentFaultCount: 0,
   specificity: 0, recencyMs: 0, linguisticMatchStrength: 0, supportIds: [], logicalCounterexampleIds: []
@@ -461,18 +490,10 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
       let recordedHistoryCount = 0;
       let pendingActionKey: string | undefined;
       const fallbackKbCache: FallbackKbCache = {};
-      let fallbackStepCache: {
-        readonly viewStateSignature: string;
-        readonly kbModelDigest: string;
-        readonly activeBindingsKey: string;
-        readonly dataReturnedKey: string;
-        readonly hadStructuralDiff: boolean;
-        readonly groundedWm: WorkingMemoryState;
-        readonly fallbackInf: ReturnType<typeof runStratifiedInference>;
-      } | undefined;
+      const fallbackStepCache = new Map<string, CachedGroundedWmEntry>();
       const clearFallbackCaches = (): void => {
         clearFallbackKbCache(fallbackKbCache);
-        fallbackStepCache = undefined;
+        fallbackStepCache.clear();
       };
       const wrappedTeacherPort: KnowledgeGapTeacherPort | undefined = activeTeacherPort !== undefined
         ? {
@@ -597,49 +618,49 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
         );
         const fallbackKb = buildTriggeredFallbackKb(activeDb.getNativeStore(), environment, resolvedGoal, stepInput, activeBindings, fallbackKbCache);
         const viewStateSignature = stepInput.workingMemory.stateSignature;
+        const cacheKey = `${viewStateSignature}\u0000${fallbackKb.modelDigest}`;
         const activeBindingsKey = activeBindings !== undefined ? JSON.stringify(activeBindings) : "";
         const dataReturnedKey = latestDataReturned !== undefined ? JSON.stringify(latestDataReturned) : "";
-        const canReuseGroundedWm =
-          fallbackStepCache !== undefined &&
-          fallbackStepCache.viewStateSignature === viewStateSignature &&
-          fallbackStepCache.kbModelDigest === fallbackKb.modelDigest;
+        const cached = fallbackStepCache.get(cacheKey);
+        const switchedViews = previousFallbackWm !== undefined && previousFallbackWm.stateSignature !== viewStateSignature;
 
         let groundedWm: WorkingMemoryState;
         let hadStructuralDiff: boolean;
-        if (canReuseGroundedWm) {
-          const cached = fallbackStepCache!;
-          const needsNewDiff = cached.dataReturnedKey !== dataReturnedKey || cached.hadStructuralDiff;
-          if (needsNewDiff) {
+        if (cached !== undefined) {
+          const baseWm: WorkingMemoryState = {
+            ...cached.groundedWm,
+            stepIndex: stepInput.workingMemory.stepIndex,
+            observedAtMs: stepInput.workingMemory.observedAtMs,
+            snapshotId: stepInput.workingMemory.snapshotId,
+            resolveRef: stepInput.workingMemory.resolveRef
+          };
+          if (switchedViews) {
+            const diffFromPrevious = computeViewStateDiff(previousFallbackWm, baseWm, latestDataReturned, { recordedAtMs: stepInput.workingMemory.observedAtMs });
+            groundedWm = { ...baseWm, diffFromPrevious };
+            hadStructuralDiff = hasStructuralDiff(diffFromPrevious);
+          } else if (cached.dataReturnedKey !== dataReturnedKey || cached.hadStructuralDiff) {
             groundedWm = {
-              ...cached.groundedWm,
-              stepIndex: stepInput.workingMemory.stepIndex,
-              observedAtMs: stepInput.workingMemory.observedAtMs,
-              snapshotId: stepInput.workingMemory.snapshotId,
+              ...baseWm,
               diffFromPrevious: {
                 ...(previousFallbackWm !== undefined ? { beforeSnapshotId: previousFallbackWm.snapshotId } : {}),
                 afterSnapshotId: stepInput.workingMemory.snapshotId,
-                nodesAdded: [],
-                nodesRemoved: [],
-                attrsChanged: [],
-                contextChanged: [],
+                nodesAdded: [], nodesRemoved: [], attrsChanged: [], contextChanged: [],
                 ...(latestDataReturned !== undefined ? { dataReturned: latestDataReturned } : {}),
                 recordedAtMs: stepInput.workingMemory.observedAtMs
               }
             };
+            hadStructuralDiff = false;
           } else if (
             cached.groundedWm.stepIndex !== stepInput.workingMemory.stepIndex ||
-            cached.groundedWm.observedAtMs !== stepInput.workingMemory.observedAtMs
+            cached.groundedWm.observedAtMs !== stepInput.workingMemory.observedAtMs ||
+            cached.groundedWm.resolveRef !== stepInput.workingMemory.resolveRef
           ) {
-            groundedWm = {
-              ...cached.groundedWm,
-              stepIndex: stepInput.workingMemory.stepIndex,
-              observedAtMs: stepInput.workingMemory.observedAtMs,
-              snapshotId: stepInput.workingMemory.snapshotId
-            };
+            groundedWm = baseWm;
+            hadStructuralDiff = false;
           } else {
             groundedWm = cached.groundedWm;
+            hadStructuralDiff = false;
           }
-          hadStructuralDiff = false;
         } else {
           groundedWm = ingestEnvironmentView({
             environment, view: latestCleanView, lexicon: fallbackKb.lexicon,
@@ -648,34 +669,23 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
             groundText: (g) => groundAttributeText({ ...g, lexicon: fallbackKb.lexicon }),
             viewSequence: stepInput.workingMemory.stepIndex, observedAtMs: stepInput.workingMemory.observedAtMs
           });
-          const diff = groundedWm.diffFromPrevious;
-          hadStructuralDiff =
-            diff !== undefined &&
-            (diff.nodesAdded.length > 0 ||
-              diff.nodesRemoved.length > 0 ||
-              diff.attrsChanged.length > 0 ||
-              diff.contextChanged.length > 0);
+          hadStructuralDiff = hasStructuralDiff(groundedWm.diffFromPrevious);
         }
         previousFallbackWm = groundedWm;
-        const canReuseInf =
-          canReuseGroundedWm &&
-          !fallbackStepCache!.hadStructuralDiff &&
-          fallbackStepCache!.activeBindingsKey === activeBindingsKey;
-        const fallbackInf = canReuseInf
-          ? fallbackStepCache!.fallbackInf
-          : runStratifiedInference({
-              kb: fallbackKb, workingMemory: groundedWm,
-              ...(activeBindings !== undefined ? { inputBindings: activeBindings } : {})
-            });
-        fallbackStepCache = {
-          viewStateSignature,
-          kbModelDigest: fallbackKb.modelDigest,
-          activeBindingsKey,
-          dataReturnedKey,
-          hadStructuralDiff,
-          groundedWm,
-          fallbackInf
-        };
+        const diffSensitive = kbUsesCausalDiff(fallbackKb);
+        const canReuseInf = cached !== undefined && (!diffSensitive || (!hadStructuralDiff && !cached.hadStructuralDiff));
+        const cachedInf = canReuseInf ? cached.infByBindings.get(activeBindingsKey) : undefined;
+        const fallbackInf = cachedInf ?? runStratifiedInference({
+          kb: fallbackKb, workingMemory: groundedWm,
+          ...(activeBindings !== undefined ? { inputBindings: activeBindings } : {})
+        });
+        const entry: CachedGroundedWmEntry = cached ?? { groundedWm, hadStructuralDiff, dataReturnedKey, infByBindings: new Map() };
+        if (diffSensitive && (hadStructuralDiff || cached?.hadStructuralDiff)) entry.infByBindings.clear();
+        entry.groundedWm = groundedWm;
+        entry.hadStructuralDiff = hadStructuralDiff;
+        entry.dataReturnedKey = dataReturnedKey;
+        if (!diffSensitive || !hadStructuralDiff) lruSet(entry.infByBindings, activeBindingsKey, fallbackInf, FALLBACK_STEP_CACHE_MAX_BINDINGS);
+        lruSet(fallbackStepCache, cacheKey, entry, FALLBACK_STEP_CACHE_MAX_VIEWS);
         return decideNextSymbolicStep({ ...stepInput, kb: fallbackKb, workingMemory: groundedWm, inferenceState: fallbackInf });
       };
 
@@ -722,7 +732,7 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
           fxkmSession = undefined;
         }
         latestCleanView = undefined;
-        fallbackStepCache = undefined;
+        fallbackStepCache.clear();
       };
 
       return {

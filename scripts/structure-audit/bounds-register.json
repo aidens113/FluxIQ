@@ -7529,6 +7529,16 @@
         "class": "numeric",
         "reason": "A sample step count in a test fixture; no code reads it as a limit."
       }
+    },
+    "packages/fluxiq/src/framework/automation-service/service/fluxnode/symbolic/default-host.ts": {
+      "FALLBACK_STEP_CACHE_MAX_VIEWS": {
+        "class": "owned",
+        "reason": "Bounded LRU capacity (8) for cached grounded working-memory views across drill-down back-and-forth transitions; eviction triggers deterministic re-ingest, never truncation."
+      },
+      "FALLBACK_STEP_CACHE_MAX_BINDINGS": {
+        "class": "owned",
+        "reason": "Bounded LRU capacity (4) for cached stratified inference states per cached view across active input-binding keys; eviction triggers deterministic re-inference, never truncation."
+      }
     }
   }
 }

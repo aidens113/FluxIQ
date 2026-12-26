@@ -692,6 +692,7 @@ export async function runSymbolicFluxNode(
       executedOk: dispatchResult.ok,
       actionReturnsData: isSafeProbe ? false : actionDef?.returns === "data",
       beforeStateSignature: currentMemory.stateSignature,
+      afterStateSignature: nextMemory.stateSignature,
       ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
       ...(dispatchResult.data !== undefined ? { dataReturned: dispatchResult.data } : {})
     });
