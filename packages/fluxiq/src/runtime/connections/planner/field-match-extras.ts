@@ -1,4 +1,4 @@
-import type { JsonValue } from "@fluxiq/contracts/core";
+import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import { normalizeFieldKey } from "./constraints.ts";
 import type {
   IndexedRecordEntries,
@@ -244,4 +244,166 @@ export function resolveByAvailabilityValueFallback(params: {
     }
   }
   return best !== undefined ? { found: true, key: best.key, value: best.value } : { found: false };
+}
+
+type EmbeddedVocabSpec = {
+  readonly keys: ReadonlySet<string>;
+  readonly patterns: readonly (readonly [RegExp, string])[];
+};
+
+const EMBEDDED_VOCAB_SPECS: readonly EmbeddedVocabSpec[] = [
+  {
+    keys: new Set(["gender"]),
+    patterns: [
+      [/\bwomen(?:['’]s|s)\b/i, "Women's"],
+      [/\bmen(?:['’]s|s)\b/i, "Men's"],
+      [/\bunisex\b/i, "Unisex"],
+      [/\byouth\b/i, "Youth"],
+      [/\b(?:kids['’]?|kid['’]s)\b/i, "Kids"]
+    ]
+  },
+  {
+    keys: new Set(["condition"]),
+    patterns: [
+      [/\bopen[\s-]+box\b/i, "Open Box"],
+      [/\bpre[\s-]+owned\b/i, "Pre-Owned"],
+      [/\brefurbished\b/i, "Refurbished"],
+      [/\bused(?!\s+(?:to|for|by|with|in|as)\b)/i, "Used"],
+      [/\bnew\b/i, "New"]
+    ]
+  },
+  {
+    keys: new Set(["work_mode", "work_type", "location_type", "workplace_type", "remote"]),
+    patterns: [
+      [/\bon[\s-]*site\b/i, "On-site"],
+      [/\bhybrid\b/i, "Hybrid"],
+      [/\bremote\b/i, "Remote"]
+    ]
+  }
+];
+
+const PRIMARY_DESCRIPTOR_KEYS: ReadonlySet<string> = new Set([
+  "title", "name", "heading", "label", "subtitle", "sub_title"
+]);
+const SECONDARY_DESCRIPTOR_KEYS: ReadonlySet<string> = new Set([
+  "summary", "description", "excerpt", "overview", "synopsis"
+]);
+const EMBEDDED_ADDRESS_RE = /^(?:https?:\/\/|\/|javascript:|mailto:|#)/i;
+const EMBEDDED_DATA_ATTR_RE = /^data[-_][a-z0-9]/i;
+
+function findEmbeddedVocabSpec(equivKeys: readonly string[]): EmbeddedVocabSpec | undefined {
+  for (const rawKey of equivKeys) {
+    const key = normalizeFieldKey(rawKey);
+    if (key.length === 0) continue;
+    const parts = key.split("_");
+    const last = parts[parts.length - 1] ?? "";
+    const lastTwo = parts.length >= 2 ? `${parts[parts.length - 2]}_${last}` : "";
+    for (const spec of EMBEDDED_VOCAB_SPECS) {
+      if (spec.keys.has(key) || spec.keys.has(last) || (lastTwo.length > 0 && spec.keys.has(lastTwo))) {
+        return spec;
+      }
+    }
+  }
+  return undefined;
+}
+
+function matchVocabToken(value: JsonValue | undefined, spec: EmbeddedVocabSpec): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || EMBEDDED_ADDRESS_RE.test(trimmed)) return undefined;
+  for (const [pattern, canonical] of spec.patterns) {
+    if (pattern.test(trimmed)) return canonical;
+  }
+  return undefined;
+}
+
+function scanDescriptorSet(
+  record: JsonObject,
+  keySet: ReadonlySet<string>,
+  spec: EmbeddedVocabSpec,
+  resolvedFields?: ReadonlyMap<string, ResolvedRecordField>
+): ResolvedRecordField {
+  if (resolvedFields !== undefined) {
+    for (const [field, entry] of resolvedFields) {
+      if (!entry.found || !keySet.has(normalizeFieldKey(field))) continue;
+      const matched = matchVocabToken(entry.value, spec);
+      if (matched !== undefined) {
+        return entry.key !== undefined ? { found: true, key: entry.key, value: matched } : { found: true, value: matched };
+      }
+    }
+  }
+  for (const [rawKey, value] of Object.entries(record)) {
+    if (EMBEDDED_DATA_ATTR_RE.test(rawKey.trim()) || !keySet.has(normalizeFieldKey(rawKey))) continue;
+    const matched = matchVocabToken(value, spec);
+    if (matched !== undefined) return { found: true, key: rawKey, value: matched };
+  }
+  return { found: false };
+}
+
+/**
+ * Deterministically extracts canonical controlled-vocabulary tokens (`gender`, `condition`,
+ * `work_mode`/`location_type`) from a row's resolved title/name/subtitle/summary columns when
+ * no dedicated source column is present. Strictly fail-closed: returns `{ found: false }`
+ * when no controlled-vocabulary token matches.
+ */
+export function resolveEmbeddedControlledVocabField(params: {
+  readonly record: JsonObject;
+  readonly equivKeys: readonly string[];
+  readonly resolvedFields?: ReadonlyMap<string, ResolvedRecordField> | undefined;
+  readonly resolveTitle?: (() => ResolvedRecordField) | undefined;
+}): ResolvedRecordField {
+  const spec = findEmbeddedVocabSpec(params.equivKeys);
+  if (spec === undefined) return { found: false };
+  const primaryHit = scanDescriptorSet(params.record, PRIMARY_DESCRIPTOR_KEYS, spec, params.resolvedFields);
+  if (primaryHit.found) return primaryHit;
+  const secondaryHit = scanDescriptorSet(params.record, SECONDARY_DESCRIPTOR_KEYS, spec, params.resolvedFields);
+  if (secondaryHit.found) return secondaryHit;
+  if (params.resolveTitle !== undefined) {
+    const titleField = params.resolveTitle();
+    if (titleField.found) {
+      const matched = matchVocabToken(titleField.value, spec);
+      if (matched !== undefined) {
+        return titleField.key !== undefined
+          ? { found: true, key: titleField.key, value: matched }
+          : { found: true, value: matched };
+      }
+    }
+  }
+  return { found: false };
+}
+
+/**
+ * Fills unresolved controlled-vocabulary fields across a multi-field row resolution map
+ * without copying the map when no unresolved controlled-vocabulary field matches.
+ */
+export function withEmbeddedControlledVocabFallbacks(
+  record: JsonObject,
+  fields: readonly string[],
+  base: ReadonlyMap<string, ResolvedRecordField>,
+  getEquivKeys: (field: string) => readonly string[],
+  resolveTitle: () => ResolvedRecordField
+): ReadonlyMap<string, ResolvedRecordField> {
+  let out: Map<string, ResolvedRecordField> | undefined;
+  let cachedTitle: ResolvedRecordField | undefined;
+  let titleResolved = false;
+  const lazyTitle = (): ResolvedRecordField => {
+    if (!titleResolved) {
+      titleResolved = true;
+      cachedTitle = resolveTitle();
+    }
+    return cachedTitle!;
+  };
+  for (const field of fields) {
+    if (base.get(field)?.found === true) continue;
+    const hit = resolveEmbeddedControlledVocabField({
+      record,
+      equivKeys: getEquivKeys(field),
+      resolvedFields: out ?? base,
+      resolveTitle: lazyTitle
+    });
+    if (!hit.found) continue;
+    out ??= new Map(base);
+    out.set(field, hit);
+  }
+  return out ?? base;
 }

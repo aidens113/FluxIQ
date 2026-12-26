@@ -1,35 +1,23 @@
 import {
-  serializeCanonicalJson,
-  type ExtractDataGoalSpec,
-  type GoalFilterExpr,
-  type GoalSpec
+  serializeCanonicalJson, type ExtractDataGoalSpec, type GoalFilterExpr, type GoalSpec
 } from "@fluxiq/contracts/connections";
 import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import type { InferenceState } from "../inference/index.ts";
-import type { CompiledKnowledgeBase } from "../knowledge-base/index.ts";
-import { compareCodeUnits } from "../knowledge-base/index.ts";
+import { compareCodeUnits, type CompiledKnowledgeBase } from "../knowledge-base/index.ts";
 import type { WorkingMemoryState } from "../working-memory/index.ts";
 import {
-  buildFieldAliasIndex,
-  compareFieldValues,
-  evaluateGoalPredicateValue,
-  getEquivalentFieldKeys,
-  normalizeFieldKey,
-  type FieldAliasIndex
+  buildFieldAliasIndex, compareFieldValues, evaluateGoalPredicateValue,
+  getEquivalentFieldKeys, normalizeFieldKey, type FieldAliasIndex
 } from "./constraints.ts";
 import {
-  collectRecordTextValues,
-  evaluateConceptMatchAcrossTexts,
-  normalizeNumericValueForPredicate,
-  resolveRecordFields,
-  resolveRecordFieldValue,
-  type ResolvedRecordField
+  collectRecordTextValues, evaluateConceptMatchAcrossTexts, normalizeNumericValueForPredicate,
+  resolveRecordFields, resolveRecordFieldValue, type ResolvedRecordField
 } from "./extraction-field-match.ts";
-import { collectExtractGoals, findForEachGoal, tryShapeForEachOutputs } from "./for-each-shaping.ts";
 import {
-  extractRecordsFromWorkingMemory,
-  type ExtractFromWorkingMemoryOptions
-} from "./record-synthesis.ts";
+  resolveEmbeddedControlledVocabField, withEmbeddedControlledVocabFallbacks
+} from "./field-match-extras.ts";
+import { collectExtractGoals, findForEachGoal, tryShapeForEachOutputs } from "./for-each-shaping.ts";
+import { extractRecordsFromWorkingMemory, type ExtractFromWorkingMemoryOptions } from "./record-synthesis.ts";
 import { alignBatchSchema, type BatchSchemaAlignment } from "./schema-aligner.ts";
 import { extractViewSummaryRecord } from "./view-summary-record.ts";
 
@@ -151,6 +139,13 @@ function createRowResolutionCache(aliasIndex: FieldAliasIndex, goalFields: reado
     let resolved = rowMap.get(field);
     if (resolved === undefined) {
       resolved = resolveViaAlignment(record, field, alignmentByRow.get(record)) ?? resolveRecordFieldValue(record, field, aliasIndex);
+      if (!resolved.found) {
+        const vocab = resolveEmbeddedControlledVocabField({
+          record, equivKeys: getEquivalentFieldKeys(field, aliasIndex),
+          resolveTitle: () => resolveRecordFieldValue(record, "title", aliasIndex)
+        });
+        if (vocab.found) resolved = vocab;
+      }
       rowMap.set(field, resolved);
     }
     return resolved;
@@ -161,7 +156,11 @@ function createRowResolutionCache(aliasIndex: FieldAliasIndex, goalFields: reado
     if (rowMap === undefined) multiFieldsByRow.set(record, (rowMap = new Map()));
     let resolved = rowMap.get(fields);
     if (resolved === undefined) {
-      resolved = resolveFieldsWithAlignment(record, fields, aliasIndex, alignmentByRow.get(record));
+      resolved = withEmbeddedControlledVocabFallbacks(
+        record, fields, resolveFieldsWithAlignment(record, fields, aliasIndex, alignmentByRow.get(record)),
+        (field) => getEquivalentFieldKeys(field, aliasIndex),
+        () => resolveRecordFieldValue(record, "title", aliasIndex)
+      );
       rowMap.set(fields, resolved);
     }
     return resolved;

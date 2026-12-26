@@ -641,7 +641,7 @@ export function planSymbolicLookahead(input: SymbolicLookaheadInput): SymbolicLo
   if (authorizedRoots.length === 0) {
     return { status: "blocked_all_lasting", bestTrajectory: [], bestTrajectoryGoalTruth: "unknown", bestTrajectoryReliability: 0, bestTrajectoryScore: Number.NEGATIVE_INFINITY, depthReached: 0, nodesExpanded: 0, elapsedMs: elapsed(clock, startMs), fastPathUsed: true, fastPathReason: "all_candidates_lasting_blocked", timedOut: false, perCandidateLookaheadScore: roots.map((r) => makeSummary(r, undefined, 0, goalForm.totalAtomCount, false)), explanation: "All candidate actions are unauthorized lasting actions (fail-closed)." };
   }
-  if (goalForm.branches.length === 0 || authorizedRoots.length === 1) {
+  if (goalForm.branches.length === 0 || roots.length <= 1) {
     const w = authorizedRoots[0]!;
     const isNoGoal = goalForm.branches.length === 0;
     const margin = isNoGoal ? 0 : safetyMarginOf(w.effectiveSafety, false);

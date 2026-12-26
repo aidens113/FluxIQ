@@ -6,7 +6,7 @@ const DISMISS_VERB_RE = /\b(?:dismiss|close|hide|skip|decline|shut|clear|acknowl
 const OVERLAY_NOUN_RE = /\b(?:banner|modal|popup|pop-up|overlay|dialog|notice|prompt|alert|toast|cookie|consent|interstitial|notification)\b/iu;
 
 const EXTRACT_VERB_RE = /\b(?:extract|list|collect|read|fetch|export|gather|scrape|dump|pull|grab|show|retrieve|display|get|return|give|provide|output|report|capture|compile)\b/iu;
-const RECORD_NOUN_RE = /\b(?:records?|items?|products?|entries|entry|rows?|listings?|cards?|tiles?|blocks?|results?|table|grid|directory|catalog|incidents?|orders?|users?|members?|accounts?|articles?|posts?|stories|story|papers?|missions?|repos?|repositories|repository|packages?|crates?|questions?|books?|methods?|quests?|threads?|topics?|submissions?|links?|projects?|releases?|issues?|comments?|reviews?|offers?|deals?|guides?|libraries|library|files?|data)\b/iu;
+const RECORD_NOUN_RE = /\b(?:records?|items?|products?|entries|entry|rows?|listings?|cards?|tiles?|blocks?|results?|table|grid|directory|catalog|incidents?|orders?|users?|members?|accounts?|articles?|posts?|stories|story|papers?|missions?|repos?|repositories|repository|packages?|crates?|questions?|books?|methods?|quests?|threads?|topics?|submissions?|links?|projects?|releases?|issues?|comments?|reviews?|offers?|deals?|guides?|libraries|library|files?|data|jobs?|roles?|positions?|openings?|faculty|apartments?|rentals?|propert(?:y|ies)|vehicles?|auctions?|shoes?|games?|models?|compan(?:y|ies)|employers?)\b/iu;
 
 const ADD_TO_CART_RE =
   /\b(?:add|put|drop|place)\b.{0,48}\b(?:to|in|into)\s+(?:my\s+|the\s+|a\s+)?(?:cart|bag|basket|tote|order)\b/iu;
@@ -123,9 +123,11 @@ export function extractActionTarget(
   return targetMatch?.[0]?.toLowerCase().trim();
 }
 
-/** Returns true only when text contains a genuine purchase verb (never `"in page order"`, `"in result order"`, or `"order by"`). */
+const QUOTED_LITERAL_RE = /"[^"]*"|(?<![a-zA-Z0-9])'[^']*'(?![a-zA-Z0-9])/gu;
+
+/** Returns true only when text contains a genuine purchase verb (never quoted literals, `"in page order"`, `"in result order"`, or `"order by"`). */
 export function hasPurchaseVerb(text: string): boolean {
-  const scrubbed = text.replace(NON_PURCHASE_ORDER_RE, " ");
+  const scrubbed = text.replace(QUOTED_LITERAL_RE, " ").replace(NON_PURCHASE_ORDER_RE, " ");
   return PURCHASE_VERB_RE.test(scrubbed);
 }
 

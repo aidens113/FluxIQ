@@ -584,6 +584,191 @@ describe("multi-clause fail-closed goal compiler (Wave 2 WS-2)", () => {
       if (!conflictingMetric.ok) {
         expect(conflictingMetric.code).toBe("contradictory_constraints");
       }
+
+      const conflictingRent = compilePlainEnglishGoal({
+        text: "Return apartment listings with rent >= $3,000 and rent <= $1,500 with columns title, rent.",
+        kb: v1Kb
+      });
+      expect(conflictingRent.ok).toBe(false);
+      if (!conflictingRent.ok) {
+        expect(conflictingRent.code).toBe("contradictory_constraints");
+      }
+    });
+  });
+
+  describe("job, rental, compound sort, numeric site prefix, and drill-down regressions", () => {
+    it("compiles job listings with salary >= $120,000, company rating, and role/faculty/remote modifiers", () => {
+      const salaryRes = compilePlainEnglishGoal({
+        text: "On CareerBoard, dismiss any cookie or sign-in popup, search for 'senior engineer remote', sort the results by Most Recent, go through the first 2 pages of results (stopping after page 2), keep every job listing with salary >= $120,000 while excluding 'Intern' and 'Contract', deduplicate in order, and return a table with columns title, company, location, salary, and url.",
+        kb: v1Kb
+      });
+      expect(salaryRes.ok, salaryRes.ok ? "ok" : salaryRes.reason).toBe(true);
+      if (salaryRes.ok && salaryRes.goal.kind === "sequence") {
+        expect(salaryRes.goal.id).toBe("english.multi_stage");
+        const ext = salaryRes.goal.steps[2];
+        expect(ext?.kind).toBe("extract_data");
+        if (ext?.kind === "extract_data") {
+          expect(ext.extraction?.sort).toMatchObject({ field: "date", direction: "desc" });
+          expect(ext.constraints).toEqual([
+            { field: "salary", operator: "gte", value: { kind: "literal", value: 120000 } }
+          ]);
+        }
+      }
+
+      const ratingRes = compilePlainEnglishGoal({
+        text: "On ReviewBoard, search for 'product manager', sort the results by Date, go through the first 2 pages of results (stopping after page 2), keep every job listing with company rating >= 3.8 while excluding 'Intern', deduplicate in order, and return a table with columns title, company, rating, and url.",
+        kb: v1Kb
+      });
+      expect(ratingRes.ok, ratingRes.ok ? "ok" : ratingRes.reason).toBe(true);
+      if (ratingRes.ok && ratingRes.goal.kind === "sequence") {
+        const ext = ratingRes.goal.steps[2];
+        expect(ext?.kind).toBe("extract_data");
+        if (ext?.kind === "extract_data") {
+          expect(ext.constraints).toEqual([
+            { field: "rating", operator: "gte", value: { kind: "literal", value: 3.8 } }
+          ]);
+        }
+      }
+
+      for (const prompt of [
+        "On RemoteIndex, search for 'backend engineer', go through the first 2 pages of results, keep every remote job listing excluding 'Intern', deduplicate in order, and return a table with columns title, company, and url.",
+        "On CampusJobs, search for 'physics professor', go through the first 2 pages of results, keep every faculty listing excluding 'Adjunct', deduplicate in order, and return a table with columns title, institution, and url.",
+        "On RoleIndex, search for 'policy research', go through the first 2 pages of results, keep every role excluding 'Fellowship', deduplicate in order, and return a table with columns title, organization, and url."
+      ]) {
+        const r = compilePlainEnglishGoal({ text: prompt, kb: v1Kb });
+        expect(r.ok, r.ok ? "ok" : `${prompt}: ${r.reason}`).toBe(true);
+        if (r.ok) expect(r.goal.id).toBe("english.multi_stage");
+      }
+    });
+
+    it("compiles rental and commercial listings with rent <= $2,500 and rent range bounds", () => {
+      const lteRes = compilePlainEnglishGoal({
+        text: "On RentalIndex, dismiss any cookie modal, search for 'Chicago IL', sort the results by Price: Low to High, go through the first 2 pages of results (stopping after page 2), keep every rental listing with rent <= $2,500 while excluding 'Senior Housing', deduplicate in order, and return a table with columns title, address, rent, beds, and url.",
+        kb: v1Kb
+      });
+      expect(lteRes.ok, lteRes.ok ? "ok" : lteRes.reason).toBe(true);
+      if (lteRes.ok && lteRes.goal.kind === "sequence") {
+        const ext = lteRes.goal.steps[2];
+        expect(ext?.kind).toBe("extract_data");
+        if (ext?.kind === "extract_data") {
+          expect(ext.constraints).toEqual([
+            { field: "rent", operator: "lte", value: { kind: "literal", value: 2500 } }
+          ]);
+        }
+      }
+
+      const rangeRes = compilePlainEnglishGoal({
+        text: "On HousingIndex, search for 'San Francisco 1 bedroom', go through the first 2 pages of results, keep every apartment listing with rent between $1,200 and $2,800 while excluding 'Room for Rent', deduplicate in order, and return a table with columns title, rent, beds, and url.",
+        kb: v1Kb
+      });
+      expect(rangeRes.ok, rangeRes.ok ? "ok" : rangeRes.reason).toBe(true);
+      if (rangeRes.ok && rangeRes.goal.kind === "sequence") {
+        const ext = rangeRes.goal.steps[1];
+        expect(ext?.kind).toBe("extract_data");
+        if (ext?.kind === "extract_data") {
+          expect(ext.constraints).toEqual([
+            { field: "rent", operator: "gte", value: { kind: "literal", value: 1200 } },
+            { field: "rent", operator: "lte", value: { kind: "literal", value: 2800 } }
+          ]);
+        }
+      }
+
+      const commRes = compilePlainEnglishGoal({
+        text: "On PropertyIndex, search for 'office space', go through the first 2 pages of results, keep every commercial listing excluding 'Auction', deduplicate in order, and return a table with columns title, price, size, and url.",
+        kb: v1Kb
+      });
+      expect(commRes.ok, commRes.ok ? "ok" : commRes.reason).toBe(true);
+    });
+
+    it("supports compound sort labels like Price + Shipping: lowest first and numeric/article site names", () => {
+      const sortRes = compilePlainEnglishGoal({
+        text: "On MarketPlace, search for 'mirrorless camera', sort the results by Price + Shipping: lowest first, go through the first 2 pages of results (stopping after page 2), keep only listings priced between $300 and $1,800 while excluding 'For Parts', deduplicate in order, and return a table with columns title, price, shipping, and url.",
+        kb: v1Kb
+      });
+      expect(sortRes.ok, sortRes.ok ? "ok" : sortRes.reason).toBe(true);
+      if (sortRes.ok && sortRes.goal.kind === "sequence") {
+        const sortStep = sortRes.goal.steps[1];
+        expect(sortStep?.id).toBe("english.sort_results");
+        if (sortStep?.kind === "achieve_facts") {
+          expect(sortStep.inputBindings?.sortOption).toBe("Price + Shipping: lowest first");
+          expect(sortStep.inputBindings?.sortDirection).toBe("asc");
+        }
+        const ext = sortRes.goal.steps[2];
+        if (ext?.kind === "extract_data") {
+          expect(ext.extraction?.sort).toMatchObject({ field: "price_shipping", direction: "asc" });
+        }
+      }
+
+      const numericSite = compilePlainEnglishGoal({
+        text: "On 12,000 Member Board, dismiss any cookie banner, search for 'systems research', go through the first 2 pages of results, keep every role excluding 'Internship', deduplicate in order, and return a table with columns title, organization, and url.",
+        kb: v1Kb
+      });
+      expect(numericSite.ok, numericSite.ok ? "ok" : numericSite.reason).toBe(true);
+      if (numericSite.ok) {
+        expect(numericSite.goal.inputBindings?.siteHint).toBe("12,000 Member Board");
+      }
+
+      const articleSite = compilePlainEnglishGoal({
+        text: "On Find a Listing, dismiss any newsletter modal, search for 'classic coupe', go through the first 2 pages of live or recent listings (stopping after page 2), keep every listing excluding 'Parts', deduplicate in order, and return a table with columns title, status, and url.",
+        kb: v1Kb
+      });
+      expect(articleSite.ok, articleSite.ok ? "ok" : articleSite.reason).toBe(true);
+      if (articleSite.ok) {
+        expect(articleSite.goal.inputBindings?.siteHint).toBe("Find a Listing");
+      }
+    });
+
+    it("compiles for_each drill-downs with a dismiss-modal preamble and priced source filter", () => {
+      const drillDismiss = compilePlainEnglishGoal({
+        text: "On KitchenCatalog, dismiss any email or cookie popup, search for 'cast iron pot', sort the results by Price: Low to High, pick the first 3 matching products in order, open each product page to read its title, brand, price, and capacity specifications, and return a table with columns title, brand, price, specs, and url.",
+        kb: v1Kb
+      });
+      expect(drillDismiss.ok, drillDismiss.ok ? "ok" : drillDismiss.reason).toBe(true);
+      if (drillDismiss.ok && drillDismiss.goal.kind === "sequence") {
+        expect(drillDismiss.goal.id).toBe("english.multi_stage");
+        expect(drillDismiss.goal.steps.some((s) => s.kind === "for_each")).toBe(true);
+      }
+
+      const drillPriced = compilePlainEnglishGoal({
+        text: "On AudioCatalog, dismiss any cookie notice, open the Products section, pick the first 3 headphone amplifiers priced between $99 and $900, open each product page to read its title, model, price, and output power specifications, and return a table with columns title, model, price, specs, and url.",
+        kb: v1Kb
+      });
+      expect(drillPriced.ok, drillPriced.ok ? "ok" : drillPriced.reason).toBe(true);
+      if (drillPriced.ok && drillPriced.goal.kind === "sequence") {
+        const loop = drillPriced.goal.steps.find((s) => s.kind === "for_each");
+        expect(loop?.kind).toBe("for_each");
+        if (loop?.kind === "for_each") {
+          expect(loop.limit).toBe(3);
+          expect(loop.source.filter).toEqual({
+            kind: "and",
+            exprs: [
+              { kind: "predicate", field: "price", operator: "gte", value: { kind: "literal", value: 99 }, valueKind: "number" },
+              { kind: "predicate", field: "price", operator: "lte", value: { kind: "literal", value: 900 }, valueKind: "number" }
+            ]
+          });
+        }
+      }
+    });
+
+    it("never miscompiles an extract prompt excluding quoted 'Pre-Order' as purchase_item and accepts shoes/games", () => {
+      const preOrderRes = compilePlainEnglishGoal({
+        text: "On HobbyShop, dismiss any cookie banner, search for 'strategy board game', sort the results by Price: Low to High, go through the first 2 pages of results (stopping after page 2), keep only games priced between $20 and $100 while excluding 'Pre-Order' and 'Sleeves', deduplicate in order, and return a table with columns title, publisher, price, availability, and url.",
+        kb: v1Kb
+      });
+      expect(preOrderRes.ok, preOrderRes.ok ? "ok" : preOrderRes.reason).toBe(true);
+      if (preOrderRes.ok) {
+        expect(preOrderRes.goal.id).toBe("english.multi_stage");
+        expect(preOrderRes.goal.id).not.toBe("english.purchase_item");
+      }
+
+      const shoesRes = compilePlainEnglishGoal({
+        text: "On ShoeShop, dismiss any promo popup, search for 'trail running shoes', sort the results by Rating, go through the first 2 pages of results (stopping after page 2), keep only shoes priced between $70 and $220 with rating >= 4.2, deduplicate in order, and return a table with columns title, brand, price, rating, and url.",
+        kb: v1Kb
+      });
+      expect(shoesRes.ok, shoesRes.ok ? "ok" : shoesRes.reason).toBe(true);
+      if (shoesRes.ok) {
+        expect(shoesRes.goal.id).toBe("english.multi_stage");
+      }
     });
   });
 });

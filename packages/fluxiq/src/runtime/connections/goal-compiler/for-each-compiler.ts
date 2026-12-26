@@ -15,7 +15,7 @@ import {
   splitGoalClauses,
   type ClauseSegment
 } from "./clause-splitter.ts";
-import { extractSectionTargetDetails } from "./intent-patterns.ts";
+import { ENGLISH_GOAL_PATTERNS as P, extractSectionTargetDetails } from "./intent-patterns.ts";
 import { consumeOpenRecordPhrases, consumeSafeParentheticals, stripExpandedSearchClause } from "./syntax-coverage.ts";
 import type { ParsedGoalConstraints } from "./types.ts";
 
@@ -46,7 +46,7 @@ const FOR_EACH_PREFIX_RE =
   /\bfor\s+each\s+(?:of\s+the\s+)?(?:(?:top|first)\s+(\d+)\s+)?([a-zA-Z][a-zA-Z0-9_\s-]{1,30}?)\s*(?:,\s*|\s+)(?:open\s+(?:it|each|them|the\s+[a-z0-9_-]+|its\s+[a-z0-9_-]+)\s+(?:and(?:\s+then)?|then)\s+)?(?:extract|read|collect|get|grab|return|give|list|scrape|capture|retrieve|pull|fetch)\s+(.+)$/iu;
 
 const FOR_EACH_COLLECT_OPEN_RETURN_RE =
-  /\b(?:extract|list|collect|get|fetch|find|gather|pull|take|pick)\s+(?:the\s+)?(?:top|first)\s+(\d+)\s+([a-zA-Z][a-zA-Z0-9_'\s-]{1,42}?)(?:\s+(?:whose|where|that|listed\s+under)\s+[^,]{1,84})?\s*(?:,\s*|\s+)(?:and\s+then\s+|then\s+|and\s+)?open\s+each\s+(?:linked|listed|matching|dedicated|individual\s+)?(?:[a-zA-Z0-9.'’_-]+\s+){0,4}(?:page|entry|item|record|card|detail|article|link|profile|one)?\s*(?:page\s+)?to\s+(?:read|inspect|check|extract|get|fetch|grab|collect|capture|retrieve|pull)\s+(.+?)(?=\s*(?:,\s*(?:and\s+)?return(?:ing)?\b|;\s*return\b|[.!?]|$))/iu;
+  /\b(?:extract|list|collect|get|fetch|find|gather|pull|take|pick)\s+(?:the\s+)?(?:top|first)\s+(\d+)\s+([a-zA-Z][a-zA-Z0-9_'\s-]{1,42}?)(?:\s+(?:whose|where|that|listed\s+under|with|priced|costing|rated|under|below|over|above|at\s+least|at\s+most)\s+[^,]{1,84})?\s*(?:,\s*|\s+)(?:and\s+then\s+|then\s+|and\s+)?open\s+each\s+(?:linked|listed|matching|dedicated|individual\s+)?(?:[a-zA-Z0-9.'’_-]+\s+){0,4}(?:page|entry|item|record|card|detail|article|link|profile|one)?\s*(?:page\s+)?to\s+(?:read|inspect|check|extract|get|fetch|grab|collect|capture|retrieve|pull)\s+(.+?)(?=\s*(?:,\s*(?:and\s+)?return(?:ing)?\b|;\s*return\b|[.!?]|$))/iu;
 
 const FOR_EACH_EXTRACT_THEN_OPEN_RE =
   /\b(?:extract|list|collect|get|fetch|find|take|pick)\s+(?:the\s+)?(?:top|first)\s+(\d+)\s+([a-zA-Z][a-zA-Z0-9_\s-]{1,36}?)\s*(?:,\s*|\s+)(?:and\s+)?then\s+open\s+(?:each|every|them|those|each\s+one)\s+(?:and(?:\s+then)?|then)\s+(?:extract|read|inspect|check|collect|get|grab|return|give|list|scrape|capture|retrieve|pull|fetch)\s+(.+)$/iu;
@@ -188,6 +188,16 @@ function extractLeadingStepsBeforeIndex(
   if (stopIndex <= 0) return steps;
   const prefixSegments = splitGoalClauses(primaryText.slice(0, stopIndex), 0);
   for (const seg of prefixSegments) {
+    if (
+      P.dismissVerb.test(seg.text) &&
+      P.overlayNoun.test(seg.text) &&
+      !SEARCH_CLAUSE_RE.test(seg.text) &&
+      !P.extractVerb.test(seg.text)
+    ) {
+      markRangeConsumed(mask, seg.start, seg.end);
+      trace.push("stage:dismiss_overlay_precondition");
+      continue;
+    }
     if (SEARCH_CLAUSE_RE.test(seg.text)) {
       const parsedSearch = stripSearchPrefixInClause(seg);
       if (parsedSearch !== undefined) {

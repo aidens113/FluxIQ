@@ -49,54 +49,54 @@ const NON_PRICE_FOLLOW_LOOKAHEAD = "(?![\\d.,]|\\s*[%★+]|\\s*\\/\\s*(?:5|10|10
 const PRICE_TRAILING_OK_LOOKAHEAD =
   "(?=\\s*(?:$|[,;.!?)]|(?:and|or|then|that|which|with|in|from|for|to|as|without|but|if|sorted|sort|ordered|order|under|below|over|above|between|at|rating|rated|not|size|color|colour|qty|quantity|on|after|before|including|excluding)\\b))";
 
+const MONETARY_FIELD_SRC = "(?:(?:monthly|annual|yearly|base|total)\\s+)?(?:price|cost|salary|compensation|pay|wage|rent|bid|fee)";
+const MONETARY_NAME_RE = /\b(salary|compensation|pay|wage|rent|bid|fee)\b/iu;
+const monetaryFieldOf = (raw: string): string => MONETARY_NAME_RE.exec(raw)?.[1]?.toLowerCase() ?? "price";
+
 const PRICE_RANGE_RE = new RegExp(
-  `\\b(?:(?:that\\s+(?:shows?|displays?|has|have)\\s+(?:a\\s+)?)?(?:price|cost|priced)\\s+)?(?:between|from)\\s+(${CURRENCY_TOKEN_SRC})\\s+(?:and|to|through|-)\\s+(${CURRENCY_TOKEN_SRC})(?:\\s*\\(?\\s*inclusive\\s*\\)?)?\\b|(?<![\\w$€£¥])([$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\s*(?:-|to)\\s*([$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\b`,
+  `\\b(?:(?:that\\s+(?:shows?|displays?|has|have)\\s+(?:a\\s+)?)?(?:priced|costing|${MONETARY_FIELD_SRC})\\s+)?(?:between|from)\\s+(${CURRENCY_TOKEN_SRC})\\s+(?:and|to|through|-)\\s+(${CURRENCY_TOKEN_SRC})(?:\\s*\\(?\\s*inclusive\\s*\\)?)?\\b|(?<![\\w$€£¥])([$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\s*(?:-|to)\\s*([$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\b`,
   "giu"
 );
 
-const PRICE_LEAD_SRC = "(?:(?:priced|costing|whose\\s+(?:[a-z]+\\s+){0,3}cost\\s+is)\\s+|(?:price|cost)\\s+)?";
+const PRICE_LEAD_SRC = `(?:(?:priced|costing|whose\\s+(?:[a-z]+\\s+){0,3}cost\\s+is)\\s+|${MONETARY_FIELD_SRC}(?:\\s+is)?\\s+)?`;
 
 const PRICE_EXPLICIT_TOKEN_SRC =
   "(?:[$€£¥]\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?|(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|NZD|INR)\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:,\\d{3})*(?:\\.\\d+)?\\s*(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|NZD|INR|dollars?|euros?|pounds?))";
 
 const PRICE_LTE_RE = new RegExp(
-  `(?:(?<!rating\\s)(?<!rated\\s)\\b${PRICE_LEAD_SRC}(?:under|below|at\\s+most|no\\s+more\\s+than|up\\s+to|within|budget(?:\\s+of)?|max(?:imum)?(?:\\s+price)?(?:\\s+of)?)\\s+|<=\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
+  `(?:(?<!rating\\s)(?<!rated\\s)\\b${PRICE_LEAD_SRC}(?:under|below|at\\s+most|no\\s+more\\s+than|up\\s+to|within|budget(?:\\s+of)?|max(?:imum)?(?:\\s+price)?(?:\\s+of)?)\\s+|(?:\\b${MONETARY_FIELD_SRC}\\s*)?<=\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
   "giu"
 );
 
 const PRICE_LT_RE = new RegExp(
-  `(?:(?<!rating\\s)(?<!rated\\s)\\b${PRICE_LEAD_SRC}(?:strictly\\s+under|less\\s+than|cheaper\\s+than)\\s+|(?<![<>])<(?!=)\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
+  `(?:(?<!rating\\s)(?<!rated\\s)\\b${PRICE_LEAD_SRC}(?:strictly\\s+under|less\\s+than|cheaper\\s+than)\\s+|(?:\\b${MONETARY_FIELD_SRC}\\s*)?(?<![<>])<(?!=)\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
   "giu"
 );
 
 const PRICE_GTE_RE = new RegExp(
-  `(?:(?<!rating\\s)(?<!rated\\s)\\b${PRICE_LEAD_SRC}(?:at\\s+least|no\\s+less\\s+than|starting\\s+at|min(?:imum)?(?:\\s+price)?(?:\\s+of)?)\\s+|>=\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
+  `(?:(?<!rating\\s)(?<!rated\\s)\\b${PRICE_LEAD_SRC}(?:at\\s+least|no\\s+less\\s+than|starting\\s+at|min(?:imum)?(?:\\s+price)?(?:\\s+of)?)\\s+|(?:\\b${MONETARY_FIELD_SRC}\\s*)?>=\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
   "giu"
 );
 
 const PRICE_GT_RE = new RegExp(
-  `(?:(?<!rating\\s)(?<!rated\\s)\\b${PRICE_LEAD_SRC}(?:over|above|more\\s+than|greater\\s+than)\\s+|(?<![<>])>(?!=)\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
+  `(?:(?<!rating\\s)(?<!rated\\s)\\b${PRICE_LEAD_SRC}(?:over|above|more\\s+than|greater\\s+than)\\s+|(?:\\b${MONETARY_FIELD_SRC}\\s*)?(?<![<>])>(?!=)\\s*)(?:(${PRICE_EXPLICIT_TOKEN_SRC})|(\\d+(?:,\\d{3})*(?:\\.\\d+)?)${NON_PRICE_FOLLOW_LOOKAHEAD}${PRICE_TRAILING_OK_LOOKAHEAD})`,
   "giu"
 );
 
 const PRICE_EQ_RE = new RegExp(
-  `(?<!rating\\s)(?<!rated\\s)\\b(?:priced\\s+at|price\\s*(?:is|=|of))\\s+(${CURRENCY_TOKEN_SRC})\\b`,
+  `(?<!rating\\s)(?<!rated\\s)\\b(?:priced\\s+at|${MONETARY_FIELD_SRC}\\s*(?:is|=|of))\\s+(${CURRENCY_TOKEN_SRC})\\b`,
   "giu"
 );
 
 const PRICE_OR_LESS_RE = new RegExp(`(?:priced\\s+at\\s+)?(${PRICE_EXPLICIT_TOKEN_SRC})\\s+or\\s+(?:less|under|below)\\b`, "giu");
 const PRICE_OR_MORE_RE = new RegExp(`(?:priced\\s+at\\s+)?(${PRICE_EXPLICIT_TOKEN_SRC})\\s+or\\s+(?:more|above|higher)\\b`, "giu");
 
-const RATING_RANGE_RE =
-  /\b(?:rating|rated)\s+(?:between|from)\s+(\d+(?:\.\d+)?)\s+(?:and|to)\s+(\d+(?:\.\d+)?)(?:\s*(?:stars?|\/\s*5))?\b/giu;
-const RATING_GTE_RE =
-  /\b(?:rating\s*(?:>=|at\s+least|of\s+at\s+least|min(?:imum)?(?:\s+of)?)|rated\s+(?:at\s+least|>=)?|min(?:imum)?\s+rating(?:\s+of)?)\s*(\d+(?:\.\d+)?)(?:\s*(?:\/\s*(?:5|10)|stars?|or\s+(?:higher|more|above)))?\b|\b([0-5](?:\.\d+)?)\s*(?:\+\s*stars?|stars?\s+or\s+(?:higher|more|above)|out\s+of\s+5\s+or\s+higher)\b|\bat\s+least\s+([0-5](?:\.\d+)?)\s*(?:stars?|★|out\s+of\s+5)\b/giu;
-const RATING_GT_RE =
-  /\b(?:rating\s*>\s*(\d+(?:\.\d+)?)|rated\s+(?:above|over|more\s+than)\s*(\d+(?:\.\d+)?)|(?:above|over|more\s+than)\s+([0-5](?:\.\d+)?)\s*(?:stars?|★|\/\s*5))\b/giu;
-const RATING_LTE_RE =
-  /\b(?:rating\s*(?:<=|at\s+most|max(?:imum)?(?:\s+of)?)|rated\s+(?:at\s+most|under|below|<=)|max(?:imum)?\s+rating(?:\s+of)?)\s*(\d+(?:\.\d+)?)(?:\s*(?:stars?|★|\/\s*5))?\b|\bat\s+most\s+([0-5](?:\.\d+)?)\s*(?:stars?|★)\b|\b([0-5](?:\.\d+)?)\s*stars?\s+or\s+(?:less|lower|below)\b/giu;
-const RATING_LT_RE =
-  /\b(?:rating\s*<\s*(\d+(?:\.\d+)?)|(?:below|under)\s+([0-5](?:\.\d+)?)\s*(?:stars?|★))\b/giu;
+const RATING_PREFIX_SRC = "(?:(?:company|employer|seller|store|host|driver|product|user|average|avg|overall)\\s+)?";
+const RATING_RANGE_RE = new RegExp(`\\b${RATING_PREFIX_SRC}(?:rating|rated)\\s+(?:between|from)\\s+(\\d+(?:\\.\\d+)?)\\s+(?:and|to)\\s+(\\d+(?:\\.\\d+)?)(?:\\s*(?:stars?|\\/\\s*5))?\\b`, "giu");
+const RATING_GTE_RE = new RegExp(`\\b(?:${RATING_PREFIX_SRC}rating\\s*(?:>=|at\\s+least|of\\s+at\\s+least|min(?:imum)?(?:\\s+of)?)|rated\\s+(?:at\\s+least|>=)?|min(?:imum)?\\s+${RATING_PREFIX_SRC}rating(?:\\s+of)?)\\s*(\\d+(?:\\.\\d+)?)(?:\\s*(?:\\/\\s*(?:5|10)|stars?|or\\s+(?:higher|more|above)))?\\b|\\b([0-5](?:\\.\\d+)?)\\s*(?:\\+\\s*stars?|stars?\\s+or\\s+(?:higher|more|above)|out\\s+of\\s+5\\s+or\\s+higher)\\b|\\bat\\s+least\\s+([0-5](?:\\.\\d+)?)\\s*(?:stars?|★|out\\s+of\\s+5)\\b`, "giu");
+const RATING_GT_RE = new RegExp(`\\b(?:${RATING_PREFIX_SRC}rating\\s*>\\s*(\\d+(?:\\.\\d+)?)|rated\\s+(?:above|over|more\\s+than)\\s*(\\d+(?:\\.\\d+)?)|(?:above|over|more\\s+than)\\s+([0-5](?:\\.\\d+)?)\\s*(?:stars?|★|\\/\\s*5))\\b`, "giu");
+const RATING_LTE_RE = new RegExp(`\\b(?:${RATING_PREFIX_SRC}rating\\s*(?:<=|at\\s+most|max(?:imum)?(?:\\s+of)?)|rated\\s+(?:at\\s+most|under|below|<=)|max(?:imum)?\\s+${RATING_PREFIX_SRC}rating(?:\\s+of)?)\\s*(\\d+(?:\\.\\d+)?)(?:\\s*(?:stars?|★|\\/\\s*5))?\\b|\\bat\\s+most\\s+([0-5](?:\\.\\d+)?)\\s*(?:stars?|★)\\b|\\b([0-5](?:\\.\\d+)?)\\s*stars?\\s+or\\s+(?:less|lower|below)\\b`, "giu");
+const RATING_LT_RE = new RegExp(`\\b(?:${RATING_PREFIX_SRC}rating\\s*<\\s*(\\d+(?:\\.\\d+)?)|(?:below|under)\\s+([0-5](?:\\.\\d+)?)\\s*(?:stars?|★))\\b`, "giu");
 
 const NEGATED_NEGATIVE_AVAIL_RE =
   /\b(?:not|never|no\s+longer)\s+(?:out\s+of\s+stock|sold\s+out|unavailable|discontinued|back[- ]?ordered?)\b/giu;
@@ -492,13 +492,14 @@ export function parseGoalConstraints(
       const high = parseSingleAmount(highRaw, currencyCodes);
       if (low === undefined || high === undefined) continue;
       const curr = detectCurrencyCode(lowRaw, currencyCodes) ?? detectCurrencyCode(highRaw, currencyCodes);
+      const field = monetaryFieldOf(match[0]);
       pushConstraint(
-        { field: "price", operator: "gte", value: literal(low) },
-        `constraint:price>=${String(low)}${curr !== undefined ? ` ${curr}` : ""}`
+        { field, operator: "gte", value: literal(low) },
+        `constraint:${field}>=${String(low)}${curr !== undefined ? ` ${curr}` : ""}`
       );
       pushConstraint(
-        { field: "price", operator: "lte", value: literal(high) },
-        `constraint:price<=${String(high)}${curr !== undefined ? ` ${curr}` : ""}`
+        { field, operator: "lte", value: literal(high) },
+        `constraint:${field}<=${String(high)}${curr !== undefined ? ` ${curr}` : ""}`
       );
       if (curr !== undefined) inputBindings.currency = curr;
       claim(start, start + match[0].length);
@@ -521,9 +522,10 @@ export function parseGoalConstraints(
         const amount = parseSingleAmount(rawAmount, currencyCodes);
         if (amount === undefined) continue;
         const curr = detectCurrencyCode(rawAmount, currencyCodes);
+        const field = monetaryFieldOf(match[0]);
         pushConstraint(
-          { field: "price", operator, value: literal(amount) },
-          `constraint:price ${operator} ${String(amount)}${curr !== undefined ? ` ${curr}` : ""}`
+          { field, operator, value: literal(amount) },
+          `constraint:${field} ${operator} ${String(amount)}${curr !== undefined ? ` ${curr}` : ""}`
         );
         if (curr !== undefined && inputBindings.currency === undefined) {
           inputBindings.currency = curr;
@@ -750,8 +752,7 @@ export function parseGoalConstraints(
   const residual = buildResidualText(primaryText, consumedRanges);
   const { itemPhrase, descriptors } = extractTargetItemDescriptors(residual, excludedDescriptorWords);
 
-  checkNumericBoundsContradiction("price", constraints, contradictions);
-  checkNumericBoundsContradiction("rating", constraints, contradictions);
+  for (const f of ["price", "salary", "compensation", "pay", "wage", "rent", "bid", "fee", "rating"]) checkNumericBoundsContradiction(f, constraints, contradictions);
   checkAttributeEqContradictions(constraints, contradictions);
 
   const filterExpr: GoalFilterExpr | undefined =

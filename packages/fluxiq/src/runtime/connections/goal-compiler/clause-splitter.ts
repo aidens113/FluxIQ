@@ -154,8 +154,12 @@ export function extractLeadingSiteFraming(text: string): SiteFramingResult {
         openIdx = -1;
       }
     } else if (ch === "," && depth === 0) {
-      commaIdx = i;
-      break;
+      const isThousandsComma =
+        i > 0 && i + 1 < text.length && /\d/u.test(text[i - 1]!) && /\d/u.test(text[i + 1]!);
+      if (!isThousandsComma) {
+        commaIdx = i;
+        break;
+      }
     } else if ((ch === ";" || ch === "!" || ch === "?") && depth === 0) {
       break;
     }
@@ -224,7 +228,12 @@ export function extractLeadingSiteFraming(text: string): SiteFramingResult {
   if (prepLower !== "on" && !isProperOrDomainContext) return {};
   if (
     !startsWithTheOrDemo &&
-    lowerWords.some((word) => NON_SITE_PREFIX_WORDS.has(word) && !(hasExplicitContainerWord && VIEW_CONTAINER_END_WORDS.has(word)))
+    lowerWords.some(
+      (word, idx) =>
+        NON_SITE_PREFIX_WORDS.has(word) &&
+        !(idx > 0 && (word === "a" || word === "an")) &&
+        !(hasExplicitContainerWord && VIEW_CONTAINER_END_WORDS.has(word))
+    )
   ) {
     return {};
   }
@@ -276,8 +285,16 @@ export function splitGoalClauses(text: string, startOffset = 0): readonly Clause
     }
     if (parenDepth > 0) continue;
 
-    if (ch === ";" || ch === ",") {
+    if (ch === ";") {
       boundaries.push({ start: idx, end: idx + 1 });
+      continue;
+    }
+    if (ch === ",") {
+      const next = text[idx + 1];
+      const isThousandsComma = prev !== undefined && next !== undefined && /\d/u.test(prev) && /\d/u.test(next);
+      if (!isThousandsComma) {
+        boundaries.push({ start: idx, end: idx + 1 });
+      }
       continue;
     }
     if (ch === "." || ch === "!" || ch === "?") {

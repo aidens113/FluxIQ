@@ -133,13 +133,18 @@ const SORT_TARGET_NOUN_SRC =
 const OPT_SORT_TAIL_SRC =
   "(?:\\s*\\(\\s*or\\s+[^()]{1,36}\\)|\\s+or\\s+[A-Za-z][A-Za-z0-9\\s]{0,28}(?:\\s*\\([^()]{1,28}\\))?)?(?:\\s+if\\s+(?:a|the)\\s+(?:sort\\s+)?control\\s+is\\s+(?:available|present))?";
 
+const SORT_DIR_ONLY_RE = new RegExp(
+  `\\b(?:sort(?:ed)?|order(?:ed)?)\\s+(?:${SORT_TARGET_NOUN_SRC}\\s+)?by\\s+(${SHARED_SORT_DIR_SRC})${OPT_SORT_TAIL_SRC}`,
+  "giu"
+);
+
 const SORT_WITH_PAREN_DIR_RE = new RegExp(
-  `\\b(?:sort(?:ed)?|order(?:ed)?)\\s+(?:${SORT_TARGET_NOUN_SRC}\\s+)?(?:by\\s+)?((?!by\\s+)[a-zA-Z][a-zA-Z0-9_ -]{0,36}?)\\s*\\(\\s*(${SHARED_SORT_DIR_SRC})\\s*\\)${OPT_SORT_TAIL_SRC}`,
+  `\\b(?:sort(?:ed)?|order(?:ed)?)\\s+(?:${SORT_TARGET_NOUN_SRC}\\s+)?(?:by\\s+)?((?!by\\s+)[a-zA-Z][a-zA-Z0-9_+&/ -]{0,36}?)\\s*\\(\\s*(${SHARED_SORT_DIR_SRC})\\s*\\)${OPT_SORT_TAIL_SRC}`,
   "giu"
 );
 
 const SORT_WITH_INLINE_DIR_RE = new RegExp(
-  `\\b(?:sort(?:ed)?|order(?:ed)?)\\s+(?:${SORT_TARGET_NOUN_SRC}\\s+)?(?:by\\s+)?((?!by\\s+)[a-zA-Z][a-zA-Z0-9_ -]{0,36}?)\\s*(?:,|:)?\\s+(?:from\\s+)?(${SHARED_SORT_DIR_SRC})${OPT_SORT_TAIL_SRC}`,
+  `\\b(?:sort(?:ed)?|order(?:ed)?)\\s+(?:${SORT_TARGET_NOUN_SRC}\\s+)?(?:by\\s+)?((?!by\\s+)[a-zA-Z][a-zA-Z0-9_+&/ -]{0,36}?)\\s*(?:,|:)?\\s+(?:from\\s+)?(${SHARED_SORT_DIR_SRC})${OPT_SORT_TAIL_SRC}`,
   "giu"
 );
 
@@ -224,6 +229,14 @@ function normalizeColumnIdentifier(raw: string): string {
 
 function normalizeSortField(raw: string): string {
   return normalizeIdentifier(raw);
+}
+
+function inferSortFieldFromDirection(rawDir: string): string {
+  const lower = rawDir.toLowerCase().replace(/\s+/gu, " ").trim();
+  if (/(?:newest|oldest|latest|most\s+recent|earliest)/u.test(lower)) return "date";
+  if (/(?:highest|lowest)\s+rated/u.test(lower)) return "rating";
+  if (/most\s+(?:popular|viewed)|least\s+viewed/u.test(lower)) return "popularity";
+  return normalizeSortField(rawDir);
 }
 
 const parseSortDirection = parseSortDirectionHint;
@@ -614,6 +627,14 @@ export function parseExtractionDirectives(text: string): ParsedExtractionDirecti
   // Run explicit `sort by ...` BEFORE superlatives so "sort the results by Highest rated"
   // claims the entire clause instead of leaving "sort the results by" unconsumed.
   if (hasSortWord) {
+  for (const match of text.matchAll(SORT_DIR_ONLY_RE)) {
+    const start = match.index;
+    if (start === undefined) continue;
+    const end = start + match[0].length;
+    if (isClaimed([start, end]) || match[1] === undefined) continue;
+    pushSort({ field: inferSortFieldFromDirection(match[1]), direction: parseSortDirection(match[1]), applyInEnvironment: true }, start, end);
+  }
+
   for (const match of text.matchAll(SORT_WITH_PAREN_DIR_RE)) {
     const start = match.index;
     if (start === undefined) continue;
@@ -621,7 +642,7 @@ export function parseExtractionDirectives(text: string): ParsedExtractionDirecti
     if (isClaimed([start, end])) continue;
     const fieldRaw = match[1];
     const dirRaw = match[2];
-    if (fieldRaw === undefined || dirRaw === undefined) continue;
+    if (fieldRaw === undefined || dirRaw === undefined || /(?:^|\s)by$/iu.test(fieldRaw.trim())) continue;
     const field = normalizeSortField(fieldRaw);
     if (!/^[a-z][a-z0-9_]*$/u.test(field)) continue;
     pushSort({ field, direction: parseSortDirection(dirRaw), applyInEnvironment: true }, start, end);
@@ -634,7 +655,7 @@ export function parseExtractionDirectives(text: string): ParsedExtractionDirecti
     if (isClaimed([start, end])) continue;
     const fieldRaw = match[1];
     const dirRaw = match[2];
-    if (fieldRaw === undefined || dirRaw === undefined) continue;
+    if (fieldRaw === undefined || dirRaw === undefined || /(?:^|\s)by$/iu.test(fieldRaw.trim())) continue;
     const field = normalizeSortField(fieldRaw);
     if (!/^[a-z][a-z0-9_]*$/u.test(field)) continue;
     pushSort({ field, direction: parseSortDirection(dirRaw), applyInEnvironment: true }, start, end);

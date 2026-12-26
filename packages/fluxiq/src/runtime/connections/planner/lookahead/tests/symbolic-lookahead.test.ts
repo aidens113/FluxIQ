@@ -11,6 +11,7 @@ import { createFactIndex } from "../../../inference/index.ts";
 import { compileKnowledgeBase } from "../../../knowledge-base/index.ts";
 import { ingestEnvironmentView } from "../../../working-memory/index.ts";
 import { buildActionKey } from "../../action-spec.ts";
+import { extractAndShapeRecords } from "../../extraction-engine.ts";
 import { planSymbolicLookahead } from "../index.ts";
 import type { LookaheadCandidateAction } from "../index.ts";
 
@@ -503,6 +504,13 @@ describe("planner/lookahead planSymbolicLookahead", () => {
       ]
     });
     expect(unapproved.selectedRuleId).toBe("r_rev_step1");
+    expect(unapproved.fastPathUsed).toBe(false);
+    expect(unapproved.bestTrajectoryGoalTruth).toBe("true");
+    expect(unapproved.bestTrajectory.map((s) => s.ruleId)).toEqual(["r_rev_step1", "r_rev_step2"]);
+    expect(unapproved.nodesExpanded).toBeGreaterThanOrEqual(2);
+    const safeEntry = unapproved.perCandidateLookaheadScore.find((e) => e.ruleId === "r_rev_step1");
+    expect(safeEntry?.projected).toBe(true);
+    expect(safeEntry?.goalTruth).toBe("true");
     const blockedEntry = unapproved.perCandidateLookaheadScore.find((e) => e.ruleId === "r_lasting_shortcut");
     expect(blockedEntry?.blockedBySafety).toBe(true);
     expect(blockedEntry?.projected).toBe(false);
@@ -708,5 +716,79 @@ describe("planner/lookahead planSymbolicLookahead", () => {
     expect(result.nodesExpanded).toBe(64);
     expect(result.depthReached).toBe(4);
     expect(wallMs).toBeLessThan(50);
+  });
+});
+
+describe("extraction-engine embedded controlled-vocabulary extraction", () => {
+  it("extracts gender, condition, and work_mode from title/subtitle/summary while preserving fail-closed behavior", () => {
+    const catalogResult = extractAndShapeRecords({
+      goal: { kind: "extract_data", fields: ["title", "gender", "price", "rating"] },
+      payloads: [[
+        { title: "Men's Trail Runner", price: "C$ 180.00", rating: "4.5 out of 5" },
+        { title: "Women's Trail Runner", price: "C$ 190.00", rating: "4.8 out of 5" }
+      ]]
+    });
+    expect(catalogResult.missingRequiredFields).toEqual([]);
+    expect(catalogResult.rows).toEqual([
+      { title: "Men's Trail Runner", gender: "Men's", price: "C$ 180.00", rating: "4.5 out of 5" },
+      { title: "Women's Trail Runner", gender: "Women's", price: "C$ 190.00", rating: "4.8 out of 5" }
+    ]);
+
+    const conditionAndWorkMode = extractAndShapeRecords({
+      goal: { kind: "extract_data", fields: ["title", "condition", "work_mode"] },
+      payloads: [[
+        { title: "ThinkPad X1 (Open Box)", subtitle: "Remote", condition: null },
+        { title: "Latitude 7440", summary: "Refurbished unit, Hybrid role", condition: "" },
+        { title: "Desktop Dock - Pre-Owned", description: "On-site pickup" },
+        { title: "USB-C Cable - New", subtitle: "In warehouse" }
+      ]]
+    });
+    expect(conditionAndWorkMode.missingRequiredFields).toEqual([]);
+    expect(conditionAndWorkMode.rows).toEqual([
+      { title: "ThinkPad X1 (Open Box)", condition: "Open Box", work_mode: "Remote" },
+      { title: "Latitude 7440", condition: "Refurbished", work_mode: "Hybrid" },
+      { title: "Desktop Dock - Pre-Owned", condition: "Pre-Owned", work_mode: "On-site" },
+      { title: "USB-C Cable - New", condition: "New", work_mode: null }
+    ]);
+
+    const dedicatedWins = extractAndShapeRecords({
+      goal: { kind: "extract_data", fields: ["title", "gender", "location_type"] },
+      payloads: [[
+        { title: "Men's Trail Jacket", gender: "Unisex", location_type: "Hybrid" },
+        { title: "Women's Guide TR", gender: "", location_type: null }
+      ]]
+    });
+    expect(dedicatedWins.rows).toEqual([
+      { title: "Men's Trail Jacket", gender: "Unisex", location_type: "Hybrid" },
+      { title: "Women's Guide TR", gender: "Women's", location_type: null }
+    ]);
+
+    const noMatchFailClosed = extractAndShapeRecords({
+      goal: { kind: "extract_data", fields: ["title", "gender", "price"] },
+      payloads: [[
+        { title: "Trail Runner", price: "C$ 180.00" },
+        { title: "Road Shoe", price: "C$ 160.00" }
+      ]]
+    });
+    expect(noMatchFailClosed.missingRequiredFields).toEqual(["gender"]);
+    expect(noMatchFailClosed.rows).toEqual([
+      { title: "Trail Runner", gender: null, price: "C$ 180.00" },
+      { title: "Road Shoe", gender: null, price: "C$ 160.00" }
+    ]);
+
+    const partialNoFabrication = extractAndShapeRecords({
+      goal: { kind: "extract_data", fields: ["title", "gender"] },
+      payloads: [[
+        { title: "Unisex Pack" },
+        { title: "Plain Pack" },
+        { title: "Kids Backpack" }
+      ]]
+    });
+    expect(partialNoFabrication.missingRequiredFields).toEqual([]);
+    expect(partialNoFabrication.rows).toEqual([
+      { title: "Unisex Pack", gender: "Unisex" },
+      { title: "Plain Pack", gender: null },
+      { title: "Kids Backpack", gender: "Kids" }
+    ]);
   });
 });

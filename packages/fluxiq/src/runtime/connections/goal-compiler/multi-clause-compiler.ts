@@ -33,7 +33,7 @@ const EXTRACT_STAGE_VERB_RE =
   /\b(?:extract(?:ing)?|list(?:ing)?|collect(?:ing)?|read(?:ing)?|fetch(?:ing)?|export(?:ing)?|gather(?:ing)?|scrape|dump|pull|grab|show|retrieve|display|get|return(?:ing)?|give|provide|output(?:ting)?|report(?:ing)?|capture|capturing|compile|compiling|browse|browsing|inspect(?:ing)?|keep(?:ing)?)\b/giu;
 
 const RECORD_STAGE_NOUN_RE =
-  /\b(?:records?|items?|products?|entries|entry|rows?|listings?|cards?|tiles?|blocks?|results?|table|grid|directory|catalog|incidents?|orders?|users?|members?|accounts?|articles?|posts?|stories|story|papers?|missions?|repos?|repositories|repository|packages?|crates?|questions?|books?|methods?|quests?|threads?|topics?|submissions?|links?|projects?|releases?|issues?|comments?|reviews?|offers?|deals?|guides?|libraries|library|files?|data)\b/giu;
+  /\b(?:records?|items?|products?|entries|entry|rows?|listings?|cards?|tiles?|blocks?|results?|table|grid|directory|catalog|incidents?|orders?|users?|members?|accounts?|articles?|posts?|stories|story|papers?|missions?|repos?|repositories|repository|packages?|crates?|questions?|books?|methods?|quests?|threads?|topics?|submissions?|links?|projects?|releases?|issues?|comments?|reviews?|offers?|deals?|guides?|libraries|library|files?|data|jobs?|roles?|positions?|openings?|faculty|apartments?|rentals?|propert(?:y|ies)|vehicles?|auctions?|shoes?|games?|models?|compan(?:y|ies)|employers?)\b/giu;
 
 const NAV_SOURCE_MODIFIER_RE =
   /\bfrom\s+(?:the\s+)?(?:(?:top|bottom|left|right|side|sidebar|main|primary|secondary|header|footer|global|site|local|upper|lower)\s+)?(?:nav(?:igation)?|[A-Z][a-zA-Z0-9_-]*)(?:\s+(?:bar|menu|rail|list|strip|header|panel|area|page))?\b/gu;
@@ -45,7 +45,9 @@ const EXTRACT_STRUCTURAL_MODIFIERS = new Set([
   "top", "main", "primary", "repeating", "matching", "linked", "front",
   "search", "result", "results", "listed", "displayed", "visible",
   "rendered", "current", "individual", "latest", "newest", "popular",
-  "featured", "recent", "instance", "opening", "summary"
+  "featured", "recent", "instance", "opening", "summary",
+  "remote", "hybrid", "onsite", "on-site", "commercial", "residential",
+  "rental", "apartment", "faculty", "job", "live", "active", "upcoming", "verified"
 ]);
 
 const MODIFIER_FORBIDDEN_WORDS = new Set([
@@ -69,7 +71,11 @@ const RECORD_NOUN_TOKEN_SET = new Set([
   "submission", "submissions", "link", "links", "project", "projects",
   "release", "releases", "issue", "issues", "comment", "comments", "review",
   "reviews", "offer", "offers", "deal", "deals", "guide", "guides", "library",
-  "libraries", "file", "files", "data"
+  "libraries", "file", "files", "data",
+  "job", "jobs", "role", "roles", "position", "positions", "opening", "openings",
+  "faculty", "apartment", "apartments", "rental", "rentals", "property", "properties",
+  "vehicle", "vehicles", "auction", "auctions", "shoe", "shoes", "game", "games",
+  "model", "models", "company", "companies", "employer", "employers"
 ]);
 
 const NAV_CLAUSE_RE =
@@ -272,7 +278,12 @@ function consumeExtractionModifiersInSegment(
       const prev = wordMatches[j]!;
       if (prev.index === undefined) break;
       const prevWord = prev[0];
-      if (prevWord.toLowerCase() === "the" || prevWord.toLowerCase() === "a" || prevWord.toLowerCase() === "an") {
+      const prevWordLower = prevWord.toLowerCase();
+      if (prevWordLower === "the" || prevWordLower === "a" || prevWordLower === "an") {
+        continue;
+      }
+      if ((prevWordLower === "or" || prevWordLower === "and") && j > 0 && isModifierWord(wordMatches[j - 1]![0])) {
+        markRangeConsumed(mask, seg.start + prev.index, seg.start + prev.index + prevWord.length);
         continue;
       }
       if (!isModifierWord(prevWord)) break;

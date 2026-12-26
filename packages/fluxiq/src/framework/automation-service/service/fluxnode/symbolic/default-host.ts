@@ -15,7 +15,7 @@ import { compileKnowledgeBase, compilePlainEnglishGoal, compilePlainEnglishGoalA
 import { createFxkmKbQueryProvider, createFxkmRuntimeSession, openLayeredModelDatabase, type FxkmRuntimeDecision, type FxkmRuntimeSessionBridge, type LayeredModelDatabase, type OpenLayeredModelDatabaseInput } from "../../../../persistence/automation/connections/model-db/index.ts";
 import { FLUXNODE_ACT_CONSEQUENCES } from "../act-consequences.ts";
 import { buildFieldAliasKb, buildTriggeredFallbackKb, clearFallbackKbCache, collectActiveInputBindings, type FallbackKbCache } from "./default-host-fallback.ts";
-import { createExploratoryProgressHandler, learnToL25FromRecordings } from "./default-host-learning.ts";
+import { createExploratoryProgressHandler, learnToL25FromRecordings, type GuidedDemoStepInput } from "./default-host-learning.ts";
 import { createSymbolicGoalTranslatorAdapter } from "./goal-translator-adapter.ts";
 import { resolveSymbolicGoal, type FluxNodeSymbolicGoalTranslationInfo, type FluxNodeSymbolicRuntimeBinding, type FluxNodeSymbolicRuntimePort, type FluxNodeSymbolicRuntimeRequest } from "./symbolic-run.ts";
 import { createSymbolicLlmCostLedger, createSymbolicTeacherAdapter, type SymbolicLlmCompleter } from "./teacher-adapter.ts";
@@ -509,6 +509,8 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
         fallbackStepCache.clear();
         clearGroundingCaches();
       };
+      const l25LearningEnabled = (ports.enableL25Learning ?? options.enableL25Learning) !== false;
+      const teacherResolutions = new Map<string, Extract<KnowledgeGapResolution, { readonly status: "resolved"; readonly source: "teacher" }>>();
       const wrappedTeacherPort: KnowledgeGapTeacherPort | undefined = activeTeacherPort !== undefined
         ? {
             proposeResolution: async (req) => {
@@ -518,8 +520,11 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
             }
           }
         : undefined;
-      const wrappedOnGapResolution = ports.onGapResolution !== undefined
+      const wrappedOnGapResolution = l25LearningEnabled || ports.onGapResolution !== undefined
         ? async (resolution: KnowledgeGapResolution): Promise<void> => {
+            if (l25LearningEnabled && resolution.status === "resolved" && resolution.source === "teacher") {
+              teacherResolutions.set(`${resolution.request.snapshotId}\u0000${String(resolution.request.stepIndex)}\u0000${resolution.actionKey}`, resolution);
+            }
             clearFallbackCaches();
             await ports.onGapResolution?.(resolution);
           }
@@ -537,18 +542,10 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
         return result;
       };
       const replayDispatch = async (call: SymbolicFlowDispatchCall) => {
-        const actionDef = Object.hasOwn(environment.actions, call.action)
-          ? environment.actions[call.action]
-          : undefined;
-        const nodeParamKey = actionDef !== undefined
-          ? (environmentActionNodeParams(actionDef)[0] ?? "target")
-          : "target";
-        const primaryRef = Object.hasOwn(call.params, nodeParamKey)
-          ? call.params[nodeParamKey]
-          : undefined;
-        const targetRef = typeof primaryRef === "string"
-          ? primaryRef
-          : (typeof call.params.target === "string" ? call.params.target : undefined);
+        const actionDef = Object.hasOwn(environment.actions, call.action) ? environment.actions[call.action] : undefined;
+        const nodeParamKey = actionDef !== undefined ? (environmentActionNodeParams(actionDef)[0] ?? "target") : "target";
+        const primaryRef = Object.hasOwn(call.params, nodeParamKey) ? call.params[nodeParamKey] : undefined;
+        const targetRef = typeof primaryRef === "string" ? primaryRef : (typeof call.params.target === "string" ? call.params.target : undefined);
         const result = await wrappedDispatch({ action: call.action, params: call.params, ...(targetRef !== undefined ? { targetRef } : {}), safety: call.safety });
         return { ok: result.ok, ...(result.view !== undefined ? { view: result.view } : {}), ...(result.data !== undefined ? { data: result.data } : {}), ...(result.error !== undefined ? { error: result.error } : {}) };
       };
@@ -737,7 +734,6 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
         return { ok: true, checkedSteps: verified.stepsVerified, summary: `Verified ${String(verified.stepsVerified)} compiled symbolic steps offline (${compiled.digest.slice(0, 12)}).` };
       };
 
-      const l25LearningEnabled = (ports.enableL25Learning ?? options.enableL25Learning) !== false;
       const learningInputBindings = resolvedGoal !== undefined ? collectActiveInputBindings(resolvedGoal, request.inputs) : request.inputs;
       const onExploratoryProgress = l25LearningEnabled
         ? createExploratoryProgressHandler({ activeDb, environment, kb: callerKb ?? baseKb, flowId: request.flowId, goalId, secretInputNames: secretNames, inputBindings: learningInputBindings, onLog: log, onLearned: clearFallbackCaches, ...(clock !== undefined ? { nowMs: clock } : {}) })
@@ -746,8 +742,22 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
       const onSaveRecording = async (recordings: readonly SymbolicFluxNodeTraceRecording[]): Promise<void> => {
         if (lastVerifiedFlow !== undefined && flowKey !== undefined) await flowStore.set(flowKey, lastVerifiedFlow);
         if (lastVerifiedFlow !== undefined && l25LearningEnabled) {
+          const guidedSteps: GuidedDemoStepInput[] = recordings.flatMap((rec) => {
+            if (!rec.dispatchResult.ok) return [];
+            const res = teacherResolutions.get(`${rec.proofTree.snapshotId}\u0000${String(rec.proofTree.stepIndex)}\u0000${rec.action.actionKey}`);
+            if (res === undefined) return [];
+            return [{
+              beforeView: rec.beforeView, afterView: rec.afterView, proofTree: rec.proofTree, nowMs: rec.recordedAtMs,
+              chosenAction: { action: rec.action.action, ...(rec.action.targetNodeId !== undefined ? { targetNodeId: rec.action.targetNodeId } : {}), ...(Object.keys(rec.action.params).length > 0 ? { params: rec.action.params } : {}) },
+              source: "default_host.l25_teacher_demo",
+              ...(res.rationale !== undefined ? { description: res.rationale } : {}),
+              ...(rec.action.safety === "lasting" ? { minSafety: "lasting" as const } : {})
+            }];
+          });
           await learnToL25FromRecordings({
-            activeDb, environment, kb: callerKb ?? baseKb, recordings, flowId: request.flowId, goalId,
+            activeDb, environment, kb: callerKb ?? baseKb, recordings,
+            ...(guidedSteps.length > 0 ? { guidedSteps } : {}),
+            flowId: request.flowId, goalId,
             secretInputNames: secretNames, inputBindings: learningInputBindings, onLog: log, onLearned: clearFallbackCaches,
             ...(clock !== undefined ? { nowMs: clock() } : {})
           });
@@ -761,6 +771,7 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
           fxkmSession.close();
           fxkmSession = undefined;
         }
+        teacherResolutions.clear();
         latestCleanView = undefined;
         fallbackStepCache.clear();
         clearGroundingCaches();
@@ -769,21 +780,17 @@ export function createFluxNodeSymbolicHost(options: CreateFluxNodeSymbolicHostOp
       const binding: FluxNodeSymbolicRuntimeBinding & { readonly onExploratoryProgress?: (sample: ExploratoryProgressSample) => Promise<void> } = {
         environment, kb: baseKb,
         ...(resolvedGoal !== undefined ? { goal: resolvedGoal } : { goalResolutionError: goalResolution.ok ? "symbolic_goal_unavailable: Goal resolution produced no goal." : goalResolution.cause }),
-        ...(goalTranslation !== undefined ? { goalTranslation } : {}),
-        getView: wrappedGetView, dispatch: wrappedDispatch,
-        ...(savedReplay !== undefined ? { savedReplay } : {}),
-        verifyOffline, onSaveRecording,
+        ...(goalTranslation !== undefined ? { goalTranslation } : {}), getView: wrappedGetView, dispatch: wrappedDispatch,
+        ...(savedReplay !== undefined ? { savedReplay } : {}), verifyOffline, onSaveRecording,
         ...(onExploratoryProgress !== undefined ? { onExploratoryProgress } : {}),
         ...(hostPermission !== undefined ? { onLastingPermission: hostPermission } : {}),
         ...(wrappedTeacherPort !== undefined ? { teacherPort: wrappedTeacherPort } : {}),
         ...(ports.gapRecordings !== undefined ? { gapRecordings: ports.gapRecordings } : {}),
         ...(wrappedOnGapResolution !== undefined ? { onGapResolution: wrappedOnGapResolution } : {}),
-        getLlmCost: () => costLedger.totals(),
-        decideStep,
+        getLlmCost: () => costLedger.totals(), decideStep,
         ...(ports.repeatGuardConfig !== undefined ? { repeatGuardConfig: ports.repeatGuardConfig } : {}),
         ...(ports.actScope !== undefined ? { actScope: ports.actScope } : {}),
-        ...(clock !== undefined ? { clock } : {}),
-        close
+        ...(clock !== undefined ? { clock } : {}), close
       };
       return binding;
     }

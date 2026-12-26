@@ -19,6 +19,7 @@ import {
   z,
   type EnvironmentView
 } from "@fluxiq/contracts/environment-nodes";
+import { parseFluxNodeSpec } from "@fluxiq/contracts/fluxnode";
 import {
   FLUXIQ_GLOBAL_MODEL_V0,
   compileKnowledgeBase,
@@ -35,7 +36,11 @@ import {
   distillContrastiveDemoToL25,
   learnToL25FromRecordings
 } from "../default-host-learning.ts";
-import type { FluxNodeSymbolicEngineLog } from "../default-host.ts";
+import {
+  createFluxNodeSymbolicHost,
+  type FluxNodeSymbolicEngineLog
+} from "../default-host.ts";
+import type { FluxNodeSymbolicRuntimeRequest } from "../symbolic-run.ts";
 
 const RAW_SECRET = "sk-teacher_secret_never_persist_884422";
 const RAW_CUSTOM_SECRET = "custom_pin_never_persist_7711";
@@ -595,5 +600,131 @@ describe("teacher distillation and sleep consolidation wiring", () => {
     expect(rolledBack.rolledBackMerges[0]?.regressedTraceIds).toEqual(["trace-alpha-2"]);
     expect(rolledBack.rolledBackMerges[0]?.sourceRuleIds).toEqual([r1.id, r2.id, r3.id]);
     expect(rolledBack.retainedRules.map((r) => r.id)).toEqual([r1.id, r2.id, r3.id]);
+  });
+
+  it("default-host forwards verified live teacher-resolved steps into learnToL25FromRecordings and skips failed or disabled runs", async () => {
+    const env = buildEnv();
+    const l2Pack = buildEmptyL2Pack();
+    const seedKb = compileKnowledgeBase([FLUXIQ_GLOBAL_MODEL_V0, l2Pack], env);
+    const goal: GoalSpec = {
+      id: "confirm-dispatch-live",
+      kind: "achieve_facts",
+      facts: [clause(atom("node_attr", v("n", "nodeId"), lit("panelState"), lit("confirmed")))]
+    };
+    const buildRequest = (flowId: string): FluxNodeSymbolicRuntimeRequest => {
+      const parsed = parseFluxNodeSpec({
+        name: "live-teacher-flow",
+        runtime: "neutral",
+        start: "neutral://home",
+        goal: "Confirm dispatch",
+        inputs: { type: "object", properties: { apiToken: { type: "string", format: "secret" } }, required: ["apiToken"] },
+        scope: { acts: [] },
+        hasCheck: false,
+        options: { reasoner: "symbolic", offlineEngine: true, recordings: true, teacherOnGap: "auto" }
+      });
+      if (!parsed.ok) throw new Error(parsed.issues.map((i) => i.message).join("; "));
+      const spec = parsed.value;
+      return {
+        registered: { name: spec.name, flowId, projectId: "proj-teacher-live", spec, specHash: "b".repeat(64), flowPath: `nodes/test/${flowId}`, registeredAt: 1_000 },
+        spec, runId: `run-${flowId}`, flowId, projectId: "proj-teacher-live", actScope: "scope-teacher-live",
+        goalText: "Confirm dispatch", inputs: {},
+        options: { retries: 1, judge: "off", budgetUsd: 0, mode: "explore", recordings: true, offlineEngine: true, prediction: "off", teacherOnGap: "auto" },
+        repeatPolicy: { mode: "strict" }, permittedConsequences: [], permittedActs: []
+      };
+    };
+
+    const runScenario = async (opts: { readonly flowId: string; readonly dispatchOk: boolean; readonly enableL25Learning?: boolean }) => {
+      const { l1Path, l2Path, wsDir } = await createTempDbPaths(l2Pack);
+      const db = await openLayeredModelDatabase({ globalPath: l1Path, envPaths: [l2Path], workspacePath: wsDir });
+      const logs: FluxNodeSymbolicEngineLog[] = [];
+      let confirmed = false;
+      const makeView = (): EnvironmentView => ({
+        settled: true,
+        context: { url: `https://live-teacher.example/dispatch?token=${RAW_URL_TOKEN}` },
+        nodes: [
+          { ref: "live_ref_cancel", attributes: { role: "button", kind: "secondary", label: "Cancel", panelState: "pending", apiToken: RAW_SECRET }, actions: ["activate"] },
+          { ref: "live_ref_confirm", attributes: { role: "button", kind: "primary", label: "Confirm Dispatch", panelState: confirmed ? "confirmed" : "pending", apiToken: RAW_SECRET }, actions: ["activate"] }
+        ]
+      });
+      const host = createFluxNodeSymbolicHost({
+        modelDb: db,
+        onEngineLog: (entry) => logs.push(entry),
+        resolveEnvironment: () => ({
+          environment: env,
+          kb: seedKb,
+          goal,
+          ...(opts.enableL25Learning !== undefined ? { enableL25Learning: opts.enableL25Learning } : {}),
+          getView: makeView,
+          dispatch: () => {
+            if (!opts.dispatchOk) return { ok: false, error: "button_not_ready", view: makeView() };
+            confirmed = true;
+            return { ok: true, view: makeView() };
+          },
+          teacherPort: {
+            proposeResolution: (req) => {
+              const target = req.nodes.find((n) => n.attributes.label === "Confirm Dispatch");
+              return { status: "proposed", action: "activate", ...(target !== undefined ? { targetNodeId: target.nodeId } : {}), rationale: "Click Confirm Dispatch." };
+            }
+          }
+        })
+      });
+      try {
+        const binding = await host.prepare(buildRequest(opts.flowId));
+        const outcome = await runSymbolicFluxNode({
+          environment: binding.environment,
+          kb: binding.kb,
+          goal: binding.goal as GoalSpec,
+          options: { reasoner: "symbolic", mode: "explore", retries: 1, judge: "off", budgetUsd: 0, recordings: true, offlineEngine: true, prediction: "off", teacherOnGap: "auto" },
+          getView: binding.getView,
+          dispatch: binding.dispatch,
+          ...(binding.teacherPort !== undefined ? { teacherPort: binding.teacherPort } : {}),
+          ...(binding.onGapResolution !== undefined ? { onGapResolution: binding.onGapResolution } : {}),
+          ...(binding.verifyOffline !== undefined ? { verifyOffline: binding.verifyOffline } : {}),
+          ...(binding.onSaveRecording !== undefined ? { onSaveRecording: binding.onSaveRecording } : {}),
+          ...(binding.decideStep !== undefined ? { decideStep: binding.decideStep } : {})
+        });
+        await binding.close?.();
+        return { l1Path, l2Path, wsDir, logs, outcome };
+      } finally {
+        await host.close();
+        await db.close();
+      }
+    };
+
+    const okRun = await runScenario({ flowId: "flow-live-teacher-ok", dispatchOk: true });
+    expect(okRun.outcome.status).toBe("achieved");
+    expect(okRun.outcome.teacherResolutions).toBe(1);
+    expect(okRun.logs.some((entry) => entry.event === "l25_learned" && (entry.rulesLearned ?? 0) >= 1)).toBe(true);
+    const reopenedOk = await openLayeredModelDatabase({ globalPath: okRun.l1Path, envPaths: [okRun.l2Path], workspacePath: okRun.wsDir });
+    try {
+      const persisted = (await reopenedOk.getAllRules()).filter((r): r is TransitionRule => r.layer === "l2_5_workspace" && r.kind === "transition");
+      const teacherRules = persisted.filter((r) => r.provenance.source === "default_host.l25_teacher_demo");
+      expect(teacherRules).toHaveLength(1);
+      expect(teacherRules[0]?.safety).toBe("reversible");
+      const serialized = JSON.stringify(teacherRules[0]);
+      expect(serialized).not.toContain("live_ref_confirm");
+      expect(serialized).not.toContain(RAW_SECRET);
+      expect(serialized).not.toContain(RAW_URL_TOKEN);
+    } finally {
+      await reopenedOk.close();
+    }
+
+    const failedRun = await runScenario({ flowId: "flow-live-teacher-fail", dispatchOk: false });
+    expect(failedRun.outcome.status).toBe("failed");
+    const reopenedFail = await openLayeredModelDatabase({ globalPath: failedRun.l1Path, envPaths: [failedRun.l2Path], workspacePath: failedRun.wsDir });
+    try {
+      expect((await reopenedFail.getAllRules()).filter((r) => r.layer === "l2_5_workspace")).toEqual([]);
+    } finally {
+      await reopenedFail.close();
+    }
+
+    const disabledRun = await runScenario({ flowId: "flow-live-teacher-disabled", dispatchOk: true, enableL25Learning: false });
+    expect(disabledRun.outcome.status).toBe("achieved");
+    const reopenedDisabled = await openLayeredModelDatabase({ globalPath: disabledRun.l1Path, envPaths: [disabledRun.l2Path], workspacePath: disabledRun.wsDir });
+    try {
+      expect((await reopenedDisabled.getAllRules()).filter((r) => r.layer === "l2_5_workspace")).toEqual([]);
+    } finally {
+      await reopenedDisabled.close();
+    }
   });
 });
