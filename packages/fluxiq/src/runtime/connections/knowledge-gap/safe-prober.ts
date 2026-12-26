@@ -13,7 +13,7 @@ import type { InferenceState } from "../inference/index.ts";
 import { compareCodeUnits } from "../knowledge-base/index.ts";
 import { buildActionKey, resolveEffectiveSafety } from "../planner/index.ts";
 import type { WorkingMemoryNodeSnapshot, WorkingMemoryState } from "../working-memory/index.ts";
-import { rankSafeProbesByInfoGain } from "./info-gain-prober.ts";
+import { PASSIVE_PROBE_ACTIONS, rankSafeProbesByInfoGain } from "./info-gain-prober.ts";
 import type { SafeProbeCandidate, SelectSafeProbeInput } from "./types.ts";
 
 const EMPTY_PARAMS: Readonly<Record<string, JsonValue>> = Object.freeze({});
@@ -120,13 +120,6 @@ const PASSIVE_CONTENT_ROLES = new Set<string>([
   "none",
   "document",
   "heading"
-]);
-
-const PASSIVE_PROBE_ACTIONS = new Set<string>([
-  "read",
-  "hover",
-  "focus",
-  "inspect"
 ]);
 
 const CHROME_LABEL_TOKENS = new Set<string>([
@@ -773,6 +766,7 @@ export function selectSafeProbeCandidate(
     workingMemory,
     candidates,
     goalPriorWeight: 0.04,
+    triedProbeKeys,
     ...(effectiveKb !== undefined ? { knowledgeBase: effectiveKb } : {}),
     ...(goal !== undefined ? { goal } : {}),
     ...(inferenceState !== undefined ? { inferenceState } : {})

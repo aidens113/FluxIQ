@@ -13,6 +13,17 @@ export const MAX_INFO_GAIN_HYPOTHESES = 16;
 export const NOVEL_HYPOTHESIS_ID = "h_novel";
 export const READ_ONLY_PROBE_COST = 1.0;
 export const REVERSIBLE_PROBE_COST = 1.5;
+/** Passive probes tried at an unchanged state before deprioritizing further passive probes. */
+export const PASSIVE_READ_DEPRIORITIZE_THRESHOLD = 1;
+/** Modest goal-score bonus for closed disclosure controls once passive probes are deprioritized. */
+export const CLOSED_DISCLOSURE_PROBE_BONUS = 3;
+/** Action names treated as passive observation probes regardless of declared return kind. */
+export const PASSIVE_PROBE_ACTIONS: ReadonlySet<string> = new Set<string>([
+  "read",
+  "hover",
+  "focus",
+  "inspect"
+]);
 
 const EIG_TIE_EPSILON = 1e-9;
 const MIN_NOVEL_PRIOR_MASS = 0.1;
@@ -53,8 +64,57 @@ export type BuildHypothesisSpaceInput = {
   readonly goal?: GoalSpec; readonly inferenceState?: InferenceState; readonly maxHypotheses?: number;
 };
 export type RankSafeProbesByInfoGainInput = BuildHypothesisSpaceInput & {
-  readonly hypotheses?: readonly ProbeHypothesis[]; readonly goalPriorWeight?: number;
+  readonly hypotheses?: readonly ProbeHypothesis[];
+  readonly goalPriorWeight?: number;
+  readonly triedProbeKeys?: ReadonlySet<string>;
 };
+
+/** Returns true when `actionName` is a passive observation or data-returning action. */
+export function isPassiveProbeAction(actionName: string, environment: Environment): boolean {
+  if (PASSIVE_PROBE_ACTIONS.has(actionName)) {
+    return true;
+  }
+  if (!Object.hasOwn(environment.actions, actionName)) {
+    return false;
+  }
+  return environment.actions[actionName]?.returns === "data";
+}
+
+/**
+ * Counts passive probes already recorded in `triedProbeKeys` at `stateSignature`,
+ * parsing `buildSafeProbeKey` format (`${stateSignature}::${action}::${targetNodeId}::${params}`).
+ */
+export function countTriedPassiveProbesAtState(
+  triedProbeKeys: ReadonlySet<string>,
+  stateSignature: string,
+  environment: Environment
+): number {
+  const prefix = `${stateSignature}::`;
+  let count = 0;
+  for (const probeKey of triedProbeKeys) {
+    if (!probeKey.startsWith(prefix)) {
+      continue;
+    }
+    const actionAndRest = probeKey.slice(prefix.length);
+    const sepIndex = actionAndRest.indexOf("::");
+    const actionName = sepIndex >= 0 ? actionAndRest.slice(0, sepIndex) : actionAndRest;
+    if (actionName.length > 0 && isPassiveProbeAction(actionName, environment)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function isClosedDisclosureNode(node: WorkingMemoryNodeSnapshot | undefined): boolean {
+  if (node === undefined) {
+    return false;
+  }
+  return (
+    node.attributes.closed === true ||
+    node.attributes.expanded === false ||
+    node.attributes.open === false
+  );
+}
 
 function addTokens(text: string, out: Set<string>): void {
   const analyzed = analyzeText(text);
@@ -301,7 +361,20 @@ export function rankSafeProbesByInfoGain(input: RankSafeProbesByInfoGainInput): 
   const priors = priorSum > 0 ? hypotheses.map((h) => Math.max(0, h.prior) / priorSum) : hypotheses.map(() => 1 / Math.max(1, totalHypotheses));
   const entropyBefore = shannonEntropyBits(priors);
 
-  const ranked: InfoGainRankedProbe[] = safeEntries.map((entry) => {
+  const passiveTriedCount = input.triedProbeKeys !== undefined
+    ? countTriedPassiveProbesAtState(
+        input.triedProbeKeys,
+        input.workingMemory.stateSignature,
+        input.environment
+      )
+    : 0;
+  const hasNonPassiveSafe = safeEntries.some(
+    (entry) => !entry.isReadOnly && !isPassiveProbeAction(entry.candidate.action, input.environment)
+  );
+  const deprioritizePassive =
+    passiveTriedCount >= PASSIVE_READ_DEPRIORITIZE_THRESHOLD && hasNonPassiveSafe;
+
+  const wrapped = safeEntries.map((entry) => {
     const cost = entry.isReadOnly ? READ_ONLY_PROBE_COST : REVERSIBLE_PROBE_COST;
     const node = entry.candidate.targetNodeId !== undefined ? input.workingMemory.nodes.get(entry.candidate.targetNodeId) : undefined;
     const nodeSignals = extractNodeSignals(node, input.workingMemory);
@@ -323,23 +396,40 @@ export function rankSafeProbesByInfoGain(input: RankSafeProbesByInfoGainInput): 
       if (m > 0) expectedEntropyAfter += m * shannonEntropyBits(priors.map((p, i) => (p * likelihoods[i]![o]!) / m));
     }
     const eigBits = Math.max(0, entropyBefore - expectedEntropyAfter);
-    return {
+    const isPassive = entry.isReadOnly || isPassiveProbeAction(entry.candidate.action, input.environment);
+    const isClosedDisclosure = isClosedDisclosureNode(node);
+    const ranked: InfoGainRankedProbe = {
       candidate: entry.candidate, goalScore: entry.goalScore, isReadOnly: entry.isReadOnly, cost,
       eigBits, eigPerCost: eigBits / cost, expectedDiffSplit: Math.min(marginals[0]!, marginals[1]! + marginals[2]!),
       matchedHypothesisCount, totalHypotheses
     };
+    return { ranked, isPassive, isClosedDisclosure };
   });
 
   const goalWeight = input.goalPriorWeight ?? 0;
-  ranked.sort((l, r) => {
-    const scoreL = l.eigPerCost + (goalWeight > 0 ? (goalWeight * Math.max(0, l.goalScore)) / l.cost : 0);
-    const scoreR = r.eigPerCost + (goalWeight > 0 ? (goalWeight * Math.max(0, r.goalScore)) / r.cost : 0);
+  wrapped.sort((l, r) => {
+    if (deprioritizePassive && l.isPassive !== r.isPassive) {
+      return l.isPassive ? 1 : -1;
+    }
+    const bonusL = deprioritizePassive && !l.isPassive && l.isClosedDisclosure
+      ? CLOSED_DISCLOSURE_PROBE_BONUS
+      : 0;
+    const bonusR = deprioritizePassive && !r.isPassive && r.isClosedDisclosure
+      ? CLOSED_DISCLOSURE_PROBE_BONUS
+      : 0;
+    const scoreL = l.ranked.eigPerCost + (goalWeight > 0 ? (goalWeight * Math.max(0, l.ranked.goalScore + bonusL)) / l.ranked.cost : 0);
+    const scoreR = r.ranked.eigPerCost + (goalWeight > 0 ? (goalWeight * Math.max(0, r.ranked.goalScore + bonusR)) / r.ranked.cost : 0);
     const scoreDelta = scoreR - scoreL;
     if (Math.abs(scoreDelta) > EIG_TIE_EPSILON) return scoreDelta;
-    if (l.goalScore !== r.goalScore) return r.goalScore - l.goalScore;
-    if (l.isReadOnly !== r.isReadOnly) return l.isReadOnly ? -1 : 1;
-    const byAction = compareCodeUnits(l.candidate.action, r.candidate.action);
-    return byAction !== 0 ? byAction : compareCodeUnits(l.candidate.targetNodeId ?? "", r.candidate.targetNodeId ?? "");
+    if (deprioritizePassive && !l.isPassive && !r.isPassive && l.isClosedDisclosure !== r.isClosedDisclosure) {
+      return l.isClosedDisclosure ? -1 : 1;
+    }
+    if (l.ranked.goalScore !== r.ranked.goalScore) return r.ranked.goalScore - l.ranked.goalScore;
+    if (l.ranked.isReadOnly !== r.ranked.isReadOnly) return l.ranked.isReadOnly ? -1 : 1;
+    const byAction = compareCodeUnits(l.ranked.candidate.action, r.ranked.candidate.action);
+    return byAction !== 0
+      ? byAction
+      : compareCodeUnits(l.ranked.candidate.targetNodeId ?? "", r.ranked.candidate.targetNodeId ?? "");
   });
-  return ranked;
+  return wrapped.map((item) => item.ranked);
 }
