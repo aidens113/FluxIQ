@@ -785,7 +785,7 @@ export function filterAndRankSymbolicCandidates(params: {
       }
     }
     if (
-      activeGoal.kind === "achieve_facts" && activeGoal.select === undefined &&
+      activeGoal.kind === "achieve_facts" && activeGoal.select === undefined && left.action.action === right.action.action &&
       getLayerRank(left.layer) === getLayerRank(right.layer) &&
       getEvidenceGradeRank(left.evidenceGrade) === getEvidenceGradeRank(right.evidenceGrade) &&
       getAlignmentCount(left) === getAlignmentCount(right)
