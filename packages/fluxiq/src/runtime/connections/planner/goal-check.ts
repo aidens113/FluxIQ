@@ -129,7 +129,8 @@ function evaluateExtractDataGoal(
   const viewExhausted =
     effectivePagesRead > 0 &&
     runState?.hasNextBatchControl === false &&
-    runState?.hasUnreadListOnCurrentView === false;
+    runState?.hasUnreadListOnCurrentView === false &&
+    (!shaped.hasPendingCoverageMore || batchLimit !== undefined);
   const shouldStop = reachedBatchLimit || reachedRowLimit || noMoreBatches;
 
   if (canTryUnreadSameViewList && needsMoreDataFromCurrentView && !reachedRowLimit) {
