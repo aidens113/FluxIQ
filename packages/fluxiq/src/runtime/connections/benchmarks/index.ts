@@ -6,6 +6,7 @@ export * from "./paginated-directory.ts";
 export * from "./shared-environment.ts";
 export * from "./simulator.ts";
 export * from "./trace-replay-simulator.ts";
+export * from "./procedural-fuzzer.ts";
 export * from "./extended/index.ts";
 export * from "./stem/index.ts";
 export * from "./randomized/index.ts";

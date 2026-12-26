@@ -292,7 +292,8 @@ function buildStepsAndRecordings(environment: Environment, recordings: readonly 
     else {
       const prev = recordings[i - 1]!;
       const rehashedBefore = ingestEnvironmentView({ environment, view: rec.beforeView, viewSequence: i }).stateSignature;
-      if (rec.beforeStateSignature !== prev.afterStateSignature || rehashedBefore !== prev.afterStateSignature) {
+      const rehashedPrevAfter = ingestEnvironmentView({ environment, view: prev.afterView, viewSequence: i - 1 }).stateSignature;
+      if (rec.beforeStateSignature !== prev.afterStateSignature || rehashedBefore !== rehashedPrevAfter) {
         return { ok: false, failedStepIndex: i, reason: `recording_continuity_mismatch: Step ${String(i)} before view does not match step ${String(i - 1)} after view.` };
       }
     }

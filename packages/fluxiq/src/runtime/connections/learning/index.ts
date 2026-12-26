@@ -5,3 +5,5 @@ export * from "./specialize.ts";
 export * from "./promote.ts";
 export * from "./replay-check.ts";
 export * from "./relational-ilp.ts";
+export * from "./contrastive-demo-compiler.ts";
+export * from "./sleep-consolidator.ts";
