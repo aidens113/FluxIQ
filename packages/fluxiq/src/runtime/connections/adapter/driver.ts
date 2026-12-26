@@ -25,6 +25,8 @@ import {
   type SymbolicRunTrackingState
 } from "../planner/index.ts";
 import {
+  CausalVariableTracker,
+  computeStableStateSignature,
   computeViewStateDiff,
   createWorkingMemoryGroundingCache,
   ingestEnvironmentView,
@@ -153,6 +155,7 @@ export async function runSymbolicFluxNode(
   const dataReturned: JsonValue[] = [];
   const triedProbeKeys = new Set<string>();
   const executionMonitor = createExecutionMonitorState();
+  const causalTracker = new CausalVariableTracker();
   let trackingState: SymbolicRunTrackingState = {};
   let reasoningDecisions = 0;
   let llmCalls = 0;
@@ -368,12 +371,13 @@ export async function runSymbolicFluxNode(
           ])
         : trackingState.visitedItemIds;
 
+    const currentStableSig = computeStableStateSignature(currentMemory, causalTracker);
     const repeatVerdict = repeatGuard.check({
       environment: input.environment,
       action: chosen.action,
       ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
       params: chosen.params,
-      stateSignature: currentMemory.stateSignature,
+      stateSignature: currentStableSig,
       ...(effectiveVisitedIds !== undefined ? { visitedItemIds: effectiveVisitedIds } : {}),
       ...(decision.forEachAction === "return_to_source" ? { isDrillDownReturn: true } : {})
     });
@@ -505,6 +509,15 @@ export async function runSymbolicFluxNode(
         : {})
     });
 
+    causalTracker.observeTransition(currentMemory, nextMemory, {
+      actionId: chosen.action,
+      ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
+      safety: chosen.safety,
+      stepIndex
+    });
+    let stableBeforeSig = computeStableStateSignature(currentMemory, causalTracker);
+    let stableAfterSig = computeStableStateSignature(nextMemory, causalTracker);
+    let stableStateChanged = stableAfterSig !== stableBeforeSig;
     const stateChanged = nextMemory.stateSignature !== currentMemory.stateSignature;
     let probeProgress: ExploratoryProgressAssessment | undefined;
     if (isSafeProbe && dispatchResult.ok && !isRecoverableReadOnlyFailure) {
@@ -522,8 +535,8 @@ export async function runSymbolicFluxNode(
       probeProgress = evaluated.progress;
       if (evaluated.rolledBack) {
         const activeGoalId = decision.proofTree.goalId ?? input.goal.id ?? input.goal.kind;
-        repeatGuard.record({ stepIndex, action: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}), params: chosen.params, beforeStateSignature: currentMemory.stateSignature, afterStateSignature: currentMemory.stateSignature, ...(effectiveVisitedIds !== undefined ? { visitedItemIds: effectiveVisitedIds } : {}) });
-        plannerHistory.push({ stepIndex, stateSignature: currentMemory.stateSignature, goalId: activeGoalId, actionKey: chosen.actionKey, action: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}) });
+        repeatGuard.record({ stepIndex, action: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}), params: chosen.params, beforeStateSignature: stableBeforeSig, afterStateSignature: stableBeforeSig, ...(effectiveVisitedIds !== undefined ? { visitedItemIds: effectiveVisitedIds } : {}) });
+        plannerHistory.push({ stepIndex, stateSignature: stableBeforeSig, goalId: activeGoalId, actionKey: chosen.actionKey, action: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}) });
         currentView = evaluated.effectiveView;
         currentMemory = evaluated.effectiveMemory;
         lastStepWasSafeProbe = true;
@@ -544,8 +557,8 @@ export async function runSymbolicFluxNode(
       };
       repeatGuard.record({
         ...repeatBase,
-        beforeStateSignature: currentMemory.stateSignature,
-        afterStateSignature: nextMemory.stateSignature
+        beforeStateSignature: stableBeforeSig,
+        afterStateSignature: stableAfterSig
       });
       const activeGoalId = decision.proofTree.goalId ?? input.goal.id ?? input.goal.kind;
       const historyBase = {
@@ -555,13 +568,13 @@ export async function runSymbolicFluxNode(
         action: chosen.action,
         ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {})
       };
-      plannerHistory.push({ ...historyBase, stateSignature: currentMemory.stateSignature });
-      if (stateChanged) {
-        plannerHistory.push({ ...historyBase, stateSignature: nextMemory.stateSignature });
+      plannerHistory.push({ ...historyBase, stateSignature: stableBeforeSig });
+      if (stableStateChanged) {
+        plannerHistory.push({ ...historyBase, stateSignature: stableAfterSig });
         repeatGuard.record({
           ...repeatBase,
-          beforeStateSignature: nextMemory.stateSignature,
-          afterStateSignature: nextMemory.stateSignature
+          beforeStateSignature: stableAfterSig,
+          afterStateSignature: stableAfterSig
         });
         currentView = nextView;
         currentMemory = nextMemory;
@@ -588,10 +601,16 @@ export async function runSymbolicFluxNode(
             nextObservedAtMs: () => readObservedTimestamp(input.clock, stepIndex + 2)
           })
         : undefined;
+    if (audit !== undefined && audit.outcome !== "matched" && audit.outcome !== "skipped" && audit.outcome !== "environment_fault") {
+      causalTracker.recordDiffExpectationMismatch({ diff, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}) });
+      stableBeforeSig = computeStableStateSignature(currentMemory, causalTracker);
+      stableAfterSig = computeStableStateSignature(nextMemory, causalTracker);
+      stableStateChanged = stableAfterSig !== stableBeforeSig;
+    }
     if (audit?.rolledBack === true) {
       const activeGoalId = decision.proofTree.goalId ?? input.goal.id ?? input.goal.kind;
-      repeatGuard.record({ stepIndex, action: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}), params: chosen.params, beforeStateSignature: currentMemory.stateSignature, afterStateSignature: currentMemory.stateSignature, ...(effectiveVisitedIds !== undefined ? { visitedItemIds: effectiveVisitedIds } : {}) });
-      plannerHistory.push({ stepIndex, stateSignature: currentMemory.stateSignature, goalId: activeGoalId, actionKey: chosen.actionKey, action: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}) });
+      repeatGuard.record({ stepIndex, action: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}), params: chosen.params, beforeStateSignature: stableBeforeSig, afterStateSignature: stableBeforeSig, ...(effectiveVisitedIds !== undefined ? { visitedItemIds: effectiveVisitedIds } : {}) });
+      plannerHistory.push({ stepIndex, stateSignature: stableBeforeSig, goalId: activeGoalId, actionKey: chosen.actionKey, action: chosen.action, ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}) });
       if (audit.shouldUnlatchPriorSequenceStep) trackingState = unlatchPriorSequenceStep(trackingState, decision);
       currentView = audit.effectiveView;
       currentMemory = audit.effectiveMemory;
@@ -631,8 +650,8 @@ export async function runSymbolicFluxNode(
       action: chosen.action,
       ...(chosen.targetNodeId !== undefined ? { targetNodeId: chosen.targetNodeId } : {}),
       params: chosen.params,
-      beforeStateSignature: currentMemory.stateSignature,
-      afterStateSignature: nextMemory.stateSignature,
+      beforeStateSignature: stableBeforeSig,
+      afterStateSignature: stableAfterSig,
       ...(dispatchResult.data !== undefined ? { dataReturned: dispatchResult.data } : {}),
       ...(effectiveVisitedIds !== undefined ? { visitedItemIds: effectiveVisitedIds } : {})
     });
@@ -671,12 +690,12 @@ export async function runSymbolicFluxNode(
     const isRepeatableUnchanged =
       actionDef?.repeatable === true &&
       actionDef?.returns !== "data" &&
-      !stateChanged;
+      !stableStateChanged;
     if (!isRepeatableUnchanged && decision.forEachAction !== "return_to_source") {
       const activeGoalId = decision.proofTree.goalId ?? input.goal.id ?? input.goal.kind;
       plannerHistory.push({
         stepIndex,
-        stateSignature: currentMemory.stateSignature,
+        stateSignature: stableBeforeSig,
         goalId: activeGoalId,
         actionKey: chosen.actionKey,
         action: chosen.action,
@@ -692,7 +711,7 @@ export async function runSymbolicFluxNode(
     }
 
     if (isSafeProbe && dispatchResult.ok) {
-      const semanticProgressed = probeProgress?.progressed ?? stateChanged;
+      const semanticProgressed = probeProgress?.progressed ?? stableStateChanged;
       if (semanticProgressed && input.onExploratoryProgress !== undefined && chosen.safety !== "lasting") {
         await input.onExploratoryProgress(buildExploratoryProgressSample({
           stepIndex: recordings.length > 0 ? recordings.length - 1 : 0,

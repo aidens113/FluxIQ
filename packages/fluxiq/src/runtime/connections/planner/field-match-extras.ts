@@ -86,6 +86,10 @@ const CONCISE_AVAILABLE_VALUE_RE =
   /^(?:currently\s+|now\s+|readily\s+|immediately\s+)?available(?:\s+(?:now|today|soon|in\s+store|to\s+order|for\s+(?:delivery|pickup|shipping|order)))?[.!]?$/i;
 const CONCISE_NOTIFY_VALUE_RE =
   /^(?:stock\s+)?notify(?:\s+me)?(?:\s+when\s+(?:back\s+in\s+stock|in\s+stock|available))?[.!]?$/i;
+const CONCISE_BUY_AVAIL_VALUE_RE =
+  /^(?:add\s+to\s+(?:cart|bag|basket)|buy\s+now|order\s+now|shop\s+now)[.!]?$/i;
+export const BYLINE_VALUE_RE =
+  /^(?:by|author:|created\s+by|written\s+by|posted\s+by)\s+[\p{L}\p{N}@._-]/iu;
 const MULTI_SENTENCE_RE = /[.!?]\s+\S/;
 
 const STANDALONE_ABBREV_COUNT_RE =
@@ -131,8 +135,9 @@ export function resolveByAuthorPersonNameFallback(params: {
     const trimmed = value.trim();
     if (trimmed.length > maxChars) continue;
     if (primaryTitle !== undefined && normalizeText(trimmed) === primaryTitle.normText) continue;
-    if (isDateText(trimmed) || !isLikelyPersonName(trimmed)) continue;
-    const hintBonus = keyTokens.some((tok) => PERSON_KEY_HINT_TOKENS.has(tok)) ? 10 : 0;
+    const isByline = BYLINE_VALUE_RE.test(trimmed);
+    if (isDateText(trimmed) || (!isByline && !isLikelyPersonName(trimmed))) continue;
+    const hintBonus = (keyTokens.some((tok) => PERSON_KEY_HINT_TOKENS.has(tok)) ? 10 : 0) + (isByline ? 20 : 0);
     if (best === undefined || hintBonus > best.score) best = { key, value: trimmed, score: hintBonus };
   }
   return best !== undefined ? { found: true, key: best.key, value: best.value } : { found: false };
@@ -167,6 +172,7 @@ export function scoreAvailabilityValue(value: JsonValue): number {
   if (STRONG_AVAILABILITY_VALUE_RE.test(trimmed)) return 3;
   if (CONCISE_AVAILABLE_VALUE_RE.test(trimmed)) return 2;
   if (CONCISE_NOTIFY_VALUE_RE.test(trimmed)) return 1;
+  if (CONCISE_BUY_AVAIL_VALUE_RE.test(trimmed)) return 1;
   return 0;
 }
 

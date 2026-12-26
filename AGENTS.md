@@ -620,3 +620,9 @@ remote branches or tags.
 
 Never commit secrets, private project data, recordings, or generated runtime
 state. Never use `--no-verify`.
+
+## Standing User Engineering Principles (Connections & Iteration)
+
+**Iterate fast and run multiple tasks in parallel wherever possible** (user, 2026-12-26): "make sure to keep iterating fast please. Do multiple tasks at once wherever possible. Put this into agents.md as well please". Supervisors must fan out disjoint work across parallel workers, batch independent reads/edits/builds, and use fast targeted or offline replay checks between full sweeps rather than serializing independent work.
+
+**Majority symbolic execution; use LLMs sparsely to teach permanent symbolic rules** (user, 2026-12-26): "lets go for the majority symbolic, ocassionally use LLM to TEACH the model how to do it in the future. this is a very important concept that I'd generally like to keep". Symbolic reasoning handles the default path with zero LLM calls; opt-in LLM escalations (`teacherOnGap` / goal translation) exist to resolve genuine knowledge gaps and distill verified transitions into permanent L2.5/L3 symbolic rules so repeat runs stay zero-LLM.

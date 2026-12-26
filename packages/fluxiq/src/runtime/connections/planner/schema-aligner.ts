@@ -2,7 +2,7 @@ import type { JsonObject, JsonValue } from "@fluxiq/contracts/core";
 import { extractCurrencies, extractDates, extractDurations, extractRatings, extractRelativeTimes, extractTypedValues, lemmatizeToken } from "../grounding/index.ts";
 import { compareCodeUnits } from "../knowledge-base/index.ts";
 import { getEquivalentFieldKeys, normalizeFieldKey, type FieldAliasIndex } from "./constraints.ts";
-import { isAvailabilityRequestedField, scoreAvailabilityValue, scoreStandaloneCountValue } from "./field-match-extras.ts";
+import { BYLINE_VALUE_RE, isAvailabilityRequestedField, scoreAvailabilityValue, scoreStandaloneCountValue } from "./field-match-extras.ts";
 import { ADDRESS_SUFFIX_TOKENS, FALLBACK_MATCH_HELPERS, TRAILING_PAREN_RE, isActionAddress, isAddressLikeValue, isAllLinesKey, isNonActionAddress, matchesFieldTokenSet, normalizeComparisonText, tokenizeFieldKey } from "./field-match-fallbacks.ts";
 
 /** Result of deterministic batch-level maximum-weight bipartite schema alignment. */
@@ -40,17 +40,19 @@ const GENERIC_DATE_TOKENS = new Set(["date", "at", "on", "time", "timestamp", "y
 const DURATION_FIELD_TOKENS = new Set(["duration", "runtime", "elapsed", "length"]);
 const COUNT_FIELD_TOKENS = new Set("downloads download views view stars star reviews review upvotes upvote votes vote installs install followers follower likes like forks fork subscribers subscriber watchers watcher comments comment replies reply points point".split(" "));
 const PROSE_FIELD_TOKENS = new Set("description summary abstract excerpt overview synopsis rationale citation reason motivation".split(" "));
+const AUTHOR_FIELD_TOKENS = new Set(["author", "creator", "byline", "publisher", "maintainer", "writer", "owner"]);
 const TITLE_FIELD_TOKENS = new Set(["title", "name", "heading", "label", "subject"]);
 const TITLE_KEY_GUARD_TOKENS = new Set(["title", "name", "heading", "label", "subject", "term", "dt", "h1", "h2", "h3", "h4", "h5", "h6"]);
 type ColumnProfile = {
   readonly rawKey: string; readonly normKey: string; readonly strippedNormKey: string; readonly compactKey: string;
   readonly keyTokens: readonly string[]; readonly keyLemmas: readonly string[]; readonly allLines: boolean;
   readonly isDataAttr: boolean; readonly hasAddressSuffix: boolean; readonly tooltipKind: "none" | "generic" | "widget";
-  readonly nonNullCount: number; readonly coverage: number; readonly pureCurrencyRatio: number;
+  readonly nonNullCount: number; readonly coverage: number; readonly pureCurrencyRatio: number; readonly positiveCurrencyRatio: number;
   readonly pureRatingRatio: number; readonly plainRatingNumRatio: number; readonly pureDateRatio: number;
   readonly yearRatio: number; readonly pureDurationRatio: number; readonly addressRatio: number;
   readonly nonActionAddressRatio: number; readonly actionAddressRatio: number; readonly pureCountRatio: number;
   readonly numericRatio: number; readonly hasDecimalNumeric: boolean; readonly availabilityRatio: number;
+  readonly bylineRatio: number; readonly trailingColonRatio: number;
   readonly proseRatio: number; readonly conciseTitleRatio: number; readonly distinctRatio: number;
   readonly labeledUnitCounts: ReadonlyMap<string, number>;
 };
@@ -61,7 +63,7 @@ type FieldMetadata = {
   readonly explicitDataAttr: boolean; readonly isAddress: boolean; readonly isPrice: boolean;
   readonly isRating: boolean; readonly isDate: boolean; readonly isCompoundDate: boolean;
   readonly allowYearFallback: boolean; readonly isDuration: boolean; readonly isAvailability: boolean;
-  readonly isCount: boolean; readonly isProse: boolean; readonly isTitleLike: boolean;
+  readonly isAuthor: boolean; readonly isCount: boolean; readonly isProse: boolean; readonly isTitleLike: boolean;
 };
 
 const isPresentBatchValue = (v: JsonValue | undefined): v is JsonValue =>
@@ -113,7 +115,7 @@ function profileBatchColumn(rawKey: string, sampledRows: readonly JsonObject[]):
   const lastToken = keyTokens.at(-1);
   const hasAddressSuffix = lastToken !== undefined && ADDRESS_SUFFIX_TOKENS.has(lastToken);
   let sampleVal: JsonValue | undefined;
-  const s = { nonNull: 0, curr: 0, rate: 0, plainRate: 0, date: 0, year: 0, dur: 0, addr: 0, nonActAddr: 0, actAddr: 0, cnt: 0, num: 0, hasDec: false, avail: 0, prose: 0, title: 0 };
+  const s = { nonNull: 0, curr: 0, posCurr: 0, rate: 0, plainRate: 0, date: 0, year: 0, dur: 0, addr: 0, nonActAddr: 0, actAddr: 0, cnt: 0, num: 0, hasDec: false, avail: 0, byline: 0, colon: 0, prose: 0, title: 0 };
   const distinct = new Set<string>();
   const labeledUnitCounts = new Map<string, number>();
   for (const row of sampledRows) {
@@ -139,13 +141,17 @@ function profileBatchColumn(rawKey: string, sampledRows: readonly JsonObject[]):
       continue;
     }
     const len = trimmed.length;
+    if (trimmed.endsWith(":")) s.colon += 1;
+    if (len <= CONCISE_TITLE_MAX_CHARS && BYLINE_VALUE_RE.test(trimmed)) s.byline += 1;
     const hasDigit = /\d/.test(trimmed);
     const availRank = len <= CONCISE_AVAIL_MAX_CHARS ? scoreAvailabilityValue(trimmed) : 0;
     if (availRank > 0) s.avail += 1;
     let typed = false;
     if (hasDigit && len <= CONCISE_VALUE_MAX_CHARS) {
-      if (extractCurrencies(trimmed).length > 0) {
+      const currencies = extractCurrencies(trimmed);
+      if (currencies.length > 0) {
         s.curr += 1;
+        if (currencies.some((c) => c.amount > 0)) s.posCurr += 1;
         typed = true;
       }
       if (extractRatings(trimmed).length > 0) {
@@ -182,11 +188,12 @@ function profileBatchColumn(rawKey: string, sampledRows: readonly JsonObject[]):
     rawKey, normKey, strippedNormKey, compactKey: compactId(normKey), keyTokens, keyLemmas,
     allLines: isAllLinesKey(normKey), isDataAttr, hasAddressSuffix, tooltipKind, nonNullCount: s.nonNull,
     coverage: sampledRows.length > 0 ? s.nonNull / sampledRows.length : 0,
-    pureCurrencyRatio: s.curr / d, pureRatingRatio: s.rate / d, plainRatingNumRatio: s.plainRate / d,
+    pureCurrencyRatio: s.curr / d, positiveCurrencyRatio: s.posCurr / d, pureRatingRatio: s.rate / d, plainRatingNumRatio: s.plainRate / d,
     pureDateRatio: s.date / d, yearRatio: s.year / d, pureDurationRatio: s.dur / d,
     addressRatio: s.addr / d, nonActionAddressRatio: s.nonActAddr / d, actionAddressRatio: s.actAddr / d,
     pureCountRatio: s.cnt / d, numericRatio: s.num / d, hasDecimalNumeric: s.hasDec,
-    availabilityRatio: s.avail / d, proseRatio: s.prose / d, conciseTitleRatio: s.title / d,
+    availabilityRatio: s.avail / d, bylineRatio: s.byline / d, trailingColonRatio: s.colon / d,
+    proseRatio: s.prose / d, conciseTitleRatio: s.title / d,
     distinctRatio: distinct.size / d, labeledUnitCounts
   };
 }
@@ -223,6 +230,7 @@ function buildFieldMetadata(rawField: string, aliasIndex?: FieldAliasIndex): Fie
     allowYearFallback: primaryNorm === "first_published" || primaryNorm.includes("first_published") || primaryTokens.includes("year"),
     isDuration: matchesFieldTokenSet(equivKeys, DURATION_FIELD_TOKENS, DURATION_FIELD_TOKENS),
     isAvailability: isAvailabilityRequestedField(equivKeys, tokenizeFieldKey),
+    isAuthor: matchesFieldTokenSet(equivKeys, AUTHOR_FIELD_TOKENS, AUTHOR_FIELD_TOKENS),
     isCount,
     isProse: matchesFieldTokenSet(equivKeys, PROSE_FIELD_TOKENS, PROSE_FIELD_TOKENS),
     isTitleLike: matchesFieldTokenSet(equivKeys, TITLE_FIELD_TOKENS, TITLE_FIELD_TOKENS)
@@ -301,7 +309,8 @@ function scoreSemanticPosterior(meta: FieldMetadata, col: ColumnProfile, lexical
   const conflict = col.pureCurrencyRatio >= 0.5 || col.pureRatingRatio >= 0.5 || col.pureDateRatio >= 0.5 || col.addressRatio >= 0.5 || col.proseRatio >= 0.5;
   if (meta.isAddress) return Math.round(col.nonActionAddressRatio * 280 - col.actionAddressRatio * 140) - (col.addressRatio === 0 && lexicalScore < 500 ? 120 : 0);
   if (meta.isPrice) {
-    let s = Math.round(col.pureCurrencyRatio * 300);
+    let s = Math.round(col.pureCurrencyRatio * 300) + Math.round(col.positiveCurrencyRatio * 60);
+    if (col.pureCurrencyRatio >= 0.5 && col.positiveCurrencyRatio === 0) s -= 80;
     if (col.pureCurrencyRatio < 0.5 && col.numericRatio > 0 && col.yearRatio < 0.5 && col.pureRatingRatio < 0.5) s += Math.round(col.numericRatio * (col.hasDecimalNumeric ? 90 : 50));
     return s - (col.pureRatingRatio >= 0.5 || col.pureDateRatio >= 0.5 || col.addressRatio >= 0.5 || col.proseRatio >= 0.5 ? 180 : 0);
   }
@@ -316,6 +325,7 @@ function scoreSemanticPosterior(meta: FieldMetadata, col: ColumnProfile, lexical
   }
   if (meta.isDuration) return Math.round(col.pureDurationRatio * 280) - (col.proseRatio >= 0.5 || col.pureCurrencyRatio >= 0.5 || col.addressRatio >= 0.5 ? 180 : 0);
   if (meta.isAvailability) return Math.round(col.availabilityRatio * 280) - (conflict ? 180 : 0);
+  if (meta.isAuthor) return Math.round(col.bylineRatio * 300) - (conflict ? 180 : 0);
   if (meta.isCount) {
     let unitSum = 0;
     for (const unit of meta.countUnitLemmas) unitSum += col.labeledUnitCounts.get(unit) ?? 0;
@@ -330,9 +340,10 @@ function scoreSemanticPosterior(meta: FieldMetadata, col: ColumnProfile, lexical
   }
   if (meta.isTitleLike) {
     if (col.tooltipKind === "widget") return -180;
+    const isBoilerplateLabel = col.trailingColonRatio >= 0.5 || (col.nonNullCount >= MIN_DISTINCT_ROWS_FOR_BONUS && col.distinctRatio <= 0.15);
     const base = Math.round(col.conciseTitleRatio * 160) + (col.nonNullCount >= MIN_DISTINCT_ROWS_FOR_BONUS ? Math.round(col.distinctRatio * 40) : 0);
     const bad = col.pureCurrencyRatio >= 0.5 || col.pureRatingRatio >= 0.5 || col.pureDateRatio >= 0.5 || col.addressRatio >= 0.5 || col.availabilityRatio >= 0.5 || col.pureCountRatio >= 0.8;
-    return base - (col.proseRatio >= 0.7 && lexicalScore < 500 ? 140 : 0) - (bad ? 160 : 0);
+    return base - (col.proseRatio >= 0.7 && lexicalScore < 500 ? 140 : 0) - (bad ? 160 : 0) - (isBoilerplateLabel ? 400 : 0);
   }
   return 0;
 }

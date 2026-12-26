@@ -13,6 +13,7 @@ import type { InferenceState } from "../inference/index.ts";
 import { compareCodeUnits } from "../knowledge-base/index.ts";
 import { buildActionKey, resolveEffectiveSafety } from "../planner/index.ts";
 import type { WorkingMemoryNodeSnapshot, WorkingMemoryState } from "../working-memory/index.ts";
+import { rankSafeProbesByInfoGain } from "./info-gain-prober.ts";
 import type { SafeProbeCandidate, SelectSafeProbeInput } from "./types.ts";
 
 const EMPTY_PARAMS: Readonly<Record<string, JsonValue>> = Object.freeze({});
@@ -767,17 +768,14 @@ export function selectSafeProbeCandidate(
     return undefined;
   }
 
-  candidates.sort((left, right) => {
-    if (left.goalScore !== right.goalScore) {
-      return right.goalScore - left.goalScore;
-    }
-    if (left.isReadOnly !== right.isReadOnly) {
-      return left.isReadOnly ? -1 : 1;
-    }
-    const byAction = compareCodeUnits(left.candidate.action, right.candidate.action);
-    if (byAction !== 0) return byAction;
-    return compareCodeUnits(left.candidate.targetNodeId ?? "", right.candidate.targetNodeId ?? "");
+  const ranked = rankSafeProbesByInfoGain({
+    environment,
+    workingMemory,
+    candidates,
+    goalPriorWeight: 0.04,
+    ...(effectiveKb !== undefined ? { knowledgeBase: effectiveKb } : {}),
+    ...(goal !== undefined ? { goal } : {}),
+    ...(inferenceState !== undefined ? { inferenceState } : {})
   });
-
-  return candidates[0]?.candidate;
+  return ranked[0]?.candidate;
 }

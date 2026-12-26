@@ -17,3 +17,4 @@ export * from "./inspector-api/index.ts";
 export * from "./knowledge-gap/index.ts";
 export * from "./learning/index.ts";
 export * from "./chunking/index.ts";
+export * from "./benchmarks/index.ts";

@@ -5368,6 +5368,24 @@
         "reason": "Default neighbor count returned when projecting a typed FXKM record detail response for the web inspector."
       }
     },
+    "packages/fluxiq/src/runtime/connections/knowledge-gap/info-gain-prober.ts": {
+      "MAX_INFO_GAIN_HYPOTHESES": {
+        "class": "numeric",
+        "reason": "Upper bound (16) on top-K symbolic hypotheses tracked in Bayesian expected information-gain probing so entropy computation stays sub-millisecond."
+      },
+      "MIN_NOVEL_PRIOR_MASS": {
+        "class": "numeric",
+        "reason": "Floor (0.1) on the catch-all novel hypothesis prior probability mass so unknown environments always retain nonzero exploration mass."
+      },
+      "MAX_NOVEL_PRIOR_MASS": {
+        "class": "numeric",
+        "reason": "Ceiling (0.45) on the catch-all novel hypothesis prior probability mass so known candidate hypotheses are not drowned out."
+      },
+      "buildHypothesisSpace:slice:3": {
+        "class": "numeric",
+        "reason": "Caps representative concept/predicate tokens sampled per candidate hypothesis when estimating information-gain split."
+      }
+    },
     "packages/fluxiq/src/runtime/connections/knowledge-gap/safe-prober.ts": {
       "DEFAULT_MAX_CONSECUTIVE_NO_PROGRESS_PROBES": {
         "class": "threshold",
@@ -5548,6 +5566,16 @@
       "MAX_WSD_CO_OCCURRING_ITEMS": {
         "class": "model-view",
         "reason": "Top-K shared parent sibling WSD context summary size per container to prevent O(N^2 log N) per-child sibling copying on huge lists while preserving deterministic disambiguation."
+      }
+    },
+    "packages/fluxiq/src/runtime/connections/working-memory/causal-variables.ts": {
+      "MAX_TRACKED_CAUSAL_VARIABLES": {
+        "class": "owned",
+        "reason": "Bounded session tracker capacity (4096) for per-attribute causal mutation stats so long runs have fixed memory without affecting raw recordings."
+      },
+      "minObservations": {
+        "class": "threshold",
+        "reason": "Minimum observation count required before classifying a state variable as an action-invariant frame variable."
       }
     },
     "packages/fluxiq/src/runtime/connections/working-memory/ingest.ts": {
