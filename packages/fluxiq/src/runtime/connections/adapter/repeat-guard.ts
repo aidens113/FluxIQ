@@ -1,3 +1,4 @@
+import { PASSIVE_PROBE_ACTIONS } from "../knowledge-gap/index.ts";
 import { buildActionKey } from "../planner/index.ts";
 import type {
   SymbolicRepeatCheckInput,
@@ -26,6 +27,23 @@ export type ProgressAwareSymbolicRepeatGuard = Omit<SymbolicRepeatGuard, "check"
 };
 
 const ALTERNATING_OSCILLATION_WINDOW = 4;
+const NON_CONTIGUOUS_REPEAT_LIMIT = 3;
+
+function isPassiveProbeEntry(
+  entry: SymbolicRepeatEntry,
+  environment: ProgressAwareRepeatCheckInput["environment"]
+): boolean {
+  if (PASSIVE_PROBE_ACTIONS.has(entry.action.toLowerCase())) {
+    return true;
+  }
+  if (entry.dataReturned === undefined && entry.beforeStateSignature === entry.afterStateSignature) {
+    const actionDef = Object.hasOwn(environment.actions, entry.action)
+      ? environment.actions[entry.action]
+      : undefined;
+    if (actionDef?.returns === "data") return true;
+  }
+  return false;
+}
 
 function isActionRepeatable(
   environment: ProgressAwareRepeatCheckInput["environment"],
@@ -66,8 +84,13 @@ function hasVisitedGrowthAcrossWindow(
  * - Detects short cycles returning to an already-executed `(stateSignature, actionKey)` pair,
  *   while permitting forward drill-down returns when `visitedItemIds` grew since the prior visit.
  * - Detects strict alternating 2-target oscillations (`K1 -> K2 -> K1 -> K2 -> K1` with `K1 !== K2`)
- *   even when `stateSignature` changes on each step, provided neither action is repeatable, none
- *   of the 4 recorded steps returned data, and `visitedItemIds` did not grow.
+ *   across the last 4 non-passive transitions even when `stateSignature` changes on each step or
+ *   passive observation probes intervene, provided neither action is repeatable, none of the 4
+ *   steps returned data, and `visitedItemIds` did not grow.
+ * - Detects non-contiguous multi-target no-progress repeats when the same non-repeatable
+ *   `actionKey` has already been attempted 3+ times alongside at least one other non-repeatable
+ *   action since the last data-returning step or `visitedItemIds` growth (ignoring passive
+ *   observation probes).
  * - Records the exact refusal reason with zero silent symptom caps.
  */
 export function createSymbolicRepeatGuard(
@@ -119,45 +142,94 @@ export function createSymbolicRepeatGuard(
       }
     }
 
-    if (
-      detectShortCycles &&
-      !isRepeatable &&
-      recorded.length >= ALTERNATING_OSCILLATION_WINDOW
-    ) {
-      const windowStart = recorded.length - ALTERNATING_OSCILLATION_WINDOW;
-      const e0 = recorded[windowStart];
-      const e1 = recorded[windowStart + 1];
-      const e2 = recorded[windowStart + 2];
-      const e3 = recorded[windowStart + 3];
+    const isIncomingPassive = PASSIVE_PROBE_ACTIONS.has(input.action.toLowerCase());
+    if (detectShortCycles && !isRepeatable && !isIncomingPassive) {
+      const nonPassiveTail: Array<{
+        readonly entry: SymbolicRepeatEntry;
+        readonly visited: ReadonlySet<string> | undefined;
+      }> = [];
+      for (
+        let index = recorded.length - 1;
+        index >= 0 && nonPassiveTail.length < ALTERNATING_OSCILLATION_WINDOW;
+        index -= 1
+      ) {
+        const entry = recorded[index];
+        if (entry === undefined) continue;
+        if (isPassiveProbeEntry(entry, input.environment)) continue;
+        if (entry.dataReturned !== undefined) break;
+        nonPassiveTail.push({ entry, visited: visitedByEntryIndex[index] });
+      }
+      if (nonPassiveTail.length === ALTERNATING_OSCILLATION_WINDOW) {
+        const e0 = nonPassiveTail[3]!;
+        const e1 = nonPassiveTail[2]!;
+        const e2 = nonPassiveTail[1]!;
+        const e3 = nonPassiveTail[0]!;
+        if (
+          e0.entry.actionKey === actionKey &&
+          e2.entry.actionKey === actionKey &&
+          e1.entry.actionKey === e3.entry.actionKey &&
+          e1.entry.actionKey !== actionKey &&
+          !isActionRepeatable(input.environment, e1.entry.action, allowRepeatableActions) &&
+          !hasVisitedGrowthAcrossWindow(
+            [e0.visited, e1.visited, e2.visited, e3.visited],
+            input.visitedItemIds
+          )
+        ) {
+          return {
+            allowed: false,
+            code: "short_cycle_detected",
+            reason: `Refused alternating 2-target oscillation: "${input.action}" on target "${input.targetNodeId ?? "view"}" repeats "${actionKey}" <-> "${e1.entry.actionKey}" across the last 4 non-passive non-repeatable transitions (starting at index ${String(e0.entry.stepIndex)}) with no returned data and no visited-item progress.`,
+            priorStepIndex: e0.entry.stepIndex,
+            actionKey,
+            stateSignature: input.stateSignature
+          };
+        }
+      }
+
+      let baselineVisited: ReadonlySet<string> | undefined;
+      let sameKeyAttempts = 0;
+      let firstPriorStepIndex: number | undefined;
+      const distinctActionKeys = new Set<string>();
+      for (let index = 0; index < recorded.length; index += 1) {
+        const entry = recorded[index];
+        if (entry === undefined) continue;
+        if (isPassiveProbeEntry(entry, input.environment)) continue;
+        const entryVisited = visitedByEntryIndex[index];
+        if (entry.dataReturned !== undefined) {
+          sameKeyAttempts = 0;
+          firstPriorStepIndex = undefined;
+          distinctActionKeys.clear();
+          if (entryVisited !== undefined) baselineVisited = entryVisited;
+          continue;
+        }
+        if (hasNewVisitedItems(baselineVisited, entryVisited)) {
+          sameKeyAttempts = 0;
+          firstPriorStepIndex = undefined;
+          distinctActionKeys.clear();
+          baselineVisited = entryVisited;
+        } else if (baselineVisited === undefined && entryVisited !== undefined) {
+          baselineVisited = entryVisited;
+        }
+        if (isActionRepeatable(input.environment, entry.action, allowRepeatableActions)) continue;
+        distinctActionKeys.add(entry.actionKey);
+        if (entry.actionKey === actionKey) {
+          sameKeyAttempts += 1;
+          if (firstPriorStepIndex === undefined) {
+            firstPriorStepIndex = entry.stepIndex;
+          }
+        }
+      }
       if (
-        e0 !== undefined &&
-        e1 !== undefined &&
-        e2 !== undefined &&
-        e3 !== undefined &&
-        e0.actionKey === actionKey &&
-        e2.actionKey === actionKey &&
-        e1.actionKey === e3.actionKey &&
-        e1.actionKey !== actionKey &&
-        e0.dataReturned === undefined &&
-        e1.dataReturned === undefined &&
-        e2.dataReturned === undefined &&
-        e3.dataReturned === undefined &&
-        !isActionRepeatable(input.environment, e1.action, allowRepeatableActions) &&
-        !hasVisitedGrowthAcrossWindow(
-          [
-            visitedByEntryIndex[windowStart],
-            visitedByEntryIndex[windowStart + 1],
-            visitedByEntryIndex[windowStart + 2],
-            visitedByEntryIndex[windowStart + 3]
-          ],
-          input.visitedItemIds
-        )
+        !hasNewVisitedItems(baselineVisited, input.visitedItemIds) &&
+        sameKeyAttempts >= NON_CONTIGUOUS_REPEAT_LIMIT &&
+        distinctActionKeys.size >= 2 &&
+        firstPriorStepIndex !== undefined
       ) {
         return {
           allowed: false,
           code: "short_cycle_detected",
-          reason: `Refused alternating 2-target oscillation: "${input.action}" on target "${input.targetNodeId ?? "view"}" repeats "${actionKey}" <-> "${e1.actionKey}" across the last 4 consecutive non-repeatable transitions (starting at index ${String(e0.stepIndex)}) with no returned data and no visited-item progress.`,
-          priorStepIndex: e0.stepIndex,
+          reason: `Refused non-contiguous no-progress repeat: "${input.action}" on target "${input.targetNodeId ?? "view"}" already attempted "${actionKey}" ${String(sameKeyAttempts)} times across ${String(distinctActionKeys.size)} non-repeatable action keys (since index ${String(firstPriorStepIndex)}) with no returned data and no visited-item progress.`,
+          priorStepIndex: firstPriorStepIndex,
           actionKey,
           stateSignature: input.stateSignature
         };

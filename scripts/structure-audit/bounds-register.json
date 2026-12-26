@@ -5302,6 +5302,10 @@
       "ALTERNATING_OSCILLATION_WINDOW": {
         "class": "rule",
         "reason": "Exact trailing window length (4 recorded transitions: K1 -> K2 -> K1 -> K2) required to recognize a strict alternating 2-target oscillation when proposing K1 a fifth time with no data returned and no visited-item progress."
+      },
+      "NON_CONTIGUOUS_REPEAT_LIMIT": {
+        "class": "rule",
+        "reason": "Minimum prior non-repeatable attempts (3) of the same action key within a multi-target no-progress segment (ignoring passive observation probes) before refusing a further repeat as short_cycle_detected."
       }
     },
     "packages/fluxiq/src/runtime/connections/benchmarks/extended/closed-loop-dynamic.ts": {

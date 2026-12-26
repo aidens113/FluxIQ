@@ -11809,6 +11809,30 @@
       "license": "CC-BY-4.0"
     },
     {
+      "id": "l1.lex.non_batch_more",
+      "concept": "non_batch_more",
+      "surfaceForms": [
+        "more info",
+        "more information",
+        "more details",
+        "learn more",
+        "read more",
+        "view details",
+        "more about",
+        "more options"
+      ],
+      "polarity": "negative",
+      "partOfSpeech": "phrase",
+      "layer": "l1_global",
+      "evidenceGrade": "linguistic_hypothesis",
+      "matchWeight": 1,
+      "negatesConcepts": [
+        "next_batch"
+      ],
+      "source": "oewn-curated",
+      "license": "CC-BY-4.0"
+    },
+    {
       "id": "l1.lex.previous_batch",
       "concept": "previous_batch",
       "surfaceForms": [
@@ -17344,8 +17368,8 @@
       "oewn-yaml"
     ],
     "factCount": 638,
-    "lexiconCount": 129,
+    "lexiconCount": 130,
     "ruleCount": 46
   },
-  "digest": "cd8d6164fd07541951c3582d65bc0f82697c60bffa3411263ad24d0a17d0fb7a"
+  "digest": "8758ecc6e965d9679f6751a6c99dfb71f14b21baca8efaefa4613ab6f125be17"
 }

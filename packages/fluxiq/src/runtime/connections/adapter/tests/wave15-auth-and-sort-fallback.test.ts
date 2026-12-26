@@ -381,7 +381,7 @@ describe("Wave 15: L1 auth_gate precision and local sort fallback for applyInEnv
         return {
           status: "knowledge_gap", goalEvaluation: { truth: "unknown", details: "no sort control", activeSubgoal: goal },
           proofTree: { id: "p2", snapshotId: stepInput.workingMemory.snapshotId, modelDigest: kb.modelDigest, stepIndex: 1, decidedAtMs: 1_000, goalId: goal.id!, derivation: [], runnerUps: [] },
-          gap: { id: "gap-sort", kind: "missing_rule", snapshotId: stepInput.workingMemory.snapshotId, goalId: goal.id!, description: "No sort rule available.", createdAtMs: 1_000, evidenceRef: "p2" }
+          gap: { id: "gap-sort", kind: "unknown_action_effect", stepIndex: 1, snapshotId: stepInput.workingMemory.snapshotId, detectedAtMs: 1_000, summary: "No sort rule available.", proofTreeId: "p2" }
         };
       },
       dispatch: (req) => {

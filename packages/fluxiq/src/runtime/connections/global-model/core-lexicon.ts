@@ -206,6 +206,23 @@ export const CORE_LEXICON_ENTRIES: readonly ConceptLexiconEntry[] = [
     partOfSpeech: "phrase"
   }),
   lexiconEntry({
+    id: "l1.lex.non_batch_more",
+    concept: "non_batch_more",
+    surfaceForms: [
+      "more info",
+      "more information",
+      "more details",
+      "learn more",
+      "read more",
+      "view details",
+      "more about",
+      "more options"
+    ],
+    polarity: "negative",
+    partOfSpeech: "phrase",
+    negatesConcepts: ["next_batch"]
+  }),
+  lexiconEntry({
     id: "l1.lex.previous_batch",
     concept: "previous_batch",
     surfaceForms: [

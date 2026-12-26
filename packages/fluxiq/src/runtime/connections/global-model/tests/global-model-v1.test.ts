@@ -343,8 +343,10 @@ describe("FLUXIQ_GLOBAL_MODEL_V1", () => {
   });
 
   it("allows an L2 view_state rule at stratum 3 to verify cleanly against FLUXIQ_GLOBAL_MODEL_V1", () => {
-    const stratumOf = (id: string): number | undefined =>
-      FLUXIQ_GLOBAL_MODEL_V1.rules.find((rule) => rule.id === id)?.stratum;
+    const stratumOf = (id: string): number | undefined => {
+      const rule = FLUXIQ_GLOBAL_MODEL_V1.rules.find((candidate) => candidate.id === id);
+      return rule?.kind === "fact" ? rule.stratum : undefined;
+    };
     expect(stratumOf("l1.rule.view-blocked-auth-gate")).toBe(4);
     expect(stratumOf("l1.rule.view-blocked-validation-error")).toBe(4);
     expect(stratumOf("l1.rule.workflow-status-completed")).toBe(5);
