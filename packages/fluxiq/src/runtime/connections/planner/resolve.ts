@@ -331,7 +331,7 @@ function resolveForEachStepPlan(
   const isAtOrigin = isAtForEachOrigin(input.workingMemory.stateSignature, currentContextKey, originSig, originContextKey);
   const childRunState: GoalEvaluationRunState = { ...runState, latchedStepIndices: undefined, sourceDataEndIndex: undefined, activeItemId: undefined };
   const sourceGoal = mergeActiveGoal(goal, goal.source);
-  let sourceItems = extractForEachSourceItems(sourcePayloads);
+  let sourceItems = extractForEachSourceItems(sourcePayloads, { requiredFields: sourceGoal.fields });
   const limit = goal.limit ?? goal.source.extraction?.rowLimit;
   const hasEnough = limit !== undefined && sourceItems.length >= limit;
   const sourceEval =
@@ -431,6 +431,29 @@ function resolveForEachStepPlan(
   };
 }
 
+function findActiveForEachTarget(
+  goal: GoalSpec, inf: InferenceState, wm: WorkingMemoryState, payloads: readonly JsonValue[],
+  runState: GoalEvaluationRunState, kb: CompiledKnowledgeBase, isAtomComplete: ResolveSymbolicStepInput["isAtomComplete"]
+): { readonly target: ForEachGoalSpec; readonly topStepIndex?: number } | undefined {
+  if (goal.kind === "for_each") return { target: goal };
+  const childState: GoalEvaluationRunState = { ...runState, latchedStepIndices: undefined };
+  const branches = goal.kind === "sequence" ? goal.steps : goal.kind === "any_of" ? goal.alternatives : [];
+  const latched = goal.kind === "sequence" && goal.latchCompleted !== false ? runState.latchedStepIndices : undefined;
+  for (let idx = 0; idx < branches.length; idx += 1) {
+    const branch = branches[idx];
+    if (branch === undefined || latched?.has(idx) === true) continue;
+    const merged = mergeActiveGoal(goal, branch);
+    const bInf = merged.inputBindings !== undefined ? resolveInferenceStateForBindings(inf, kb, wm, merged.inputBindings, isAtomComplete) : inf;
+    const truth = evaluateGoalSatisfaction(merged, bInf, wm, payloads, childState).truth;
+    if (truth === "unknown") {
+      const found = findActiveForEachTarget(merged, bInf, wm, payloads, childState, kb, isAtomComplete);
+      return found !== undefined ? (goal.kind === "sequence" ? (branch.kind === "for_each" ? { target: found.target, topStepIndex: idx } : { target: found.target }) : found) : undefined;
+    }
+    if (goal.kind === "sequence" && truth === "false") return undefined;
+  }
+  return undefined;
+}
+
 /**
  * Computes the next deterministic symbolic decision for a working-memory snapshot and goal.
  * Pure and snapshot-replayable: identical inputs always produce bit-for-bit identical output.
@@ -490,12 +513,20 @@ export function decideNextSymbolicStep(input: ResolveSymbolicStepInput): Symboli
     ...baseRunState, ...(latchedStepIndices.size > 0 ? { latchedStepIndices } : {})
   };
   let goalEvaluation = evaluateGoalSatisfaction(goal, inferenceState, workingMemory, payloads, effectiveRunState);
-  const forEachTarget: ForEachGoalSpec | undefined =
-    goal.kind === "for_each" ? goal : goalEvaluation.activeSubgoal?.kind === "for_each" ? goalEvaluation.activeSubgoal : undefined;
+  const forEachMatch = goalEvaluation.truth === "unknown"
+    ? findActiveForEachTarget(goal, inferenceState, workingMemory, payloads, effectiveRunState, kb, isAtomComplete)
+    : undefined;
+  const forEachTarget = forEachMatch?.target;
   let forEachPlan: ForEachStepPlan | undefined;
   if (forEachTarget !== undefined && goalEvaluation.truth === "unknown") {
     forEachPlan = resolveForEachStepPlan(forEachTarget, hydratedInput, payloads, effectiveRunState, isAtomComplete);
-    if (forEachPlan.achieved !== undefined) goalEvaluation = forEachPlan.achieved;
+    if (forEachPlan.achieved !== undefined) {
+      if (goal.kind === "for_each" || (goal.kind === "any_of" && forEachPlan.achieved.truth === "true")) goalEvaluation = forEachPlan.achieved;
+      else if (goal.kind === "sequence" && forEachPlan.achieved.truth === "true" && forEachMatch?.topStepIndex !== undefined) {
+        latchedStepIndices.add(forEachMatch.topStepIndex);
+        goalEvaluation = evaluateGoalSatisfaction(goal, inferenceState, workingMemory, payloads, { ...baseRunState, latchedStepIndices });
+      }
+    }
   }
 
   if (goalEvaluation.truth === "true" || goalEvaluation.truth === "false") {

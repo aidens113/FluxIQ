@@ -126,6 +126,10 @@ function evaluateExtractDataGoal(
   const canTryUnreadSameViewList =
     runState?.hasUnreadListOnCurrentView === true && sameViewListsRead < maxSameViewLists;
   const needsMoreDataFromCurrentView = !hasRecords || !fieldsSatisfied || !hasFilteredRows;
+  const viewExhausted =
+    effectivePagesRead > 0 &&
+    runState?.hasNextBatchControl === false &&
+    runState?.hasUnreadListOnCurrentView === false;
   const shouldStop = reachedBatchLimit || reachedRowLimit || noMoreBatches;
 
   if (canTryUnreadSameViewList && needsMoreDataFromCurrentView && !reachedRowLimit) {
@@ -135,13 +139,15 @@ function evaluateExtractDataGoal(
     };
   }
 
-  if (hasRecords && fieldsSatisfied && shouldStop) {
+  if (hasRecords && fieldsSatisfied && (shouldStop || (viewExhausted && !canTryUnreadSameViewList))) {
     const combinedTruth = k3And("true", verifyTruth);
     const stopReason = reachedBatchLimit
       ? `reached batchLimit (${String(batchLimit)})`
       : reachedRowLimit
         ? `reached rowLimit (${String(rowLimit)})`
-        : "no further batches remain";
+        : noMoreBatches
+          ? "no further batches remain"
+          : "no next-batch control or unread list remains";
     const dedupeNote =
       shaped.dedupedRemoved > 0
         ? `, deduplicated ${String(shaped.dedupedRemoved)} duplicate(s)`
@@ -155,11 +161,13 @@ function evaluateExtractDataGoal(
     };
   }
 
-  if (reachedBatchLimit && effectivePagesRead > 0) {
+  if ((reachedBatchLimit || (viewExhausted && !shaped.hasPendingCoverageMore && hasRecords)) && effectivePagesRead > 0) {
     return {
       truth: "false",
       details: hasRecords
-        ? `Reached batchLimit (${String(batchLimit)}) without satisfying required field(s): ${shaped.missingRequiredFields.join(", ")}.`
+        ? reachedBatchLimit
+          ? `Reached batchLimit (${String(batchLimit)}) without satisfying required field(s): ${shaped.missingRequiredFields.join(", ")}.`
+          : `No further batches or unread lists remain without satisfying required field(s): ${shaped.missingRequiredFields.join(", ")}.`
         : `Reached batchLimit (${String(batchLimit)}) with 0 extracted records.`
     };
   }
@@ -223,7 +231,7 @@ function evaluateForEachGoal(
 
   const payloadSourceItems =
     !sourceHasFilter && !sourceHasVerify && sourcePayloads.length > 0
-      ? extractForEachSourceItems(sourcePayloads)
+      ? extractForEachSourceItems(sourcePayloads, { requiredFields: sourceGoal.fields })
       : [];
   const payloadSatisfiesLimit =
     effectiveLimit !== undefined && payloadSourceItems.length >= effectiveLimit;

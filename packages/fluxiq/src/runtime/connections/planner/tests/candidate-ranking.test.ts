@@ -11,6 +11,7 @@ import { extractAndShapeRecords } from "../extraction-engine.ts";
 import {
   MAX_SAME_VIEW_LIST_READS,
   decideNextSymbolicStep,
+  evaluateGoalSatisfaction,
   extractForEachSourceItems,
   runSymbolicBenchmarkLoop
 } from "../index.ts";
@@ -426,5 +427,194 @@ describe("for_each source extraction with default ['title'] field on card rows w
     expect(decision.forEachAction).toBe("open_next_item");
     expect(workingMemory.resolveRef(decision.action!.targetNodeId!)).toBe("card-1");
     expect(decision.forEachUpdate?.activeItemId).toBe("Copper Kettle");
+  });
+
+  it("ignores prior { value } probe reads and enters open_next_item for for_each wrapped in sequence", () => {
+    const env = createTestEnv();
+    const kb = buildKb(env);
+    const probePayloads = [
+      { value: "" },
+      { value: "" },
+      { value: "Home" },
+      { value: "Search" },
+      { value: "Account" },
+      { value: "Menu" }
+    ];
+    const listPayload = {
+      rows: [
+        { title: "Quest Alpha", url: "/items/quest-alpha" },
+        { title: "Quest Beta", url: "/items/quest-beta" },
+        { title: "Quest Gamma", url: "/items/quest-gamma" },
+        { title: "Quest Delta", url: "/items/quest-delta" }
+      ],
+      coverage: { more: true }
+    };
+
+    expect(extractForEachSourceItems(probePayloads, { requiredFields: ["title"] })).toEqual([]);
+    const filtered = extractForEachSourceItems([...probePayloads, listPayload]);
+    expect(filtered.map((item) => item.label)).toEqual([
+      "Quest Alpha",
+      "Quest Beta",
+      "Quest Gamma",
+      "Quest Delta"
+    ]);
+
+    const view: EnvironmentView = {
+      settled: true,
+      context: { screen: "search_results" },
+      nodes: [
+        { ref: "item-1", attributes: { role: "link", label: "Quest Alpha", href: "/items/quest-alpha" }, actions: ["activate"] },
+        { ref: "item-2", attributes: { role: "link", label: "Quest Beta", href: "/items/quest-beta" }, actions: ["activate"] },
+        { ref: "pager", attributes: { role: "control", label: "Next" }, actions: ["next_page"] }
+      ]
+    };
+    const { workingMemory, inferenceState } = ingest(env, kb, view);
+
+    const sequenceGoal: GoalSpec = {
+      id: "seq-search-and-drill",
+      kind: "sequence",
+      steps: [
+        {
+          id: "step-search",
+          kind: "achieve_facts",
+          facts: [clause(atom("view_context", lit("screen"), lit("search_results")))]
+        },
+        {
+          id: "step-drill",
+          kind: "for_each",
+          source: {
+            id: "step-drill-source",
+            kind: "extract_data",
+            fields: ["title"],
+            extraction: { rowLimit: 4, sort: { field: "popularity", direction: "asc", applyInEnvironment: true } }
+          },
+          itemGoal: {
+            id: "step-drill-item",
+            kind: "extract_data",
+            fields: ["summary", "price"]
+          },
+          returnToSource: true
+        }
+      ]
+    };
+
+    // Before read_list runs, prior { value } probes must NOT satisfy for_each.source.
+    const beforeList = evaluateGoalSatisfaction(
+      sequenceGoal,
+      inferenceState,
+      workingMemory,
+      probePayloads,
+      { latchedStepIndices: new Set([0]) }
+    );
+    expect(beforeList.truth).toBe("unknown");
+    expect(beforeList.activeSubgoal?.id).toBe("step-drill-source");
+
+    // Once read_list runs after those probes, sequence-wrapped for_each must enter open_next_item on Quest Alpha.
+    const decision = decideNextSymbolicStep({
+      kb,
+      environment: env,
+      workingMemory,
+      inferenceState,
+      goal: sequenceGoal,
+      dataReturned: [...probePayloads, listPayload],
+      nowMs: 3_000
+    });
+    expect(decision.status).toBe("act");
+    expect(decision.forEachAction).toBe("open_next_item");
+    expect(decision.forEachUpdate?.activeItemId).toBe("Quest Alpha");
+    expect(workingMemory.resolveRef(decision.action!.targetNodeId!)).toBe("item-1");
+  });
+});
+
+describe("extract_data batchLimit: 2 completion on single-page result sets", () => {
+  it("achieves on page 1 when all distinct lists are read and no next_page control exists, even if coverage.more is true", () => {
+    const env = createTestEnv();
+    const kb = buildKb(env);
+    const singlePageView: EnvironmentView = {
+      settled: true,
+      context: { screen: "category_single_page" },
+      nodes: [
+        { ref: "list-1", attributes: { role: "grid", label: "Catalog", rowCount: 3 }, actions: ["read_list"] },
+        { ref: "list-2", attributes: { role: "list", label: "Related", rowCount: 2 }, actions: ["read_list"] },
+        { ref: "list-3", attributes: { role: "list", label: "Featured", rowCount: 1 }, actions: ["read_list"] }
+      ]
+    };
+    const { workingMemory, inferenceState } = ingest(env, kb, singlePageView, 3);
+    const ids = Object.fromEntries(
+      ["list-1", "list-2", "list-3"].map((ref) => [
+        ref,
+        [...workingMemory.nodes.values()].find((n) => workingMemory.resolveRef(n.nodeId) === ref)!.nodeId
+      ])
+    ) as Record<"list-1" | "list-2" | "list-3", string>;
+
+    const goal: GoalSpec = {
+      id: "extract-helmets-2p",
+      kind: "extract_data",
+      fields: ["title", "brand", "price", "rating", "url"],
+      extraction: { batchLimit: 2 }
+    };
+    const payloads = [
+      {
+        rows: [
+          { title: "Aero Helmet", brand: "Velo", price: "$120", rating: "4.8 out of 5 stars", url: "https://example.org/h/1" },
+          { title: "Trail Helmet", brand: "Peak", price: "$95", rating: "4.6 out of 5 stars", url: "https://example.org/h/2" }
+        ],
+        coverage: { more: false }
+      },
+      {
+        rows: [{ title: "Road Helmet", brand: "Velo", price: "$150", rating: "4.9 out of 5 stars", url: "https://example.org/h/3" }],
+        coverage: { more: false }
+      },
+      {
+        rows: [{ title: "Mini Bell", brand: "Chime", price: "$12", rating: "4.5 out of 5 stars", url: "https://example.org/h/4" }],
+        coverage: { more: true }
+      }
+    ];
+    const history = (["list-1", "list-2", "list-3"] as const).map((ref, idx) => ({
+      stepIndex: idx,
+      stateSignature: workingMemory.stateSignature,
+      goalId: goal.id!,
+      actionKey: `read_list::${ids[ref]}::{}`,
+      action: "read_list",
+      targetNodeId: ids[ref],
+      dataReturned: payloads[idx]!
+    }));
+
+    const achieved = decideNextSymbolicStep({
+      kb,
+      environment: env,
+      workingMemory,
+      inferenceState,
+      goal,
+      history,
+      trackingState: {
+        batchesRead: 3,
+        readCollectionKeys: new Set(history.map((h) => `${workingMemory.stateSignature}::${h.targetNodeId}`)),
+        batchReadStateKeys: new Set([workingMemory.stateSignature])
+      },
+      dataReturned: payloads,
+      nowMs: 4_000
+    });
+    expect(achieved.status).toBe("achieved");
+    expect(achieved.goalEvaluation.truth).toBe("true");
+    expect(achieved.goalEvaluation.details).toContain("no next-batch control or unread list remains");
+
+    // When coverage.more is false, no next control or unread lists remain, and required fields are missing,
+    // evaluateGoalSatisfaction refutes cleanly instead of waiting in unknown/knowledge_gap.
+    const refuted = evaluateGoalSatisfaction(
+      goal,
+      inferenceState,
+      workingMemory,
+      [{ rows: [{ title: "Aero Helmet" }], coverage: { more: false } }],
+      {
+        batchesRead: 1,
+        distinctPagesRead: 1,
+        sameViewListsRead: 3,
+        hasNextBatchControl: false,
+        hasUnreadListOnCurrentView: false
+      }
+    );
+    expect(refuted.truth).toBe("false");
+    expect(refuted.details).toContain("No further batches or unread lists remain");
   });
 });

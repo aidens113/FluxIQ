@@ -74,9 +74,15 @@ const DIRECT_ADDRESS_KEYS = [
   "itemUrl"
 ] as const;
 
+/** Optional source-goal constraints used to filter non-row probe payloads out of `for_each` source items. */
+export type ExtractForEachSourceItemsOptions = {
+  readonly requiredFields?: readonly string[] | undefined;
+};
+
 const HEADING_KEY_RE = /^h[1-6](?:_|$)/i;
-const LINK_OR_REF_SUFFIX_RE = /(?:_url|_href|_ref|_address|_link|Url|Href|Ref|Address)$/;
-const SKIP_LABEL_KEY_RE = /(?:_url|_href|_ref|_address|_link|_id|Url|Href|Ref|Address|Id)$/;
+const REF_ONLY_SUFFIX_RE = /(?:_ref|Ref)$/;
+const REF_OR_ID_SUFFIX_RE = /(?:_ref|_id|Ref|Id)$/;
+const ADDRESS_KEY_SUFFIX_RE = /(?:_url|_href|_address|_link|Url|Href|Address|Link)$/;
 const MEDIA_KEY_RE = /(?:^|[_-])(?:thumbnail|thumb|img|image|icon|logo|avatar|photo|picture|graphic|media|banner)(?:[_-]|$)/i;
 const RANK_OR_INDEX_KEY_RE = /^(?:rank|ranking|index|idx|pos|position|no|num|number|row|row_num|row_index|seq|order|sr|sn)$/i;
 const HEADING_REF_KEY_RE = /^h[1-6](?:_.*)?_ref$/i;
@@ -169,8 +175,25 @@ function isCleanCandidateLabel(value: string): boolean {
   return true;
 }
 
-function isEligibleFallbackKey(key: string): boolean {
-  if (SKIP_LABEL_KEY_RE.test(key)) return false;
+function isNonLabelAddressOrRefKey(
+  key: string,
+  value: JsonValue | undefined,
+  skipId: boolean
+): boolean {
+  if ((skipId ? REF_OR_ID_SUFFIX_RE : REF_ONLY_SUFFIX_RE).test(key)) return true;
+  if (!ADDRESS_KEY_SUFFIX_RE.test(key)) return false;
+  return value === undefined || isAddressLikeValue(value);
+}
+
+function isEligibleFallbackKey(
+  key: string,
+  value?: JsonValue,
+  checkAddressValue = false
+): boolean {
+  if (REF_OR_ID_SUFFIX_RE.test(key)) return false;
+  if (checkAddressValue && ADDRESS_KEY_SUFFIX_RE.test(key) && (value === undefined || isAddressLikeValue(value))) {
+    return false;
+  }
   if (MEDIA_KEY_RE.test(key)) return false;
   const lower = key.toLowerCase();
   if (NON_LABEL_META_KEYS.has(lower)) return false;
@@ -181,9 +204,35 @@ function isEligibleFallbackKey(key: string): boolean {
 
 function hasPairedLinkKey(record: JsonObject, key: string): boolean {
   for (const suffix of LINK_SUFFIXES) {
-    if (readTrimmedString(record, `${key}${suffix}`) !== undefined) return true;
+    const value = readTrimmedString(record, `${key}${suffix}`);
+    if (value === undefined) continue;
+    if (REF_ONLY_SUFFIX_RE.test(suffix) || isAddressLikeValue(value)) return true;
   }
   return false;
+}
+
+function readTrimmedAddress(record: JsonObject, key: string): string | undefined {
+  const value = readTrimmedString(record, key);
+  return value !== undefined && isAddressLikeValue(value) ? value : undefined;
+}
+
+function hasAnyPresentField(record: JsonObject): boolean {
+  for (const value of Object.values(record)) {
+    if (value === undefined || value === null) continue;
+    if (typeof value === "string") {
+      if (value.trim().length > 0) return true;
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+function isScalarProbeRecord(record: JsonObject): boolean {
+  const keys = Object.keys(record);
+  if (keys.length !== 1 || keys[0] !== "value") return false;
+  const value = record.value;
+  return value === null || typeof value !== "object";
 }
 
 function readCleanLabel(record: JsonObject, key: string): string | undefined {
@@ -236,7 +285,7 @@ function extractSourceItemLabel(
 
   const recordKeys = Object.keys(record);
   const headingKeys = recordKeys.filter(
-    (key) => HEADING_KEY_RE.test(key) && !LINK_OR_REF_SUFFIX_RE.test(key) && !MEDIA_KEY_RE.test(key)
+    (key) => HEADING_KEY_RE.test(key) && !isNonLabelAddressOrRefKey(key, record[key], false) && !MEDIA_KEY_RE.test(key)
   );
   for (const key of headingKeys) {
     if (!hasPairedLinkKey(record, key)) continue;
@@ -249,7 +298,7 @@ function extractSourceItemLabel(
   }
 
   const semanticHeadingKeys = recordKeys.filter((key) => {
-    if (SKIP_LABEL_KEY_RE.test(key) || MEDIA_KEY_RE.test(key) || RANK_OR_INDEX_KEY_RE.test(key)) {
+    if (isNonLabelAddressOrRefKey(key, record[key], true) || MEDIA_KEY_RE.test(key) || RANK_OR_INDEX_KEY_RE.test(key)) {
       return false;
     }
     return tokenizeFieldKey(key).some((token) => HEADING_KEY_TOKENS.has(token));
@@ -265,7 +314,7 @@ function extractSourceItemLabel(
   }
 
   for (const key of recordKeys) {
-    if (!isEligibleFallbackKey(key) || !hasPairedLinkKey(record, key)) continue;
+    if (!isEligibleFallbackKey(key, record[key], true) || !hasPairedLinkKey(record, key)) continue;
     const value = readCleanLabel(record, key);
     if (value !== undefined) return { label: value, key };
   }
@@ -309,28 +358,28 @@ function extractSourceItemAddress(
 ): string | undefined {
   if (preferredKey !== undefined) {
     for (const suffix of ADDRESS_SUFFIXES) {
-      const value = readTrimmedString(record, `${preferredKey}${suffix}`);
+      const value = readTrimmedAddress(record, `${preferredKey}${suffix}`);
       if (value !== undefined) return value;
     }
   }
   for (const key of DIRECT_ADDRESS_KEYS) {
-    const value = readTrimmedString(record, key);
+    const value = readTrimmedAddress(record, key);
     if (value !== undefined) return value;
   }
   const keys = Object.keys(record);
   for (const key of keys) {
     if (!HEADING_ADDRESS_KEY_RE.test(key)) continue;
-    const value = readTrimmedString(record, key);
+    const value = readTrimmedAddress(record, key);
     if (value !== undefined) return value;
   }
   for (const key of keys) {
     if (!ANY_ADDRESS_SUFFIX_RE.test(key) || MEDIA_KEY_RE.test(key)) continue;
-    const value = readTrimmedString(record, key);
+    const value = readTrimmedAddress(record, key);
     if (value !== undefined) return value;
   }
   for (const key of keys) {
     if (!ANY_ADDRESS_SUFFIX_RE.test(key)) continue;
-    const value = readTrimmedString(record, key);
+    const value = readTrimmedAddress(record, key);
     if (value !== undefined) return value;
   }
   return undefined;
@@ -354,25 +403,45 @@ function deriveSourceItemId(
 
 /** Extracts deduplicated source items from `for_each` source payloads preserving first-seen order. */
 export function extractForEachSourceItems(
-  payloads: readonly JsonValue[] | undefined
+  payloads: readonly JsonValue[] | undefined,
+  options?: ExtractForEachSourceItemsOptions
 ): readonly ForEachSourceItem[] {
   if (payloads === undefined || payloads.length === 0) return [];
-  const rawRecords: JsonObject[] = [];
+  const taggedRecords: { readonly record: JsonObject; readonly fromBatch: boolean }[] = [];
+  let hasBatchRecords = false;
   for (const payload of payloads) {
     if (Array.isArray(payload)) {
       for (const entry of payload) {
-        if (isJsonRecord(entry)) rawRecords.push(entry);
+        if (isJsonRecord(entry) && hasAnyPresentField(entry)) {
+          taggedRecords.push({ record: entry, fromBatch: true });
+          hasBatchRecords = true;
+        }
       }
       continue;
     }
     if (!isJsonRecord(payload)) continue;
     if (Array.isArray(payload.rows)) {
       for (const row of payload.rows) {
-        if (isJsonRecord(row)) rawRecords.push(row);
+        if (isJsonRecord(row) && hasAnyPresentField(row)) {
+          taggedRecords.push({ record: row, fromBatch: true });
+          hasBatchRecords = true;
+        }
       }
-    } else {
-      rawRecords.push(payload);
+    } else if (hasAnyPresentField(payload)) {
+      taggedRecords.push({ record: payload, fromBatch: false });
     }
+  }
+  const requiredFields = options?.requiredFields;
+  const excludeScalarProbe =
+    requiredFields !== undefined &&
+    requiredFields.length > 0 &&
+    !requiredFields.some((field) => field.trim().toLowerCase() === "value");
+  const rawRecords: JsonObject[] = [];
+  for (const { record, fromBatch } of taggedRecords) {
+    if (!fromBatch && isScalarProbeRecord(record) && (hasBatchRecords || excludeScalarProbe)) {
+      continue;
+    }
+    rawRecords.push(record);
   }
 
   const cleanFallbackKeys = collectCleanFallbackKeys(rawRecords);

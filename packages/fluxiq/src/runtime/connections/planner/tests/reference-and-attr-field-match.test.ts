@@ -5,6 +5,7 @@ import { compileKnowledgeBase } from "../../knowledge-base/index.ts";
 import { buildFieldAliasIndex } from "../constraints.ts";
 import { extractAndShapeRecords, resolveRecordFieldValue } from "../extraction-engine.ts";
 import { tokenizeFieldKey } from "../field-match-fallbacks.ts";
+import { extractForEachSourceItems } from "../for-each-items.ts";
 
 const NEUTRAL_ENV = defineEnvironment({
   id: "ref-attr-tooltip-match-env",
@@ -343,5 +344,120 @@ describe("reference-entry identifier aliases, data-* normalization, and tooltip 
         url: "https://example.org/p/keyboard"
       }
     ]);
+  });
+
+  it("classifies *_url columns by value so Schema.org text headings ending in _itemprop_url match title and for_each labels", () => {
+    const schemaCard = {
+      product_h5_itemprop_name_a_itemprop_url: "EVERSOLO DAC-R8 Audio Converter",
+      product_h5_itemprop_name_a_itemprop_url_url: "https://example.org/products/eversolo-dac-r8",
+      product_h5_itemprop_name_a_itemprop_url_ref: "n42",
+      div_itemprop_brand_span: "EVERSOLO",
+      span_itemprop_price: "$1,299.00"
+    };
+
+    expect(resolveRecordFieldValue(schemaCard, "title", ALIAS_INDEX)).toEqual({
+      found: true,
+      key: "product_h5_itemprop_name_a_itemprop_url",
+      value: "EVERSOLO DAC-R8 Audio Converter"
+    });
+    expect(resolveRecordFieldValue(schemaCard, "name", ALIAS_INDEX).key).toBe(
+      "product_h5_itemprop_name_a_itemprop_url"
+    );
+    expect(resolveRecordFieldValue(schemaCard, "url", ALIAS_INDEX)).toEqual({
+      found: true,
+      key: "product_h5_itemprop_name_a_itemprop_url_url",
+      value: "https://example.org/products/eversolo-dac-r8"
+    });
+
+    // When a record only carries human text under *_itemprop_url (no actual href column),
+    // requesting url must not return the text title.
+    const textOnlyUrlKey = {
+      h5_itemprop_name_a_itemprop_url: "EVERSOLO DAC-R8 Audio Converter",
+      span_itemprop_price: "$1,299.00"
+    };
+    expect(resolveRecordFieldValue(textOnlyUrlKey, "title", ALIAS_INDEX)).toEqual({
+      found: true,
+      key: "h5_itemprop_name_a_itemprop_url",
+      value: "EVERSOLO DAC-R8 Audio Converter"
+    });
+    expect(resolveRecordFieldValue(textOnlyUrlKey, "url", ALIAS_INDEX).found).toBe(false);
+
+    // Anchor-only *_a_itemprop_url text column also resolves via Tier-4 title fallback.
+    const anchorOnlyCard = {
+      card_a_itemprop_url: "Compact Studio Monitor",
+      card_a_itemprop_url_url: "https://example.org/products/monitor"
+    };
+    expect(resolveRecordFieldValue(anchorOnlyCard, "title", ALIAS_INDEX)).toEqual({
+      found: true,
+      key: "card_a_itemprop_url",
+      value: "Compact Studio Monitor"
+    });
+    expect(resolveRecordFieldValue(anchorOnlyCard, "url", ALIAS_INDEX)).toEqual({
+      found: true,
+      key: "card_a_itemprop_url_url",
+      value: "https://example.org/products/monitor"
+    });
+
+    // End-to-end projection keeps title and url cleanly separated.
+    const shaped = extractAndShapeRecords({
+      goal: { kind: "extract_data", fields: ["title", "brand", "price", "url"] },
+      payloads: [[schemaCard]],
+      kb: KB
+    });
+    expect(shaped.missingRequiredFields).toEqual([]);
+    expect(shaped.rows).toEqual([
+      {
+        title: "EVERSOLO DAC-R8 Audio Converter",
+        brand: "EVERSOLO",
+        price: "$1,299.00",
+        url: "https://example.org/products/eversolo-dac-r8"
+      }
+    ]);
+
+    // for_each source item extraction accepts non-URL heading text under *_itemprop_url
+    // and chooses the real href column for address (never the text column).
+    const items = extractForEachSourceItems([
+      {
+        rows: [
+          {
+            h5_itemprop_name_a_itemprop_url: "EVERSOLO DAC-R8 Audio Converter",
+            a_itemprop_url_url: "https://example.org/products/eversolo-dac-r8"
+          },
+          {
+            div_h5_itemprop_name_a_itemprop_url: "Topping D90 III",
+            div_h5_itemprop_name_a_itemprop_url_url: "https://example.org/products/topping-d90",
+            div_h5_itemprop_name_a_itemprop_url_ref: "n77"
+          }
+        ]
+      }
+    ]);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      itemId: "EVERSOLO DAC-R8 Audio Converter",
+      label: "EVERSOLO DAC-R8 Audio Converter",
+      address: "https://example.org/products/eversolo-dac-r8"
+    });
+    expect(items[1]).toMatchObject({
+      itemId: "n77",
+      label: "Topping D90 III",
+      ref: "n77",
+      address: "https://example.org/products/topping-d90"
+    });
+    expect(extractForEachSourceItems([{ rows: [textOnlyUrlKey] }])[0]?.address).toBeUndefined();
+    expect(extractForEachSourceItems([{ rows: [textOnlyUrlKey] }])[0]?.label).toBe(
+      "EVERSOLO DAC-R8 Audio Converter"
+    );
+
+    // Fallback column selection also rejects *_url columns when any row contains a URL.
+    const mixedUrlCol = extractForEachSourceItems([
+      {
+        rows: [
+          { col_a_itemprop_url: "Human Heading", col_b: "Real Item 1" },
+          { col_a_itemprop_url: "https://example.org/2", col_b: "Real Item 2" }
+        ]
+      }
+    ]);
+    expect(mixedUrlCol[0]?.label).toBe("Real Item 1");
+    expect(mixedUrlCol[1]?.label).toBe("Real Item 2");
   });
 });

@@ -209,6 +209,7 @@ function scoreTokenizedEntry(
   const keyEndsWithAddress = hasAddressSuffix(keyTokens);
   const valueIsAddress = isAddressLikeValue(value);
   if (keyEndsWithAddress && !requestedIsAddress && valueIsAddress) return -1;
+  if (keyEndsWithAddress && requestedIsAddress && !valueIsAddress) return -1;
   const requestedIsTitleLike =
     !requestedIsAddress && matchesFieldTokenSet(equivKeys, TITLE_FIELD_TOKENS, TITLE_FIELD_TOKENS);
   const tooltipKind = requestedIsTitleLike ? classifyTooltipTitleKey(keyTokens, value) : "none";
@@ -271,7 +272,7 @@ function scoreTokenizedEntry(
   }
 
   // Generic address-suffix match when an address/link field was requested without explicit alias match.
-  if (bestScore < 0 && requestedIsAddress && keyEndsWithAddress) bestScore = 150;
+  if (bestScore < 0 && requestedIsAddress && keyEndsWithAddress && valueIsAddress) bestScore = 150;
 
   // Heading-level (`h1`..`h6`) or reference-term (`term`/`dt`) fallback when a title/heading field is requested.
   if (bestScore < 0 && requestedIsTitleLike && !isDataAttr && typeof value === "string" && !valueIsAddress) {
