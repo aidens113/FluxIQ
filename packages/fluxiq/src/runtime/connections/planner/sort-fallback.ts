@@ -3,6 +3,7 @@ import type {
   ExtractDataGoalSpec,
   ExtractionSort,
   FactAtom,
+  GoalFilterExpr,
   GoalSpec,
   MethodRule,
   TransitionRule
@@ -24,7 +25,9 @@ import {
   resolveEffectiveSafety
 } from "./action-spec.ts";
 import {
+  buildFieldAliasIndex,
   compareFieldValues,
+  getEquivalentFieldKeys,
   normalizeFieldKey,
   type FieldAliasIndex
 } from "./constraints.ts";
@@ -46,7 +49,7 @@ const SORT_PARAM_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 function matchesAtomPredAndArgs(
-  atom: FactAtom,
+  atom: { readonly predicate: string; readonly args: readonly FactAtom["args"][number][] },
   predicate: string,
   expectedArgs?: readonly (string | undefined)[]
 ): boolean {
@@ -473,4 +476,249 @@ export function resolveExtractGoalForSortFallback(
     return goal;
   }
   return undefined;
+}
+
+/** Returns true when `view_state("sorted_results")` currently holds in WM or inference. */
+export function isSortedResultsViewStateTrue(
+  inferenceState: InferenceState,
+  workingMemory: WorkingMemoryState
+): boolean {
+  return hasTrueAtom(inferenceState, workingMemory, "view_state", ["sorted_results"]);
+}
+
+/** Returns true when a step is an `achieve_facts` goal requiring solely `view_state("sorted_results")`. */
+export function isSortedResultsOnlyGoal(
+  step: GoalSpec
+): step is Extract<GoalSpec, { readonly kind: "achieve_facts" }> {
+  if (step.kind !== "achieve_facts" || step.facts.length === 0) return false;
+  if (step.verify !== undefined && step.verify.length > 0) return false;
+  return step.facts.every(
+    (clause) =>
+      (clause.expectedTruth ?? "true") === "true" &&
+      clause.atom.predicate === "view_state" &&
+      clause.atom.args.length === 1 &&
+      clause.atom.args[0]?.kind === "literal" &&
+      clause.atom.args[0].value === "sorted_results"
+  );
+}
+
+/** Finds the first `extract_data` (or `for_each.source`) goal inside `step` declaring `extraction.sort`. */
+export function findExtractStepWithSort(
+  step: GoalSpec,
+  inheritedBindings?: Readonly<Record<string, JsonValue>>
+): ExtractDataGoalSpec | undefined {
+  const merged =
+    inheritedBindings !== undefined || step.inputBindings !== undefined
+      ? { ...(inheritedBindings ?? {}), ...(step.inputBindings ?? {}) }
+      : undefined;
+  const attachBindings = (target: ExtractDataGoalSpec): ExtractDataGoalSpec => {
+    if (merged === undefined && target.inputBindings === undefined) return target;
+    return { ...target, inputBindings: { ...(merged ?? {}), ...(target.inputBindings ?? {}) } };
+  };
+  if (step.kind === "extract_data") {
+    return step.extraction?.sort !== undefined ? attachBindings(step) : undefined;
+  }
+  if (step.kind === "for_each") {
+    return step.source.extraction?.sort !== undefined ? attachBindings(step.source) : undefined;
+  }
+  if (step.kind === "sequence") {
+    for (const child of step.steps) {
+      const found = findExtractStepWithSort(child, merged);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
+}
+
+/** Active `sequence` `sorted_results`-only step eligible for graceful local-sort degradation. */
+export type DegradableSortedResultsStep = {
+  readonly stepIndex: number;
+  readonly step: Extract<GoalSpec, { readonly kind: "achieve_facts" }>;
+  readonly subsequentSortStepIndex: number;
+  readonly subsequentExtractGoal: ExtractDataGoalSpec;
+};
+
+/**
+ * Identifies the active unlatched step of a `sequence` goal when it requires ONLY
+ * `view_state("sorted_results")` and a subsequent `extract_data` or `for_each.source`
+ * step declares `extraction.sort`.
+ */
+export function findDegradableSortedResultsSequenceStep(
+  goal: GoalSpec,
+  latchedStepIndices: ReadonlySet<number>
+): DegradableSortedResultsStep | undefined {
+  if (goal.kind !== "sequence" || goal.latchCompleted === false) return undefined;
+  for (let idx = 0; idx < goal.steps.length; idx += 1) {
+    if (latchedStepIndices.has(idx)) continue;
+    const step = goal.steps[idx];
+    if (step === undefined || !isSortedResultsOnlyGoal(step)) return undefined;
+    for (let nextIdx = idx + 1; nextIdx < goal.steps.length; nextIdx += 1) {
+      const nextStep = goal.steps[nextIdx];
+      if (nextStep === undefined) continue;
+      const extractGoal = findExtractStepWithSort(nextStep, goal.inputBindings);
+      if (extractGoal !== undefined) {
+        return {
+          stepIndex: idx,
+          step,
+          subsequentSortStepIndex: nextIdx,
+          subsequentExtractGoal: extractGoal
+        };
+      }
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
+/** Structural coverage projection accepted by `findSatisfiableAbsentOptionalColumns`. */
+export type OptionalColumnCoverageInput = {
+  readonly missingRequiredFields: readonly string[];
+  readonly filteredRows: readonly JsonObject[];
+  readonly fieldCoverage: readonly {
+    readonly field: string;
+    readonly optional: boolean;
+    readonly presentCount: number;
+  }[];
+};
+
+const PRIMARY_IDENTITY_FIELD_KEYS: ReadonlySet<string> = new Set([
+  "title", "name", "headline", "label", "heading", "subject"
+]);
+
+const CORE_REQUIRED_VALUE_FIELD_KEYS: ReadonlySet<string> = new Set([
+  "price", "points", "score", "comments", "author"
+]);
+
+// Known sparse-tolerant metadata fields: allowed when sparse (0 < presentCount < threshold)
+// and allowed to bypass unread same-view lists on single-page post-exhaustion completion.
+const SPARSE_OPTIONAL_METADATA_FIELD_KEYS: ReadonlySet<string> = new Set(
+  "salary salary_range compensation pay pay_range wage wages stipend hourly_rate annual_salary rating ratings stars star_rating reviews review_count review posted_date date_posted post_date date published published_date published_at created created_date created_at updated updated_date updated_at school_district district employer company organization organisation agency hospital university institution department sku part_number model_number upc ean isbn asin brand publisher capacity weight dimensions material color size condition mileage year beds bedrooms baths bathrooms sqft square_feet amenities neighborhood job_type work_mode workplace_type experience_level category url href link permalink".split(" ")
+);
+
+function collectFilterExprFieldKeys(expr: GoalFilterExpr, out: Set<string>): void {
+  if (expr.kind === "and" || expr.kind === "or") {
+    for (const child of expr.exprs) collectFilterExprFieldKeys(child, out);
+    return;
+  }
+  if (expr.kind === "not") {
+    collectFilterExprFieldKeys(expr.expr, out);
+    return;
+  }
+  const targets =
+    expr.targetFields !== undefined && expr.targetFields.length > 0
+      ? expr.targetFields
+      : [expr.field];
+  for (const field of targets) out.add(normalizeFieldKey(field));
+}
+
+function isKnownSparseOptionalMetadataField(field: string): boolean {
+  const norm = normalizeFieldKey(field);
+  if (norm.length === 0) return false;
+  if (SPARSE_OPTIONAL_METADATA_FIELD_KEYS.has(norm)) return true;
+  const parts = norm.split("_");
+  const last = parts[parts.length - 1] ?? "";
+  const lastTwo = parts.length >= 2 ? `${parts[parts.length - 2]}_${last}` : "";
+  return (
+    SPARSE_OPTIONAL_METADATA_FIELD_KEYS.has(last) ||
+    (lastTwo.length > 0 && SPARSE_OPTIONAL_METADATA_FIELD_KEYS.has(lastTwo))
+  );
+}
+
+/**
+ * Determines whether all missing required columns are satisfiable as best-effort secondary metadata:
+ * - Primary identity fields (`title`/`name`/`headline`/`label`/`heading`/`subject`), core value/metric
+ *   fields (`price`/`points`/`score`/`comments`/`author`), any field referenced in `goal.filter`,
+ *   `goal.constraints`, `goal.extraction.sort`, or `goal.select.orderBy`, and explicit
+ *   `minFieldCoverage` always stay strictly required.
+ * - Known sparse metadata fields tolerate absence or sparsity.
+ * - Any other unconstrained secondary column is accepted as best-effort when absent across ALL rows
+ *   (`presentCount === 0`) and `allowUnconstrainedSecondary !== false`, provided `filteredRows.length > 0`
+ *   and at least one primary identity column is populated.
+ */
+export function findSatisfiableAbsentOptionalColumns(
+  goal: ExtractDataGoalSpec,
+  shaped: OptionalColumnCoverageInput,
+  inferenceState: InferenceState,
+  options?: { readonly allowUnconstrainedSecondary?: boolean | undefined }
+): readonly string[] | undefined {
+  if (shaped.missingRequiredFields.length === 0 || shaped.filteredRows.length === 0) return undefined;
+  if (goal.extraction?.minFieldCoverage !== undefined) return undefined;
+
+  const aliasIndex = buildFieldAliasIndex(inferenceState);
+  const constrainedKeys = new Set<string>();
+  const markConstrained = (rawField: string): void => {
+    for (const equiv of getEquivalentFieldKeys(rawField, aliasIndex)) constrainedKeys.add(equiv);
+  };
+  for (const constraint of goal.constraints ?? []) {
+    const targets =
+      constraint.targetFields !== undefined && constraint.targetFields.length > 0
+        ? constraint.targetFields
+        : [constraint.field];
+    for (const field of targets) markConstrained(field);
+  }
+  if (goal.filter !== undefined) {
+    const rawFilterKeys = new Set<string>();
+    collectFilterExprFieldKeys(goal.filter, rawFilterKeys);
+    for (const key of rawFilterKeys) markConstrained(key);
+  }
+  if (goal.extraction?.sort?.field !== undefined) markConstrained(goal.extraction.sort.field);
+  if (goal.select?.orderBy !== undefined) markConstrained(goal.select.orderBy);
+
+  const missingSet = new Set(shaped.missingRequiredFields);
+  const isStrictlyNamedField = (field: string): boolean => {
+    const norm = normalizeFieldKey(field);
+    if (PRIMARY_IDENTITY_FIELD_KEYS.has(norm) || CORE_REQUIRED_VALUE_FIELD_KEYS.has(norm)) return true;
+    return getEquivalentFieldKeys(field, aliasIndex).some(
+      (equiv) => PRIMARY_IDENTITY_FIELD_KEYS.has(equiv) || CORE_REQUIRED_VALUE_FIELD_KEYS.has(equiv)
+    );
+  };
+  if (
+    goal.fields.some(
+      (field) =>
+        missingSet.has(field) &&
+        getEquivalentFieldKeys(field, aliasIndex).some((equiv) => PRIMARY_IDENTITY_FIELD_KEYS.has(equiv))
+    )
+  ) {
+    return undefined;
+  }
+  if (
+    !shaped.fieldCoverage.some(
+      (entry) =>
+        !entry.optional &&
+        !missingSet.has(entry.field) &&
+        entry.presentCount > 0 &&
+        getEquivalentFieldKeys(entry.field, aliasIndex).some((equiv) => PRIMARY_IDENTITY_FIELD_KEYS.has(equiv))
+    )
+  ) {
+    return undefined;
+  }
+
+  const coverageByField = new Map(shaped.fieldCoverage.map((entry) => [entry.field, entry]));
+  const allowUnconstrained = options?.allowUnconstrainedSecondary !== false;
+  for (const missingField of shaped.missingRequiredFields) {
+    if (isStrictlyNamedField(missingField)) return undefined;
+    if (getEquivalentFieldKeys(missingField, aliasIndex).some((key) => constrainedKeys.has(key))) {
+      return undefined;
+    }
+    const isSparseKnown = isKnownSparseOptionalMetadataField(missingField);
+    if (isSparseKnown) continue;
+    if (!allowUnconstrained) return undefined;
+    const presentCount = coverageByField.get(missingField)?.presentCount ?? 0;
+    if (presentCount > 0) return undefined;
+  }
+  return shaped.missingRequiredFields;
+}
+
+/** Formats absent/sparse optional metadata column summary suffix for achieved extraction details. */
+export function formatOptionalColumnNote(
+  shaped: OptionalColumnCoverageInput,
+  columns: readonly string[]
+): string {
+  const coverageByField = new Map(shaped.fieldCoverage.map((entry) => [entry.field, entry]));
+  const absent = columns.filter((field) => (coverageByField.get(field)?.presentCount ?? 0) === 0);
+  const sparse = columns.filter((field) => (coverageByField.get(field)?.presentCount ?? 0) > 0);
+  const parts: string[] = [];
+  if (absent.length > 0) parts.push(`absent optional column(s): ${absent.join(", ")}`);
+  if (sparse.length > 0) parts.push(`sparse optional column(s): ${sparse.join(", ")}`);
+  return `; ${parts.join("; ")}`;
 }

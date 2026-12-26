@@ -332,7 +332,11 @@ function resolveSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker: S
       if (goal.kind === "for_each" || (goal.kind === "any_of" && forEachPlan.achieved.truth === "true")) goalEvaluation = forEachPlan.achieved;
       else if (goal.kind === "sequence" && forEachPlan.achieved.truth === "true" && forEachMatch?.topStepIndex !== undefined) {
         latchedStepIndices.add(forEachMatch.topStepIndex);
-        goalEvaluation = evaluateGoalSatisfaction(goal, inferenceState, workingMemory, payloads, { ...baseRunState, latchedStepIndices });
+        goalEvaluation = evaluateGoalSatisfaction(goal, inferenceState, workingMemory, payloads, {
+          ...baseRunState,
+          latchedStepIndices,
+          ...(allowLocalSortFallback ? { allowLocalSortFallback: true } : {})
+        });
       }
     }
   }
@@ -622,7 +626,16 @@ function resolveSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker: S
   };
 }
 
+/** Optional execution flags for `decideNextSymbolicStep`. */
+export type DecideNextSymbolicStepOptions = {
+  readonly allowLocalSortFallback?: boolean | undefined;
+};
+
 /** Computes the next deterministic symbolic decision for a working-memory snapshot and goal (pure and replayable). */
-export function decideNextSymbolicStep(input: ResolveSymbolicStepInput, lookaheadRanker?: SymbolicLookaheadRanker): SymbolicDecision {
-  return resolveSymbolicStep(input, lookaheadRanker, false);
+export function decideNextSymbolicStep(
+  input: ResolveSymbolicStepInput,
+  lookaheadRanker?: SymbolicLookaheadRanker,
+  options?: DecideNextSymbolicStepOptions
+): SymbolicDecision {
+  return resolveSymbolicStep(input, lookaheadRanker, options?.allowLocalSortFallback === true);
 }

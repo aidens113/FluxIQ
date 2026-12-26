@@ -30,7 +30,7 @@ import {
   type FocusConeCompletenessMask, type WorkingMemoryGroundingCache, type WorkingMemoryState
 } from "../working-memory/index.ts";
 import { buildActionDispatchFailedOutcome, createEmptyInferenceState, isRecoverableReadOnlyDispatchFailure, runOfflineEngineGate } from "./dispatch-recovery.ts";
-import { tryLocalSortFallback } from "./local-sort-fallback.ts";
+import { evaluateSortedResultsSequenceStepDegrade, tryLocalSortFallback } from "./local-sort-fallback.ts";
 import { authorizeSymbolicAction, createSymbolicActScope } from "./permission-gate.ts";
 import { auditAndMaybeRollbackExecution, createExecutionMonitorState, unlatchPriorSequenceStep } from "./execution-monitor.ts";
 import { createSymbolicRepeatGuard, type ProgressAwareSymbolicRepeatGuard } from "./repeat-guard.ts";
@@ -174,9 +174,9 @@ function computeStepInference(input: SymbolicFluxNodeRunInput, workingMemory: Wo
 function runStepDecision(params: {
   readonly input: SymbolicFluxNodeRunInput; readonly workingMemory: WorkingMemoryState; readonly inferenceState: InferenceState;
   readonly history: readonly ActionHistoryEntry[]; readonly dataReturned: readonly JsonValue[];
-  readonly trackingState: SymbolicRunTrackingState; readonly suppressed: ReadonlySet<string>;
+  readonly trackingState: SymbolicRunTrackingState; readonly suppressed: ReadonlySet<string>; readonly allowLocalSortFallback?: boolean;
 }): SymbolicDecision {
-  const { input, workingMemory, inferenceState, history, dataReturned, trackingState, suppressed } = params;
+  const { input, workingMemory, inferenceState, history, dataReturned, trackingState, suppressed, allowLocalSortFallback } = params;
   const stepInput = {
     kb: input.kb, workingMemory, inferenceState, goal: input.goal, history, dataReturned, trackingState,
     ...(suppressed.size > 0 ? { suppressedActionKeys: suppressed } : {}),
@@ -188,7 +188,9 @@ function runStepDecision(params: {
     },
     nowMs: workingMemory.observedAtMs, environment: input.environment
   };
-  return input.decideStep !== undefined ? input.decideStep(stepInput) : decideNextSymbolicStep(stepInput, rankCandidatesWithLookahead);
+  return input.decideStep !== undefined
+    ? input.decideStep(stepInput)
+    : decideNextSymbolicStep(stepInput, rankCandidatesWithLookahead, allowLocalSortFallback === true ? { allowLocalSortFallback: true } : undefined);
 }
 
 /**
@@ -229,9 +231,11 @@ export async function runSymbolicFluxNode(
   const plannerHistory: ActionHistoryEntry[] = [];
   const dataReturned: JsonValue[] = [];
   const triedProbeKeys = new Set<string>();
+  const triedSortDisclosureNodeIds = new Set<string>();
   const executionMonitor = createExecutionMonitorState();
   const causalTracker = new CausalVariableTracker();
   let trackingState: SymbolicRunTrackingState = {};
+  let allowLocalSortFallback = false;
   let reasoningDecisions = 0;
   let llmCalls = 0;
   let teacherCalls = 0;
@@ -269,7 +273,7 @@ export async function runSymbolicFluxNode(
   while (true) {
     const stepIndex = currentMemory.stepIndex;
     let inferenceState = computeStepInference(input, currentMemory);
-    let decision = runStepDecision({ input, workingMemory: currentMemory, inferenceState, history: plannerHistory, dataReturned, trackingState, suppressed: executionMonitor.suppressedCandidates });
+    let decision = runStepDecision({ input, workingMemory: currentMemory, inferenceState, history: plannerHistory, dataReturned, trackingState, suppressed: executionMonitor.suppressedCandidates, allowLocalSortFallback });
     reasoningDecisions += 1;
     const decisionTargetUnresolved =
       decision.action?.targetNodeId !== undefined &&
@@ -281,7 +285,7 @@ export async function runSymbolicFluxNode(
     }) || (currentMask.pruned && decisionTargetUnresolved)) {
       widenCurrentMemoryToFull(stepIndex);
       inferenceState = computeStepInference(input, currentMemory);
-      decision = runStepDecision({ input, workingMemory: currentMemory, inferenceState, history: plannerHistory, dataReturned, trackingState, suppressed: executionMonitor.suppressedCandidates });
+      decision = runStepDecision({ input, workingMemory: currentMemory, inferenceState, history: plannerHistory, dataReturned, trackingState, suppressed: executionMonitor.suppressedCandidates, allowLocalSortFallback });
       reasoningDecisions += 1;
     }
     proofTrees.push(decision.proofTree);
@@ -342,7 +346,20 @@ export async function runSymbolicFluxNode(
         return { status: "achieved", endingCode: "achieved", path, reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned, offline, finalView: currentView };
       }
 
-      if (decision.gap === undefined) {
+      const sortDegrade = evaluateSortedResultsSequenceStepDegrade({
+        input, decision, workingMemory: currentMemory, inferenceState, history: plannerHistory,
+        trackingState, suppressed: executionMonitor.suppressedCandidates, triedProbeKeys,
+        triedSortDisclosureNodeIds, consecutiveNoProgressProbes
+      });
+      if (sortDegrade.status === "degrade") {
+        trackingState = { ...trackingState, latchedStepIndices: sortDegrade.latchedStepIndices };
+        if (sortDegrade.allowLocalSortFallback) allowLocalSortFallback = true;
+        consecutiveNoProgressProbes = 0;
+        lastStepWasSafeProbe = false;
+        continue;
+      }
+
+      if (sortDegrade.status !== "probe" && decision.gap === undefined) {
         return {
           status: "knowledge_gap", endingCode: decision.cycleDetected === true ? "cycle_detected" : "knowledge_gap", path,
           reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned,
@@ -351,27 +368,25 @@ export async function runSymbolicFluxNode(
         };
       }
 
-      activeProbeGoal = mergeActiveSubgoalForProbe(
-        input.goal,
-        decision.goalEvaluation.activeSubgoal
-      );
-      const { resolution: gapResolution, isDisclosureProbe: pickedDisclosureProbe, probeKind: pickedProbeKind } =
-        await resolveGapWithDisclosureProbe({
-          gap: decision.gap,
-          environment: input.environment,
-          workingMemory: currentMemory,
-          inferenceState,
-          goal: activeProbeGoal,
-          ...(input.gapRecordings !== undefined ? { recordings: input.gapRecordings } : {}),
-          triedProbeKeys,
-          previousDisclosureNodeId: lastDisclosureNodeId,
-          teacherOnGap: input.options?.teacherOnGap ?? "auto",
+      activeProbeGoal = mergeActiveSubgoalForProbe(input.goal, decision.goalEvaluation.activeSubgoal);
+      let gapResolution: KnowledgeGapResolution;
+      if (sortDegrade.status === "probe") {
+        gapResolution = sortDegrade.resolution;
+        isDisclosureProbe = true;
+        probeKind = "disclosure";
+        triedSortDisclosureNodeIds.add(sortDegrade.targetNodeId);
+      } else {
+        const gapOut = await resolveGapWithDisclosureProbe({
+          gap: decision.gap!, environment: input.environment, workingMemory: currentMemory, inferenceState, goal: activeProbeGoal,
+          ...(input.gapRecordings !== undefined ? { recordings: input.gapRecordings } : {}), triedProbeKeys,
+          previousDisclosureNodeId: lastDisclosureNodeId, teacherOnGap: input.options?.teacherOnGap ?? "auto",
           ...(input.teacherPort !== undefined ? { teacherPort: input.teacherPort } : {}),
-          proofTree: decision.proofTree,
-          consecutiveNoProgressProbes
+          proofTree: decision.proofTree, consecutiveNoProgressProbes
         });
-      isDisclosureProbe = pickedDisclosureProbe;
-      if (pickedProbeKind !== undefined) probeKind = pickedProbeKind;
+        gapResolution = gapOut.resolution;
+        isDisclosureProbe = gapOut.isDisclosureProbe;
+        if (gapOut.probeKind !== undefined) probeKind = gapOut.probeKind;
+      }
       activeGapResolution = gapResolution;
       if (input.onGapResolution !== undefined) {
         await input.onGapResolution(gapResolution);
@@ -389,7 +404,7 @@ export async function runSymbolicFluxNode(
           status: "waiting_for_person", endingCode: decision.cycleDetected === true ? "cycle_detected" : "waiting_for_person", path,
           reasoningDecisions, llmCalls, teacherCalls, teacherResolutions, recordings, proofTrees, dataReturned,
           offline: { status: "skipped_run_incomplete", reason: "Run paused at KnowledgeGap waiting for person guidance." },
-          gap: decision.gap, ...(decision.cycleDetected === true ? { cycleDetected: true } : {}), reason: pauseReason, finalView: currentView
+          ...(decision.gap !== undefined ? { gap: decision.gap } : {}), ...(decision.cycleDetected === true ? { cycleDetected: true } : {}), reason: pauseReason, finalView: currentView
         };
       }
 
@@ -427,7 +442,7 @@ export async function runSymbolicFluxNode(
         input, currentMemory, currentStableSig, inferenceState, trackingState,
         baseSuppressed: executionMonitor.suppressedCandidates, triedProbeKeys,
         lastDisclosureNodeId, consecutiveNoProgressProbes, repeatGuard,
-        runStepDecision: (suppressed) => runStepDecision({ input, workingMemory: currentMemory, inferenceState, history: plannerHistory, dataReturned, trackingState, suppressed }),
+        runStepDecision: (suppressed) => runStepDecision({ input, workingMemory: currentMemory, inferenceState, history: plannerHistory, dataReturned, trackingState, suppressed, allowLocalSortFallback }),
         initialDecision: decision, initialChosen: chosen, initialIsSafeProbe: isSafeProbe,
         initialIsDisclosureProbe: isDisclosureProbe, initialProbeKind: probeKind,
         initialActiveProbeGoal: activeProbeGoal, initialGapResolution: activeGapResolution,
